@@ -298,6 +298,20 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                 status, payload = 503, {"error": "Private research exceeds the bounded inspection response."}
             super().send_json(status, payload, retry_after=retry_after)
 
+        def send_listing_filings(self, payload):
+            # The existing iPhone build decodes this optional enum strictly. Give it the
+            # original document without the new category so the whole filing list stays readable.
+            if self.headers.get_all("Kea-Listing-Notice-Kinds", []) != ["2"]:
+                def legacy(entry):
+                    rows = [{key: value for key, value in filing.items() if key != "notice_kind"}
+                            if filing.get("notice_kind") == "material_agreement" else filing
+                            for filing in entry["filings"]]
+                    return {**entry, "filings": rows}
+
+                payload = ({**payload, "results": [legacy(entry) for entry in payload["results"]]}
+                           if "results" in payload else legacy(payload))
+            self.send_json(200, payload)
+
         def do_GET(self):
             if len(self.path) > 512:
                 self.send_json(400, {"error": "The private inspection request is invalid."})
@@ -460,7 +474,7 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     if set(values) != {"listing"}:
                         raise ValueError()
                     identities = holding_queries(values["listing"])
-                    self.send_json(200, holdings_response(identities) if service.listings is None else service.listings.holdings_filings(identities))
+                    self.send_listing_filings(holdings_response(identities) if service.listings is None else service.listings.holdings_filings(identities))
                     return
                 if target.path == STOCK_SCREEN_ROUTE:
                     version = self.headers.get_all("Kea-Stock-Screen", [])
@@ -549,8 +563,8 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                         self.send_json(503, {"error": "SEC listing research is temporarily unavailable."})
                     else:
                         try:
-                            self.send_json(200, service.listings.detail(*(values[key][0] for key in ("symbol", "cik", "exchange")),
-                                                                        extended=extended, as_reported=as_reported))
+                            self.send_listing_filings(service.listings.detail(*(values[key][0] for key in ("symbol", "cik", "exchange")),
+                                                                            extended=extended, as_reported=as_reported))
                         except ListingNotFound:
                             self.send_json(404, {"error": "The SEC did not confirm this listing identity."})
                         except ResearchError:

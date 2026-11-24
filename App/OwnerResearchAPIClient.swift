@@ -147,18 +147,23 @@ final class OwnerResearchAPIClient {
         return receipt
     }
 
+    private static let listingNoticeHeaders = ["Kea-Listing-Notice-Kinds": "2"]
+
     func secListingDetail(_ listing: SECListing) async throws -> SECListingDetailReceipt? {
         guard listing.valid else { throw OwnerResearchError.invalidResponse }
+        var headers = Self.listingNoticeHeaders
+        headers["Kea-Listing-History"] = "2"
+        headers["Kea-Listing-Currency"] = "2"
         let receipt: SECListingDetailReceipt? = try await optionalOwnerRead(path: "owner/v1/listing", query: [
             .init(name: "symbol", value: listing.symbol), .init(name: "cik", value: listing.cik), .init(name: "exchange", value: listing.exchange)
-        ], headers: ["Kea-Listing-History": "2", "Kea-Listing-Currency": "2"])
+        ], headers: headers)
         try receipt?.validate(expected: listing, now: Date())
         return receipt
     }
 
     /// Followed SEC listings and their last checked filings; nil from an older server.
     func listingWatch() async throws -> SECListingWatchReceipt? {
-        let receipt: SECListingWatchReceipt? = try await optionalOwnerRead(path: "owner/v1/listing-watch", query: [])
+        let receipt: SECListingWatchReceipt? = try await optionalOwnerRead(path: "owner/v1/listing-watch", query: [], headers: Self.listingNoticeHeaders)
         try receipt?.validate(now: Date())
         return receipt
     }
@@ -181,7 +186,8 @@ final class OwnerResearchAPIClient {
         struct Body: Encodable { let symbol: String; let cik: String; let exchange: String; let followed: Bool }
         let body = try JSONEncoder().encode(Body(symbol: listing.symbol, cik: listing.cik, exchange: listing.exchange, followed: followed))
         do {
-            let receipt: SECListingWatchReceipt = try await send(method: "POST", path: "owner/v1/listing-watch", body: body, accepted: [200])
+            let receipt: SECListingWatchReceipt = try await send(method: "POST", path: "owner/v1/listing-watch",
+                                                               headers: Self.listingNoticeHeaders, body: body, accepted: [200])
             try receipt.validate(now: Date())
             return receipt
         }
@@ -200,7 +206,8 @@ final class OwnerResearchAPIClient {
         }
         let body = try JSONEncoder().encode(Body(listings: listings.map { .init(symbol: $0.symbol, cik: $0.cik, exchange: $0.exchange) }))
         do {
-            let receipt: SECListingWatchReceipt = try await send(method: "POST", path: "owner/v1/listing-watch/batch", body: body, accepted: [200])
+            let receipt: SECListingWatchReceipt = try await send(method: "POST", path: "owner/v1/listing-watch/batch",
+                                                               headers: Self.listingNoticeHeaders, body: body, accepted: [200])
             try receipt.validate(now: .now)
             return receipt
         } catch OwnerResearchError.draftUnavailable { return nil }
@@ -307,7 +314,7 @@ final class OwnerResearchAPIClient {
         guard (1...10).contains(listings.count), Set(listings.map(\.id)).count == listings.count,
               listings.allSatisfy(\.valid) else { throw OwnerResearchError.invalidResponse }
         let query = listings.map { URLQueryItem(name: "listing", value: $0.symbol + "@" + $0.exchange) }
-        let receipt: HeldSECFilingReceipt? = try await optionalOwnerRead(path: "owner/v1/holdings-filings", query: query)
+        let receipt: HeldSECFilingReceipt? = try await optionalOwnerRead(path: "owner/v1/holdings-filings", query: query, headers: Self.listingNoticeHeaders)
         try receipt?.validate(expected: listings, now: Date())
         return receipt
     }

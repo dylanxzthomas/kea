@@ -458,6 +458,7 @@ private final class OwnerOfflineHTTP: URLProtocol {
         let query = URLComponents(url:req.url!,resolvingAgainstBaseURL:false)?.queryItems
         precondition(req.url?.path == "/owner/v1/holdings-filings" && query?.map(\.value) == ["BRK.B@NYSE", "PLTR@Nasdaq"])
         precondition(req.value(forHTTPHeaderField:"Authorization") == "Bearer "+token)
+        precondition(req.value(forHTTPHeaderField:"Kea-Listing-Notice-Kinds") == "2")
         for rows in [[unavailable, known], [known.merging(["listing":listing.merging(["cik":"0000001235"]) { _, x in x }]) { _, x in x }, unavailable]] {
             try set(rows)
             do { _ = try await api.heldSECFilings(held); preconditionFailure("Mismatched held listing receipt accepted") }
@@ -522,6 +523,7 @@ private final class OwnerOfflineHTTP: URLProtocol {
         let loaded = try await api.secListingDetail(expected)
         precondition(loaded?.filings[0].documentUrl == base+"annual.htm" && loaded?.annualMetrics[0].points[0].value == "90.125")
         precondition(OwnerOfflineHTTP.captured.last?.value(forHTTPHeaderField:"Kea-Listing-History") == "2" && loaded?.quarterlyLimit == 12)
+        precondition(OwnerOfflineHTTP.captured.last?.value(forHTTPHeaderField:"Kea-Listing-Notice-Kinds") == "2")
         try set(detail.merging(["financials_depth":"extended"]) { _,new in new })
         let extended = try await api.secListingDetail(expected)
         precondition(extended?.annualLimit == 10 && extended?.quarterlyLimit == 40)

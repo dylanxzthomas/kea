@@ -261,6 +261,30 @@ class ListingWatchTests(unittest.TestCase):
 
 
 class ListingWatchHTTPTests(AssistantFixture):
+    def test_listing_watch_keeps_original_filings_for_existing_clients(self):
+        with TemporaryDirectory() as directory:
+            listings = Mock()
+            listings.confirmed_listing.return_value = PUBLIC_LISTING
+            listings.watched_filings.return_value = ("2026-11-24T12:00:00Z", [{**NEW_REPORT, "notice_kind": "material_agreement"}])
+            watch = OwnerListingWatch(Path(directory) / "watch.sqlite3", listings, now=lambda: "2026-11-24T12:00:00Z")
+            self.service.listing_watch = watch
+            body = {**LISTING, "followed": True}
+            watch.set_followed(body)
+            watch.tick()
+            cases = ((LISTING_WATCH_ROUTE, {}), (LISTING_WATCH_ROUTE, {"method": "POST", "body": body}),
+                     (LISTING_WATCH_BATCH_ROUTE, {"method": "POST", "body": {"listings": [LISTING]}}))
+            for route, arguments in cases:
+                with self.subTest(route=route, method=arguments.get("method", "GET")):
+                    status, legacy, _ = request(self.service, route, **arguments)
+                    new_status, modern, _ = request(self.service, route, **arguments, extra_headers=("Kea-Listing-Notice-Kinds: 2",))
+                    self.assertEqual((status, new_status), (200, 200))
+                    original = legacy["results"][0]["filings"][0]
+                    labeled = modern["results"][0]["filings"][0]
+                    self.assertEqual(original["document_url"], NEW_REPORT["document_url"])
+                    self.assertNotIn("notice_kind", original)
+                    self.assertEqual(labeled["notice_kind"], "material_agreement")
+            self.assertEqual(self.provider.calls, 0)
+
     def test_authenticated_batch_updates_only_explicit_listing_identities(self):
         with TemporaryDirectory() as directory:
             listings = Mock()

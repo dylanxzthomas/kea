@@ -361,7 +361,7 @@ def make_handler(service, *, token, limiter=None, request_policy=None):
                 except Exception:
                     self.send_json(503, {"error": "The listed-stock watch could not be read."})
                     return
-                self.send_json(200, snapshot)
+                self.send_listing_filings(snapshot)
                 return
             if self.path == "/owner/v1/filing-watch":
                 if service.filing_watch is None:
@@ -435,10 +435,10 @@ def make_handler(service, *, token, limiter=None, request_policy=None):
                     self.send_json(200, portal)
                     return
                 if self.path == LISTING_WATCH_ROUTE:
-                    self.send_json(200, service.listing_watch.set_followed(body))
+                    self.send_listing_filings(service.listing_watch.set_followed(body))
                     return
                 if self.path == LISTING_WATCH_BATCH_ROUTE:
-                    self.send_json(200, service.listing_watch.follow_batch(body))
+                    self.send_listing_filings(service.listing_watch.follow_batch(body))
                     return
                 job = service.submit_question(body) if self.path.endswith("/questions") else service.submit_research(body)
                 # A duplicate pending request remains202; completed existing

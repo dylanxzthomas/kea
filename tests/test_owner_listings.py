@@ -215,6 +215,28 @@ class SECListingTests(unittest.TestCase):
         self.assertEqual((recent["form"], recent["notice_kind"]), ("8-K", "earnings_release"))
         self.assertNotIn("notice_kind", annual)
 
+    def test_new_filing_notice_kind_is_opt_in_for_company_and_portfolio_reads(self):
+        recent = self.responses[SUBMISSIONS]["filings"]["recent"]
+        recent["primaryDocument"][1] = "material-agreement.htm"
+        recent["items"] = ["", "1.01,9.01", "", ""]
+        authorization = "Authorization: Bearer " + TOKEN
+        notice_header = "Kea-Listing-Notice-Kinds: 2"
+        for route in (DETAIL, HOLDINGS_FILINGS_ROUTE + "?listing=PLTR%40Nasdaq"):
+            def filings(headers):
+                status, payload, _ = request(self.owner, route, headers=headers)
+                self.assertEqual(status, 200)
+                entry = payload["results"][0] if "results" in payload else payload
+                return entry["filings"]
+
+            with self.subTest(route=route):
+                legacy = filings([authorization])
+                modern = filings([authorization, notice_header])
+                self.assertEqual(modern[0]["notice_kind"], "material_agreement")
+                self.assertEqual(legacy[0]["document_url"], modern[0]["document_url"])
+                self.assertNotIn("notice_kind", legacy[0])
+                self.assertEqual(legacy[1:], modern[1:])
+                self.assertEqual(filings([authorization, notice_header, notice_header]), legacy)
+
     def test_market_listing_rejects_wrong_identity_and_stale_catalog(self):
         route = f"{LISTING_MARKET_ROUTE}?symbol=PLTR&cik={CIK}&exchange=Nasdaq&range=1M"
         self.assertEqual(request(self.owner, route, headers=[])[0], 401)
