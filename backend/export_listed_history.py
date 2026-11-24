@@ -55,6 +55,7 @@ def export_history(sec_cache, included_screens, symbols, now):
             "financials_retrieved_at": fields["financials_retrieved_at"],
             "annual_metrics": annual,
             "quarterly_metrics": quarterly,
+            **{field: fields[field] for field in ("balance_sheets", "cash_flow_statements") if field in fields},
         }
     encoded = json.dumps(histories, sort_keys=True, separators=(",", ":")).encode("utf-8") + b"\n"
     if len(encoded) > 2_000_000:

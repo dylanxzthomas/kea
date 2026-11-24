@@ -995,6 +995,7 @@ struct CompanyDiscountedCashFlowView: View {
     let isSample: Bool
     let referenceSession: UUID
     let reference: OwnerFinancialHistory.CashFlowStatements.Report?
+    let includedReference: OwnerFinancialHistory.CashFlowStatements.Report?
     @Environment(\.locale) private var locale
     @EnvironmentObject private var owner: OwnerResearchStore
     @State private var cashFlow: String
@@ -1014,15 +1015,18 @@ struct CompanyDiscountedCashFlowView: View {
     @FocusState private var focusedInput: String?
     @AppStorage private var savedScenariosData: Data
 
-    init(company: ResearchCompany, isSample: Bool, referenceSession: UUID, reference: OwnerFinancialHistory.CashFlowStatements.Report?) {
+    init(company: ResearchCompany, isSample: Bool, referenceSession: UUID,
+         reference: OwnerFinancialHistory.CashFlowStatements.Report?,
+         includedReference: OwnerFinancialHistory.CashFlowStatements.Report? = nil) {
         self.company = company
         self.isSample = isSample
         self.referenceSession = referenceSession
         self.reference = reference
+        self.includedReference = includedReference
         _cashFlow = State(initialValue: isSample ? "1000" : "")
         _netDebt = State(initialValue: isSample ? "1500" : "")
         _shares = State(initialValue: isSample ? "250" : "")
-        _currency = State(initialValue: reference?.unit ?? "USD")
+        _currency = State(initialValue: reference?.unit ?? includedReference?.unit ?? "USD")
         _savedScenariosData = AppStorage(wrappedValue: Data(), "kea.dcf.v1.\(company.symbol).\(company.cik)")
     }
 
@@ -1043,7 +1047,7 @@ struct CompanyDiscountedCashFlowView: View {
 
     private var displayedReference: OwnerFinancialHistory.CashFlowStatements.Report? {
         guard !isSample else { return nil }
-        return connectedReference ?? IncludedFinancialHistory.recent(for: company)?
+        return connectedReference ?? includedReference ?? IncludedFinancialHistory.recent(for: company)?
             .cashFlows(for: .annual, depth: .recent).first { $0.freeCashFlow != nil }
     }
 

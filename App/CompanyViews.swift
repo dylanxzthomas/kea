@@ -703,7 +703,24 @@ private struct IncludedListingHistoryScreen: View {
                 if let receipt {
                     Text("Included SEC figures · \(listing.symbol) · \(listing.exchange)")
                         .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                    if !receipt.validatedBalanceSheets(now: .now).isEmpty || !receipt.validatedCashFlows(now: .now).isEmpty {
+                        NavigationLink {
+                            ScrollView {
+                                SECListingStatements(listing: listing, receipt: receipt, included: true)
+                                    .padding(20).readableWidth()
+                            }
+                            .canvasBackground()
+                            .navigationTitle("\(listing.symbol) statements").navigationBarTitleDisplayMode(.inline)
+                        } label: {
+                            Label("Balance sheet and cash flow", systemImage: "doc.text")
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityIdentifier("company.included.statements")
+                    }
                     SECListingFinancials(listing: listing, receipt: receipt, included: true)
+                    if receipt.dcfReference(now: .now) != nil {
+                        SECListingDCFLink(listing: listing, receipt: receipt, included: true)
+                    }
                 } else if checked {
                     SectionHeader(title: "Financial history unavailable", detail: "The included figures couldn’t be verified for this listing.")
                 } else {
@@ -883,12 +900,16 @@ private struct SECListingFinancials: View {
 private struct SECListingStatements: View {
     let listing: SECListing
     let receipt: SECListingDetailReceipt
+    var included = false
     @Environment(\.locale) private var locale
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var selectedSource: OriginalSource?
     /// Statement, period and report per listing, kept when sources open and close.
     @SceneStorage("kea.secListingStatements.v1") private var stored = Data()
 
     private enum Kind: String, Codable, CaseIterable { case balance = "Balance sheet", cashFlow = "Cash flow" }
     private struct Choice: Codable, Equatable { var kind: Kind = .balance; var interim = false; var report: String? }
+    private struct OriginalSource: Identifiable { let url: URL; var id: URL { url } }
 
     private var choice: Choice {
         ((try? JSONDecoder().decode([String: Choice].self, from: stored)) ?? [:])[listing.id] ?? .init()
@@ -904,6 +925,9 @@ private struct SECListingStatements: View {
         let sheets = receipt.validatedBalanceSheets(now: now), flows = receipt.validatedCashFlows(now: now)
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "Statements", detail: "As filed with the SEC, each report on its own dates.")
+            if included, let checked = receipt.financialsRetrievedAt {
+                IncludedSECSourceLabel(retrievedAt: checked)
+            }
             if sheets.isEmpty && flows.isEmpty {
                 Text("As-filed statements aren’t available for this company from this private desk. The figures above are unaffected.")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
@@ -917,6 +941,8 @@ private struct SECListingStatements: View {
                 if kind == .balance { balance(sheets, choice: current) } else { cash(flows, choice: current) }
             }
         }
+        .fullScreenCover(item: $selectedSource) { SafariView(url: $0.url).ignoresSafeArea() }
+        .onChange(of: owner.sessionID) { _, _ in selectedSource = nil }
     }
 
     @ViewBuilder private func periodPicker(annual: Bool, interim: Bool, choice: Choice) -> some View {
@@ -1010,7 +1036,14 @@ private struct SECListingStatements: View {
         VStack(alignment: .leading, spacing: 2) {
             Text("\(unit) · \(basis) · \(accession)").font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
             if let link = listing.originalURL(url, accession: accession) {
-                CompactSECFilingLink(title: "Original \(form) · Filed \(ResearchDate.display(filed))", url: link)
+                Button { selectedSource = OriginalSource(url: link) } label: {
+                    Label("Original \(form) · Filed \(ResearchDate.display(filed))", systemImage: "arrow.up.right")
+                        .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
+                        .fixedSize(horizontal: false, vertical: true).frame(minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens the original SEC document")
             }
         }
     }
@@ -1072,6 +1105,37 @@ private struct SECListingFollowControl: View {
         catch let error as SECListingWatchError { problem = error.message }
         catch is CancellationError { return }
         catch { problem = SECListingWatchError.unavailable.message }
+    }
+}
+
+/// The annual cash flow supplies a dated starting assumption for the editable DCF.
+private struct SECListingDCFLink: View {
+    let listing: SECListing
+    let receipt: SECListingDetailReceipt
+    var included = false
+    @EnvironmentObject private var owner: OwnerResearchStore
+
+    var body: some View {
+        let reference = receipt.dcfReference(now: .now)
+        NavigationLink {
+            CompanyDiscountedCashFlowView(company: ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik),
+                                          isSample: false, referenceSession: owner.sessionID, reference: included ? nil : reference,
+                                          includedReference: included ? reference : nil)
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Discounted cash flow").font(.kea(.headline))
+                    Text(reference.map { "Reference: filed cash flow for the year ended \(ResearchDate.display($0.periodEnd)), \($0.unit)" }
+                         ?? "No validated annual cash flow; enter your own inputs")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.kea(.footnote)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+            }
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityIdentifier("sec.listing.dcf")
     }
 }
 
@@ -1762,37 +1826,13 @@ private struct SECListingReader: View {
             CompanyTrailingFinancialsLink(company: .init(symbol: listing.symbol, name: listing.name, cik: listing.cik),
                                           listing: listing)
             SECListingStatements(listing: listing, receipt: receipt)
-            valuation(receipt)
+            SECListingDCFLink(listing: listing, receipt: receipt)
         } else {
             SectionHeader(title: "Financials", detail: "From SEC Company Facts.")
             Text("SEC financials are unavailable.")
             Button("Retry financials") { pass += 1 }
         }
         Hairline()
-    }
-
-    /// The existing editable DCF, seeded only by a validated annual cash-flow report. Currency comes from
-    /// that report; net debt and shares are never filled in.
-    private func valuation(_ receipt: SECListingDetailReceipt) -> some View {
-        let reference = receipt.dcfReference(now: Date())
-        return NavigationLink {
-            CompanyDiscountedCashFlowView(company: ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik),
-                                          isSample: false, referenceSession: owner.sessionID, reference: reference)
-        } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Discounted cash flow").font(.kea(.headline))
-                    Text(reference.map { "Reference: filed cash flow for the year ended \(ResearchDate.display($0.periodEnd)), \($0.unit)" }
-                         ?? "No validated annual cash flow; enter your own inputs")
-                        .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").font(.kea(.footnote)).foregroundStyle(Palette.muted).accessibilityHidden(true)
-            }
-            .frame(minHeight: 44).contentShape(Rectangle())
-        }
-        .buttonStyle(RowPressStyle())
-        .accessibilityIdentifier("sec.listing.dcf")
     }
 
     @ViewBuilder private func filings(_ receipt: SECListingDetailReceipt) -> some View {

@@ -10,6 +10,8 @@ Financials offers Recent and Long term where the archive supports them. Select a
 
 The included directory also offers long-term charts for 24 exact SEC listings beyond the curated company pages. These retain issuer CIK, ticker and exchange, and use the reporting currency in the original facts. The offline peer reader uses these longer annual series when available. Micron’s chart includes ten annual and 27 quarterly revenue figures. Its late-August or early-September fiscal year ends stay independent of a peer’s calendar. [Micron FY2019 filing with FY2017 comparatives](https://www.sec.gov/Archives/edgar/data/723125/000072312519000094/0000723125-19-000094-index.html)
 
+All 24 included listings also carry dated balance sheets and cash-flow statements. Annual cash-flow reports can open a DCF scenario when operating cash flow less capital expenditure is positive. The user chooses whether to apply that amount. Each statement retains its original period, currency, accounting basis and filing link. [Micron FY2026 original filing](https://www.sec.gov/Archives/edgar/data/723125/000072312526000023/mu-20260903.htm)
+
 ## Response
 
 | Field | Shape |

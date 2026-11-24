@@ -405,18 +405,25 @@ import Foundation
 private extension PortfolioPositionsCheck {
     static func verifyActivity(files: ResearchFileStore) throws {
         let header = "Activity Date,Process Date,Settle Date,Instrument,Description,Trans Code,Quantity,Price,Amount,Account"
-        let fill = #"11/24/2026,11/24/2026,11/25/2026,AAPL,"Fractional, fill",Buy,0.25,$200.00,($50.00),1"#
+        let fill = #"""
+        11/24/2026,11/24/2026,11/25/2026,AAPL,"Fractional, fill
+        CUSIP: 037833100",Buy,0.25,$200.00,($50.00),1
+        """#
         let dividend = #"2026-11-20,,,NVDA,"Dividend ""Q3""",CDIV,,,$1.25,1"#
         let transfer = #"2026-11-19,,,,"Deposit",ACH,,,"$1,200.00",1"#
         let footer = #""Broker report for informational purposes only.""#
         let decoded = try BrokerageActivityCSV.decode(Data("\u{FEFF}Account activity report\r\n\(header)\r\n\(fill)\r\n\(fill)\r\n\(dividend)\r\n\(transfer)\r\n\(footer)\r\n".utf8))
         precondition(decoded.count == 4 && decoded[0] == decoded[1])
         precondition(decoded[0].date == "2026-11-24" && decoded[0].amount == -50 && decoded[0].units == 0.25 && decoded[0].price == 200)
-        precondition(decoded[0].symbol == "AAPL" && decoded[0].detail == "Fractional, fill")
+        precondition(decoded[0].symbol == "AAPL" && decoded[0].detail == "Fractional, fill\nCUSIP: 037833100")
         precondition(decoded[2].title == "Dividend" && decoded[2].amount == 1.25)
         precondition(decoded[3].symbol == nil && decoded[3].amount == 1200)
         precondition(decoded.filter { $0.matches(.trades) }.count == 2)
         precondition(decoded.filter { $0.matches(.dividends) }.count == 1)
+        let fullReport = Data(([header] + Array(repeating: fill, count: 1600)).joined(separator: "\n").utf8)
+        precondition(fullReport.count > PositionsCSV.limit && fullReport.count < BrokerageActivityCSV.limit)
+        let fullRows = try BrokerageActivityCSV.decode(fullReport)
+        precondition(fullRows.count == 1600)
 
         for invalid in [
             [header, fill, String(dividend.dropLast()) + "2"].joined(separator: "\n"),

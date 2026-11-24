@@ -130,12 +130,18 @@ import Foundation
         precondition(listed.count == 24)
         for receipt in listed.values {
             precondition(IncludedListedFinancialHistory.valid(receipt, for: receipt.listing, now: now), receipt.listing.id)
+            precondition(!receipt.validatedBalanceSheets(now: now).isEmpty, receipt.listing.id)
+            precondition(!receipt.validatedCashFlows(now: now).isEmpty, receipt.listing.id)
         }
         let micron = listed["0000723125:MU:Nasdaq"]!
         let wrongExchange = SECListing(symbol: "MU", name: micron.listing.name, cik: micron.listing.cik, exchange: "NYSE")
         precondition(!IncludedListedFinancialHistory.valid(micron, for: wrongExchange, now: now))
         precondition(micron.annualMetrics.first { $0.id == "revenue" }?.points.count == 10)
         precondition(micron.validatedQuarterlyMetrics(now: now).first { $0.id == "revenue" }?.points.count == 27)
+        let reference = micron.dcfReference(now: now)
+        precondition(reference?.periodEnd == "2026-09-03" && reference?.unit == "USD" && reference?.freeCashFlow == 58_963_000_000)
+        let interim = micron.validatedCashFlows(now: now).interim.first
+        precondition(interim?.periodStart == "2025-08-29" && interim?.periodEnd == "2026-05-28")
     }
 
     private static func verifyTSMPlatformMix() throws {
