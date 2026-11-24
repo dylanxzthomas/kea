@@ -408,45 +408,23 @@ private struct TodayGlanceStrip: View {
     @AppStorage(UpdatesSection.storageKey) private var updatesSection = UpdatesSection.now.rawValue
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                glance("Portfolio", detail: "Holdings and value", symbol: "chart.pie", id: "today.portfolio", action: openPortfolio)
-                if showsWatchlistTools {
-                    glance("Watchlist digest", detail: "What changed by day", symbol: "list.bullet.rectangle", id: "today.watchlistDigest") {
-                        router.updates = [.investorDigest]
-                        router.show(.updates)
-                    }
-                }
-                glance("Upcoming reports", detail: "Confirmed dates and reminders", symbol: "calendar", id: "today.upcoming") {
-                    updatesSection = UpdatesSection.upcoming.rawValue
-                    router.updates = []
+        KeaGlanceRail {
+            KeaGlanceCard(title: "Portfolio", detail: "Holdings and value", symbol: "chart.pie", action: openPortfolio)
+                .accessibilityIdentifier("today.portfolio")
+            if showsWatchlistTools {
+                KeaGlanceCard(title: "Watchlist digest", detail: "What changed by day", symbol: "list.bullet.rectangle") {
+                    router.updates = [.investorDigest]
                     router.show(.updates)
                 }
+                .accessibilityIdentifier("today.watchlistDigest")
             }
-        }
-        .scrollClipDisabled()
-    }
-
-    private func glance(_ title: String, detail: String, symbol: String, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 10) {
-                Image(systemName: symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.focus)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
-                    Text(detail).font(.kea(.caption)).foregroundStyle(Palette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            KeaGlanceCard(title: "Upcoming reports", detail: "Confirmed dates and reminders", symbol: "calendar") {
+                updatesSection = UpdatesSection.upcoming.rawValue
+                router.updates = []
+                router.show(.updates)
             }
-            .frame(width: 150, alignment: .leading)
-            .padding(14)
-            .background { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.surface) }
-            .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.raised, lineWidth: 1) }
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .accessibilityIdentifier("today.upcoming")
         }
-        .buttonStyle(RowPressStyle())
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier(id)
     }
 }
 

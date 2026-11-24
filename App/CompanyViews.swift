@@ -13,8 +13,36 @@ struct CompaniesView: View {
     @State private var showsPortfolio = false
     @State private var selectedFinancials: Route?
     @State private var selectedHolding: String?
+    @Environment(\.scenePhase) private var scenePhase
+    /// Today's moves for followed companies, from one quote read per visit; bound to the session and symbols.
+    @State private var quoteRead: (key: QuoteKey, map: WatchlistHeatmap.Map)?
 
     private var watchlist = CompanyFollowing()
+
+    private struct QuoteKey: Equatable {
+        let session: UUID
+        let symbols: [String]
+    }
+
+    /// Only the connected private desk prices followed companies, and only while the app is active.
+    private var quoteKey: QuoteKey? {
+        guard watchlist.usesPrivateDesk, owner.isConnected, scenePhase == .active else { return nil }
+        let symbols = watchlist.directory.filter { watchlist.followedSymbols.contains($0.symbol) }.map(\.symbol).sorted()
+        return symbols.isEmpty ? nil : QuoteKey(session: owner.sessionID, symbols: symbols)
+    }
+
+    /// Same-market-day moves only (`WatchlistHeatmap.map`), keyed by symbol.
+    private var moves: [String: WatchlistHeatmap.Tile] {
+        guard let quoteRead, quoteRead.key == quoteKey else { return [:] }
+        return Dictionary(quoteRead.map.tiles.map { ($0.symbol, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    @MainActor private func readQuotes(_ key: QuoteKey?) async {
+        guard let key else { return }
+        guard let quotes = try? await owner.readMarketQuotes(key.symbols), !Task.isCancelled, key == quoteKey else { return }
+        let names = watchlist.directory.filter { key.symbols.contains($0.symbol) }.map { (symbol: $0.symbol, name: $0.displayName) }
+        quoteRead = (key, WatchlistHeatmap.map(quotes: quotes, companies: names))
+    }
 
     var body: some View {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -33,15 +61,20 @@ struct CompaniesView: View {
             VStack(alignment: .leading, spacing: 0) {
                 if !watchlist.usesPrivateDesk { directoryStatus.padding(.bottom, 6) }
                 if search.isEmpty {
-                    Button("Stock screener") { router.push(.reportedStockScreen, in: .companies) }
-                        .buttonStyle(SecondaryButtonStyle())
+                    // Explore: the screener, comparison and portfolio as compact cards, not stacked buttons.
+                    KeaGlanceRail {
+                        KeaGlanceCard(title: "Stock screener", detail: "Rank by reported growth and margins", symbol: "line.3.horizontal.decrease") {
+                            router.push(.reportedStockScreen, in: .companies)
+                        }
                         .accessibilityIdentifier("companies.stockScreen")
-                    Button("Screen and compare stocks") { showsComparison = true }
-                        .buttonStyle(SecondaryButtonStyle())
+                        KeaGlanceCard(title: "Compare stocks", detail: "Reported figures side by side", symbol: "square.split.2x1") {
+                            showsComparison = true
+                        }
                         .accessibilityIdentifier("companies.compare")
-                    Button("Portfolio") { showsPortfolio = true }
-                        .buttonStyle(SecondaryButtonStyle())
-                        .accessibilityIdentifier("companies.portfolio")
+                        KeaGlanceCard(title: "Portfolio", detail: "Holdings and value", symbol: "chart.pie") { showsPortfolio = true }
+                            .accessibilityIdentifier("companies.portfolio")
+                    }
+                    .padding(.top, 8)
                 }
 
                 if following.isEmpty && others.isEmpty && !searchesSEC {
@@ -65,7 +98,7 @@ struct CompaniesView: View {
                         } else if company.id == others.first?.id {
                             listHeader(following.isEmpty ? "Supported companies" : "More to research", count: others.count)
                         }
-                        CompanyRow(company: company)
+                        CompanyRow(company: company, move: moves[company.symbol])
                         if company.id != following.last?.id && company.id != others.last?.id { Hairline() }
                     }
                 }
@@ -99,6 +132,7 @@ struct CompaniesView: View {
             }
             .id("\(owner.sessionID)-\(owner.isConnected)-\(store.mode == .demo)")
         }
+        .task(id: quoteKey) { await readQuotes(quoteKey) }
         .navigationTitle("Companies")
         .navigationBarTitleDisplayMode(.large)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
@@ -1575,10 +1609,16 @@ private struct SECListingReader: View {
 struct CompanyRow: View {
     @EnvironmentObject private var router: AppRouter
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.locale) private var locale
     let company: ResearchCompany
+    /// Today's move since the previous close, when a same-day quote exists. Nil shows no market data.
+    let move: WatchlistHeatmap.Tile?
     private var watchlist = CompanyFollowing()
 
-    init(company: ResearchCompany) { self.company = company }
+    init(company: ResearchCompany, move: WatchlistHeatmap.Tile? = nil) {
+        self.company = company
+        self.move = move
+    }
 
     var body: some View {
         let isFollowing = watchlist.isFollowing(company)
@@ -1596,6 +1636,10 @@ struct CompanyRow: View {
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
+                    if let move {
+                        KeaChangePill(change: move.changePercent, text: WatchlistHeatmap.percentText(move.changePercent, locale: locale))
+                            .accessibilityIdentifier("companies.move.\(company.symbol)")
+                    }
                     Image(systemName: "chevron.right").font(.kea(.footnote, weight: .semibold))
                         .foregroundStyle(Palette.faint).accessibilityHidden(true)
                 }
@@ -1603,7 +1647,8 @@ struct CompanyRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(RowPressStyle())
-            .accessibilityLabel("\(company.name), ticker \(company.symbol)\(isFollowing ? ", following" : "")")
+            .accessibilityLabel("\(company.name), ticker \(company.symbol)\(isFollowing ? ", following" : "")"
+                                + (move.map { ", " + WatchlistHeatmap.spoken($0, locale: locale).components(separatedBy: ", ").dropFirst(2).joined(separator: ", ") } ?? ""))
             .accessibilityHint("Opens company research")
 
             FollowButton(isFollowing: isFollowing, name: company.name, compact: true) { watchlist.toggle(company) }
