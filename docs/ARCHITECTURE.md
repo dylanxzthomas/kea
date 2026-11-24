@@ -106,6 +106,7 @@ flowchart TD
     Financials --> Statements["Filed statements · income, balance sheet and cash flows"]
     Financials --> Trailing["Trailing 12 months · full-year and like interim amounts"]
     Trailing --> FilingBrowser
+    Trailing --> TrailingCompare["Two-company trailing comparison · common figures and original filings"]
     Statements --> CashPeriodCompare["Compare cash flow periods · same issuer, currency and interval"]
     Financials --> IssuerCashFlow["NVIDIA cash flow · issuer definition and original 10-K"]
     Financials --> Valuation["Valuation and dividends · reported figures and scenarios"]

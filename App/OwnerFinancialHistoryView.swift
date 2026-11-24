@@ -556,11 +556,19 @@ private struct CompanyTrailingFinancialsView: View {
                         .font(.subheadline).monospacedDigit()
                 }
             }
-            if let operating = report.metrics.first(where: { $0.id == .operatingCashFlow })?.value,
-               let outlays = report.metrics.first(where: { $0.id == .capitalExpenditure })?.value {
+            if let operating = report.value(for: .operatingCashFlow), let outlays = report.value(for: .capitalExpenditure) {
                 LabeledContent("Free cash flow proxy", value: number((operating - outlays) / 1_000_000_000))
                     .font(.subheadline).monospacedDigit()
             }
+            NavigationLink {
+                CompanyTrailingComparisonView(company: company, report: report, session: owner.sessionID)
+            } label: {
+                Label("Compare trailing financials", systemImage: "chart.bar.xaxis")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.focus)
+                    .frame(minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("company.financials.trailing.compare")
             Hairline()
             Text(report.method == .annual ? "The latest compatible fiscal year is shown as reported." :
                     "Kea adds the current year to date to the last fiscal year and subtracts the same months from the prior year.")
@@ -600,6 +608,124 @@ private struct CompanyTrailingFinancialsView: View {
         if let url = filing.url {
             CompactSECFilingLink(title: "\(title) Form \(filing.form) · \(ResearchDate.display(filing.filedAt))", url: url)
         }
+    }
+}
+
+private struct CompanyTrailingComparisonView: View {
+    let company: ResearchCompany
+    let report: SECTrailingFinancials.Report
+    let session: UUID
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.locale) private var locale
+    @State private var selection: ResearchCompany?
+    @State private var loaded: (peer: ResearchCompany, report: SECTrailingFinancials.Report?)?
+
+    private var peers: [ResearchCompany] { owner.companies.filter { $0.cik != company.cik } }
+    private var isCurrent: Bool { owner.isConnected && owner.sessionID == session }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                SectionHeader(title: "\(company.symbol) · trailing 12 months")
+                if !isCurrent {
+                    Text("Reopen the company’s financials to refresh this comparison.")
+                        .foregroundStyle(Palette.muted)
+                } else {
+                    Picker("Compare with", selection: $selection) {
+                        Text("Choose a company").tag(Optional<ResearchCompany>.none)
+                        ForEach(peers) { candidate in
+                            Text("\(candidate.symbol) · \(candidate.name)").tag(Optional(candidate))
+                        }
+                    }
+                    .pickerStyle(.menu).tint(Palette.focus)
+                    .accessibilityIdentifier("company.financials.trailing.peer")
+                    if let selection {
+                        if let loaded, loaded.peer == selection {
+                            if let other = loaded.report {
+                                comparison(first: report, second: other, symbol: selection.symbol)
+                            } else {
+                                Text("No comparable filing data for \(selection.symbol).")
+                                    .foregroundStyle(Palette.muted)
+                            }
+                        } else {
+                            ProgressView("Reading \(selection.symbol) financials")
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
+        }
+        .canvasBackground().navigationTitle("Trailing comparison").navigationBarTitleDisplayMode(.inline)
+        .task(id: isCurrent ? selection : nil) {
+            guard isCurrent, let candidate = selection else { return }
+            let receipt = try? await owner.readTrailingFinancials(for: candidate, listing: nil)
+            guard !Task.isCancelled, isCurrent, selection == candidate else { return }
+            loaded = (candidate, receipt?.report)
+        }
+    }
+
+    private func comparison(first: SECTrailingFinancials.Report, second: SECTrailingFinancials.Report, symbol: String) -> some View {
+        let aligned = first.alignsForComparison(with: second)
+        return VStack(alignment: .leading, spacing: 12) {
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 10) {
+                GridRow {
+                    Text("Financials")
+                    columnTitle(company.symbol, report: first)
+                    columnTitle(symbol, report: second)
+                }
+                ForEach(first.metrics.filter { metric in second.value(for: metric.id) != nil }) { metric in
+                    GridRow {
+                        Text(metric.id.label)
+                        Text(amount(metric.value))
+                        Text(amount(second.value(for: metric.id)))
+                    }
+                    .font(.subheadline).monospacedDigit()
+                }
+                if aligned, let primary = operatingMargin(first), let peer = operatingMargin(second) {
+                    GridRow {
+                        Text("Operating margin")
+                        Text(primary)
+                        Text(peer)
+                    }
+                    .font(.subheadline.weight(.semibold)).monospacedDigit()
+                }
+            }
+            if !aligned {
+                Text("The reporting dates, currencies or accounting bases differ.")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+            }
+            Hairline()
+            sources(first, symbol: company.symbol)
+            sources(second, symbol: symbol)
+        }
+    }
+
+    private func operatingMargin(_ report: SECTrailingFinancials.Report) -> String? {
+        guard let revenue = report.value(for: .revenue), revenue > 0,
+              let income = report.value(for: .operatingIncome) else { return nil }
+        return (income / revenue).formatted(.percent.precision(.fractionLength(1)).locale(locale))
+    }
+
+    private func columnTitle(_ symbol: String, report: SECTrailingFinancials.Report) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(symbol).font(.subheadline.weight(.semibold))
+            Text(ResearchDate.display(report.periodEnd))
+            Text("\(report.unit) B · \(report.accountingBasis)")
+        }
+        .font(.caption)
+    }
+
+    @ViewBuilder private func sources(_ report: SECTrailingFinancials.Report, symbol: String) -> some View {
+        if let annual = report.annualFiling.url {
+            CompactSECFilingLink(title: "\(symbol) annual filing", url: annual)
+        }
+        if let interim = report.interimFiling?.url {
+            CompactSECFilingLink(title: "\(symbol) interim filing", url: interim)
+        }
+    }
+
+    private func amount(_ value: Decimal?) -> String {
+        value.map { ($0 / 1_000_000_000).formatted(.number.precision(.fractionLength(0...3)).locale(locale)) } ?? "—"
     }
 }
 

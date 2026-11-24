@@ -119,6 +119,18 @@ struct SECTrailingFinancials: Decodable {
             Int(end.timeIntervalSince(start) / 86_400) + 1
         }
 
+        func value(for metric: Metric.ID) -> Decimal? {
+            metrics.first(where: { $0.id == metric })?.value
+        }
+
+        func alignsForComparison(with other: Self) -> Bool {
+            guard unit == other.unit, accountingBasis == other.accountingBasis,
+                  let start = Self.day(periodStart), let end = Self.day(periodEnd),
+                  let otherStart = Self.day(other.periodStart), let otherEnd = Self.day(other.periodEnd) else { return false }
+            return abs(start.timeIntervalSince(otherStart)) <= 7 * 86_400 &&
+                abs(end.timeIntervalSince(otherEnd)) <= 7 * 86_400
+        }
+
         func valid(cik: String, now: Date) -> Bool {
             guard let issuer = Int(cik), issuer > 0, unit == (cik == "0001046179" ? "TWD" : "USD"),
                   ["US GAAP", "IFRS"].contains(accountingBasis),

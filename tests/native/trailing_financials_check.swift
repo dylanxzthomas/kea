@@ -36,6 +36,7 @@ import Foundation
     static func main() throws {
         let report = try load(data()).report!
         precondition(report.periodStart == "2025-07-01" && report.metrics.first?.value == 510)
+        precondition(report.alignsForComparison(with: report))
         for metric in [["current_ytd": "281"], ["trailing": "511"], ["concept": "Revenue"], ["prior_ytd": "0"]] {
             precondition((try? load(data(metric: metric))) == nil)
         }
@@ -46,12 +47,23 @@ import Foundation
         ] as [[String: Any]] {
             precondition((try? load(data(summary: report))) == nil)
         }
+        for variant in [["period_start": "2025-07-09"], ["period_end": "2026-07-08"], ["unit": "TWD"], ["accounting_basis": "IFRS"]] {
+            let other = try ResearchJSON.decoder.decode(SECTrailingFinancials.self, from: data(summary: variant)).report!
+            precondition(!report.alignsForComparison(with: other))
+        }
         if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--receipts" {
             let bytes = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
-            for receipt in try ResearchJSON.decoder.decode([SECTrailingFinancials].self, from: bytes) {
+            let receipts = try ResearchJSON.decoder.decode([SECTrailingFinancials].self, from: bytes)
+            for receipt in receipts {
                 let issuer = ResearchCompany.initial.first { $0.symbol == receipt.symbol }!
                 try receipt.validate(company: issuer, now: Date())
                 print(receipt.symbol, receipt.report?.periodEnd ?? "unavailable")
+            }
+            if let apple = receipts.first(where: { $0.symbol == "AAPL" })?.report,
+               let alphabet = receipts.first(where: { $0.symbol == "GOOG" })?.report,
+               let nvidia = receipts.first(where: { $0.symbol == "NVDA" })?.report {
+                precondition(apple.alignsForComparison(with: alphabet))
+                precondition(!nvidia.alignsForComparison(with: alphabet))
             }
         }
         print("Trailing financials verified for exact issuer, period, amount, method and comparable filing windows.")
