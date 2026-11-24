@@ -191,6 +191,24 @@ final class OwnerResearchAPIClient {
         catch OwnerResearchError.serverStatus(503) { throw SECListingWatchError.unavailable }
     }
 
+    func followSECListings(_ listings: [SECListing]) async throws -> SECListingWatchReceipt? {
+        guard (1...SECListingWatchReceipt.listingLimit).contains(listings.count), listings.allSatisfy(\.valid),
+              Set(listings.map(\.id)).count == listings.count else { throw OwnerResearchError.invalidResponse }
+        struct Body: Encodable {
+            struct Identity: Encodable { let symbol: String; let cik: String; let exchange: String }
+            let listings: [Identity]
+        }
+        let body = try JSONEncoder().encode(Body(listings: listings.map { .init(symbol: $0.symbol, cik: $0.cik, exchange: $0.exchange) }))
+        do {
+            let receipt: SECListingWatchReceipt = try await send(method: "POST", path: "owner/v1/listing-watch/batch", body: body, accepted: [200])
+            try receipt.validate(now: .now)
+            return receipt
+        } catch OwnerResearchError.draftUnavailable { return nil }
+        catch OwnerQuestionError.conflict { throw SECListingWatchError.limitReached }
+        catch OwnerResearchError.serverStatus(let status) where [400, 405, 501].contains(status) { return nil }
+        catch OwnerResearchError.serverStatus(503) { throw SECListingWatchError.unavailable }
+    }
+
     func analystSnapshot(for company: ResearchCompany) async throws -> AnalystWireSnapshot? {
         let receipt: AnalystWireSnapshot? = try await optionalOwnerRead(path: "owner/v1/analyst", query: [.init(name: "symbol", value: company.symbol)])
         try receipt?.validate(expected: company, now: Date())

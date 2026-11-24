@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import Mock
 
 from backend.documents import FetchResponse
-from backend.owner_listing_watch import LISTING_WATCH_ROUTE, MAX_FOLLOWS, ListingWatchFull, OwnerListingWatch
+from backend.owner_listing_watch import LISTING_WATCH_BATCH_ROUTE, LISTING_WATCH_ROUTE, MAX_FOLLOWS, ListingWatchFull, OwnerListingWatch
 from backend.owner_listings import ListingNotFound
 from backend.research_api import ResearchError
 from tests.test_assistant_api import AssistantFixture, request
@@ -161,8 +161,51 @@ class ListingWatchTests(unittest.TestCase):
             self.watch.set_followed({**LISTING, "cik": "0000000000", "followed": True})
         self.assertEqual(len(self.watch.snapshot()["results"]), MAX_FOLLOWS)
 
+    def test_batch_is_idempotent_retains_existing_and_is_atomic_on_bad_identity(self):
+        apple = {"symbol": "AAPL", "cik": "0000320193", "exchange": "Nasdaq"}
+        nvidia = {"symbol": "NVDA", "cik": "0001045810", "exchange": "Nasdaq"}
+        def confirm(symbol, cik, exchange):
+            if symbol == "NVDA":
+                raise ListingNotFound()
+            return {"symbol": symbol, "cik": cik, "exchange": exchange, "name": symbol}
+        self.listings.confirmed_listing.side_effect = confirm
+        initial = self.watch.set_followed({**LISTING, "followed": True})
+        with self.assertRaises(ListingNotFound):
+            self.watch.follow_batch({"listings": [apple, nvidia]})
+        self.assertEqual(self.watch.snapshot(), initial)
+        self.listings.confirmed_listing.reset_mock()
+        for rows in ([apple, apple], [{**apple, "quantity": "4"}], []):
+            with self.assertRaises(ValueError):
+                self.watch.follow_batch({"listings": rows})
+        self.listings.confirmed_listing.assert_not_called()
+        added = self.watch.follow_batch({"listings": [apple, LISTING]})
+        self.assertEqual([row["listing"]["symbol"] for row in added["results"]], ["AAPL", "PLTR"])
+        self.assertEqual(self.watch.follow_batch({"listings": [apple]}), added)
+
+    def test_batch_capacity_does_not_admit_a_partial_selection(self):
+        for index in range(MAX_FOLLOWS - 1):
+            self.watch.set_followed({**LISTING, "symbol": f"LIST{index}", "followed": True})
+        baseline = self.watch.snapshot()
+        with self.assertRaises(ListingWatchFull):
+            self.watch.follow_batch({"listings": [LISTING, {**LISTING, "symbol": "OTHER"}]})
+        self.assertEqual(self.watch.snapshot(), baseline)
+        self.assertEqual(len(self.watch.follow_batch({"listings": [LISTING, {**LISTING, "symbol": "LIST0"}]})["results"]), MAX_FOLLOWS)
+
 
 class ListingWatchHTTPTests(AssistantFixture):
+    def test_authenticated_batch_updates_only_explicit_listing_identities(self):
+        with TemporaryDirectory() as directory:
+            listings = Mock()
+            listings.confirmed_listing.return_value = PUBLIC_LISTING
+            self.service.listing_watch = OwnerListingWatch(Path(directory) / "watch.sqlite3", listings)
+            data = {"listings": [LISTING]}
+            self.assertEqual(request(self.service, LISTING_WATCH_BATCH_ROUTE, method="POST", body=data, authorization=False)[0], 401)
+            listings.confirmed_listing.assert_not_called()
+            status, response, _ = request(self.service, LISTING_WATCH_BATCH_ROUTE, method="POST", body=data)
+            self.assertEqual((status, response["results"][0]["listing"]), (200, PUBLIC_LISTING))
+            self.assertEqual(self.provider.calls, 0)
+            self.assertIsNone(self.jobs.claim())
+
     def test_authenticated_optional_read_and_write_does_not_enqueue_or_call_model(self):
         assert request(self.service, LISTING_WATCH_ROUTE)[0] == 404
         listings = Mock()

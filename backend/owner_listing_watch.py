@@ -16,6 +16,7 @@ from .source_documents import FilingIdentity
 
 
 LISTING_WATCH_ROUTE = "/owner/v1/listing-watch"
+LISTING_WATCH_BATCH_ROUTE = "/owner/v1/listing-watch/batch"
 MAX_FOLLOWS = 20
 POLL_INTERVAL = timedelta(minutes=30)
 _RETRY_INTERVAL = timedelta(minutes=5)
@@ -76,18 +77,38 @@ class OwnerListingWatch:
         identity = self._key(body)
         if body["followed"]:
             listing = self.listings.confirmed_listing(*identity)
-            with closing(self._connect(create=True)) as database, database:
-                database.execute("BEGIN IMMEDIATE")
-                present = database.execute("SELECT 1 FROM followed_listing WHERE symbol=? AND cik=? AND exchange=?", identity).fetchone()
-                if present is None:
-                    if database.execute("SELECT count(*) FROM followed_listing").fetchone()[0] >= MAX_FOLLOWS:
-                        raise ListingWatchFull("The listing watch is full.")
-                    database.execute("INSERT INTO followed_listing (symbol,cik,exchange,name,enrollment,followed_at) VALUES (?,?,?,?,?,?)",
-                                     (*identity, listing["name"], uuid4().hex, self.now()))
+            self._add_confirmed([(identity, listing["name"])])
         elif self.path.exists():
             with closing(self._connect()) as database, database:
                 database.execute("DELETE FROM followed_listing WHERE symbol=? AND cik=? AND exchange=?", identity)
         return self.snapshot()
+
+    def follow_batch(self, body):
+        if (type(body) is not dict or set(body) != {"listings"} or type(body["listings"]) is not list
+                or not 1 <= len(body["listings"]) <= MAX_FOLLOWS):
+            raise ValueError("Select up to the watch's existing limit of exact listings.")
+        identities = []
+        for row in body["listings"]:
+            if type(row) is not dict or set(row) != {"symbol", "cik", "exchange"}:
+                raise ValueError("A listing batch contains only its SEC identity.")
+            identities.append(self._key({**row, "followed": True}))
+        if len(set(identities)) != len(identities):
+            raise ValueError("Select each exact listing once.")
+        confirmed = [(identity, self.listings.confirmed_listing(*identity)["name"]) for identity in identities]
+        self._add_confirmed(confirmed)
+        return self.snapshot()
+
+    def _add_confirmed(self, confirmed):
+        with closing(self._connect(create=True)) as database, database:
+            database.execute("BEGIN IMMEDIATE")
+            present = set(database.execute("SELECT symbol,cik,exchange FROM followed_listing"))
+            new = [(identity, name) for identity, name in confirmed if identity not in present]
+            if len(present) + len(new) > MAX_FOLLOWS:
+                raise ListingWatchFull("The listing watch is full.")
+            if new:
+                enrolled_at = self.now()
+                database.executemany("INSERT INTO followed_listing (symbol,cik,exchange,name,enrollment,followed_at) VALUES (?,?,?,?,?,?)",
+                                     [(*identity, name, uuid4().hex, enrolled_at) for identity, name in new])
 
     def snapshot(self):
         results = []

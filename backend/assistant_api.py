@@ -22,7 +22,7 @@ from .evidence_questions import EvidenceQuestion, MODEL_SCHEMA, run_question, va
 from .http_limits import BoundedHTTPServer
 from .owner_api import make_handler as owner_handler
 from .owner_brokerage import BROKERAGE_CONNECT_ROUTE, PRIORITY_BROKERS
-from .owner_listing_watch import LISTING_WATCH_ROUTE, ListingWatchFull
+from .owner_listing_watch import LISTING_WATCH_BATCH_ROUTE, LISTING_WATCH_ROUTE, ListingWatchFull
 from .owner_listings import ListingNotFound
 from .owner_jobs import JobStore, JobCapacity, JobConflict, filing_watch_request_id, filing_watch_retry_request_id
 from .research import ExecutionLimits, _instant
@@ -345,7 +345,8 @@ def _pairs(pairs):
 def make_handler(service, *, token, limiter=None, request_policy=None):
     # Body admission remains opt-in and only for these exact assistant POST
     # paths. The inherited parse authenticates before this handler reads bytes.
-    post_paths = (BROKERAGE_CONNECT_ROUTE,) if service.listing_watch is None else (BROKERAGE_CONNECT_ROUTE, LISTING_WATCH_ROUTE)
+    listing_paths = {LISTING_WATCH_ROUTE, LISTING_WATCH_BATCH_ROUTE}
+    post_paths = {BROKERAGE_CONNECT_ROUTE} if service.listing_watch is None else {BROKERAGE_CONNECT_ROUTE, *listing_paths}
     Base = owner_handler(service.owner, token=token, limiter=limiter,
                          request_policy=request_policy, maximum_request_body_bytes=MAX_BODY_BYTES,
                          extra_post_paths=post_paths)
@@ -406,10 +407,10 @@ def make_handler(service, *, token, limiter=None, request_policy=None):
                 self.send_json(404, {"error": "This private assistant result or its evidence is unavailable. Open the original sources."})
 
         def do_POST(self):
-            if self.path not in {"/assistant/v1/questions", "/assistant/v1/research", LISTING_WATCH_ROUTE, BROKERAGE_CONNECT_ROUTE}:
+            if self.path not in {"/assistant/v1/questions", "/assistant/v1/research", BROKERAGE_CONNECT_ROUTE, *listing_paths}:
                 self.send_json(404, {"error": "Endpoint not found."})
                 return
-            if self.path == LISTING_WATCH_ROUTE and service.listing_watch is None:
+            if self.path in listing_paths and service.listing_watch is None:
                 self.send_json(404, {"error": "Listing monitoring is not enabled."})
                 return
             lengths = self.headers.get_all("Content-Length", [])
@@ -435,6 +436,9 @@ def make_handler(service, *, token, limiter=None, request_policy=None):
                     return
                 if self.path == LISTING_WATCH_ROUTE:
                     self.send_json(200, service.listing_watch.set_followed(body))
+                    return
+                if self.path == LISTING_WATCH_BATCH_ROUTE:
+                    self.send_json(200, service.listing_watch.follow_batch(body))
                     return
                 job = service.submit_question(body) if self.path.endswith("/questions") else service.submit_research(body)
                 # A duplicate pending request remains202; completed existing
