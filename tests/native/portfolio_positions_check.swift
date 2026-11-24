@@ -203,6 +203,19 @@ import Foundation
         let conflictingPalantir = SECListing(symbol: "PLTR", name: "Different company", cik: "0001535527", exchange: "Nasdaq")
         let retained = try book.review(mapped: venues, mapping: venueMapping, directory: registry, verified: ["PLTR": conflictingPalantir])
         precondition(retained.rows.first(where: { $0.symbol == "PLTR" })?.listing == palantir)
+
+        let precise = PortfolioPosition(symbol: "PLTR", shares: Decimal(string: "0.123456789012345")!,
+                                        averageCost: 120, currency: "USD", listing: palantir)
+        let export = try PositionsCSV.encode([precise, original])
+        let exported = try HoldingsCSVMapping.parse(export)
+        let exportMapping = HoldingsCSVMapping.suggest(exported.header)
+        precondition(exported.header.joined(separator: ",") == PositionsCSV.listingHeader && exportMapping.issuer == 5)
+        let imported = try HoldingsCSVMapping.decode(exported, mapping: exportMapping, directory: registry, verified: ["PLTR": palantir])
+        precondition(imported.positions == [original, precise])
+        let unavailable = try HoldingsCSVMapping.decode(exported, mapping: exportMapping, directory: registry)
+        precondition(unavailable.listingCandidates == [.init(symbol: "PLTR", exchange: "Nasdaq", cik: "0001321655")])
+        let wrongIssuer = try HoldingsCSVMapping.decode(exported, mapping: exportMapping, directory: registry, verified: ["PLTR": conflictingPalantir])
+        precondition(wrongIssuer.positions == [original] && wrongIssuer.unknown == ["PLTR"])
         print("Mapped CSV verified account isolation, cost basis, exact listings and confirmation guards.")
     }
     private static func verifyCSV(at directory: URL) throws {

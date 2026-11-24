@@ -86,6 +86,7 @@ struct PortfolioPosition: Codable, Equatable, Identifiable {
 
 enum PositionsCSV {
     static let header = "symbol,shares,average_cost,currency"
+    static let listingHeader = header + ",exchange,cik"
     static let limit = 128 * 1024
     struct Issue: LocalizedError {
         let message: String
@@ -100,19 +101,24 @@ enum PositionsCSV {
         symbol.range(of: #"\A[A-Z0-9][A-Z0-9.-]{0,19}\z"#, options: .regularExpression) != nil
     }
     static func encode(_ positions: [PortfolioPosition]) throws -> Data {
-        var lines = [header]
+        let includesListings = positions.contains { $0.listing != nil }
+        var lines = [includesListings ? listingHeader : header]
         for position in positions.sorted(by: { $0.symbol < $1.symbol }) {
             guard position.valid, safeSymbol(position.symbol) else {
                 throw Issue(message: "A saved position has an unsupported ticker or value.")
             }
-            lines.append([position.symbol, canonical(position.shares), canonical(position.averageCost), position.currency].joined(separator: ","))
+            var fields = [position.symbol, canonical(position.shares), canonical(position.averageCost), position.currency]
+            if includesListings {
+                fields += [position.listing?.exchange ?? "", position.listing?.cik ?? ""]
+            }
+            lines.append(fields.joined(separator: ","))
         }
         let data = Data((lines.joined(separator: "\r\n") + "\r\n").utf8)
         guard data.count <= limit else { throw Issue(message: "This portfolio exceeds the 128 KB file limit.") }
         return data
     }
 
-    private static func number(_ text: String) -> Decimal? {
+    fileprivate static func number(_ text: String) -> Decimal? {
         guard text.range(of: #"\A(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,128})?\z"#, options: .regularExpression) != nil,
               let value = Decimal(string: text, locale: posix) else { return nil }
         var normalized = text
@@ -187,6 +193,7 @@ enum HoldingsCSVMapping {
         var defaultCurrency: String?
         var account: Int?
         var exchange: Int?
+        var issuer: Int?
         /// The one source account to import when the file has several.
         var accountFilter: String?
     }
@@ -194,6 +201,7 @@ enum HoldingsCSVMapping {
     struct ListingCandidate: Equatable, Identifiable {
         let symbol: String
         let exchange: String?
+        let cik: String?
         var id: String { symbol }
     }
 
@@ -295,6 +303,7 @@ enum HoldingsCSVMapping {
         mapping.currency = column(["Currency", "Currency Code"])
         mapping.account = column(["Account", "Account Name", "Account Number", "Account Name/Number"])
         mapping.exchange = column(["Exchange", "Listing Exchange", "MIC", "Exchange MIC"])
+        mapping.issuer = column(["CIK", "SEC CIK"])
         return mapping
     }
 
@@ -340,13 +349,15 @@ enum HoldingsCSVMapping {
     static func decode(_ table: Table, mapping: Mapping, directory: [ResearchCompany],
                        verified: [String: SECListing] = [:]) throws -> Result {
         let names = table.header.map(normalized)
+        let listingExport = table.header.joined(separator: ",") == PositionsCSV.listingHeader
+        let numericField = listingExport ? PositionsCSV.number : amount
         if names.contains(where: transactionHeaders.contains) {
             throw Issue(message: "This looks like a transaction history, not a holdings list. Export your current positions instead.")
         }
         guard let symbolColumn = mapping.symbol, let quantityColumn = mapping.quantity, let costColumn = mapping.cost else {
             throw Issue(message: "Choose the ticker, quantity and cost columns.")
         }
-        let used = [symbolColumn, quantityColumn, costColumn] + [mapping.currency, mapping.account, mapping.exchange].compactMap { $0 }
+        let used = [symbolColumn, quantityColumn, costColumn] + [mapping.currency, mapping.account, mapping.exchange, mapping.issuer].compactMap { $0 }
         guard used.allSatisfy({ $0 >= 0 && $0 < table.header.count }), Set(used).count == used.count else {
             throw Issue(message: "Each Kea field needs a different column.")
         }
@@ -385,34 +396,36 @@ enum HoldingsCSVMapping {
             let providedExchange = mapping.exchange.flatMap { row.indices.contains($0) ? row[$0].trimmingCharacters(in: .whitespacesAndNewlines) : nil }
             let requestedExchange = providedExchange.flatMap(exchange)
             let requiresExchange = providedExchange.map { !$0.isEmpty } ?? false
+            let expectedIssuer = mapping.issuer.flatMap { row.indices.contains($0) && !row[$0].isEmpty ? row[$0] : nil }
             let listing = verified[symbol].flatMap { $0.valid && $0.symbol == symbol ? $0 : nil }
             if !PositionsCSV.safeSymbol(symbol) || (!valid.contains(symbol) && listing == nil && !requiresExchange && nonHolding(symbol)) {
                 skipped += 1
                 continue
             }
             guard row.count == table.header.count else { throw Issue(message: "Line \(line) has \(row.count) columns; the header has \(table.header.count).") }
-            if requiresExchange && requestedExchange == nil {
+            if (requiresExchange && requestedExchange == nil)
+                || expectedIssuer.map({ $0.range(of: #"\A[0-9]{10}\z"#, options: .regularExpression) == nil }) == true {
                 unknown.append(symbol)
                 conflictingMarkets.insert(symbol)
                 continue
             }
-            if let requestedExchange, let listing, requestedExchange != listing.exchange {
+            if let listing, requestedExchange.map({ $0 != listing.exchange }) == true || expectedIssuer.map({ $0 != listing.cik }) == true {
                 unknown.append(symbol)
                 conflictingMarkets.insert(symbol)
                 continue
             }
-            guard listing != nil || (valid.contains(symbol) && !requiresExchange) else {
+            guard listing != nil || (valid.contains(symbol) && !requiresExchange && expectedIssuer == nil) else {
                 unknown.append(symbol)
-                candidates.append(.init(symbol: symbol, exchange: requestedExchange))
+                candidates.append(.init(symbol: symbol, exchange: requestedExchange, cik: expectedIssuer))
                 continue
             }
             guard seen.insert(symbol).inserted else {
                 throw Issue(message: "Line \(line) repeats \(symbol). Choose one account, or keep one row per ticker.")
             }
-            guard let shares = amount(row[quantityColumn]), shares > 0, shares <= 1_000_000_000 else {
+            guard let shares = numericField(row[quantityColumn]), shares > 0, shares <= 1_000_000_000 else {
                 throw Issue(message: "Line \(line) needs a positive share count up to one billion, written with a decimal point.")
             }
-            guard let rawCost = amount(row[costColumn]) else {
+            guard let rawCost = numericField(row[costColumn]) else {
                 throw Issue(message: "Line \(line) needs a cost written with a decimal point, such as 1,234.56.")
             }
             var cost = rawCost
@@ -2405,6 +2418,9 @@ private struct HoldingsMappingSheet: View {
             column("Currency", selection: $mapping.currency, optional: true)
             column("Account", selection: $mapping.account, optional: true)
             column("Exchange", selection: $mapping.exchange, optional: true)
+            if HoldingsCSVMapping.suggest(table.header).issuer != nil {
+                column("SEC issuer", selection: $mapping.issuer, optional: true)
+            }
         } header: { Text("Columns in this file") } footer: {
             Text("Kea uses ticker, quantity and cost. Its private service can look up tickers to verify listings. Account names and financial values stay on this device.")
         }
@@ -2462,6 +2478,7 @@ private struct HoldingsMappingSheet: View {
                 let knownIssuer = directory.first(where: { $0.symbol == candidate.symbol })?.cik
                 let matches = receipt.listings.filter {
                     $0.symbol == candidate.symbol && (candidate.exchange == nil || $0.exchange == candidate.exchange)
+                        && (candidate.cik == nil || $0.cik == candidate.cik)
                         && (knownIssuer == nil || $0.cik == knownIssuer)
                 }
                 if candidate.exchange != nil, matches.count == 1, let listing = matches.first {
