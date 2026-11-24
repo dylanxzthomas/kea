@@ -1,0 +1,92 @@
+import Foundation
+
+/// All accounts → Positions by stock (CLAUDE-92): same and distinct share classes, wider listings, mixed
+/// currencies, short lots, partial prices, ambiguous instruments, coverage, and the fictional sample.
+/// Authored receipts only; no provider request.
+@main enum PositionsByStockCheck {
+    static var counter = 0
+    static func position(_ ticker: String, _ quantity: String, kind: String = "stock", mic: String = "XNAS", currency: String = "USD") -> [String: Any] {
+        counter += 1
+        return ["id": String(format: "00000000-0000-4000-8000-%012d", counter), "kind": kind, "ticker": ticker, "name": ticker + " holding",
+                "exchange": mic, "quantity": quantity, "average_cost": "10", "currency": currency]
+    }
+
+    static func accounts(_ groups: [[[String: Any]]]) throws -> [BrokeragePortfolioReceipt.Account] {
+        let rows = groups.enumerated().map { index, positions -> [String: Any] in
+            ["id": String(repeating: String(index + 1), count: 64), "name": "Account \(index + 1)", "positions_as_of": "2026-11-20T20:00:00Z",
+             "cash_as_of": NSNull(), "positions": positions, "cash": NSNull(), "unsupported_positions": 0]
+        }
+        let receipt = try ResearchJSON.decoder.decode(BrokeragePortfolioReceipt.self, from: JSONSerialization.data(withJSONObject:
+            ["schema_version": "brokerage-portfolio-v1", "status": "available", "source": "SnapTrade",
+             "retrieved_at": "2026-11-20T20:00:00Z", "accounts": rows]))
+        try receipt.validate(now: BrokerageSample.now)
+        return receipt.accounts
+    }
+
+    static func quote(_ ticker: String, _ price: String) throws -> MarketSnapshot {
+        let wire = try ResearchJSON.decoder.decode(MarketWire.self, from: JSONSerialization.data(withJSONObject: [
+            "ticker": ticker, "currency": "USD", "range": "1D", "status": "available", "feed": "Authored test", "as_of": "2026-11-20T20:59:00Z",
+            "session": NSNull(), "price": price, "change": NSNull(), "change_percent": NSNull(), "points": [],
+        ]))
+        return try MarketSnapshotValidator.validate(wire, symbol: ticker, range: .day)
+    }
+
+    static func main() throws {
+        let directory = ResearchCompany.initial
+        let known = ["AAPL": try quote("AAPL", "200"), "GOOG": try quote("GOOG", "150"), "GOOGL": try quote("GOOGL", "151")]
+        let listed: [String: SECListingQuoteReceipt.Quote] = [:]
+        func mark(_ position: BrokeragePortfolioReceipt.Position) -> LinkedPositionMark? {
+            LinkedPositionMark(position: position, quote: LinkedAccountPricing.quote(for: position, directory: directory, known: known, listed: listed))
+        }
+        func row(_ summary: PositionsByStock, _ ticker: String) -> PositionsByStock.Row? { summary.rows.first { $0.ticker == ticker } }
+
+        // Same share class across accounts, a short lot, and distinct classes of one issuer.
+        let first = try accounts([
+            [position("AAPL", "12"), position("GOOG", "3"), position("NVDA", "20")],
+            [position("AAPL", "-5"), position("GOOGL", "4"), position("NVDA", "2")],
+        ])
+        let summary = PositionsByStock.make(accounts: first, directory: directory, mark: mark)
+        let apple = row(summary, "AAPL")
+        precondition(apple?.netShares == 7 && apple?.accountCount == 2 && apple?.lots.count == 2, "one AAPL row across two accounts, signed net 12 − 5")
+        precondition(apple?.marketValue == 1400, "12 × 200 + (−5 × 200), every lot priced")
+        precondition(row(summary, "GOOG")?.netShares == 3 && row(summary, "GOOGL")?.netShares == 4, "share classes stay distinct")
+        let nvidia = row(summary, "NVDA")
+        precondition(nvidia?.netShares == 22 && nvidia?.pricedLots == 0 && nvidia?.marketValue == nil, "no guessed price")
+        precondition(summary.rows.map(\.ticker) == ["AAPL", "GOOGL", "GOOG", "NVDA"], "valued rows first, largest first: \(summary.rows.map(\.ticker))")
+        precondition(summary.separate == 0)
+
+        // Partial prices: one lot without a valid price leaves the row without a total.
+        let partial = PositionsByStock.make(accounts: first, directory: directory) { position in
+            position.ticker == "AAPL" && position.quantity == "-5" ? nil : mark(position)
+        }
+        precondition(row(partial, "AAPL")?.pricedLots == 1 && row(partial, "AAPL")?.marketValue == nil, "priced in 1 of 2 accounts, no total")
+
+        // Mixed currencies, funds and ambiguous instruments stay in their own accounts.
+        let mixed = try accounts([
+            [position("AAPL", "10"), position("VOO", "4", kind: "etf", mic: "XNYS"), position("PLTR", "6"), position("BRK.B", "1", mic: "XNYS")],
+            [position("AAPL", "3", currency: "CAD"), position("PLTR", "2", kind: "adr"), position("BRK-B", "2", mic: "XNYS"), position("BRK-A", "1", mic: "XNYS")],
+        ])
+        let coverage = PositionsByStock.make(accounts: mixed, directory: directory, mark: mark)
+        precondition(row(coverage, "AAPL")?.netShares == 10 && row(coverage, "AAPL")?.accountCount == 1, "a CAD lot is never added to USD shares")
+        precondition(row(coverage, "VOO") == nil, "funds aren't company rows")
+        precondition(row(coverage, "PLTR") == nil, "one ticker reported as stock and ADR is ambiguous")
+        let berkshireB = coverage.rows.first { $0.id == "listing:BRK-B@NYSE" }
+        precondition(berkshireB?.netShares == 3 && berkshireB?.accountCount == 2, "BRK.B and BRK-B are the same verified class")
+        precondition(coverage.rows.contains { $0.id == "listing:BRK-A@NYSE" }, "BRK-A stays a distinct class")
+        precondition(coverage.separate == 4, "CAD AAPL, VOO and both PLTR lots stay in their accounts: \(coverage.separate)")
+        let unparseable = try accounts([[position("AAPL", "1")], [position("AAPL", "2")]])
+        precondition(PositionsByStock.make(accounts: unparseable, directory: directory, mark: mark).rows.first?.netShares == 3)
+
+        // The fictional CLAUDE-91 sample: its shared AAPL across both accounts, priced from its own fictional quotes.
+        guard let sample = BrokerageSample.demo else { fatalError("sample") }
+        let sampleSummary = PositionsByStock.make(accounts: sample.portfolio.accounts, directory: directory) { position in
+            LinkedPositionMark(position: position, quote: LinkedAccountPricing.quote(for: position, directory: directory, known: sample.quotes, listed: [:]))
+        }
+        precondition(sampleSummary.rows.map(\.ticker) == ["MSFT", "AAPL", "NVDA"], "\(sampleSummary.rows.map(\.ticker))")
+        let sampleApple = row(sampleSummary, "AAPL")
+        precondition(sampleApple?.netShares == 17 && sampleApple?.accountCount == 2 && sampleApple?.marketValue == 3230, "17 × 190 across both fictional accounts")
+        precondition(sampleApple?.lots.allSatisfy { $0.mark?.feed == BrokerageSample.feed } == true, "fictional source labels kept")
+
+        print("Positions by stock: same class across accounts (net with a short lot), distinct GOOG/GOOGL and BRK-A/BRK-B, BRK.B as BRK-B, no guessed or partial totals, CAD, fund and ambiguous lots kept separate, and the fictional sample's shared AAPL passed.")
+    }
+}

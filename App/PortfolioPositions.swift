@@ -446,6 +446,89 @@ struct BrokerageSample {
     static let demo: Self? = try? make()
 }
 
+/// All accounts → Positions by stock: one row per exact security across the selected accounts. Directory
+/// companies keep their ticker and issuer, wider listings their verified held ticker and venue, so share
+/// classes and instruments stay distinct. Lots in another currency, funds, unparseable quantities or a
+/// security reported with conflicting instrument types stay only in their own accounts.
+struct PositionsByStock {
+    struct Lot: Identifiable {
+        let accountID: String
+        let accountName: String
+        let position: BrokeragePortfolioReceipt.Position
+        let shares: Decimal
+        let mark: LinkedPositionMark?
+        var id: String { accountID + "|" + position.id }
+    }
+
+    struct Row: Identifiable {
+        enum Instrument: Equatable {
+            case company(ResearchCompany)
+            case listing(HeldSECListing)
+        }
+        let id: String
+        let instrument: Instrument
+        let ticker: String
+        let name: String
+        let lots: [Lot]
+
+        /// Signed: long and short lots in the same security net out.
+        var netShares: Decimal { lots.map(\.shares).reduce(0, +) }
+        var accountCount: Int { Set(lots.map(\.accountID)).count }
+        var pricedLots: Int { lots.filter { $0.mark != nil }.count }
+        /// USD market value only when every lot in the row has a valid price; never a partial guess.
+        var marketValue: Decimal? { pricedLots == lots.count ? lots.compactMap(\.mark?.value).reduce(0, +) : nil }
+    }
+
+    let rows: [Row]
+    /// Positions shown only in their own accounts.
+    let separate: Int
+
+    static func make(accounts: [BrokeragePortfolioReceipt.Account], directory: [ResearchCompany],
+                     mark: (BrokeragePortfolioReceipt.Position) -> LinkedPositionMark?) -> Self {
+        var groups: [String: (instrument: Row.Instrument, ticker: String, name: String, lots: [Lot])] = [:]
+        var kinds: [String: Set<String>] = [:]
+        var order: [String] = []
+        var separate = 0
+        for account in accounts {
+            for position in account.positions ?? [] {
+                guard let shares = Decimal(string: position.quantity, locale: Locale(identifier: "en_US_POSIX")), !shares.isNaN else {
+                    separate += 1; continue
+                }
+                let key: String, instrument: Row.Instrument
+                if let company = position.researchCompany(in: directory) {
+                    key = "company:\(company.symbol)|\(company.cik)"; instrument = .company(company)
+                } else if let held = position.heldSECListing(outside: directory) {
+                    key = "listing:\(held.id)"; instrument = .listing(held)
+                } else {
+                    separate += 1; continue
+                }
+                if groups[key] == nil {
+                    order.append(key)
+                    groups[key] = (instrument, position.ticker, position.name, [])
+                }
+                kinds[key, default: []].insert("\(position.kind.rawValue)|\(position.currency ?? "")")
+                groups[key]?.lots.append(Lot(accountID: account.id, accountName: account.name, position: position, shares: shares, mark: mark(position)))
+            }
+        }
+        var rows: [Row] = []
+        for key in order {
+            guard let group = groups[key] else { continue }
+            // One ticker reported as different instrument types is ambiguous: keep those lots in their accounts.
+            guard kinds[key]?.count == 1 else { separate += group.lots.count; continue }
+            rows.append(Row(id: key, instrument: group.instrument, ticker: group.ticker, name: group.name, lots: group.lots))
+        }
+        rows.sort { left, right in
+            switch (left.marketValue, right.marketValue) {
+            case let (l?, r?) where l != r: return l > r
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return left.ticker < right.ticker
+            }
+        }
+        return Self(rows: rows, separate: separate)
+    }
+}
+
 #if os(iOS)
 // BEGIN FOUNDATION PORTFOLIO CHANGES
 /// The holdings a "What changed" preview may cover: directory companies and exact wider listings from the
@@ -1464,6 +1547,8 @@ private struct LinkedBrokerageAccounts: View {
     var sample: BrokerageSample? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var showingSample = false
+    /// Expanded Positions by stock rows; view state only, never saved.
+    @State private var expandedStocks: Set<String> = []
     @State private var state: LoadState = .loading
     @State private var scope = "all"
     @State private var pass = 0
@@ -1740,6 +1825,9 @@ private struct LinkedBrokerageAccounts: View {
                 Button("Show all accounts") { scope = "all" }
             }
             marketSummary(selected)
+            if scope == "all" && receipt.accounts.count > 1 {
+                positionsByStock(selected)
+            }
             // Only the selected accounts' issuers, read on its own schedule apart from prices. Never for the sample.
             if sample == nil {
                 PortfolioChangesSection(scope: .linked(selected, directory: owner.companies),
@@ -1925,6 +2013,93 @@ private struct LinkedBrokerageAccounts: View {
 
     private func mark(_ position: BrokeragePortfolioReceipt.Position) -> LinkedPositionMark? {
         LinkedPositionMark(position: position, quote: currentQuote(position))
+    }
+
+    /// One row per exact security across All accounts, from the reported shares and the prices already loaded.
+    @ViewBuilder private func positionsByStock(_ accounts: [BrokeragePortfolioReceipt.Account]) -> some View {
+        let summary = PositionsByStock.make(accounts: accounts, directory: sample == nil ? owner.companies : ResearchCompany.initial, mark: mark)
+        if !summary.rows.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeader(title: "Positions by stock", detail: sample == nil ? "Across all accounts" : "Fictional sample · across all accounts")
+                ForEach(summary.rows) { row in
+                    stockRow(row)
+                    Hairline()
+                }
+                if summary.separate > 0 {
+                    Text(summary.separate == 1 ? "1 position appears only in its own account below."
+                                               : "\(summary.separate) positions appear only in their own accounts below.")
+                        .font(.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityIdentifier("brokerage.byStock")
+        }
+    }
+
+    @ViewBuilder private func stockRow(_ row: PositionsByStock.Row) -> some View {
+        let shares = row.netShares.formatted(.number.precision(.fractionLength(0...6)))
+        VStack(alignment: .leading, spacing: 4) {
+            stockTitle(row)
+            Text("\(shares) shares net · \(row.accountCount == 1 ? "1 account" : "\(row.accountCount) accounts")")
+                .font(.subheadline).monospacedDigit()
+            if let value = row.marketValue {
+                LabeledContent("Market value", value: markAmount(value)).monospacedDigit()
+            } else {
+                Text(row.pricedLots == 0 ? "No price for this stock yet." : "Priced in \(row.pricedLots) of \(row.lots.count) accounts, so no total is shown.")
+                    .font(.caption).foregroundStyle(Palette.muted)
+            }
+            if row.lots.count > 1 || row.accountCount > 1 {
+                DisclosureGroup(isExpanded: Binding(get: { expandedStocks.contains(row.id) },
+                                                    set: { if $0 { expandedStocks.insert(row.id) } else { expandedStocks.remove(row.id) } })) {
+                    ForEach(row.lots) { lot in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(lot.accountName).font(.subheadline.weight(.semibold))
+                            LabeledContent("Quantity", value: lot.position.quantity).monospacedDigit()
+                            if let mark = lot.mark {
+                                LabeledContent("Market value", value: markAmount(mark.value)).monospacedDigit()
+                                Text("\(mark.feed) · \(mark.trade.formatted(.dateTime.month().day().year().hour().minute().timeZone()))")
+                                    .font(.caption).foregroundStyle(Palette.muted)
+                            } else {
+                                Text("No price for this account’s lot.").font(.caption).foregroundStyle(Palette.muted)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                } label: {
+                    Text("Accounts").font(.footnote.weight(.semibold))
+                }
+                .accessibilityIdentifier("brokerage.byStock.\(row.id).accounts")
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    /// One tap into the stock's research; fictional sample rows never open research.
+    @ViewBuilder private func stockTitle(_ row: PositionsByStock.Row) -> some View {
+        let caption = "\(row.ticker) · \(row.name)"
+        switch row.instrument {
+        case .company(let company) where sample == nil && openCompany != nil:
+            Button { openCompany?(company.symbol) } label: {
+                HStack {
+                    Text(caption).font(.headline).multilineTextAlignment(.leading)
+                    Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }
+            .accessibilityHint("Open company research")
+        case .listing(let held) where sample == nil:
+            NavigationLink {
+                BrokerageListingResearch(ticker: held.symbol, exchange: held.exchange).id(owner.sessionID)
+            } label: {
+                HStack {
+                    Text(caption).font(.headline).multilineTextAlignment(.leading)
+                    Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }
+            .accessibilityHint("Find SEC research for this holding")
+        default:
+            Text(caption).font(.headline)
+        }
     }
 
     private func markAmount(_ value: Decimal) -> String {
