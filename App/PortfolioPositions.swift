@@ -369,6 +369,83 @@ struct PositionQuickAdd: Equatable {
     }
 }
 
+/// A fixed, fictional two-account brokerage for exploring Linked accounts without a provider. Every value is
+/// invented and dated; nothing is fetched, cached, saved or mixed with real brokerage, quotes, filings or
+/// manual positions. It runs through the real receipt, history and pricing validation.
+struct BrokerageSample {
+    static let asOf = "2026-11-20T21:00:00Z"
+    static let feed = "Kea fictional sample"
+    static let individual = String(repeating: "a", count: 64)
+    static let retirement = String(repeating: "b", count: 64)
+
+    let portfolio: BrokeragePortfolioReceipt
+    let quotes: [String: MarketSnapshot]
+    let histories: [String: BrokerageValueHistory]
+
+    static var now: Date { OwnerFilingCheckValidator.timestamp(asOf)!.addingTimeInterval(60) }
+
+    func history(_ account: String) -> BrokerageValueHistory? { histories[account] }
+
+    /// Fixed fictional position IDs in the receipt's lowercase UUID form, distinct per account.
+    private static func position(_ number: Int, _ ticker: String, _ name: String, _ shares: String, _ cost: String) -> [String: Any] {
+        ["id": String(format: "00000000-0000-4000-8000-%012d", number), "kind": "stock", "ticker": ticker, "name": name, "exchange": "XNAS",
+         "quantity": shares, "average_cost": cost, "currency": "USD"]
+    }
+
+    private static func account(_ id: String, _ name: String, _ positions: [[String: Any]], cash: String) -> [String: Any] {
+        ["id": id, "name": name, "positions_as_of": asOf, "cash_as_of": asOf, "positions": positions,
+         "cash": [["currency": "USD", "amount": cash]], "unsupported_positions": 0]
+    }
+
+    private static func history(_ id: String, _ values: [String]) -> [String: Any] {
+        let days = ["2026-11-13", "2026-11-14", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20"]
+        return ["schema_version": "brokerage-value-history-v1", "account_id": id, "status": "available", "source": "SnapTrade",
+                "retrieved_at": asOf, "currency": "USD", "points": zip(days, values).map { ["date": $0, "value": $1] }]
+    }
+
+    /// Both accounts hold AAPL; NVDA is only in the first and MSFT only in the second.
+    static func make(accounts: [[String: Any]]? = nil, histories rawHistories: [[String: Any]]? = nil) throws -> Self {
+        let decoder = ResearchJSON.decoder
+        let rows = accounts ?? [
+            account(individual, "Sample Individual (fictional)", [position(1, "AAPL", "Apple Inc.", "12", "150"),
+                                                                  position(2, "NVDA", "NVIDIA Corporation", "20", "90")], cash: "1250.00"),
+            account(retirement, "Sample Retirement (fictional)", [position(3, "AAPL", "Apple Inc.", "5", "170"),
+                                                                  position(4, "MSFT", "Microsoft Corporation", "8", "310")], cash: "400.00"),
+        ]
+        let portfolio = try decoder.decode(BrokeragePortfolioReceipt.self, from: JSONSerialization.data(withJSONObject: [
+            "schema_version": "brokerage-portfolio-v1", "status": "available", "source": "SnapTrade", "retrieved_at": asOf, "accounts": rows,
+        ]))
+        try portfolio.validate(now: now)
+        guard portfolio.status == .available, portfolio.accounts.count >= 2 else { throw OwnerResearchError.invalidResponse }
+        var quotes: [String: MarketSnapshot] = [:]
+        for (ticker, price, change, percent) in [("AAPL", "190.00", "1.25", "0.66"), ("NVDA", "140.00", "-2.10", "-1.48"), ("MSFT", "420.00", "3.40", "0.82")] {
+            let wire = try decoder.decode(MarketWire.self, from: JSONSerialization.data(withJSONObject: [
+                "ticker": ticker, "currency": "USD", "range": "1D", "status": "available", "feed": feed, "as_of": asOf,
+                "session": NSNull(), "price": price, "change": change, "change_percent": percent, "points": [],
+            ]))
+            quotes[ticker] = try MarketSnapshotValidator.validate(wire, symbol: ticker, range: .day)
+        }
+        let historyRows = rawHistories ?? [
+            history(individual, ["5960.00", "6015.50", "5988.25", "6080.00", "6102.75", "6110.00"]),
+            history(retirement, ["4610.00", "4598.40", "4655.10", "4672.00", "4701.30", "4710.00"]),
+        ]
+        var histories: [String: BrokerageValueHistory] = [:]
+        for row in historyRows {
+            let value = try decoder.decode(BrokerageValueHistory.self, from: JSONSerialization.data(withJSONObject: row))
+            guard portfolio.accounts.contains(where: { $0.id == value.accountId }), histories[value.accountId] == nil else {
+                throw OwnerResearchError.invalidResponse
+            }
+            try value.validate(account: value.accountId, now: now)
+            histories[value.accountId] = value
+        }
+        guard portfolio.accounts.allSatisfy({ histories[$0.id] != nil }) else { throw OwnerResearchError.invalidResponse }
+        return Self(portfolio: portfolio, quotes: quotes, histories: histories)
+    }
+
+    /// The built-in sample; nil only if its own fixed values ever stop validating.
+    static let demo: Self? = try? make()
+}
+
 #if os(iOS)
 // BEGIN FOUNDATION PORTFOLIO CHANGES
 /// The holdings a "What changed" preview may cover: directory companies and exact wider listings from the
@@ -1383,6 +1460,10 @@ private struct LinkedBrokerageAccounts: View {
     @Environment(\.scenePhase) private var scenePhase
     var embedded = false
     let openCompany: ((String) -> Void)?
+    /// An explicit local presentation of fictional accounts. Nothing is read, saved or sent while it's set.
+    var sample: BrokerageSample? = nil
+    @Environment(\.dismiss) private var dismiss
+    @State private var showingSample = false
     @State private var state: LoadState = .loading
     @State private var scope = "all"
     @State private var pass = 0
@@ -1420,7 +1501,7 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     private var listedQuoteRequest: ListedQuoteRequest? {
-        guard owner.isConnected, case .received(let session, let receipt) = state, session == owner.sessionID else { return nil }
+        guard sample == nil, owner.isConnected, case .received(let session, let receipt) = state, session == owner.sessionID else { return nil }
         let visible = receipt.accounts.filter { scope == "all" || $0.id == scope }
         let listings = LinkedAccountPricing.listings(in: visible, directory: owner.companies)
         guard !listings.isEmpty else { return nil }
@@ -1428,7 +1509,7 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     private var quoteRequest: QuoteRequest? {
-        guard owner.isConnected, let market, case .received(let session, let receipt) = state, session == owner.sessionID else { return nil }
+        guard sample == nil, owner.isConnected, let market, case .received(let session, let receipt) = state, session == owner.sessionID else { return nil }
         let visible = receipt.accounts.filter { scope == "all" || $0.id == scope }
         return QuoteRequest(sourceID: market.id, tickers: coveredSymbols(in: visible).sorted(), refresh: pass)
     }
@@ -1445,17 +1526,22 @@ private struct LinkedBrokerageAccounts: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                if !owner.isConnected {
+                if sample != nil {
+                    SampleBanner(text: "Fictional sample accounts, positions, prices and balances. Not a linked brokerage.")
+                }
+                if sample == nil && !owner.isConnected {
                     Text("Connect Kea to read linked accounts.")
                     Button("Connect Kea") { showConnection = true }
+                    sampleEntry
                 } else {
                     switch state {
                     case .loading:
-                        ProgressView("Reading linked accounts")
+                        ProgressView(sample == nil ? "Reading linked accounts" : "Opening sample accounts")
                     case .notConfigured:
                         Text("No brokerage connection has been set up.")
                         setupHelp
                         watchlistRoute
+                        sampleEntry
                     case .failed:
                         Text("Linked accounts couldn’t be read.")
                         Button("Try again") { pass += 1 }
@@ -1470,14 +1556,22 @@ private struct LinkedBrokerageAccounts: View {
             .padding(20).readableWidth()
         }
         .canvasBackground()
-        .navigationTitle(embedded ? "Portfolio" : "Linked accounts")
+        .navigationTitle(sample != nil ? "Sample accounts" : embedded ? "Portfolio" : "Linked accounts")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if owner.isConnected {
+            if sample != nil {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Exit sample") { dismiss() }.accessibilityIdentifier("brokerage.sample.exit")
+                }
+            } else if owner.isConnected {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Refresh") { pass += 1 }
                 }
             }
+        }
+        // A separate local presentation: closing it returns here with no selection, data or link kept.
+        .fullScreenCover(isPresented: $showingSample) {
+            NavigationStack { LinkedBrokerageAccounts(openCompany: nil, sample: BrokerageSample.demo) }
         }
         .sheet(isPresented: $showConnection) { NavigationStack { OwnerConnectionView() } }
         // The provider's own pages handle consent; Kea's bearer never goes to the browser. Closing it never
@@ -1504,6 +1598,15 @@ private struct LinkedBrokerageAccounts: View {
         .task(id: scenePhase == .active ? listedQuoteRequest : nil) {
             guard scenePhase == .active, let request = listedQuoteRequest else { return }
             await trackPrices { await readListedQuotes(for: request) }
+        }
+    }
+
+    /// Explore fictional accounts before linking a brokerage; offered only from the live view's unlinked states.
+    @ViewBuilder private var sampleEntry: some View {
+        if sample == nil, BrokerageSample.demo != nil {
+            Button("Try sample accounts") { showingSample = true }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityIdentifier("brokerage.sample")
         }
     }
 
@@ -1582,6 +1685,10 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     @MainActor private func load() async {
+        if let sample {
+            state = .received(owner.sessionID, sample.portfolio)
+            return
+        }
         guard owner.isConnected else { return }
         let session = owner.sessionID
         // Keep the account selector and current quotes visible during a reload.
@@ -1608,7 +1715,7 @@ private struct LinkedBrokerageAccounts: View {
 
     @ViewBuilder private func accounts(_ receipt: BrokeragePortfolioReceipt) -> some View {
         if let retrieved = receipt.retrievedAt {
-            Text("Read from SnapTrade " + displayTime(retrieved))
+            Text((sample != nil ? "Fictional sample as of " : "Read from SnapTrade ") + displayTime(retrieved))
                 .font(.footnote).foregroundStyle(Palette.muted)
         }
         if receipt.accounts.isEmpty {
@@ -1616,6 +1723,7 @@ private struct LinkedBrokerageAccounts: View {
             connectSection(title: "Connect a brokerage", dashboard: false)
             setupHelp
             watchlistRoute
+            sampleEntry
         } else {
             Picker("Account", selection: $scope) {
                 Text("All accounts").tag("all")
@@ -1632,13 +1740,16 @@ private struct LinkedBrokerageAccounts: View {
                 Button("Show all accounts") { scope = "all" }
             }
             marketSummary(selected)
-            // Only the selected accounts' issuers, read on its own schedule apart from prices.
-            PortfolioChangesSection(scope: .linked(selected, directory: owner.companies),
-                                    unreadableAccounts: selected.filter { $0.positions == nil }.count)
+            // Only the selected accounts' issuers, read on its own schedule apart from prices. Never for the sample.
+            if sample == nil {
+                PortfolioChangesSection(scope: .linked(selected, directory: owner.companies),
+                                        unreadableAccounts: selected.filter { $0.positions == nil }.count)
+            }
             // Confirmed accounts only; one series per reported currency, never a conversion.
             if scope == "all" && receipt.accounts.count > 1 {
                 NavigationLink {
-                    CombinedBrokerageHistoryView(accounts: receipt.accounts.map { .init(id: $0.id, name: $0.name) })
+                    CombinedBrokerageHistoryView(accounts: receipt.accounts.map { .init(id: $0.id, name: $0.name) },
+                                                 sampleRead: sample.map { sample in { sample.history($0) } })
                 } label: {
                     Label("Total value over time", systemImage: "chart.line.uptrend.xyaxis")
                         .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
@@ -1647,7 +1758,7 @@ private struct LinkedBrokerageAccounts: View {
             }
             let heldSymbols = coveredSymbols(in: selected)
             let otherHoldings = expandedHoldings(in: selected)
-            if !heldSymbols.isEmpty || !otherHoldings.isEmpty {
+            if sample == nil, !heldSymbols.isEmpty || !otherHoldings.isEmpty {
                 NavigationLink {
                     let digest = PortfolioDigestScope(name: scope == "all" ? "All linked accounts" : (selected.first?.name ?? "Linked account"),
                                                       symbols: heldSymbols, isSample: false, extraListings: otherHoldings)
@@ -1661,8 +1772,9 @@ private struct LinkedBrokerageAccounts: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(account.name).font(.title3.weight(.semibold))
                     NavigationLink {
-                        BrokerageValueHistoryView(accountName: account.name, accountID: account.id) {
-                            try await owner.readBrokerageHistory(account: account.id)
+                        BrokerageValueHistoryView(accountName: account.name, accountID: account.id, isSample: sample != nil) {
+                            if let sample { return sample.history(account.id) }
+                            return try await owner.readBrokerageHistory(account: account.id)
                         }
                     } label: {
                         Label("Account value over time", systemImage: "chart.line.uptrend.xyaxis")
@@ -1697,7 +1809,7 @@ private struct LinkedBrokerageAccounts: View {
                 }
                 Hairline()
             }
-            connectSection(title: "Link another brokerage", dashboard: true)
+            if sample == nil { connectSection(title: "Link another brokerage", dashboard: true) }
         }
     }
 
@@ -1803,6 +1915,9 @@ private struct LinkedBrokerageAccounts: View {
     /// Directory quotes count only for the market source that read them; listing quotes only for the
     /// exact current request, so nothing from an earlier session or response is priced.
     private func currentQuote(_ position: BrokeragePortfolioReceipt.Position) -> MarketSnapshot? {
+        if let sample {
+            return LinkedAccountPricing.quote(for: position, directory: ResearchCompany.initial, known: sample.quotes, listed: [:])
+        }
         let known = quotedRequest == quoteRequest ? quotes : [:]
         let listed = listedQuotes.flatMap { owner.isConnected && $0.request == listedQuoteRequest ? $0.quotes : nil } ?? [:]
         return LinkedAccountPricing.quote(for: position, directory: owner.companies, known: known, listed: listed)
@@ -1818,7 +1933,10 @@ private struct LinkedBrokerageAccounts: View {
 
     @ViewBuilder private func holding(_ position: BrokeragePortfolioReceipt.Position) -> some View {
         let caption = "\(position.ticker) · \(position.name)"
-        if let openCompany, let listing = position.researchCompany(in: owner.companies) {
+        if sample != nil {
+            // Fictional holdings never open research, SEC reads or alerts.
+            Text(caption).font(.headline)
+        } else if let openCompany, let listing = position.researchCompany(in: owner.companies) {
             Button { openCompany(listing.symbol) } label: {
                 HStack {
                     Text(caption).font(.headline).multilineTextAlignment(.leading)

@@ -308,6 +308,8 @@ struct ValueHistoryChart: View {
 /// Retry or pull to refresh only, never on a timer. Each currency is combined on its own shared dates.
 struct CombinedBrokerageHistoryView: View {
     let accounts: [CombinedBrokerageHistory.Account]
+    /// Fictional sample histories, read locally instead of the private server; the view is labeled as such.
+    var sampleRead: ((String) async throws -> BrokerageValueHistory?)? = nil
 
     @Environment(\.locale) private var locale
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -326,14 +328,17 @@ struct CombinedBrokerageHistoryView: View {
 
     private enum LoadState { case unsupported, failed, loaded(CombinedBrokerageHistory) }
 
-    private var request: Request { .init(session: owner.sessionID, connected: owner.isConnected, ids: accounts.map(\.id), attempt: attempt) }
+    private var request: Request { .init(session: owner.sessionID, connected: owner.isConnected || sampleRead != nil, ids: accounts.map(\.id), attempt: attempt) }
     private var state: LoadState? { result.flatMap { $0.request == request ? $0.state : nil } }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("All accounts").font(.display(.title2))
-                if !owner.isConnected {
+                if sampleRead != nil {
+                    SampleBanner(text: "Fictional sample accounts and balances, dated as shown. Not a linked brokerage.")
+                }
+                if !owner.isConnected && sampleRead == nil {
                     Text("Connect Kea to read linked account history.").foregroundStyle(Palette.muted)
                 } else {
                     switch state {
@@ -358,8 +363,10 @@ struct CombinedBrokerageHistoryView: View {
             guard key.connected else { return }
             do {
                 let store = owner
+                let sampleRead = sampleRead
                 let outcomes = try await CombinedBrokerageHistory.read(accounts) { id in
-                    try await store.readBrokerageHistory(account: id)
+                    if let sampleRead { return try await sampleRead(id) }
+                    return try await store.readBrokerageHistory(account: id)
                 }
                 guard !Task.isCancelled, key == request else { return }
                 let combined = CombinedBrokerageHistory.combine(accounts, outcomes: outcomes, now: Date())
@@ -450,6 +457,8 @@ struct CombinedBrokerageHistoryView: View {
 struct BrokerageValueHistoryView: View {
     let accountName: String
     let accountID: String
+    /// Fictional sample balances read locally; labeled at the chart, and no connection is needed.
+    var isSample = false
     let load: () async throws -> BrokerageValueHistory?
 
     @Environment(\.locale) private var locale
@@ -473,7 +482,7 @@ struct BrokerageValueHistoryView: View {
                 case .failed:
                     Text("Account value history couldn’t be read.")
                     Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
-                case .loaded(let session, let receipt) where owner.isConnected && session == owner.sessionID:
+                case .loaded(let session, let receipt) where isSample || (owner.isConnected && session == owner.sessionID):
                     history(receipt)
                 case .loaded:
                     ProgressView("Reading account value history")
@@ -485,14 +494,14 @@ struct BrokerageValueHistoryView: View {
         .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(accountID)|\(attempt)") {
             state = .loading
             picked = nil
-            guard owner.isConnected else { state = .unsupported; return }
+            guard owner.isConnected || isSample else { state = .unsupported; return }
             let session = owner.sessionID
             do {
                 let receipt = try await load()
                 try Task.checkCancellation()
                 if let receipt {
                     try receipt.validate(account: accountID, now: Date())
-                    guard owner.isConnected, session == owner.sessionID else { return }
+                    guard isSample || (owner.isConnected && session == owner.sessionID) else { return }
                     state = .loaded(session, receipt)
                 } else { state = .unsupported }
             } catch is CancellationError { return }
@@ -519,7 +528,8 @@ struct BrokerageValueHistoryView: View {
                 Picker("Value history range", selection: $range) {
                     ForEach(ValueHistoryRange.allCases, id: \.self) { range in Text(range.rawValue).tag(range) }
                 }.pickerStyle(.segmented).onChange(of: range) { _, _ in picked = nil }
-                Text("Estimated account value from SnapTrade. Includes cash and movements from account transfers.")
+                Text(isSample ? "Fictional sample balances, dated as shown. Not a linked account or its performance."
+                              : "Estimated account value from SnapTrade. Includes cash and movements from account transfers.")
                     .font(.footnote).foregroundStyle(Palette.muted)
                 if let read = receipt.retrievedAt {
                     Text("Checked " + ResearchDate.displayWithTimeZone(read)).font(.caption).foregroundStyle(Palette.muted)
