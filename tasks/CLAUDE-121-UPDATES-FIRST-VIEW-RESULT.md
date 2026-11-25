@@ -72,5 +72,8 @@ Company identity, publisher, exact publication date, the shared reader sheet and
 ## Gaps and notes for root
 
 - **Connected news position.** Signed in, Company news is still below the full automated filing list (y=1548). The brief targeted the signed-out case, so I left it. Moving it up is one line if you want parity.
-- **Merge overlap with N3.** `claude/kea-overnight-ui-n1-n5` (N3, "why each update appears") also edits `IncludedFilingUpdates` in this file. The two changes touch different blocks, so a merge should be mechanical. The base here still shows "115,844 million (reported)", which N1 fixes.
+- **Merge with N1–N5.** `git merge-tree` against `claude/kea-overnight-ui-n1-n5` gives one conflict hunk, in the signed-out `case .connecting, .disconnected, .failed:` branch of `UpdatesViews.swift`.
+  - **To resolve:** keep this branch's side, and add N3's argument to its `IncludedFilingUpdates` call: `IncludedFilingUpdates(companies: store.followedCompanies, listings: exactWatchlist, companyScope: .followed)`.
+  - **Not affected:** the connected branch and `IncludedFilingUpdates` itself merge automatically.
+  - **Already fixed on N1–N5:** the base here still shows "115,844 million (reported)"; N1 changes it.
 - **Not run:** VoiceOver itself, accessibility type sizes, a physical iPhone and a Release build.
