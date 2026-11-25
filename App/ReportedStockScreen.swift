@@ -30,6 +30,62 @@ enum ScreenResultPresentation {
             : "\(count) of 2 chosen · \(period.label.lowercased()) figures"
     }
 }
+/// The screener's named presets, shared by its Presets menu and the Companies screen cards.
+enum ReportedScreenPreset: String, CaseIterable, Identifiable {
+    case profitableGrowth = "Profitable growth"
+    case expandingMargins = "Improving margins"
+    case cashGeneration = "Cash generation"
+    case lowerLiabilities = "Lower liabilities"
+
+    var id: Self { self }
+    var metric: ReportedScreenMetric {
+        switch self {
+        case .profitableGrowth: .revenueGrowth
+        case .expandingMargins: .operatingMarginChange
+        case .cashGeneration: .freeCashFlowMargin
+        case .lowerLiabilities: .liabilitiesToAssets
+        }
+    }
+    var period: ReportedScreenPeriod { self == .cashGeneration ? .annual : .quarterly }
+    var criteria: ReportedScreenCriteria? {
+        self == .profitableGrowth ? .init(minimumGrowth: 10, minimumMargin: 10) : nil
+    }
+    var summary: String {
+        switch self {
+        case .profitableGrowth: "At least 10% revenue growth and 10% operating margin"
+        case .expandingMargins: "Quarterly operating margin change in percentage points"
+        case .cashGeneration: "Annual free cash flow as a share of revenue"
+        case .lowerLiabilities: "Total liabilities as a share of assets"
+        }
+    }
+
+    /// The screener's saved settings for this preset, written where its own Presets menu writes them.
+    func apply(to defaults: UserDefaults) {
+        defaults.set(metric.rawValue, forKey: "reportedStockScreen.metric")
+        defaults.set(period.rawValue, forKey: "reportedStockScreen.period")
+        defaults.set(criteria != nil, forKey: "reportedStockScreen.filterGrowthAndMargin")
+        if let criteria {
+            defaults.set(criteria.minimumGrowth, forKey: "reportedStockScreen.minimumGrowth")
+            defaults.set(criteria.minimumMargin, forKey: "reportedStockScreen.minimumMargin")
+        }
+    }
+
+    /// The ranked figure as the screener shows it: percent, or percentage points for margin change.
+    static func figureText(_ rate: Decimal, metric: ReportedScreenMetric, locale: Locale) -> String {
+        if metric == .operatingMarginChange {
+            return rate.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale)) + " pp"
+        }
+        return (rate / 100).formatted(.percent.precision(.fractionLength(1)).locale(locale))
+    }
+
+    /// The first ranked results of a receipt, in its own order.
+    static func top(_ receipt: ReportedStockScreenReceipt?, count: Int = 3, locale: Locale) -> [(symbol: String, figure: String)] {
+        guard let receipt else { return [] }
+        return receipt.results.prefix(count).compactMap { row in
+            row.signedRate.map { (row.listing.symbol, figureText($0, metric: receipt.metric, locale: locale)) }
+        }
+    }
+}
 // END FOUNDATION SCREEN RESULT PRESENTATION
 
 struct ReportedStockScreenView: View {
@@ -67,35 +123,6 @@ struct ReportedStockScreenView: View {
         let industry: String?
         let industryReady: Bool
         let retry: Int
-    }
-
-    private enum Preset: String, CaseIterable, Identifiable {
-        case profitableGrowth = "Profitable growth"
-        case expandingMargins = "Improving margins"
-        case cashGeneration = "Cash generation"
-        case lowerLiabilities = "Lower liabilities"
-
-        var id: Self { self }
-        var metric: ReportedScreenMetric {
-            switch self {
-            case .profitableGrowth: .revenueGrowth
-            case .expandingMargins: .operatingMarginChange
-            case .cashGeneration: .freeCashFlowMargin
-            case .lowerLiabilities: .liabilitiesToAssets
-            }
-        }
-        var period: ReportedScreenPeriod { self == .cashGeneration ? .annual : .quarterly }
-        var criteria: ReportedScreenCriteria? {
-            self == .profitableGrowth ? .init(minimumGrowth: 10, minimumMargin: 10) : nil
-        }
-        var summary: String {
-            switch self {
-            case .profitableGrowth: "At least 10% revenue growth and 10% operating margin"
-            case .expandingMargins: "Quarterly operating margin change in percentage points"
-            case .cashGeneration: "Annual free cash flow as a share of revenue"
-            case .lowerLiabilities: "Total liabilities as a share of assets"
-            }
-        }
     }
 
     private enum Phase {
@@ -230,7 +257,7 @@ struct ReportedStockScreenView: View {
                 .accessibilityIdentifier("screen.metric")
 
                 Menu {
-                    ForEach(Preset.allCases) { preset in
+                    ForEach(ReportedScreenPreset.allCases) { preset in
                         Button { apply(preset) } label: {
                             Text(preset.rawValue)
                             Text(preset.summary)
@@ -300,7 +327,7 @@ struct ReportedStockScreenView: View {
         .tint(Palette.focus)
     }
 
-    private func apply(_ preset: Preset) {
+    private func apply(_ preset: ReportedScreenPreset) {
         metric = preset.metric
         period = preset.period
         useCriteria = preset.criteria != nil
