@@ -2332,8 +2332,15 @@ struct IssuerCalendarReceipt: Decodable {
         "AVGO": "https://investors.broadcom.com/company-information/events-presentations",
         "AMD": "https://ir.amd.com/news-events/ir-calendar",
         "NVDA": "https://investor.nvidia.com/events-and-presentations/events-and-presentations/default.aspx",
+        "MDB": "https://investors.mongodb.com/news-events/events",
     ]
     static let issuersBySymbol = ["TSM": "0001046179", "AVGO": "0001730168", "AMD": "0000002488", "NVDA": "0001045810"]
+    static let mongoDB = SECListing(symbol: "MDB", name: "MongoDB, Inc.", cik: "0001441816", exchange: "Nasdaq")
+    static let listedIssuers = [mongoDB]
+
+    static func supports(_ listing: SECListing) -> Bool {
+        listing.valid && listedIssuers.contains { $0.id == listing.id }
+    }
     let schemaVersion: String
     let sources: [Source]
     let events: [Event]
@@ -2380,15 +2387,18 @@ struct IssuerCalendarReceipt: Decodable {
             guard let period = event.periodEnd, period.count == 10,
                   OwnerFilingCheckValidator.timestamp(period, dateAllowed: true) != nil else { return false }
             return url == sourcesBySymbol["TSM"] && event.fiscalPeriod == nil && event.id == "tsm-sales-\(period)"
-        case ("AVGO", .earningsCall), ("AMD", .earningsCall):
+        case ("AVGO", .earningsCall), ("AMD", .earningsCall), ("MDB", .earningsCall):
             let fields = event.id.split(separator: "-")
             guard fields.count == 4, fields[0] == event.symbol.lowercased(), fields[3] == "call",
                   fields[1].range(of: #"\Afy[0-9]{4}\z"#, options: .regularExpression) != nil,
                   fields[2].range(of: #"\Aq[1-4]\z"#, options: .regularExpression) != nil,
                   event.fiscalPeriod == "Fiscal \(fields[1].dropFirst(2)) · Q\(fields[2].dropFirst())",
                   event.periodEnd == nil else { return false }
-            let path = event.symbol == "AVGO" ? #"\Ahttps://investors\.broadcom\.com/events/event-details/"#
-                                             : #"\Ahttps://ir\.amd\.com/news-events/ir-calendar/detail/"#
+            let path = switch event.symbol {
+            case "AVGO": #"\Ahttps://investors\.broadcom\.com/events/event-details/"#
+            case "AMD": #"\Ahttps://ir\.amd\.com/news-events/ir-calendar/detail/"#
+            default: #"\Ahttps://investors\.mongodb\.com/events/event-details/"#
+            }
             return url.range(of: path + #"[a-z0-9-]{1,180}\z"#, options: .regularExpression) != nil
         default: return false
         }

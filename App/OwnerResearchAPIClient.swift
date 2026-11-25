@@ -387,22 +387,30 @@ final class OwnerResearchAPIClient {
         guard !symbols.isEmpty, symbols.isSubset(of: Set(IssuerCalendarReceipt.sourcesBySymbol.keys)) else {
             throw OwnerResearchError.invalidResponse
         }
-        guard symbols.contains("NVDA") else { return try await issuerSchedule(symbols) }
+        let investor = symbols.intersection(["NVDA"])
+        let listed = symbols.intersection(IssuerCalendarReceipt.listedIssuers.map(\.symbol))
+        let reports = symbols.subtracting(investor.union(listed))
+        guard investor.isEmpty, listed.isEmpty else {
+            // New source groups are optional so an older server can still return established schedules.
+            async let reportSchedule = issuerSchedule(reports)
+            async let investorSchedule = try? issuerSchedule(investor)
+            async let listedSchedule = try? issuerSchedule(listed)
+            let receipts = try await [reportSchedule, investorSchedule, listedSchedule].compactMap { $0 }
+            try Task.checkCancellation()
+            return combinedSchedule(receipts, requested: symbols)
+        }
+        return try await issuerSchedule(reports)
+    }
 
-        // Ask for the new source independently so older desks still return their established calendars.
-        let reports = symbols.subtracting(["NVDA"])
-        async let reportSchedule = issuerSchedule(reports)
-        async let investorSchedule = try? issuerSchedule(["NVDA"])
-        let (report, investor) = try await (reportSchedule, investorSchedule)
-        try Task.checkCancellation()
-        guard report != nil || investor != nil else { return nil }
-        let sources = (report?.sources ?? []) + (investor?.sources ?? [])
+    private func combinedSchedule(_ receipts: [IssuerCalendarReceipt], requested symbols: Set<String>) -> IssuerCalendarReceipt? {
+        guard !receipts.isEmpty else { return nil }
+        let sources = receipts.flatMap(\.sources)
         let missing = symbols.subtracting(sources.map(\.symbol)).sorted().compactMap { symbol in
             IssuerCalendarReceipt.sourcesBySymbol[symbol].map {
                 IssuerCalendarReceipt.Source(symbol: symbol, sourceUrl: $0, status: .unavailable, checkedAt: nil)
             }
         }
-        let events = ((report?.events ?? []) + (investor?.events ?? [])).sorted {
+        let events = receipts.flatMap(\.events).sorted {
             ($0.startsAt, $0.id) < ($1.startsAt, $1.id)
         }
         return IssuerCalendarReceipt(schemaVersion: "issuer-calendar-v1", sources: sources + missing, events: events)

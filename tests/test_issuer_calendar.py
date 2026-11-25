@@ -77,6 +77,36 @@ class IssuerCalendarTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_schedule("AMD", amd_page(AMD_CALL.replace("17:00:00", "14:00:00")), NOW)
 
+    def test_mdb_uses_the_upcoming_issuer_widget_and_cross_checks_the_time(self):
+        def page(widget, past):
+            return (f'<div class="nir-widget--label"> Upcoming Events </div>{widget}'
+                    f'<div class="nir-widget--label"> Past Events </div>{past}').encode()
+
+        event = ('<article class="clearfix node node--nir-event--nir-widget-list node--type-nir-event node--view-mode-nir-widget-list">'
+                 '<a href="/events/event-details/mongodbs-q3-fy27-earnings-call" hreflang="en">MongoDB’s Q3 FY27 Earnings Call</a>'
+                 '<div class="nir-widget--field nir-widget--event--date"> 12/01/2026 at 5:00 PM EST </div>'
+                 '<a href="https://www.google.com/calendar/render?action=TEMPLATE&amp;dates=20261201T220000Z/20261201T220000Z">Add</a>'
+                 '</article>')
+        reader = Mock(return_value=page(event, event.replace("5:00 PM EST", "8:00 PM EST")))
+        calendar = IssuerCalendar(fetcher=reader, now=lambda: NOW)
+        self.addCleanup(calendar.close)
+        service = OwnerResearchService(Mock(), owner_inspection=True, issuer_calendar=calendar)
+        status, receipt, _ = request(service, "/owner/v1/reporting-calendar?symbols=MDB")
+        self.assertEqual(status, 200)
+        self.assertEqual(receipt["sources"], [
+            dict(symbol="MDB", status="checked", checked_at=NOW, source_url=CALENDAR_SOURCES["MDB"])
+        ])
+        call, = receipt["events"]
+        self.assertEqual((call["id"], call["starts_at"], call["source_url"]),
+                         ("mdb-fy2027-q3-call", "2026-12-01T22:00:00Z",
+                          "https://investors.mongodb.com/events/event-details/mongodbs-q3-fy27-earnings-call"))
+        reader.assert_called_once_with(CALENDAR_SOURCES["MDB"])
+        self.assertEqual(parse_schedule("MDB", page(event.replace("Q3 FY27 Earnings Call", "Investor Day"), event), NOW), [])
+        for broken in ("", event.replace("5:00 PM EST", "8:00 PM EST"),
+                       event.replace("/events/event-details", "https://example.org/events/event-details")):
+            with self.assertRaises(ValueError):
+                parse_schedule("MDB", page(broken, event), NOW)
+
     def test_nvda_investor_event_uses_the_detail_time_and_original_link(self):
         read = Mock(side_effect={_NVDA_RSS: NVDA_FEED, NVDA_URL: NVDA_EVENT}.__getitem__)
         calendar = IssuerCalendar(fetcher=read, now=lambda: NOW)

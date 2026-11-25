@@ -22,6 +22,10 @@ The next Reported calendar keeps earlier quarters on their original filing dates
 
 Exact company pages keep dated, included SEC figures and original filings available while Kea checks for newer records. The connected simulator opened Palantir’s financial history after a simulated service outage. Reopening the same listing briefly reuses its last complete response within the same connection.
 
+The development Updates and Earnings calendar can refresh MongoDB’s upcoming earnings call from the original investor calendar. The original issuer page confirms December 1 at 5:00 PM Eastern. The combined simulator used a separate test timestamp to verify that a revision replaces the included date and still opens the exact MDB listing. [MongoDB event](https://investors.mongodb.com/events/event-details/mongodbs-q3-fy27-earnings-call)
+
+Claude Opus’s screener changes are integrated as `d48d88b`. The connected screen shows both comparison selections immediately and keeps them on return. Its ranked rows retain the reporting date, basis and currency. Claude verified the route with included and authored connected data, including a screen with no results. The combined simulator build compiled these changes. [Screener verification](../tasks/CLAUDE-115-SCREENER-RESEARCH-ROUTE-RESULT.md)
+
 ## November 24 research workflows
 
 Manual Portfolio places the selected book’s reported value or cost basis and holdings before its filing feed. The simulator opened Apple from the holding, kept average cost in Position details, and returned to the same book. It also checked currency and report-date isolation in single-account, combined and imported history using authored account data.

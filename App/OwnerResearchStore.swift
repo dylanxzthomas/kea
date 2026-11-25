@@ -1168,15 +1168,16 @@ final class OwnerResearchStore: ObservableObject {
         return receipt
     }
 
-    func readReportingCalendar(for issuers: [ResearchCompany]) async throws -> IssuerCalendarReceipt? {
+    func readReportingCalendar(for issuers: [ResearchCompany], listed: [SECListing] = []) async throws -> IssuerCalendarReceipt? {
         try Task.checkCancellation()
         guard isConnected, let loader = loaders?.reportingCalendar else { return nil }
         let session = sessionID
-        let symbols = Set(issuers.compactMap { company -> String? in
+        let prioritySymbols = Set(issuers.compactMap { company -> String? in
             guard IssuerCalendarReceipt.issuersBySymbol[company.symbol] == company.cik,
                   companies.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) else { return nil }
             return company.symbol
         })
+        let symbols = prioritySymbols.union(listed.filter(IssuerCalendarReceipt.supports).map(\.symbol))
         guard !symbols.isEmpty else { return nil }
         let receipt = try await loader(symbols)
         try Task.checkCancellation()

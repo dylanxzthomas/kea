@@ -21,6 +21,7 @@ CALENDAR_SOURCES = {
     "AVGO": "https://investors.broadcom.com/company-information/events-presentations",
     "AMD": "https://ir.amd.com/news-events/ir-calendar",
     "NVDA": "https://investor.nvidia.com/events-and-presentations/events-and-presentations/default.aspx",
+    "MDB": "https://investors.mongodb.com/news-events/events",
 }
 _NVDA_RSS = "https://investor.nvidia.com/rss/Event.aspx?LanguageId=1"
 _NVDA_EVENT_URL = re.compile(
@@ -44,6 +45,8 @@ _AMD_TITLE = re.compile(
 _QUARTERS = ("First", "Second", "Third", "Fourth")
 _AVGO_EVENT = re.compile(r'<a href="(/events/event-details/[a-z0-9-]{1,180})"[^>]*>([^<>]+)</a>')
 _AMD_EVENT = re.compile(r'<a href="(/news-events/ir-calendar/detail/[a-z0-9-]{1,180})"[^>]*>([^<>]+)</a>')
+_MDB_TITLE = re.compile(r"MongoDB[’']s Q([1-4]) FY(20)?([0-9]{2}) Earnings Call", re.ASCII)
+_MDB_EVENT = '<article class="clearfix node node--nir-event--nir-widget-list node--type-nir-event node--view-mode-nir-widget-list">'
 _AMD_TIME = r'<time datetime="([0-9T:-]{19})"[^>]*>([^<>]+)</time>'
 _US_TIMEZONES = {"EST": -5, "EDT": -4, "CST": -6, "CDT": -5, "MST": -7, "MDT": -6, "PST": -8, "PDT": -7}
 
@@ -145,6 +148,28 @@ def _amd(html):
         yield _call("AMD", _QUARTERS.index(match[1]) + 1, match[2], moment, "https://ir.amd.com" + path)
 
 
+def _mdb(html):
+    section = _one(r'<div class="nir-widget--label">\s*Upcoming Events\s*</div>(.*?)'
+                   r'<div class="nir-widget--label">\s*Past Events\s*</div>', html)
+    entries = _entries(section, _MDB_EVENT)
+    if not entries:
+        raise ValueError("MongoDB's upcoming event list could not be verified.")
+    for event in entries:
+        article = event.split("</article>", 1)[0]
+        path, title = _one(
+            r'<a href="(/events/event-details/[a-z0-9-]{1,180})"[^>]*>([^<>]+)</a>', article
+        )
+        match = _MDB_TITLE.fullmatch(_normalize(title))
+        if not match:
+            continue
+        displayed = _one(r'<div class="nir-widget--field nir-widget--event--date">([^<>]+)</div>', article)
+        moment = _us_time(displayed, "%m/%d/%Y at %I:%M %p")
+        exported = _one(r'&amp;dates=([0-9]{8}T[0-9]{6}Z)/[0-9]{8}T[0-9]{6}Z', article)
+        if datetime.strptime(exported, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc) != moment:
+            raise ValueError("The MongoDB display and calendar export times disagree.")
+        yield _call("MDB", match[1], "20" + match[3], moment, "https://investors.mongodb.com" + path)
+
+
 def _nvda(feed, now, fetch_detail):
     if not fetch_detail or re.search(r"<!\s*(?:DOCTYPE|ENTITY)\b", feed, re.I):
         raise ValueError("Expected NVIDIA's public event feed.")
@@ -203,7 +228,7 @@ def parse_schedule(symbol, raw, retrieved_at, *, fetch_detail=None):
     if symbol == "NVDA":
         published = _nvda(html, now, fetch_detail)
     else:
-        published = {"TSM": _tsm, "AVGO": _avgo, "AMD": _amd}[symbol](html)
+        published = {"TSM": _tsm, "AVGO": _avgo, "AMD": _amd, "MDB": _mdb}[symbol](html)
     for event in published:
         when = _instant(event["starts_at"])
         if now <= when <= now + timedelta(days=400):

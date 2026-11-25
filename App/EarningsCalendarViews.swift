@@ -302,7 +302,6 @@ struct EarningsCalendarEvent: Identifiable {
     static let micron = SECListing(symbol: "MU", name: "MICRON TECHNOLOGY INC", cik: "0000723125", exchange: "Nasdaq")
     private static let analog = SECListing(symbol: "ADI", name: "ANALOG DEVICES INC", cik: "0000006281", exchange: "Nasdaq")
     private static let dell = SECListing(symbol: "DELL", name: "Dell Technologies Inc.", cik: "0001571996", exchange: "NYSE")
-    private static let mongoDB = SECListing(symbol: "MDB", name: "MongoDB, Inc.", cik: "0001441816", exchange: "Nasdaq")
 
     static func widerIncludedSchedule(now: Date, for listings: [SECListing]? = nil) -> [Self] {
         let pressReleases = "https://investors.micron.com/news/press-release/2026/"
@@ -313,7 +312,7 @@ struct EarningsCalendarEvent: Identifiable {
              "https://investors.delltechnologies.com/news-events/press-releases/detail/1661/dell-technologies-to-hold-conference-call-nov-24-to-discuss-third-quarter-fiscal-2027-financial-results"),
             (micron, "mu-ubs-conference-2026", "2026-12-01T08:15:00-07:00", .investorEvent, nil, "UBS technology conference",
              pressReleases + "Micron-Announces-Participation-in-Investor-Events/default.aspx"),
-            (mongoDB, "mdb-fy2027-q3-call", "2026-12-01T17:00:00-05:00", .earningsCall, "Fiscal 2027 Q3", nil,
+            (IssuerCalendarReceipt.mongoDB, "mdb-fy2027-q3-call", "2026-12-01T17:00:00-05:00", .earningsCall, "Fiscal 2027 Q3", nil,
              "https://investors.mongodb.com/news-releases/news-release-details/mongodb-inc-announces-date-third-quarter-fiscal-2027-earnings"),
             (micron, "mu-fy2027-q1-call", "2026-12-17T14:30:00-07:00", .earningsCall, "Fiscal first quarter", nil,
              pressReleases + "Micron-Technology-to-Report-Fiscal-First-Quarter-Results-on-December-17-2026/default.aspx"),
@@ -368,11 +367,12 @@ struct EarningsCalendarEvent: Identifiable {
     }
 
     static func refreshedSchedule(_ receipt: IssuerCalendarReceipt, companies: [ResearchCompany],
-                                  now: Date, refreshFailed: Bool = false) -> [Self] {
+                                  listings: [SECListing] = [], now: Date, refreshFailed: Bool = false) -> [Self] {
         let legacy = issuerSchedule(companies: companies, now: .distantPast)
         return receipt.events.compactMap { event in
-            guard let cik = IssuerCalendarReceipt.issuersBySymbol[event.symbol],
-                  companies.contains(where: { $0.symbol == event.symbol && $0.cik == cik }),
+            let listing = listings.first { $0.symbol == event.symbol && IssuerCalendarReceipt.supports($0) }
+            let curated = companies.contains { $0.symbol == event.symbol && $0.cik == IssuerCalendarReceipt.issuersBySymbol[event.symbol] }
+            guard listing != nil || curated,
                   let source = receipt.sources.first(where: { $0.symbol == event.symbol && $0.status != .unavailable }),
                   let checked = source.checkedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
                   now.timeIntervalSince(checked) <= 24 * 3600,
@@ -387,8 +387,21 @@ struct EarningsCalendarEvent: Identifiable {
             return Self(id: legacyID ?? event.id, symbol: event.symbol, date: date, kind: kind,
                         periodEnd: event.periodEnd, source: event.sourceUrl, fiscalPeriod: event.fiscalPeriod, name: event.name,
                         scheduleIsCurrent: source.status == .checked && !refreshFailed && now.timeIntervalSince(checked) < 31 * 60,
-                        scheduleCheckedAt: checked)
+                        scheduleCheckedAt: checked, exactListing: listing)
         }
+    }
+
+    static func widerSchedule(_ receipt: IssuerCalendarReceipt?, now: Date, for listings: [SECListing]? = nil,
+                              refreshFailed: Bool = false) -> [Self] {
+        let included = widerIncludedSchedule(now: now, for: listings)
+        guard let receipt else { return included }
+        let verified = refreshedSchedule(receipt, companies: [], listings: listings ?? IssuerCalendarReceipt.listedIssuers,
+                                         now: now, refreshFailed: refreshFailed)
+        let usable = Set(receipt.sources.filter { source in
+            source.status != .unavailable && source.checkedAt.flatMap { OwnerFilingCheckValidator.timestamp($0) }
+                .map { now.timeIntervalSince($0) <= 24 * 3600 } == true
+        }.map(\.symbol))
+        return (verified + included.filter { !usable.contains($0.symbol) }).sorted { ($0.date, $0.id) < ($1.date, $1.id) }
     }
 
     static func monthlyPeriod(reminderID: String, company: ResearchCompany) -> String? {
@@ -896,8 +909,14 @@ struct EarningsCalendarView: View {
         let events: [EarningsCalendarEvent]
         let unavailable: Bool
     }
+    private struct ScheduleRequest: Equatable {
+        let session: UUID
+        let companies: [ResearchCompany]
+        let listings: [SECListing]
+        let attempt: Int
+    }
     private struct Schedule {
-        let request: Request
+        let request: ScheduleRequest
         let receipt: IssuerCalendarReceipt?
         let failed: Bool
     }
@@ -969,23 +988,27 @@ struct EarningsCalendarView: View {
     }
 
     private var scopedWiderEvents: [EarningsCalendarEvent] {
-        widerEvents.filter { event in
-            guard let listing = event.exactListing else { return false }
-            if let linked { return linked.held.contains { $0.cik == listing.cik && $0.symbol == listing.symbol } }
-            if let id = page.portfolioID {
-                return savedPortfolios.first { $0.id == id }?.exactListings.contains { $0.id == listing.id } == true
-            }
-            if page.filter == "following" {
-                let local = IncludedListingWatchlist.listings(from: includedWatchlist)
-                return local.contains { $0.id == listing.id } || owner.currentListingWatch?.isFollowing(listing) == true
-            }
-            return page.filter == "all" || page.filter == listing.id
+        widerEvents.filter { $0.exactListing.map(isInWiderScope) == true }
+    }
+
+    private func isInWiderScope(_ listing: SECListing) -> Bool {
+        if let linked { return linked.held.contains { $0.cik == listing.cik && $0.symbol == listing.symbol } }
+        if let id = page.portfolioID {
+            return savedPortfolios.first { $0.id == id }?.exactListings.contains { $0.id == listing.id } == true
         }
+        if page.filter == "following" {
+            let local = IncludedListingWatchlist.listings(from: includedWatchlist)
+            return local.contains { $0.id == listing.id } || owner.currentListingWatch?.isFollowing(listing) == true
+        }
+        return page.filter == "all" || page.filter == listing.id
     }
 
     private var widerEvents: [EarningsCalendarEvent] {
         guard !sample else { return [] }
-        if upcoming { return EarningsCalendarEvent.widerIncludedSchedule(now: today) }
+        if upcoming {
+            return EarningsCalendarEvent.widerSchedule(currentSchedule?.receipt, now: today,
+                                                       refreshFailed: currentSchedule?.failed == true)
+        }
         let archive = EarningsCalendarEvent.widerIncludedReports(now: today, excluding: companies)
         let history = EarningsCalendarEvent.includedListedReleaseHistory(now: today, excluding: companies)
         let watched = EarningsCalendarEvent.watchedListedReports(owner.currentListingWatch, now: today)
@@ -1003,7 +1026,8 @@ struct EarningsCalendarView: View {
     }
     private var widerCompanies: [SECListing] {
         var seen = Set<String>()
-        return widerEvents.compactMap(\.exactListing).filter { seen.insert($0.id).inserted }
+        let monitored = upcoming && !sample ? IssuerCalendarReceipt.listedIssuers : []
+        return (widerEvents.compactMap(\.exactListing) + monitored).filter { seen.insert($0.id).inserted }
             .sorted { ($0.symbol, $0.id) < ($1.symbol, $1.id) }
     }
     private var coverageCompanies: [ResearchCompany] {
@@ -1029,13 +1053,24 @@ struct EarningsCalendarView: View {
         guard let request, report?.request == request else { return nil }
         return report
     }
+    private var scheduleRequest: ScheduleRequest? {
+        guard owner.isConnected, !sample else { return nil }
+        let requested = linked == nil ? companies : scopedCompanies
+        let listed = IssuerCalendarReceipt.listedIssuers.filter { listing in
+            linked?.held.contains { $0.cik == listing.cik && $0.symbol == listing.symbol } ?? true
+        }
+        guard !requested.isEmpty || !listed.isEmpty else { return nil }
+        return ScheduleRequest(session: owner.sessionID, companies: requested, listings: listed, attempt: attempt)
+    }
     private var currentSchedule: Schedule? {
-        guard let request, let schedule, schedule.request.session == request.session,
-              schedule.request.companies == request.companies else { return nil }
+        guard let scheduleRequest, let schedule, schedule.request.session == scheduleRequest.session,
+              schedule.request.companies == scheduleRequest.companies,
+              schedule.request.listings == scheduleRequest.listings else { return nil }
         return schedule
     }
     private var scopedCalendarSources: [IssuerCalendarReceipt.Source] {
-        let wanted = Set(scopedCompanies.map(\.symbol))
+        let listed = IssuerCalendarReceipt.listedIssuers.filter(isInWiderScope)
+        let wanted = Set(scopedCompanies.map(\.symbol) + listed.map(\.symbol))
         return currentSchedule?.receipt?.sources.filter { wanted.contains($0.symbol) } ?? []
     }
     private var upcomingSchedule: [EarningsCalendarEvent] {
@@ -1115,7 +1150,7 @@ struct EarningsCalendarView: View {
         .onChange(of: owner.sessionID) { _, _ in selectedSource = nil; selectedQuarter = nil; dividendRead = nil }
         .onChange(of: owner.sessionID) { _, _ in if linked != nil { dismiss() } }
         .task(id: request) { await load(request) }
-        .task(id: request) { await loadSchedule(request) }
+        .task(id: scheduleRequest) { await loadSchedule(scheduleRequest) }
         .task(id: listedArchiveSession) { await loadListedArchive(listedArchiveSession) }
         .task(id: owner.sessionID) {
             if !sample, owner.isConnected, owner.currentListingWatch == nil { _ = try? await owner.readListingWatch() }
@@ -1126,7 +1161,7 @@ struct EarningsCalendarView: View {
             async let followed = try? await owner.readListingWatch()
             async let reported: Void = load(request)
             async let retained: Void = loadListedArchive(listedArchiveSession)
-            await loadSchedule(request)
+            await loadSchedule(scheduleRequest)
             await reported
             await retained
             _ = await followed
@@ -1183,9 +1218,9 @@ struct EarningsCalendarView: View {
     }
 
     @ViewBuilder private var reports: some View {
-        if !sample, upcoming, let schedule = currentSchedule, !schedule.failed,
+        if !sample, upcoming, linked == nil, let schedule = currentSchedule, !schedule.failed,
            schedule.receipt?.sources.allSatisfy({ $0.status == .checked }) == true {
-            ReportingReminderCleanup(events: events, sample: false)
+            ReportingReminderCleanup(events: events + widerEvents, sample: false)
         }
         let visible = EarningsCalendarEvent.inMonth(scopedEvents, month: month, symbol: nil, upcoming: upcoming, calendar: calendar)
         let days = upcoming ? [] : EarningsCalendarEvent.reportDays(visible, calendar: calendar)
@@ -1380,7 +1415,7 @@ struct EarningsCalendarView: View {
         } else if !upcoming && currentReport?.unavailable == true {
             Text("Earnings dates couldn't load.").foregroundStyle(Palette.muted)
             Button("Try again") { attempt += 1 }
-        } else if !sample && upcoming && request != nil && currentSchedule == nil {
+        } else if !sample && upcoming && scheduleRequest != nil && currentSchedule == nil {
             ProgressView("Checking issuer calendars")
         } else if !sample && upcoming && (currentSchedule?.failed == true || scopedCalendarSources.contains(where: { $0.status != .checked })) {
             Text("Some issuer schedules couldn’t be confirmed.").foregroundStyle(Palette.muted)
@@ -1550,15 +1585,15 @@ struct EarningsCalendarView: View {
         listedArchive = (session, receipt)
     }
 
-    @MainActor private func loadSchedule(_ current: Request?) async {
-        guard let current, current == request else { return }
+    @MainActor private func loadSchedule(_ current: ScheduleRequest?) async {
+        guard let current, current == scheduleRequest else { return }
         do {
-            let receipt = try await owner.readReportingCalendar(for: current.companies)
-            guard !Task.isCancelled, current == request else { return }
+            let receipt = try await owner.readReportingCalendar(for: current.companies, listed: current.listings)
+            guard !Task.isCancelled, current == scheduleRequest else { return }
             today = Date()
-            schedule = Schedule(request: current, receipt: receipt, failed: false)
+            schedule = Schedule(request: current, receipt: receipt, failed: receipt == nil)
         } catch {
-            guard !Task.isCancelled, current == request else { return }
+            guard !Task.isCancelled, current == scheduleRequest else { return }
             today = Date()
             schedule = Schedule(request: current, receipt: currentSchedule?.receipt, failed: true)
         }
@@ -1618,12 +1653,20 @@ struct ReportingEventPage: View {
         owner.companies.first { $0.symbol == symbol } ?? store.company(symbol)
     }
 
+    private var listing: SECListing? {
+        IssuerCalendarReceipt.listedIssuers.first { $0.symbol == symbol }
+    }
+
     private var event: EarningsCalendarEvent? {
-        guard !request.sample, let company else { return nil }
+        guard !request.sample else { return nil }
         if let schedule, schedule.request == request, schedule.received { return schedule.event }
+        if let listing {
+            return EarningsCalendarEvent.widerIncludedSchedule(now: .distantPast, for: [listing]).first { $0.id == eventID }
+        }
+        guard let company else { return nil }
         guard var retained = EarningsCalendarEvent.issuerSchedule(companies: [company], now: .distantPast)
             .first(where: { $0.symbol == symbol && $0.id == eventID }) else { return nil }
-        retained.scheduleIsCurrent = schedule?.request == request && request.connected
+        retained.scheduleIsCurrent = false
         return retained
     }
 
@@ -1651,7 +1694,10 @@ struct ReportingEventPage: View {
                         SafariLinkButton(title: "Check the issuer schedule", url: source, prominent: false)
                     }
                 }
-                if !request.sample, let company {
+                if !request.sample, let listing {
+                    Button("Open \(listing.symbol) research") { router.push(.secListing(listing), in: origin) }
+                        .buttonStyle(PrimaryButtonStyle())
+                } else if !request.sample, let company {
                     Button("Open \(company.symbol) research") {
                         router.push(.companySection(symbol: company.symbol, section: .research), in: origin)
                     }.buttonStyle(PrimaryButtonStyle())
@@ -1667,17 +1713,20 @@ struct ReportingEventPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: request) {
             let expected = request
-            guard expected.connected, !expected.sample, let company else { return }
+            let companies = company.map { [$0] } ?? []
+            let listings = listing.map { [$0] } ?? []
+            guard expected.connected, !expected.sample, !companies.isEmpty || !listings.isEmpty else { return }
             do {
-                let receipt = try await owner.readReportingCalendar(for: [company])
+                let receipt = try await owner.readReportingCalendar(for: companies, listed: listings)
                 guard !Task.isCancelled, expected == request else { return }
                 let match = receipt.flatMap {
-                    EarningsCalendarEvent.refreshedSchedule($0, companies: [company], now: Date()).first(where: { $0.id == eventID })
+                    EarningsCalendarEvent.refreshedSchedule($0, companies: companies, listings: listings, now: Date())
+                        .first(where: { $0.id == eventID })
                 }
-                schedule = (expected, match, receipt != nil)
+                schedule = (expected, match, receipt?.sources.contains { $0.symbol == symbol && $0.status != .unavailable } == true)
             } catch {
                 guard !Task.isCancelled, expected == request else { return }
-                schedule = (expected, nil, true)
+                schedule = (expected, nil, listing == nil)
             }
         }
         .task(id: request) {

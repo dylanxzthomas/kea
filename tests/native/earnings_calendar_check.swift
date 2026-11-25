@@ -56,6 +56,29 @@ import Foundation
         precondition(expandedWider[0].date == ResearchDate.parse("2026-11-24T15:00:00Z"))
         precondition(expandedWider[1].date == ResearchDate.parse("2026-11-24T21:30:00Z"))
         precondition(expandedWider[3].date == ResearchDate.parse("2026-12-01T22:00:00Z"))
+        let mdb = IssuerCalendarReceipt.mongoDB
+        let mdbMismatched = SECListing(symbol: mdb.symbol, name: mdb.name, cik: mdb.cik, exchange: "NYSE")
+        let confirmedMDB = IssuerCalendarReceipt.Source(symbol: "MDB", sourceUrl: IssuerCalendarReceipt.sourcesBySymbol["MDB"]!,
+                                                       status: .checked, checkedAt: "2026-11-23T14:59:00Z")
+        let unavailableMDB = IssuerCalendarReceipt.Source(symbol: "MDB", sourceUrl: confirmedMDB.sourceUrl,
+                                                         status: .unavailable, checkedAt: nil)
+        let changedDate = "2026-12-02T22:00:00Z"
+        let changedMDB = IssuerCalendarReceipt.Event(id: "mdb-fy2027-q3-call", symbol: "MDB", kind: .earningsCall,
+            startsAt: changedDate, periodEnd: nil, fiscalPeriod: "Fiscal 2027 · Q3",
+            sourceUrl: URL(string: "https://investors.mongodb.com/events/event-details/mongodbs-q3-fy27-earnings-call")!, name: nil)
+        let refreshedMDB = IssuerCalendarReceipt(schemaVersion: "issuer-calendar-v1", sources: [confirmedMDB], events: [changedMDB])
+        try refreshedMDB.validate(requested: ["MDB"], now: now)
+        let widerMDB = EarningsCalendarEvent.widerSchedule(refreshedMDB, now: now, for: [mdb])
+        precondition(widerMDB.count == 1 && widerMDB[0].id == expandedWider[3].id)
+        precondition(widerMDB[0].date == ResearchDate.parse(changedDate) && widerMDB[0].exactListing?.id == mdb.id)
+        precondition(widerMDB[0].scheduleIsCurrent && widerMDB[0].includedScheduleDay == nil)
+        precondition(!EarningsCalendarEvent.widerSchedule(refreshedMDB, now: now, for: [mdb], refreshFailed: true)[0].scheduleIsCurrent)
+        precondition(EarningsCalendarEvent.widerSchedule(refreshedMDB, now: now, for: [mdbMismatched]).isEmpty)
+        let checkedEmpty = IssuerCalendarReceipt(schemaVersion: "issuer-calendar-v1", sources: [confirmedMDB], events: [])
+        precondition(EarningsCalendarEvent.widerSchedule(checkedEmpty, now: now, for: [mdb]).isEmpty)
+        let unavailable = IssuerCalendarReceipt(schemaVersion: "issuer-calendar-v1", sources: [unavailableMDB], events: [])
+        let bundledMDB = EarningsCalendarEvent.widerSchedule(unavailable, now: now, for: [mdb])
+        precondition(bundledMDB.count == 1 && bundledMDB[0].date == expandedWider[3].date && !bundledMDB[0].scheduleIsCurrent)
         let dell = expandedWider[1].exactListing!
         precondition(EarningsCalendarEvent.widerIncludedSchedule(now: now, for: [dell]).map(\.id) == [expandedWider[1].id])
         precondition(EarningsCalendarEvent.widerIncludedSchedule(now: expandedWider[1].date.addingTimeInterval(1), for: [dell]).isEmpty)
