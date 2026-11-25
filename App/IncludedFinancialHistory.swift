@@ -154,6 +154,21 @@ enum IncludedListedEarnings {
     }
 }
 
+struct ListedEarningsArchiveReceipt: Decodable {
+    let schemaVersion: String
+    let releases: [String: SECListingDetailReceipt.LossyStatements<[OwnerFilingWatch.Item]>]
+
+    func validate() throws {
+        guard schemaVersion == "sec-listed-earnings-v1", releases.count <= 20 else {
+            throw OwnerResearchError.invalidResponse
+        }
+    }
+
+    func releases(for listing: SECListing, now: Date) -> [OwnerFilingWatch.Item] {
+        IncludedListedEarnings.verified(releases[listing.id]?.value ?? [], for: listing, now: now)
+    }
+}
+
 enum IncludedListedRevenueMix {
     struct Reports: Decodable {
         var annual: OwnerFinancialHistory.RevenueMix? = nil

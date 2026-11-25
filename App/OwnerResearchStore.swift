@@ -23,6 +23,7 @@ struct OwnerResearchLoaders {
     var listingQuotes: (([HeldSECListing]) async throws -> SECListingQuoteReceipt?)?
     var secListingSearch: ((String) async throws -> SECListingSearchReceipt?)?
     var secListingDetail: ((SECListing) async throws -> SECListingDetailReceipt?)?
+    var listedEarningsArchive: (() async throws -> ListedEarningsArchiveReceipt?)?
     var industryPeers: ((SECListing) async throws -> SECIndustryPeers?)?
     var listingWatch: (() async throws -> SECListingWatchReceipt?)?
     var listingStatement: ((SECListing, SECListingDetailReceipt.Filing) async throws -> SECListingStatementReceipt?)?
@@ -69,6 +70,7 @@ struct OwnerResearchLoaders {
         listingQuotes = { try await client.listingQuotes($0) }
         secListingSearch = { try await client.searchSECListings(query: $0) }
         secListingDetail = { try await client.secListingDetail($0) }
+        listedEarningsArchive = { try await client.listedEarningsArchive() }
         industryPeers = { try await client.industryPeers($0) }
         listingWatch = { try await client.listingWatch() }
         listingStatement = { try await client.listingStatement($0, filing: $1) }
@@ -118,6 +120,7 @@ struct OwnerResearchLoaders {
          listingQuotes: (([HeldSECListing]) async throws -> SECListingQuoteReceipt?)? = nil,
          secListingSearch: ((String) async throws -> SECListingSearchReceipt?)? = nil,
          secListingDetail: ((SECListing) async throws -> SECListingDetailReceipt?)? = nil,
+         listedEarningsArchive: (() async throws -> ListedEarningsArchiveReceipt?)? = nil,
          industryPeers: ((SECListing) async throws -> SECIndustryPeers?)? = nil,
          listingWatch: (() async throws -> SECListingWatchReceipt?)? = nil,
          listingStatement: ((SECListing, SECListingDetailReceipt.Filing) async throws -> SECListingStatementReceipt?)? = nil,
@@ -147,6 +150,7 @@ struct OwnerResearchLoaders {
         self.listingQuotes = listingQuotes
         self.secListingSearch = secListingSearch
         self.secListingDetail = secListingDetail
+        self.listedEarningsArchive = listedEarningsArchive
         self.industryPeers = industryPeers
         self.listingWatch = listingWatch
         self.listingStatement = listingStatement
@@ -888,6 +892,17 @@ final class OwnerResearchStore: ObservableObject {
         try Task.checkCancellation()
         guard isConnected, session == sessionID else { throw CancellationError() }
         try result?.validate(expected: listing, now: now())
+        return result
+    }
+
+    func readListedEarningsArchive() async throws -> ListedEarningsArchiveReceipt? {
+        try Task.checkCancellation()
+        guard isConnected, let load = loaders?.listedEarningsArchive else { return nil }
+        let session = sessionID
+        let result = try await load()
+        try Task.checkCancellation()
+        guard isConnected, sessionID == session else { throw CancellationError() }
+        try result?.validate()
         return result
     }
 

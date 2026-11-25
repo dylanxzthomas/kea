@@ -423,6 +423,19 @@ import Foundation
         precondition(EarningsCalendarEvent.widerIncludedSchedule(now: dellCheckTime, for: [dell]).isEmpty)
 
         let archivePayload = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("Listed-earnings.json"))) as! [String: Any]
+        let mixedArchive: [String: Any] = [dell.id: archivePayload[dell.id]!, "unrecognized": "not a report"]
+        let archiveReceipt = try ResearchJSON.decoder.decode(ListedEarningsArchiveReceipt.self, from: JSONSerialization.data(
+            withJSONObject: ["schema_version": "sec-listed-earnings-v1", "releases": mixedArchive]))
+        try archiveReceipt.validate()
+        let wrongDeskVenue = SECListing(symbol: dell.symbol, name: dell.name, cik: dell.cik, exchange: "Nasdaq")
+        let receivedCalendar = EarningsCalendarEvent.retainedListedReports(archiveReceipt, now: dellCheckTime,
+                                                                          for: [dell, wrongDeskVenue], excluding: [])
+        precondition(receivedCalendar.count == 3 && receivedCalendar.allSatisfy { $0.exactListing?.id == dell.id && !$0.includedReport })
+        precondition(EarningsCalendarEvent.retainedListedReports(archiveReceipt, now: dellCheckTime,
+                                                                 for: [dell], excluding: [dellCompany]).isEmpty)
+        let mergedReports = EarningsCalendarEvent.newerListedReports(checked: receivedCalendar, included: [])
+        precondition(mergedReports.count == 1 && mergedReports.first?.id == dellReport.id)
+        precondition(mergedReports.first?.result?.revenue?.current.amountMillions == 54_937)
         var detailPayload: [String: Any] = ["schema_version": "sec-listing-detail-v1",
             "listing": ["symbol": dell.symbol, "name": dell.name, "cik": dell.cik, "exchange": dell.exchange],
             "filings": [], "annual_metrics": [], "earnings_releases": archivePayload[dell.id]!]

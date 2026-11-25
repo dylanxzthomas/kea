@@ -161,6 +161,12 @@ final class OwnerResearchAPIClient {
         return receipt
     }
 
+    func listedEarningsArchive() async throws -> ListedEarningsArchiveReceipt? {
+        let receipt: ListedEarningsArchiveReceipt? = try await optionalOwnerRead(path: "owner/v1/listed-earnings", query: [])
+        try receipt?.validate()
+        return receipt
+    }
+
     /// Followed SEC listings and their last checked filings; nil from an older server.
     func listingWatch() async throws -> SECListingWatchReceipt? {
         let receipt: SECListingWatchReceipt? = try await optionalOwnerRead(path: "owner/v1/listing-watch", query: [], headers: Self.listingNoticeHeaders)

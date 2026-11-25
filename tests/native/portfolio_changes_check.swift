@@ -1,6 +1,6 @@
 // Portfolio → What changed (CLAUDE-90): holdings scope from the selected accounts or manual portfolio,
 // up to three disclosures with one per issuer, verified changes first, exact wider listings, quiet and
-// disconnected states, and the exact navigation target. Authored fictional values only; no network.
+// disconnected states, and the exact navigation target. Test values and bundled receipts only. No network.
 @main struct PortfolioChangesCheck {
     static func main() throws {
         var passed = 0
@@ -182,6 +182,32 @@
         let crossing = try entry(SECListing(symbol: "PLTR", name: "Palantir Technologies Inc.", cik: "0001321655", exchange: "Nasdaq"),
                                  accession: "0001321655-26-000088")
         check(select(firstOnly, watch: nil, listed: [crossing]).count == 1, "a bound original source is kept")
+
+        let dell = SECListing(symbol: "DELL", name: "Dell Technologies Inc.", cik: "0001571996", exchange: "NYSE")
+        let knownDELL = HeldSECListing(symbol: dell.symbol, exchange: dell.exchange)
+        let wrongDELL = HeldSECListing(symbol: dell.symbol, exchange: "Nasdaq")
+        let data = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/Listed-earnings.json"))
+        let releases = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        let archive = try ResearchJSON.decoder.decode(ListedEarningsArchiveReceipt.self, from: JSONSerialization.data(withJSONObject:
+            ["schema_version": "sec-listed-earnings-v1", "releases": [dell.id: releases[dell.id]!]]))
+        func archiveChanges(_ held: HeldSECListing, cik: String?, checked: [HeldSECFilingReceipt.Entry] = [],
+                            date: String = "2026-11-25T09:00:00Z") -> [PortfolioChange] {
+            let scope = PortfolioChangesScope(companies: [], listings: [held], expectedIssuers: cik.map { [held.id: $0] } ?? [:])
+            return PortfolioChanges.select(watch: nil, directory: directory, scope: scope, listed: checked,
+                                           archive: archive, archiveListings: [dell], session: session, readAt: ResearchDate.parse(date)!)
+        }
+        let archived = archiveChanges(knownDELL, cik: dell.cik)
+        check(archived.count == 1 && archived.first?.isVerified == true, "verified archive stays visible if the holdings filing check is unavailable")
+        check(archived.first?.amounts.first?.current == 54_937_000_000 && archived.first?.earningsExhibit?.lastPathComponent == "exhibit991earnings8kq3fy27.htm",
+              "the portfolio figures preserve the exact financial result and its original exhibit")
+        let dellNotice = try entry(dell, requested: dell.symbol, exchange: dell.exchange, filed: "2026-11-24",
+                                   accession: "0001571996-26-000050", document: "dell-20261124.htm")
+        check(archiveChanges(knownDELL, cik: dell.cik, checked: [dellNotice]) == archived,
+              "the original filing notice and retained earnings appear once, with figures")
+        check(archiveChanges(wrongDELL, cik: dell.cik).isEmpty && archiveChanges(knownDELL, cik: "0000000001").isEmpty,
+              "the archive cannot cross a holdings exchange or issuer boundary")
+        check(archiveChanges(knownDELL, cik: nil).isEmpty, "an unbound holding cannot borrow a listed earnings receipt")
+        check(archiveChanges(knownDELL, cik: dell.cik, date: "2027-01-01T09:00:00Z").isEmpty, "old results do not remain portfolio news")
 
         // MARK: Limit, quiet, disconnected or older server.
         let wide = PortfolioChangesScope(companies: all.companies, listings: [HeldSECListing(symbol: "PLTR", exchange: "Nasdaq")], expectedIssuers: [:])

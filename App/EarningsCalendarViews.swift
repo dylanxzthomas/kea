@@ -523,6 +523,21 @@ struct EarningsCalendarEvent: Identifiable {
         }
     }
 
+    static func retainedListedReports(_ archive: ListedEarningsArchiveReceipt?, now: Date,
+                                      for listings: [SECListing], excluding companies: [ResearchCompany]) -> [Self] {
+        guard let archive else { return [] }
+        let covered = Set(companies.map { "\($0.cik):\($0.symbol)" })
+        return listings.flatMap { listing -> [Self] in
+            guard !covered.contains("\(listing.cik):\(listing.symbol)") else { return [] }
+            let company = ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik)
+            return releases(nil, archived: archive.releases(for: listing, now: now), companies: [company], now: now).map { event in
+                var exact = event
+                exact.exactListing = listing
+                return exact
+            }
+        }
+    }
+
     static func watchedListedReports(_ watch: SECListingWatchReceipt?, now: Date) -> [Self] {
         (watch?.results ?? []).compactMap { entry in
             let listing = entry.listing
@@ -809,6 +824,7 @@ struct EarningsCalendarView: View {
     @State private var attempt = 0
     @State private var report: Report?
     @State private var schedule: Schedule?
+    @State private var listedArchive: (session: UUID, receipt: ListedEarningsArchiveReceipt)?
     @State private var selectedSource: SourceLink?
     @State private var expandedResults: Set<String> = []
     @Environment(\.locale) private var locale
@@ -938,12 +954,22 @@ struct EarningsCalendarView: View {
         if upcoming { return EarningsCalendarEvent.widerIncludedSchedule(now: today) }
         let archive = EarningsCalendarEvent.widerIncludedReports(now: today, excluding: companies)
         let watched = EarningsCalendarEvent.watchedListedReports(owner.currentListingWatch, now: today)
-        return EarningsCalendarEvent.newerListedReports(checked: watched, included: archive)
+        let retained = EarningsCalendarEvent.retainedListedReports(
+            listedArchiveSession == listedArchive?.session ? listedArchive?.receipt : nil, now: today,
+            for: IncludedListedFinancialHistory.listings, excluding: companies
+        )
+        return EarningsCalendarEvent.newerListedReports(checked: retained + watched, included: archive)
+    }
+    private var listedArchiveSession: UUID? {
+        owner.isConnected && !sample ? owner.sessionID : nil
     }
     private var widerCompanies: [SECListing] {
         var seen = Set<String>()
         return widerEvents.compactMap(\.exactListing).filter { seen.insert($0.id).inserted }
             .sorted { ($0.symbol, $0.id) < ($1.symbol, $1.id) }
+    }
+    private var coverageCompanies: [ResearchCompany] {
+        companies + widerCompanies.map { .init(symbol: $0.symbol, name: $0.name, cik: $0.cik) }
     }
 
     /// Reads the locally saved portfolios once; held tickers only.
@@ -1006,7 +1032,7 @@ struct EarningsCalendarView: View {
                     // The linked scope is fixed for this screen and never saved as a calendar filter.
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Holdings in \(linked.title)").font(.kea(.subheadline, weight: .semibold))
-                        if let note = linked.coverageNote(covered: companies) {
+                        if let note = linked.coverageNote(covered: coverageCompanies) {
                             Text(note).font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         }
                         if let note = linked.accountNote {
@@ -1046,6 +1072,7 @@ struct EarningsCalendarView: View {
         .onChange(of: owner.sessionID) { _, _ in if linked != nil { dismiss() } }
         .task(id: request) { await load(request) }
         .task(id: request) { await loadSchedule(request) }
+        .task(id: listedArchiveSession) { await loadListedArchive(listedArchiveSession) }
         .task(id: owner.sessionID) {
             if !sample, owner.isConnected, owner.currentListingWatch == nil { _ = try? await owner.readListingWatch() }
         }
@@ -1054,8 +1081,10 @@ struct EarningsCalendarView: View {
             guard owner.isConnected, !sample else { return }
             async let followed = try? await owner.readListingWatch()
             async let reported: Void = load(request)
+            async let retained: Void = loadListedArchive(listedArchiveSession)
             await loadSchedule(request)
             await reported
+            await retained
             _ = await followed
         }
     }
@@ -1287,7 +1316,7 @@ struct EarningsCalendarView: View {
     }
 
     @ViewBuilder private var emptyState: some View {
-        if let linked, let message = linked.emptyMessage(covered: companies, sample: sample) {
+        if let linked, let message = linked.emptyMessage(covered: coverageCompanies, sample: sample) {
             Text(message).foregroundStyle(Palette.muted)
         } else if let portfolioScope, let message = portfolioScope.emptyMessage {
             Text(message).foregroundStyle(Palette.muted)
@@ -1460,6 +1489,14 @@ struct EarningsCalendarView: View {
 
     private func move(_ months: Int) {
         if let next = calendar.date(byAdding: .month, value: months, to: month) { month = next }
+    }
+
+    @MainActor private func loadListedArchive(_ session: UUID?) async {
+        guard !Task.isCancelled, session == listedArchiveSession else { return }
+        guard let session else { listedArchive = nil; return }
+        guard let receipt = try? await owner.readListedEarningsArchive(),
+              session == listedArchiveSession, !Task.isCancelled else { return }
+        listedArchive = (session, receipt)
     }
 
     @MainActor private func loadSchedule(_ current: Request?) async {

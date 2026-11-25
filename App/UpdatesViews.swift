@@ -1224,6 +1224,7 @@ struct UpdatesUpcomingSection: View {
         let covered = requested.followed.filter { IssuerCalendarReceipt.issuersBySymbol[$0.symbol] == $0.cik }
         async let watch = requested.followed.isEmpty ? nil : try? await owner.readFilingWatch()
         async let listings = try? await owner.readListingWatch()
+        async let listingEarnings = try? await owner.readListedEarningsArchive()
         var unchecked = covered.map(\.symbol)
         var schedule: [EarningsCalendarEvent] = []
         var readSources = Set<String>()
@@ -1239,7 +1240,7 @@ struct UpdatesUpcomingSection: View {
                 return
             } catch { /* Keep the reporting sources that could not be checked. */ }
         }
-        let (filingWatch, receivedListings) = await (watch, listings)
+        let (filingWatch, receivedListings, retainedEarnings) = await (watch, listings, listingEarnings)
         guard !Task.isCancelled, requested == request else { return }
         let listingWatch = owner.currentListingWatch ?? receivedListings
         let now = Date()
@@ -1253,7 +1254,9 @@ struct UpdatesUpcomingSection: View {
         let monthly = EarningsCalendarEvent.monthlyResults(filingWatch, companies: requested.followed, now: now)
         let includedWider = EarningsCalendarEvent.widerIncludedReports(now: now, for: coveredListings, excluding: requested.followed)
         let checkedWider = EarningsCalendarEvent.watchedListedReports(listingWatch, now: now)
-        let wider = EarningsCalendarEvent.newerListedReports(checked: checkedWider, included: includedWider)
+        let retainedWider = EarningsCalendarEvent.retainedListedReports(retainedEarnings, now: now,
+                                                                         for: coveredListings, excluding: requested.followed)
+        let wider = EarningsCalendarEvent.newerListedReports(checked: retainedWider + checkedWider, included: includedWider)
         let reported = EarningsCalendarEvent.merge(releases: releases, filings: monthly + includedReports + wider)
         read = Read(request: requested, coveredListings: coveredListings, schedule: schedule, uncheckedSchedules: unchecked, reported: reported, at: now)
     }
