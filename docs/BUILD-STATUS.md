@@ -2,6 +2,8 @@
 
 ## November 25 development
 
+All manual portfolios can now chart imported holdings value using shared dates in each currency. The iPhone simulator used two test portfolios, verified HKD 1,900 and a 26.7% change, scrubbed back to HKD 1,500 and opened one portfolio’s report for that same date. Back preserved the combined date. A date supplied by one portfolio stayed out of the combined chart.
+
 Kea 0.1.0 build 23 installed in place over build 22 on the confirmed iPhone from `52d0143`. Xcode reported success before the phone disconnected. First launch on the physical iPhone remains unverified. Build 23 includes the Portfolio cost comparison, dated Updates with original company announcements, four verified Palantir earnings quarters and Microsoft’s product breakdown. The existing development profile expires November 27 at 10:05 AM Pacific.
 
 In development after build 23, Apple’s signed-out revenue reader switches between Products and Regions using the same total net sales. The iPhone simulator verified Greater China at USD 17.54 billion, up 21.0% in the September quarter, and USD 82.38 billion, up 28.0% for the fiscal year. It opened the quarterly exhibit and returned to the selected view. Microsoft’s separate product and segment reader also passed. [Apple annual filing](https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm) · [Apple September exhibit](https://www.sec.gov/Archives/edgar/data/320193/000032019326000024/a8-kex991q4202609262026.htm)

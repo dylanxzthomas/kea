@@ -755,6 +755,56 @@ struct PortfolioImportSnapshot: Codable, Equatable, Identifiable {
     }
 }
 
+/// Imported totals use dates all applicable portfolios actually reported, in each currency.
+struct CombinedImportedHistory {
+    struct Contribution: Identifiable {
+        let portfolioID: String
+        let name: String
+        let report: PortfolioImportSnapshot
+        var id: String { portfolioID }
+    }
+
+    struct Point: Identifiable {
+        let day: String
+        let contributions: [Contribution]
+        var id: String { day }
+        var amount: Decimal { contributions.reduce(0) { $0 + $1.report.amount } }
+    }
+
+    struct Group: Identifiable {
+        let currency: String
+        let portfolios: [String]
+        let missingReports: [String]
+        let points: [Point]
+        var id: String { currency }
+    }
+
+    static func groups(for portfolios: [NamedPortfolio]) -> [Group] {
+        let currencies = Set(portfolios.flatMap { portfolio in
+            portfolio.positions.map(\.currency) + (portfolio.importedSnapshots ?? []).map(\.currency)
+        })
+        return currencies.sorted().map { currency in
+            var names: [String] = []
+            var missing: [String] = []
+            var byDay: [String: [Contribution]] = [:]
+            for portfolio in portfolios {
+                let reports = (portfolio.importedSnapshots ?? []).filter { $0.currency == currency }
+                guard !reports.isEmpty || portfolio.positions.contains(where: { $0.currency == currency }) else { continue }
+                names.append(portfolio.name)
+                if reports.isEmpty { missing.append(portfolio.name) }
+                for report in reports {
+                    byDay[report.day, default: []].append(.init(portfolioID: portfolio.id, name: portfolio.name, report: report))
+                }
+            }
+            let points = byDay.keys.sorted().compactMap { day -> Point? in
+                guard let contributors = byDay[day], contributors.count == names.count else { return nil }
+                return .init(day: day, contributions: contributors)
+            }
+            return .init(currency: currency, portfolios: names, missingReports: missing, points: points)
+        }
+    }
+}
+
 /// Changes are checked against the exact file revision before an atomic local write.
 /// Version one was a bare list. Reading it makes it the first portfolio without modifying disk.
 struct PositionBook {
@@ -3392,7 +3442,23 @@ struct PortfolioPositionsView: View {
     }
 
     @ViewBuilder private var importedHistoryEntry: some View {
-        if !isSample && !showsAll && addingCompany == nil && addingListing == nil,
+        if showsAll && book.portfolios.contains(where: { !($0.importedSnapshots ?? []).isEmpty }) {
+            let groups = CombinedImportedHistory.groups(for: book.portfolios)
+            NavigationLink {
+                CombinedImportedPortfolioHistory(portfolios: book.portfolios, groups: groups)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Imported value history", systemImage: "chart.xyaxis.line")
+                        .font(.kea(.subheadline, weight: .semibold))
+                    Text("Shared report dates across portfolios")
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(RowPressStyle())
+            .accessibilityIdentifier("portfolio.combinedImportedHistory")
+        } else if !isSample && !showsAll && addingCompany == nil && addingListing == nil,
            let history = book.portfolios.first(where: { $0.id == book.activeID })?.importedSnapshots,
            let latest = history.max(by: { $0.day < $1.day }) {
             let currencies = Set(history.map(\.currency))
@@ -4305,6 +4371,99 @@ private struct PositionStockSearch: View {
     }
 }
 
+private struct CombinedImportedPortfolioHistory: View {
+    let portfolios: [NamedPortfolio]
+    let groups: [CombinedImportedHistory.Group]
+    @Environment(\.locale) private var locale
+    @State private var currency: String?
+    @State private var picked: Date?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let group = groups.first(where: { $0.currency == currency })
+                    ?? groups.first(where: { !$0.points.isEmpty }) ?? groups.first {
+                    if groups.count > 1 {
+                        Picker("Currency", selection: Binding(get: { group.currency }, set: { currency = $0; picked = nil })) {
+                            ForEach(groups) { Text($0.currency).tag($0.currency) }
+                        }
+                        .accessibilityIdentifier("portfolio.combinedHistory.currency")
+                    }
+                    valueHistory(group)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
+        }
+        .canvasBackground()
+        .navigationTitle("All portfolios history").navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder private func valueHistory(_ group: CombinedImportedHistory.Group) -> some View {
+        let samples = group.points.compactMap { point -> ValueHistorySample? in
+            guard let day = OwnerFilingCheckValidator.timestamp(point.day, dateAllowed: true) else { return nil }
+            return .init(date: point.day, day: day, amount: point.amount, segment: 0)
+        }
+        let selected = picked.flatMap { target in
+            samples.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) }
+        } ?? samples.last
+        if let selected, let point = group.points.first(where: { $0.day == selected.date }) {
+            VStack(alignment: .leading, spacing: 7) {
+                Text("Imported holdings value").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                PortfolioValueReadout(value: selected, baseline: samples.last { $0.day < selected.day },
+                                      currency: group.currency, formattedValue: money(selected.amount, group.currency),
+                                      context: "combined-import|\(group.currency)", firstValueLabel: "First shared report")
+                Text("\(ResearchDate.display(point.day)) · \(point.contributions.count) \(point.contributions.count == 1 ? "portfolio" : "portfolios")")
+                    .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16).keaFluidField()
+            if samples.count > 1 {
+                ValueHistoryChart(values: samples, selected: selected, picked: $picked,
+                                  accessibilityText: "Combined \(group.currency) holdings value on shared report dates",
+                                  amountLabel: "Imported value", pointsOnly: true)
+                Picker("Report date", selection: Binding(get: { selected.day }, set: { picked = $0 })) {
+                    ForEach(samples.reversed()) { Text(ResearchDate.display($0.date)).tag($0.day) }
+                }
+                .accessibilityIdentifier("portfolio.combinedHistory.datePicker")
+            }
+            SectionHeader(title: "Portfolios on \(ResearchDate.display(point.day))")
+            ForEach(point.contributions) { entry in
+                if let book = portfolios.first(where: { $0.id == entry.portfolioID }) {
+                    NavigationLink {
+                        ImportedPortfolioHistory(portfolioID: book.id, name: book.name,
+                                                 history: book.importedSnapshots ?? [], currency: group.currency, day: selected.day)
+                    } label: {
+                        HStack(spacing: 10) {
+                            Text(entry.name).font(.kea(.subheadline, weight: .medium))
+                            Spacer()
+                            Text(money(entry.report.amount, group.currency)).font(.kea(.subheadline)).monospacedDigit()
+                            Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(RowPressStyle())
+                    .accessibilityIdentifier("portfolio.combinedHistory.contribution.\(entry.portfolioID)")
+                    Hairline()
+                }
+            }
+            Text("Changes in imported holdings value can reflect trades and market moves.")
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+        } else {
+            Text("No shared \(group.currency) report dates").font(.display(.title2))
+            Text("Import holdings reports with the same date for each of these portfolios.")
+                .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+            ForEach(group.portfolios, id: \.self) { name in
+                LabeledContent(name, value: group.missingReports.contains(name) ? "No dated report" : "Reports available")
+                    .font(.kea(.footnote))
+            }
+        }
+    }
+
+    private func money(_ value: Decimal, _ currency: String) -> String {
+        "\(currency) \(value.formatted(.number.precision(.fractionLength(2...4)).locale(locale)))"
+    }
+}
+
 private struct ImportedPortfolioHistory: View {
     let portfolioID: String
     let name: String
@@ -4313,6 +4472,14 @@ private struct ImportedPortfolioHistory: View {
     @State private var activity = BrokerageActivityBook()
     @State private var currency: String?
     @State private var picked: Date?
+
+    init(portfolioID: String, name: String, history: [PortfolioImportSnapshot], currency: String? = nil, day: Date? = nil) {
+        self.portfolioID = portfolioID
+        self.name = name
+        self.history = history
+        _currency = State(initialValue: currency)
+        _picked = State(initialValue: day)
+    }
 
     var body: some View {
         let currencies = Set(history.map(\.currency)).sorted()

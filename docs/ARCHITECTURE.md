@@ -190,6 +190,8 @@ flowchart TD
     HoldingsReview --> LocalBooks["On-device holdings · atomic confirmed write"]
     HoldingsReview --> ImportedHistory["Dated value and holdings breakdown · per portfolio and currency"]
     Portfolio --> ImportedHistory
+    Portfolio --> CombinedImportedHistory["All manual portfolios · imported value on shared dates by currency"]
+    CombinedImportedHistory --> ImportedHistory
     Portfolio --> ImportedActivity["Imported account activity · separate manual portfolio ledger"]
     ImportedHistory --> IntervalActivity["Activity between report dates · same portfolio and currency"]
     IntervalActivity --> ImportedActivity

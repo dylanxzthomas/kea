@@ -117,7 +117,37 @@ import Foundation
         try verifyListedPosition(at: dir)
         verifyCompanyPositions()
         verifyAllocationBases()
+        verifyCombinedImportedHistory()
         print("Portfolio migrations, separate positions, exact company matching, selection/rename, stale writes, unreadable data and currency-isolated valuation passed.")
+    }
+
+    private static func verifyCombinedImportedHistory() {
+        let first = "2026-10-30", second = "2026-11-20", unshared = "2026-11-24"
+        func snapshot(_ day: String, _ currency: String, _ amount: Decimal) -> PortfolioImportSnapshot {
+            .init(day: day, currency: currency, amount: amount, holdingsCount: 2)
+        }
+        let primary = NamedPortfolio(id: "primary", name: "Main", positions: [],
+            importedSnapshots: [snapshot(first, "USD", 1_000), snapshot(second, "USD", 1_100), snapshot(unshared, "USD", 2_000)])
+        let secondBook = NamedPortfolio(id: "second", name: "Retirement", positions: [],
+            importedSnapshots: [snapshot(first, "USD", 500), snapshot(second, "USD", 400), snapshot(second, "CAD", 900)])
+        let emptyBook = NamedPortfolio(id: "empty", name: "Empty", positions: [])
+        let pending = NamedPortfolio(id: "pending", name: "Pending import", positions: [
+            .init(symbol: "AAPL", shares: 1, averageCost: nil, currency: "USD"),
+        ])
+        let groups = CombinedImportedHistory.groups(for: [primary, emptyBook, secondBook])
+        precondition(groups.map(\.currency) == ["CAD", "USD"])
+        precondition(groups[0].portfolios == ["Retirement"] && groups[0].points.map(\.amount) == [900])
+        precondition(groups[1].portfolios == ["Main", "Retirement"] && groups[1].missingReports.isEmpty)
+        precondition(groups[1].points.map(\.day) == [first, second] && groups[1].points.map(\.amount) == [1_500, 1_500])
+        precondition(groups[1].points[1].contributions.map(\.id) == ["primary", "second"])
+        precondition(groups[1].points[1].contributions.map { $0.report.amount } == [1_100, 400])
+        let withoutFullCoverage = CombinedImportedHistory.groups(for: [primary, secondBook, pending])
+        precondition(withoutFullCoverage[0].points.map(\.amount) == [900])
+        precondition(withoutFullCoverage[1].points.isEmpty && withoutFullCoverage[1].missingReports == ["Pending import"])
+        let noSharedDay = CombinedImportedHistory.groups(for: [
+            primary, .init(id: "other", name: "Other", positions: [], importedSnapshots: [snapshot("2026-11-25", "USD", 1_000)]),
+        ])
+        precondition(noSharedDay.first?.points.isEmpty == true && noSharedDay.first?.missingReports.isEmpty == true)
     }
 
     private static func verifyAllocationBases() {
