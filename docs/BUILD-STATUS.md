@@ -2,6 +2,8 @@
 
 ## November 25 development
 
+Portfolio opens Upcoming reports for the selected manual account or All portfolios. The calendar starts in the month of the next available held-company event and keeps its month and holdings scope when returning from company research. The simulator verified both scopes, one Microsoft event in the combined view, and return to the selected named portfolio. The general Reported calendar still opened Microsoft’s archived quarter. [Calendar routes](WORKFLOWS.md)
+
 Manual Portfolio now puts Holdings allocation below the total. It shows weights using complete checked prices, a common dated CSV, or complete saved cost basis, with each currency separate. The simulator verified 75% from an authored USD holdings report, 66.7% for the same holding at cost, and a separate account with its own holdings. The dated value history still opens and keeps its earlier comparison.
 
 Microsoft’s four quarters through September 2026 now include comparable revenue and diluted EPS from the original SEC exhibits, plus the matching company call transcripts. September was 92,279 million with an 18.8% year-over-year increase and diluted EPS of 4.92 as reported. The app keeps the dollar values as printed. The signed-out iPhone simulator opened the September quarter from both Company Research and the Reported calendar. It switched to June, opened the company’s original call address and returned to the same quarter. The backend suite passed 1,067 tests with four optional skips. [September SEC exhibit](https://www.sec.gov/Archives/edgar/data/789019/000119312526436122/msft-ex99_1.htm) · [June call transcript](https://www.microsoft.com/en-us/investor/events/fy-2026/earnings-fy-2026-q4)

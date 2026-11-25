@@ -2807,6 +2807,17 @@ struct PortfolioPositionsView: View {
                         let companies = PortfolioChangesScope.manualCompanies(symbols: Set(quoteSymbols), listings: listed.holdings,
                             expectedIssuers: listed.issuers, directory: directory)
                         PortfolioChangesSection(scope: .init(companies: companies, listings: listed.holdings, expectedIssuers: listed.issuers))
+                        if !positions.isEmpty && store.mode != .demo && addingCompany == nil && addingListing == nil {
+                            NavigationLink {
+                                let portfolios = showsAll ? book.portfolios : book.portfolios.filter { $0.id == book.activeID }
+                                EarningsCalendarView(manual: .init(name: scopeName, portfolios: portfolios.map {
+                                    .init(id: $0.id, name: $0.name, symbols: $0.positions.map(\.symbol), exactListings: $0.positions.compactMap(\.listing))
+                                }))
+                            } label: {
+                                Label("Upcoming reports", systemImage: "calendar").frame(minHeight: 44)
+                            }
+                            .accessibilityIdentifier("portfolio.calendar")
+                        }
                     }
                     if !isSample && owner.isConnected && store.mode != .demo {
                         let listed = listedPortfolioScope(positions.compactMap(\.listing))

@@ -424,6 +424,13 @@ import Foundation
         let relisted = CalendarPortfolio(id: "old", name: "Other issuer", symbols: ["MSFT"], exactListings: [wrong])
         let scope = EarningsCalendarPortfolioScope.resolve(id: "old", portfolios: [relisted], directory: records, covered: watched, sample: false)
         precondition(scope.companies.isEmpty && scope.unknown == ["MSFT"])
+        let first = CalendarPortfolio(id: "a", name: "Manual A", symbols: ["MSFT"], exactListings: [microsoft])
+        let second = CalendarPortfolio(id: "b", name: "Manual B", symbols: ["MSFT", "TSM"])
+        let manual = EarningsCalendarManualScope(name: "All portfolios", portfolios: [first, second, relisted])
+        let combined = manual.resolve(directory: records, covered: watched, exactCoverage: [], sample: false)
+        precondition(combined.state == .ready(name: "All portfolios") && combined.companies == watched)
+        precondition(combined.uncovered == ["TSM"] && combined.unknown == ["MSFT"])
+        precondition(manual.resolve(directory: records, covered: watched, exactCoverage: [], sample: true).state == .sample)
         let data = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/MSFT.json"))
         let archiveNow = ResearchDate.parse("2026-11-26T00:00:00Z")!
         let history = IncludedFinancialHistory.validatedHistory(for: watched[0], data: data, now: archiveNow)
