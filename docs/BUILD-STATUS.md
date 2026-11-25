@@ -8,6 +8,8 @@ Dell’s fiscal 2027 third quarter is in the included earnings archive. Its orig
 
 The earnings calendar groups upcoming events and reported results by day. The iPhone simulator opened Dell from its November 24 report, returned to the same calendar and used the current-month shortcut after moving forward a month. Native checks also cover named-portfolio scope and multiple issuers reported on the same day.
 
+Portfolio’s What changed preview can fill gaps in a partial private check with dated bundled reports for other holdings. The preview shows one item per issuer and labels included SEC figures. The signed-out simulator added an authored Dell holding, opened its filed earnings preview, saved a price alert for DELL on NYSE and returned to the same portfolio. The price check displayed that it was waiting for a verified USD quote. Native tests used test quotes to verify that the same ticker on another exchange cannot satisfy the alert.
+
 ## November 24 research workflows
 
 Manual Portfolio places the selected book’s reported value or cost basis and holdings before its filing feed. The simulator opened Apple from the holding, kept average cost in Position details, and returned to the same book. It also checked currency and report-date isolation in single-account, combined and imported history using authored account data.

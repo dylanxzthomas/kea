@@ -65,6 +65,10 @@
         let secondOnly = PortfolioChangesScope.linked([linked[1]], directory: directory)
         let all = PortfolioChangesScope.linked(linked, directory: directory)
         check(firstOnly.companies.map(\.symbol) == ["AAPL", "GOOGL"] && firstOnly.listings.map(\.id) == ["PLTR@Nasdaq"], "only the selected account's holdings")
+        check(firstOnly.expectedIssuers == ["PLTR@Nasdaq": "0001321655"], "an unambiguous included listing identifies the wider holding")
+        let otherVenue = try accounts([[position("PLTR", mic: "XNYS")]])
+        check(PortfolioChangesScope.linked(otherVenue, directory: directory).expectedIssuers.isEmpty,
+              "the included issuer must also match the brokerage venue")
         check(secondOnly.companies.map(\.symbol).sorted() == ["GOOG", "NVDA"] && secondOnly.listings.isEmpty, "another account's holdings")
         check(Mirror(reflecting: all).children.map(\.label) == ["companies", "listings", "expectedIssuers"],
               "the research scope carries tickers and issuers only, never account IDs, quantities or balances")
@@ -88,6 +92,12 @@
         let both = select(all)
         check(symbols(both) == ["AAPL", "NVDA", "GOOG"] && both.map(\.isVerified) == [true, true, false], "verified change and ready brief lead the notice")
         check(Set(both.map(\.issuer)).count == both.count, "one disclosure per issuer")
+        let included = [company("TSLA").cik, goog.cik, company("TSLA").cik, company("MSFT").cik]
+        check(PortfolioChanges.previewSlots(checked: both, includedIssuers: included) == [.checked(0), .checked(1), .included(0)],
+              "current verified checks lead the included report for another holding, then notices")
+        check(PortfolioChanges.previewSlots(checked: [both[2]], includedIssuers: included) == [.included(0), .included(3), .checked(0)],
+              "only one preview per issuer when checked notices and included reports overlap")
+        check(PortfolioChanges.previewSlots(checked: [], includedIssuers: []) == [], "an empty portfolio has no preview")
         let classes = PortfolioChangesScope(companies: [goog, googl], listings: [], expectedIssuers: [:])
         check(select(classes).count == 1, "two classes of one issuer count once")
 

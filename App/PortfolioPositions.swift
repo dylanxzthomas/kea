@@ -1451,8 +1451,15 @@ struct PortfolioChangesScope: Equatable, Hashable {
     static func linked(_ accounts: [BrokeragePortfolioReceipt.Account], directory: [ResearchCompany]) -> Self {
         let held = accounts.flatMap { $0.positions ?? [] }
         let symbols = Set(held.compactMap { $0.researchCompany(in: directory)?.symbol })
-        return .init(companies: directory.filter { symbols.contains($0.symbol) },
-                     listings: LinkedAccountPricing.listings(in: accounts, directory: directory), expectedIssuers: [:])
+        let listings = LinkedAccountPricing.listings(in: accounts, directory: directory)
+        let includedIssuers: [(String, String)] = listings.compactMap { holding in
+            let matches = IncludedReportedScreens.exactListings(symbol: holding.symbol)
+                .filter { $0.exchange == holding.exchange }
+            guard matches.count == 1, let listing = matches.first else { return nil }
+            return (holding.id, listing.cik)
+        }
+        return .init(companies: directory.filter { symbols.contains($0.symbol) }, listings: listings,
+                     expectedIssuers: Dictionary(uniqueKeysWithValues: includedIssuers))
     }
 }
 
@@ -1494,6 +1501,21 @@ enum PortfolioChanges {
     static let limit = 3
     /// A wider listing's original filing counts as recent for this many days.
     static let listingWindowDays = 30
+
+    enum PreviewSlot: Equatable {
+        case checked(Int)
+        case included(Int)
+    }
+
+    /// Verified checks lead. Fill remaining space with included reports for other held issuers,
+    /// then filing notices. A checked item stays authoritative for its issuer.
+    static func previewSlots(checked: [PortfolioChange], includedIssuers: [String]) -> [PreviewSlot] {
+        var seen = Set(checked.map(\.issuer))
+        let verified = checked.indices.filter { checked[$0].isVerified }.map(PreviewSlot.checked)
+        let fallback = includedIssuers.indices.filter { seen.insert(includedIssuers[$0]).inserted }.map(PreviewSlot.included)
+        let notices = checked.indices.filter { !checked[$0].isVerified }.map(PreviewSlot.checked)
+        return Array((verified + fallback + notices).prefix(limit))
+    }
 
     /// Full scope coverage ends at the oldest successful source check for any held issuer.
     static func checkedThrough(watch: OwnerFilingWatch?, scope: PortfolioChangesScope,
@@ -1844,19 +1866,27 @@ struct PortfolioChangesSection: View {
                 SectionHeader(title: "What changed")
                 CorporateTransactionEntry(issuers: transactionIssuers)
                 if let result, result.key == key {
-                    if result.changes.isEmpty {
-                        let fallback = result.checkedThrough == nil ? recentIncludedFilings() : []
-                        if fallback.isEmpty {
-                            Text(result.checkedThrough == nil || unreadableAccounts > 0 ? "Complete filing coverage is unavailable."
-                                                                                         : "No recent filings from these holdings.")
-                                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                                .accessibilityIdentifier("portfolio.changes.quiet")
-                        } else {
-                            includedRows(fallback)
+                    let included = recentIncludedFilings()
+                    let slots = PortfolioChanges.previewSlots(checked: result.changes, includedIssuers: included.map(\.company.cik))
+                    let rows = slots.map { slot -> (id: String, slot: PortfolioChanges.PreviewSlot) in
+                        switch slot {
+                        case .checked(let index): (result.changes[index].id, slot)
+                        case .included(let index): (included[index].id, slot)
                         }
+                    }
+                    if rows.isEmpty {
+                        Text(result.checkedThrough == nil || unreadableAccounts > 0 ? "Complete filing coverage is unavailable."
+                                                                                     : "No recent filings from these holdings.")
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                            .accessibilityIdentifier("portfolio.changes.quiet")
                     } else {
-                        ForEach(Array(result.changes.enumerated()), id: \.element.id) { index, change in
-                            row(change, compact: index > 0)
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, preview in
+                            switch preview.slot {
+                            case .checked(let rowIndex):
+                                row(result.changes[rowIndex], compact: index > 0)
+                            case .included(let rowIndex):
+                                includedRow(included[rowIndex], featured: index == 0)
+                            }
                         }
                     }
                     if unreadableAccounts > 0 {
@@ -1870,7 +1900,7 @@ struct PortfolioChangesSection: View {
                         Text("SEC coverage checked through \(checked.formatted(date: .abbreviated, time: .shortened))")
                             .font(.kea(.caption)).foregroundStyle(Palette.muted)
                             .accessibilityIdentifier("portfolio.changes.checkedThrough")
-                    } else if result.checkedThrough == nil && !result.changes.isEmpty {
+                    } else if result.checkedThrough == nil && !slots.isEmpty {
                         Text("Some filing checks couldn’t be read, so this may be incomplete.")
                             .font(.kea(.caption)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
                     }
@@ -1897,50 +1927,50 @@ struct PortfolioChangesSection: View {
             .prefix(PortfolioChanges.limit))
     }
 
-    @ViewBuilder private func includedRows(_ entries: [InvestorDigest.Entry]) -> some View {
+    private func includedRows(_ entries: [InvestorDigest.Entry]) -> some View {
         ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-            VStack(alignment: .leading, spacing: 5) {
-                let title = "\(entry.company.symbol) · \(entry.title)"
-                if let listing = includedListings.first(where: { $0.symbol == entry.company.symbol && $0.cik == entry.company.cik }) {
-                    Button {
-                        router.push(.includedSECListing(listing), in: .portfolio)
-                    } label: {
-                        HStack {
-                            Text(title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
-                            Spacer(minLength: 6)
-                            Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted).accessibilityHidden(true)
-                        }
-                        .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
-                    }
-                    .buttonStyle(RowPressStyle())
-                    .accessibilityIdentifier("portfolio.includedChange.company.\(entry.company.symbol)")
-                } else {
-                    Text(title).font(.kea(.subheadline, weight: .semibold))
-                }
-                Text("Included SEC report · Filed \(ResearchDate.display(entry.day))")
-                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                if let figures = entry.figures {
-                    if let line = figures.lines.first {
-                        Text("\(line.label) · \(line.current)").font(index == 0 ? .display(.title3, weight: .regular) : .kea(.subheadline, weight: .semibold))
-                            .monospacedDigit()
-                        if let change = line.change { Text(change).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
-                    }
-                    if let eps = figures.lines.first(where: { $0.label == "GAAP diluted EPS" }) {
-                        Text("\(eps.label) · \(eps.current)")
-                            .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink).monospacedDigit()
-                    }
-                    Text(figures.period).font(.kea(.caption)).foregroundStyle(Palette.muted)
-                }
-                if let source = entry.source {
-                    CompactSECFilingLink(title: "Original SEC report", url: source)
-                        .accessibilityIdentifier("portfolio.includedChange.source.\(entry.company.symbol)")
-                }
-            }
-            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background { FilingPreviewSurface(featured: index == 0, color: Palette.raised) }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("portfolio.includedChange.\(entry.company.symbol)")
+            includedRow(entry, featured: index == 0)
         }
+    }
+
+    private func includedRow(_ entry: InvestorDigest.Entry, featured: Bool) -> some View {
+        let listing = includedListings.first { $0.symbol == entry.company.symbol && $0.cik == entry.company.cik }
+        let destination = listing.map(Route.includedSECListing) ?? .company(entry.company.symbol)
+        return VStack(alignment: .leading, spacing: 5) {
+            NavigationLink(value: destination) {
+                HStack {
+                    Text("\(entry.company.symbol) · \(entry.title)")
+                        .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                    Spacer(minLength: 6)
+                    Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                }
+                .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(RowPressStyle())
+            .accessibilityIdentifier("portfolio.includedChange.company.\(entry.company.symbol)")
+            Text("Included SEC report · Filed \(ResearchDate.display(entry.day))")
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+            if let figures = entry.figures {
+                if let line = figures.lines.first {
+                    Text("\(line.label) · \(line.current)").font(featured ? .display(.title3, weight: .regular) : .kea(.subheadline, weight: .semibold))
+                        .monospacedDigit()
+                    if let change = line.change { Text(change).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
+                }
+                if let eps = figures.lines.first(where: { $0.label == "GAAP diluted EPS" }) {
+                    Text("\(eps.label) · \(eps.current)")
+                        .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink).monospacedDigit()
+                }
+                Text(figures.period).font(.kea(.caption)).foregroundStyle(Palette.muted)
+            }
+            if let source = entry.source {
+                CompactSECFilingLink(title: "Original SEC report", url: source)
+                    .accessibilityIdentifier("portfolio.includedChange.source.\(entry.company.symbol)")
+            }
+        }
+        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        .background { FilingPreviewSurface(featured: featured, color: Palette.raised) }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("portfolio.includedChange.\(entry.company.symbol)")
     }
 
     @ViewBuilder private func row(_ change: PortfolioChange, compact: Bool) -> some View {

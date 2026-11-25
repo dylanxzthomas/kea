@@ -1,5 +1,6 @@
 """Compile Portfolio's What changed selection (CLAUDE-90) with Today's filing selection and check it."""
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,10 @@ def main() -> int:
                           + block("App/PortfolioPositions.swift", "PORTFOLIO CHANGES")
                           + (ROOT / "tests/native/portfolio_changes_check.swift").read_text())
         binary = temporary / "check"
+        resources = temporary / "IncludedFinancials"
+        resources.mkdir()
+        for name in ("Listed-histories.json", "Stock-screens.json"):
+            shutil.copyfile(ROOT / "App" / "IncludedFinancials" / name, resources / name)
         subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-parse-as-library", *SOURCES, str(source), "-o", str(binary)],
                        cwd=ROOT, check=True, timeout=300)
         subprocess.run([str(binary)], cwd=ROOT, check=True, timeout=60)
