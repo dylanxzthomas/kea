@@ -304,7 +304,7 @@ struct EarningsCalendarEvent: Identifiable {
 
     static func widerIncludedSchedule(now: Date, for listings: [SECListing]? = nil) -> [Self] {
         let pressReleases = "https://investors.micron.com/news/press-release/2026/"
-        let rows: [(listing: SECListing, id: String, date: String, kind: Kind, period: String?, name: String?, url: String)] = [
+        var rows: [(listing: SECListing, id: String, date: String, kind: Kind, period: String?, name: String?, url: String)] = [
             (IssuerCalendarReceipt.analog, "adi-fy2026-q4-call", "2026-11-24T10:00:00-05:00", .earningsCall, "Fiscal 2026 Q4", nil,
              "https://investor.analog.com/events/event-details/q4-2026-analog-devices-inc-earnings-conference-call"),
             (dell, "dell-fy2027-q3-call", "2026-11-24T15:30:00-06:00", .earningsCall, "Fiscal 2027 Q3", nil,
@@ -318,14 +318,25 @@ struct EarningsCalendarEvent: Identifiable {
             (micron, "mu-fy2027-q1-call", "2026-12-17T14:30:00-07:00", .earningsCall, "Fiscal first quarter", nil,
              pressReleases + "Micron-Technology-to-Report-Fiscal-First-Quarter-Results-on-December-17-2026/default.aspx"),
         ]
+        let verifiedAutodesk = ResearchDate.parse("2026-11-25T13:00:00Z")!
+        if now >= verifiedAutodesk || now == .distantPast {
+            let events = "https://investors.autodesk.com/events/event-details/"
+            rows += [
+                (IssuerCalendarReceipt.autodesk, "adsk-event-36291", "2026-12-01T17:15:00Z", .investorEvent, nil,
+                 "UBS Global Technology and AI Conference 2026", events + "ubs-global-technology-and-ai-conference-2026"),
+                (IssuerCalendarReceipt.autodesk, "adsk-event-36296", "2026-12-09T21:25:00Z", .investorEvent, nil,
+                 "Barclays 2026 Global Technology Conference", events + "barclays-2026-global-technology-conference"),
+            ]
+        }
         let wanted = listings.map { Set($0.map(\.id)) }
-        return rows.compactMap { row in
+        return rows.compactMap { row -> Self? in
             guard wanted?.contains(row.listing.id) != false, let date = ResearchDate.parse(row.date), date >= now,
                   let source = URL(string: row.url) else { return nil }
             return Self(id: row.id, symbol: row.listing.symbol, date: date, kind: row.kind,
                         periodEnd: nil, source: source, fiscalPeriod: row.period, name: row.name,
-                        scheduleIsCurrent: false, includedScheduleDay: "2026-11-24", exactListing: row.listing)
-        }
+                        scheduleIsCurrent: false, includedScheduleDay: row.listing.id == IssuerCalendarReceipt.autodesk.id
+                            ? "2026-11-25" : "2026-11-24", exactListing: row.listing)
+        }.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
     }
 
     static func coveredCompanies(priority: [ResearchCompany], directory: [ResearchCompany]) -> [ResearchCompany] {
@@ -1480,6 +1491,7 @@ struct EarningsCalendarView: View {
                         Label(title, systemImage: "safari")
                     }
                     .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("calendar.original." + event.id)
                     .accessibilityHint("Opens the original investor relations announcement")
                 } else {
                     Button { selectedSource = SourceLink(url: source) } label: {

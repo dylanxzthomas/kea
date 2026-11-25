@@ -92,6 +92,32 @@ import Foundation
         precondition(widerAnalog.count == 1 && widerAnalog[0].id == expandedWider[3].id && widerAnalog[0].kind == .investorEvent)
         precondition(widerAnalog[0].exactListing?.id == analog.id && widerAnalog[0].scheduleIsCurrent)
         precondition(EarningsCalendarEvent.widerSchedule(nil, now: now, for: [analog]).count == 2)
+        let autodesk = IssuerCalendarReceipt.autodesk
+        let calendarReadTime = ResearchDate.parse("2026-11-25T14:20:00Z")!
+        precondition(EarningsCalendarEvent.widerIncludedSchedule(now: now, for: [autodesk]).isEmpty)
+        let includedAutodesk = EarningsCalendarEvent.widerIncludedSchedule(now: calendarReadTime, for: [autodesk])
+        precondition(includedAutodesk.map(\.id) == ["adsk-event-36291", "adsk-event-36296"])
+        precondition(includedAutodesk.allSatisfy { $0.kind == .investorEvent && $0.includedScheduleDay == "2026-11-25" })
+        precondition(includedAutodesk[0].date == ResearchDate.parse("2026-12-01T17:15:00Z"))
+        precondition(includedAutodesk[1].date == ResearchDate.parse("2026-12-09T21:25:00Z"))
+        let autodeskSource = IssuerCalendarReceipt.Source(symbol: "ADSK", sourceUrl: IssuerCalendarReceipt.sourcesBySymbol["ADSK"]!,
+            status: .checked, checkedAt: "2026-11-25T14:15:00Z")
+        let revisedAutodesk = IssuerCalendarReceipt.Event(id: includedAutodesk[0].id, symbol: "ADSK", kind: .investorEvent,
+            startsAt: "2026-12-01T17:30:00Z", periodEnd: nil, fiscalPeriod: nil, sourceUrl: includedAutodesk[0].source!, name: includedAutodesk[0].name)
+        let autodeskReceipt = IssuerCalendarReceipt(schemaVersion: "issuer-calendar-v1", sources: [autodeskSource], events: [revisedAutodesk])
+        try autodeskReceipt.validate(requested: ["ADSK"], now: calendarReadTime)
+        let currentAutodesk = EarningsCalendarEvent.widerSchedule(autodeskReceipt, now: calendarReadTime, for: [autodesk])
+        precondition(currentAutodesk.count == 1 && currentAutodesk[0].id == includedAutodesk[0].id && currentAutodesk[0].scheduleIsCurrent)
+        precondition(currentAutodesk[0].date == ResearchDate.parse(revisedAutodesk.startsAt) && currentAutodesk[0].exactListing?.id == autodesk.id)
+        let otherVenue = SECListing(symbol: autodesk.symbol, name: autodesk.name, cik: autodesk.cik, exchange: "NYSE")
+        precondition(EarningsCalendarEvent.widerSchedule(autodeskReceipt, now: calendarReadTime, for: [otherVenue]).isEmpty)
+        let invalidAutodesk = IssuerCalendarReceipt.Event(id: revisedAutodesk.id, symbol: "ADSK", kind: .investorEvent,
+            startsAt: revisedAutodesk.startsAt, periodEnd: nil, fiscalPeriod: nil, sourceUrl: analogEvent.sourceUrl, name: revisedAutodesk.name)
+        let invalidAutodeskReceipt = IssuerCalendarReceipt(schemaVersion: "issuer-calendar-v1", sources: [autodeskSource], events: [invalidAutodesk])
+        do {
+            try invalidAutodeskReceipt.validate(requested: ["ADSK"], now: calendarReadTime)
+            preconditionFailure("An Autodesk event linked to another issuer’s event page")
+        } catch OwnerResearchError.invalidResponse { }
         let dell = expandedWider[1].exactListing!
         precondition(EarningsCalendarEvent.widerIncludedSchedule(now: now, for: [dell]).map(\.id) == [expandedWider[1].id])
         precondition(EarningsCalendarEvent.widerIncludedSchedule(now: expandedWider[1].date.addingTimeInterval(1), for: [dell]).isEmpty)
@@ -448,6 +474,28 @@ import Foundation
             let materials = IssuerEarningsPeriod.forCompany(issuer)
             precondition(materials.filter { $0.matches(latest) }.first?.documents.count == 2)
             precondition(materials.filter { $0.matches(reports[1]) }.first?.documents.count == 1)
+            if listing.symbol == "ADSK" {
+                let result = AutodeskPublishedOutlook.comparison(for: latest)!
+                precondition(result.forecastMillions == 2_125...2_140 && result.differenceFromRange == 20 && result.currency == nil)
+                precondition(result.eps?.position == "Above" && result.eps?.range == Decimal(string: "1.57")!...Decimal(string: "1.87")!)
+                precondition(result.issuedAt == "2026-08-27" && result.exhibit.lastPathComponent == "q227pressrelease.htm")
+                precondition(reports.compactMap { AutodeskPublishedOutlook.comparison(for: $0)?.differenceFromRange } == [20, 31, 34])
+                let next = AutodeskPublishedOutlook.next(for: latest)!
+                precondition(next.target.revenueMillions == 2_220...2_235 && next.annual?.revenueMillions == 8_360...8_375)
+                precondition(WorkdayPublishedOutlook.next(for: latest) == nil)
+            } else {
+                let next = WorkdayPublishedOutlook.next(for: latest)!
+                precondition(next.currency == nil && next.target.revenueMeasure == .subscription && next.target.revenueMillions == 2_600...2_600)
+                precondition(next.annual?.revenueMillions == 9_958...9_958 && next.target.dilutedEPS == nil)
+                precondition(WorkdayPublishedOutlook.next(for: reports[1])?.annual?.revenueMillions == 9_940...9_950)
+                precondition(AutodeskPublishedOutlook.comparison(for: latest) == nil && AutodeskPublishedOutlook.next(for: latest) == nil)
+            }
+            let actual = latest.revenue
+            let changed = OwnerFilingWatch.VerifiedRevenue(current: actual.current, prior: actual.prior, changePercent: actual.changePercent,
+                currency: actual.currency, exhibit: actual.exhibit, sourceSHA256: String(repeating: "e", count: 64))
+            let modified = IssuerEarningsRelease(item: latest.item, revenue: changed, eps: latest.eps, outlook: nil)
+            precondition(AutodeskPublishedOutlook.comparison(for: modified) == nil && AutodeskPublishedOutlook.next(for: modified) == nil)
+            precondition(WorkdayPublishedOutlook.next(for: modified) == nil)
         }
         let hpe = histories["0001645590:HPE:NYSE"]!.listing
         let hpeItems = IncludedListedEarnings.verified(earnings[hpe.id]!, for: hpe, now: now)

@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from html import unescape
 from http.client import HTTPException
+import json
 import re
 import threading
 import time
@@ -23,6 +24,7 @@ CALENDAR_SOURCES = {
     "NVDA": "https://investor.nvidia.com/events-and-presentations/events-and-presentations/default.aspx",
     "MDB": "https://investors.mongodb.com/news-events/events",
     "ADI": "https://investor.analog.com/events",
+    "ADSK": "https://investors.autodesk.com/news-events/events",
 }
 _NVDA_RSS = "https://investor.nvidia.com/rss/Event.aspx?LanguageId=1"
 _NVDA_EVENT_URL = re.compile(
@@ -48,6 +50,7 @@ _AVGO_EVENT = re.compile(r'<a href="(/events/event-details/[a-z0-9-]{1,180})"[^>
 _AMD_EVENT = re.compile(r'<a href="(/news-events/ir-calendar/detail/[a-z0-9-]{1,180})"[^>]*>([^<>]+)</a>')
 _MDB_TITLE = re.compile(r"MongoDB[’']s Q([1-4]) FY(20)?([0-9]{2}) Earnings Call", re.ASCII)
 _NIR_ARTICLE = r'<article class="clearfix node node--nir-event--nir-widget-list node--type-nir-event node--view-mode-nir-widget-list"[^>]*>'
+_ADSK_TITLE = re.compile(r"Q([1-4]) FY(20)?([0-9]{2}) Autodesk Earnings Conference Call", re.ASCII)
 _ADI_TITLE = re.compile(r"Q([1-4]) ([0-9]{4}) Analog Devices, Inc\. Earnings Conference Call", re.ASCII)
 _ADI_INVESTOR_EVENT = re.compile(r"\b(?:conference|investor day|annual meeting)\b", re.IGNORECASE)
 _AMD_TIME = r'<time datetime="([0-9T:-]{19})"[^>]*>([^<>]+)</time>'
@@ -199,6 +202,51 @@ def _adi(html):
                    starts_at=_utc(moment), period_end=None, fiscal_period=None, source_url=url)
 
 
+def _adsk_time(html):
+    day, clock = _one(r'<div class="ndq-date">\s*([A-Za-z]{3} [0-9]{1,2}, [0-9]{4})\s*'
+                      r"<span class='ndq-hide'>\| ([^<>]+)</span>", html)
+    return _us_time(f"{day} {clock}", "%b %d, %Y %I:%M %p")
+
+
+def _adsk(html, now, fetch_detail):
+    count = 0
+    for article in _nir_upcoming(html):
+        path, title = _one(r'<a href="(/events/event-details/[a-z0-9-]{1,180})"[^>]*>([^<>]+)</a>', article)
+        title = _normalize(title)
+        fiscal = _ADSK_TITLE.fullmatch(title)
+        if not fiscal and (not _ADI_INVESTOR_EVENT.search(title) or re.search(r"earnings|financial results", title, re.I)):
+            continue
+        moment = _adsk_time(article)
+        if not now <= moment <= now + timedelta(days=400):
+            continue
+        count += 1
+        if count > 4 or fetch_detail is None or not 1 <= len(title) <= 120:
+            raise ValueError("Autodesk event details exceed the read limit or lack a title.")
+        url = "https://investors.autodesk.com" + path
+        raw = fetch_detail(url)
+        if type(raw) is not bytes or not 0 < len(raw) <= _MAX_BYTES:
+            raise ValueError("Autodesk event details are too large or empty.")
+        detail = raw.decode("utf-8-sig")
+        canonical = _one(r'<link rel="canonical" href="([^"<>]+)"', detail)
+        node = _one(r'<link rel="shortlink" href="https://investors\.autodesk\.com/node/([1-9][0-9]{0,8})"', detail)
+        try:
+            metadata = json.loads(_one(r'<script type="application/ld\+json">(.*?)</script>', detail))
+        except RecursionError as error:
+            raise ValueError("Autodesk event metadata exceeds the expected depth.") from error
+        graph = metadata.get("@graph") if isinstance(metadata, dict) else None
+        if not isinstance(graph, list):
+            raise ValueError("Autodesk event metadata could not be read.")
+        events = [item for item in graph if isinstance(item, dict) and item.get("@type") == "Event"]
+        if (canonical != url or len(events) != 1 or events[0].get("url") != url or events[0].get("name") != title
+                or _adsk_time(detail) != moment or events[0].get("startDate") != _utc(moment).removesuffix("Z")):
+            raise ValueError("Autodesk's calendar and event page disagree.")
+        if fiscal:
+            yield _call("ADSK", fiscal[1], "20" + fiscal[3], moment, url)
+        else:
+            yield dict(id=f"adsk-event-{node}", symbol="ADSK", kind="investor_event", name=title,
+                       starts_at=_utc(moment), period_end=None, fiscal_period=None, source_url=url)
+
+
 def _nvda(feed, now, fetch_detail):
     if not fetch_detail or re.search(r"<!\s*(?:DOCTYPE|ENTITY)\b", feed, re.I):
         raise ValueError("Expected NVIDIA's public event feed.")
@@ -256,6 +304,8 @@ def parse_schedule(symbol, raw, retrieved_at, *, fetch_detail=None):
     events = {}
     if symbol == "NVDA":
         published = _nvda(html, now, fetch_detail)
+    elif symbol == "ADSK":
+        published = _adsk(html, now, fetch_detail)
     else:
         published = {"TSM": _tsm, "AVGO": _avgo, "AMD": _amd, "MDB": _mdb, "ADI": _adi}[symbol](html)
     for event in published:

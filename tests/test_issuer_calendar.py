@@ -1,4 +1,5 @@
 """Confirmed schedule parsing, private routing and independent source failure."""
+import json
 import unittest
 from unittest.mock import Mock
 
@@ -106,6 +107,40 @@ class IssuerCalendarTests(unittest.TestCase):
                        event.replace("/events/event-details", "https://example.org/events/event-details")):
             with self.assertRaises(ValueError):
                 parse_schedule("MDB", page(broken, event), NOW)
+
+    def test_autodesk_confirms_event_pages_times_and_keeps_calendar_ids_when_revised(self):
+        path = "/events/event-details/ubs-global-technology-and-ai-conference-2026"
+        url = "https://investors.autodesk.com" + path
+        title = "UBS Global Technology and AI Conference 2026"
+        time = '<div class="ndq-date">Dec 01, 2026 <span class=\'ndq-hide\'>| 12:15 PM EST</span></div>'
+        article = ('<article class="clearfix node node--nir-event--nir-widget-list node--type-nir-event node--view-mode-nir-widget-list">'
+                   f'<a href="{path}">{title}</a>{time}</article>')
+        page = (f'<div class="nir-widget--label">Upcoming Events</div>{article}'
+                '<div class="nir-widget--label">Past Events</div>').encode()
+        metadata = json.dumps({"@graph": [{"@type": "Event", "url": url, "name": title, "startDate": "2026-12-01T17:15:00"}]})
+        detail = (f'<link rel="canonical" href="{url}" /><link rel="shortlink" href="https://investors.autodesk.com/node/36291" />'
+                  f'<script type="application/ld+json">{metadata}</script>{time}').encode()
+        transport = Mock(side_effect={CALENDAR_SOURCES["ADSK"]: page, url: detail}.__getitem__)
+        calendar = IssuerCalendar(fetcher=transport, now=lambda: NOW)
+        self.addCleanup(calendar.close)
+        service = OwnerResearchService(Mock(), owner_inspection=True, issuer_calendar=calendar)
+        status, receipt, _ = request(service, "/owner/v1/reporting-calendar?symbols=ADSK")
+        self.assertEqual(status, 200)
+        self.assertEqual(receipt["sources"][0]["status"], "checked")
+        original, = receipt["events"]
+        self.assertEqual((original["id"], original["starts_at"], original["kind"], original["source_url"]),
+                         ("adsk-event-36291", "2026-12-01T17:15:00Z", "investor_event", url))
+        self.assertEqual(transport.call_count, 2)
+        revised, = parse_schedule("ADSK", page.replace(b"12:15 PM", b"12:30 PM"), NOW,
+            fetch_detail=lambda _: detail.replace(b"12:15 PM", b"12:30 PM").replace(b"17:15:00", b"17:30:00"))
+        self.assertEqual((revised["id"], revised["starts_at"]), (original["id"], "2026-12-01T17:30:00Z"))
+        for broken in (detail.replace(b"17:15:00", b"12:15:00"), detail.replace(b"12:15 PM", b"12:30 PM"),
+                       detail.replace(b"/node/36291", b"/unbound/36291"), detail.replace(b'"@graph"', b'"events"')):
+            with self.assertRaises(ValueError):
+                parse_schedule("ADSK", page, NOW, fetch_detail=lambda _: broken)
+        with self.assertRaises(ValueError):
+            parse_schedule("ADSK", page.replace(b'href="/', b'href="https://example.org/'), NOW, fetch_detail=transport)
+        self.assertEqual(parse_schedule("ADSK", page, "2026-12-02T00:00:00Z"), [])
 
     def test_adi_keeps_a_conference_distinct_from_an_earnings_call(self):
         widgets = b"""<div class="nir-widget--label"> Upcoming Events </div>
