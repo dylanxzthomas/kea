@@ -1,5 +1,25 @@
 import SwiftUI
 
+// BEGIN FOUNDATION FOLLOWED ROWS
+/// Signed-out Today keeps one watchlist: every followed company the directory knows, whether
+/// or not an included figure qualifies, then exact listings followed on this device or through
+/// the connected service that aren't already listed. Selection only; nothing is fetched here.
+enum FollowedRows {
+    /// Followed directory companies, in directory order. A ticker with no known issuer is skipped.
+    static func companies(following symbols: Set<String>, directory: [ResearchCompany]) -> [ResearchCompany] {
+        var seen = Set<String>()
+        return directory.filter { symbols.contains($0.symbol) && !$0.cik.isEmpty && seen.insert("\($0.cik):\($0.symbol)").inserted }
+    }
+
+    /// One row per issuer and ticker. Another share class of the same issuer keeps its own row.
+    static func extraListings(_ listings: [SECListing], shown: [ResearchCompany]) -> [SECListing] {
+        let primary = Set(shown.map { "\($0.cik):\($0.symbol)" })
+        var seen = Set<String>()
+        return listings.filter { !primary.contains("\($0.cik):\($0.symbol)") && seen.insert($0.id).inserted }
+    }
+}
+// END FOUNDATION FOLLOWED ROWS
+
 enum TodayFilter: String, CaseIterable, Identifiable {
     case all = "All", unread = "Unread", filings = "Filings", earnings = "Earnings", updates = "Updates"
     var id: String { rawValue }
@@ -90,7 +110,7 @@ struct TodayView: View {
                     if showsWatchedCompanies { watchedCompanies }
                     else if store.mode != .demo { includedWatchlist }
                     if store.mode != .demo {
-                        let shown = showsWatchedCompanies ? quotedWatchlist : includedWatchlistReports.map(\.0)
+                        let shown = showsWatchedCompanies ? quotedWatchlist : includedWatchlistRows.map(\.0)
                         FollowedListingWatchlistSection(known: shown, refresh: filingRefresh)
                     }
                     // Ahead of the status lines: in sample mode the "Sample data · fictional"
@@ -282,22 +302,35 @@ struct TodayView: View {
         .padding(.top, 12)
     }
 
-    private var includedWatchlistReports: [(ResearchCompany, WatchlistRevenue)] {
+    /// Every followed company keeps its row; the included figure is shown wherever one qualifies.
+    private var includedWatchlistRows: [(ResearchCompany, WatchlistRevenue?)] {
         let now = Date()
-        return store.companies.filter { store.isFollowing($0.symbol) }.compactMap { company in
-            WatchlistRevenue.included(for: company, now: now).map { (company, $0) }
+        return FollowedRows.companies(following: store.symbols, directory: store.companies).map { company in
+            (company, WatchlistRevenue.included(for: company, now: now))
         }
     }
 
     @ViewBuilder private var includedWatchlist: some View {
-        let reported = includedWatchlistReports
-        if !reported.isEmpty {
+        let rows = includedWatchlistRows
+        if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 SectionHeader(title: "Followed companies")
-                IncludedSECSourceLabel()
-                ForEach(reported, id: \.0.symbol) { company, revenue in
-                    WatchlistRevenueRow(company: company, revenue: revenue, finished: true)
-                    if company.symbol != reported.last?.0.symbol { Hairline() }
+                if rows.contains(where: { $0.1 != nil }) { IncludedSECSourceLabel() }
+                ForEach(rows, id: \.0.id) { company, revenue in
+                    HStack(alignment: .top, spacing: 0) {
+                        WatchlistRevenueRow(company: company, revenue: revenue, finished: true,
+                                            missing: "No included filed figure · research and filings")
+                        Menu {
+                            Button("Unfollow \(company.symbol)", role: .destructive) { store.toggleCompany(company) }
+                        } label: {
+                            Image(systemName: "ellipsis").foregroundStyle(Palette.muted)
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .padding(.top, 8)
+                        .accessibilityLabel("Manage \(company.symbol)")
+                        .accessibilityIdentifier("today.watch.manage.\(company.symbol)")
+                    }
+                    if company.id != rows.last?.0.id { Hairline() }
                 }
             }
             .padding(.top, 12)
@@ -346,12 +379,8 @@ private struct FollowedListingWatchlistSection: View {
 
     var body: some View {
         let receipt = owner.currentListingWatch
-        let primary = Set(known.map { "\($0.cik):\($0.symbol)" })
         let connected = (receipt?.results ?? []).map(\.listing)
-        var seen = Set<String>()
-        let listings = (IncludedListingWatchlist.listings(from: data) + connected).filter {
-            !primary.contains("\($0.cik):\($0.symbol)") && seen.insert($0.id).inserted
-        }
+        let listings = FollowedRows.extraListings(IncludedListingWatchlist.listings(from: data) + connected, shown: known)
         Group {
             if !listings.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -635,6 +664,8 @@ private struct WatchlistRevenueRow: View {
     let company: ResearchCompany
     let revenue: WatchlistRevenue?
     let finished: Bool
+    /// What the row says when no figure qualifies; the row still opens the company.
+    var missing = "Revenue unavailable"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -651,7 +682,8 @@ private struct WatchlistRevenueRow: View {
                             Text("Revenue · \(revenue.period.rawValue) \(ResearchDate.display(revenue.end))" + (revenue.isUnaudited ? " · Unaudited" : ""))
                                 .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                         } else if finished {
-                            Text("Revenue unavailable").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                            Text(missing).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
