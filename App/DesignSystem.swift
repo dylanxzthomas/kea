@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 
 // MARK: - Direction
-// Cool reading surfaces, light tabular figures and blue evidence links follow the
-// Cosmos reference. The full ultramarine field belongs to Welcome.
+// Quiet reading surfaces, light tabular figures and the blue spectral field
+// carry the Cosmos direction across Welcome and featured financial screens.
 
 extension Color {
     init(hex: UInt32) {
@@ -244,7 +244,7 @@ extension View {
     }
 }
 
-/// An ambient blue field for the first screen of an overview. It recedes into the reading canvas.
+/// A dim reflection of the spectral field that fades out before the data rows.
 private struct KeaOverviewBackdrop: View {
     @Environment(\.colorScheme) private var scheme
 
@@ -252,20 +252,43 @@ private struct KeaOverviewBackdrop: View {
         GeometryReader { proxy in
             ZStack(alignment: .top) {
                 Palette.canvas
-                KeaGradientMotion(period: 38) { drift, lift in
-                    let dark = scheme == .dark
-                    ZStack {
-                        RadialGradient(colors: [Color(hex: dark ? 0x2F45C9 : 0x536DE7).opacity(dark ? 0.50 : 0.24), .clear],
-                                       center: UnitPoint(x: 0.18 + drift * 0.07, y: 0.03 + lift * 0.05),
-                                       startRadius: 12, endRadius: proxy.size.width * 0.97)
-                        RadialGradient(colors: [Color(hex: dark ? 0x4A99ED : 0x6AB9ED).opacity(dark ? 0.30 : 0.24), .clear],
-                                       center: UnitPoint(x: 0.92 - drift * 0.08, y: 0.44 - lift * 0.06),
-                                       startRadius: 8, endRadius: proxy.size.width * 0.68)
-                    }
-                    .frame(height: min(470, proxy.size.height * 0.69))
-                    .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.36),
-                                                .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                KeaGradientMotion(period: 42) { drift, lift in
+                    KeaSpectralLight(drift: drift, lift: lift)
+                        .opacity(scheme == .dark ? 0.55 : 0.19)
+                        .frame(height: min(430, proxy.size.height * 0.61))
+                        .mask(LinearGradient(stops: [.init(color: .black, location: 0),
+                                                     .init(color: .black, location: 0.24),
+                                                     .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
                 }
+            }
+        }
+    }
+}
+
+/// Deep blue spreads in from the trailing edge. A much smaller cold highlight
+/// supplies the optical edge and leaves the leading text away from the brightest color.
+private struct KeaSpectralLight: View {
+    let drift: Double
+    let lift: Double
+
+    var body: some View {
+        GeometryReader { geometry in
+            let radius = max(geometry.size.width, geometry.size.height)
+            let spread = UnitPoint(x: 1.03 + drift * 0.07, y: 0.94 + lift * 0.06)
+            let edge = UnitPoint(x: 1.09 + drift * 0.035, y: 1.03 + lift * 0.04)
+            ZStack {
+                RadialGradient(stops: [
+                    .init(color: Color(hex: 0x284FE5).opacity(0.89), location: 0),
+                    .init(color: Color(hex: 0x121EAF).opacity(0.74), location: 0.4),
+                    .init(color: Color(hex: 0x10104A).opacity(0.65), location: 0.74),
+                    .init(color: .clear, location: 1)
+                ], center: spread, startRadius: 0, endRadius: radius)
+                RadialGradient(stops: [
+                    .init(color: Color(hex: 0xC8F3FF).opacity(0.86), location: 0),
+                    .init(color: Color(hex: 0x5FBFFF).opacity(0.70), location: 0.23),
+                    .init(color: Color(hex: 0x1C85EE).opacity(0.34), location: 0.59),
+                    .init(color: .clear, location: 1)
+                ], center: edge, startRadius: 0, endRadius: radius * 0.58)
             }
         }
     }
@@ -289,12 +312,11 @@ private struct KeaGradientMotion<Content: View>: View {
     }
 }
 
-/// The concentrated brand field used for the lead filing and the next confirmed report.
+/// The concentrated spectral field for a featured number or research result.
 private struct KeaFluidField: ViewModifier {
     let cornerRadius: CGFloat
-    private static let shadow = Color(hex: 0x040525)
-    private static let ultramarine = Color(hex: 0x121F9B)
-    private static let ice = Color(hex: 0x24C5FA)
+    private static let shadow = Color(hex: 0x080A16)
+    private static let edge = Color(hex: 0x7C9EFF)
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -303,23 +325,15 @@ private struct KeaFluidField: ViewModifier {
             .background {
                 ZStack {
                     shape.fill(Self.shadow)
-                    KeaGradientMotion(period: 18) { _, lift in
-                        GeometryReader { geo in
-                            let size = geo.size
-                            let progress = (1 - lift) / 2
-                            Ellipse().fill(Self.ultramarine)
-                                .frame(width: size.width * 1.2, height: size.height * 1.3)
-                                .blur(radius: 55)
-                                .offset(x: size.width * (-0.12 + progress * 0.10), y: size.height * (-0.08 - progress * 0.10))
-                            Ellipse().fill(Self.ice.opacity(0.75))
-                                .frame(width: size.width * 0.55, height: size.height * 0.95)
-                                .blur(radius: 50)
-                                .offset(x: size.width * (-0.38 + progress * 0.08), y: size.height * (-0.22 - progress * 0.10))
-                        }
+                    KeaGradientMotion(period: 28) { drift, lift in
+                        KeaSpectralLight(drift: drift, lift: lift)
                     }
-                    shape.fill(LinearGradient(colors: [.clear, .clear, Self.shadow.opacity(0.85)],
-                                              startPoint: .topLeading, endPoint: .bottomTrailing))
-                    shape.strokeBorder(Self.ice.opacity(0.22), lineWidth: 1)
+                    shape.fill(LinearGradient(stops: [
+                        .init(color: Self.shadow.opacity(0.80), location: 0),
+                        .init(color: Self.shadow.opacity(0.38), location: 0.52),
+                        .init(color: .clear, location: 1)
+                    ], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    shape.strokeBorder(Self.edge.opacity(0.24), lineWidth: 1)
                 }
                 .clipShape(shape)
                 .allowsHitTesting(false)

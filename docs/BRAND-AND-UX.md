@@ -1,6 +1,6 @@
 # Kea: brand and UX
 
-Current direction, November 24, 2026. **Kea** uses the ultramarine field, feather-cut mark, and custom lowercase wordmark across the iPhone app, project, and support site. The [brand kit](../brand/README.md) defines the mark, wordmark, colors and exports. The Cosmos finance board guides the native interface, typography and motion. [Cosmos finance board](https://www.cosmos.so/dylanszeto/finance-app)
+Current direction, November 25, 2026. **Kea** uses the ultramarine field, feather-cut mark, and custom lowercase wordmark across the iPhone app, project, and support site. The [brand kit](../brand/README.md) defines the mark, wordmark, colors and exports. The Cosmos finance board guides the native interface, typography and motion. [Cosmos finance board](https://www.cosmos.so/dylanszeto/finance-app)
 
 ## Reference translation
 
@@ -16,7 +16,7 @@ The watchlist table and Markets shots put a short set of controls above a consis
 
 On November 24, REA confirmed the Stocks & ETFs section in Robinhood’s public Investing tools guide. The guide places per-holding value controls under Investing. The 20 iPhone screenshots show the screen hierarchy and grouping separately. [Robinhood Investing tools](https://robinhood.com/us/en/support/articles/investing-tools/)
 
-Featured surfaces use the shared fluid ultramarine-to-cyan field and one large, light-weight figure with its period, unit or source close at hand. Portfolio and Company Overview blend the field into the reading canvas. Updates concentrates it behind the lead filing or next confirmed report. The layers drift behind stable figures and controls, hold still with Reduce Motion, and stop updating outside the active screen. Detailed company tabs and original-source readers use the solid reading canvas. [Cosmos color reference](https://www.cosmos.so/e/1576300471) · [SwiftUI animation scheduling](https://developer.apple.com/documentation/swiftui/timelineschedule/animation(minimuminterval:paused:))
+Featured surfaces use the shared blue spectral field and one light-weight lead figure or finding. Deep ultramarine spreads in from the trailing edge into a near-black field. A smaller icy highlight gives the edge depth. The updated references show this treatment on primary cards beside quiet reading surfaces. Kea uses a dim reflection at the top of Portfolio and Company Overview, and concentrates the color behind featured research, earnings and Updates. Holdings, statement rows, chart axes and sources use solid reading surfaces. Data colors carry their usual meaning. The background drifts slowly behind stable content, holds still with Reduce Motion and stops updating outside the active screen. [Cosmos color reference](https://www.cosmos.so/e/1576300471) · [SwiftUI animation scheduling](https://developer.apple.com/documentation/swiftui/timelineschedule/animation(minimuminterval:paused:))
 
 ## Visual system
 
