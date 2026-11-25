@@ -350,6 +350,9 @@ import Foundation
         precondition(EarningsCalendarEvent.onReportDay(days[0], in: available, calendar: calendar).map(\.symbol) == ["CRWD"])
         precondition(EarningsCalendarEvent.onReportDay(days[1], in: available, calendar: calendar).map(\.symbol) == ["SOFI", "IREN"])
         precondition(EarningsCalendarEvent.onReportDay(.distantPast, in: available, calendar: calendar).count == 3)
+        let dayGroups = EarningsCalendarEvent.dayGroups(available, calendar: calendar)
+        precondition(dayGroups.map(\.day) == days)
+        precondition(dayGroups.map { $0.events.map(\.symbol) } == [["CRWD"], ["SOFI", "IREN"]])
         let previous = EarningsCalendarEvent.latestFiledResult(crowdStrike, endingOn: "2026-07-31", now: now) { growth(crowdStrike, $0) }
         precondition(previous?.filedFigures?.revenue == 1_470_897_000 && previous?.filedFigures?.filedAt == "2026-08-27")
         let earlier = ResearchDate.parse("2026-11-23T03:59:00Z")!

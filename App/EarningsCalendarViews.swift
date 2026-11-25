@@ -670,6 +670,28 @@ struct EarningsCalendarEvent: Identifiable {
         return scoped.isEmpty ? events : scoped
     }
 
+    struct DayGroup: Identifiable {
+        let day: Date
+        var events: [EarningsCalendarEvent]
+        var id: Date { day }
+    }
+
+    /// The caller supplies the display order. Preserve it within each day as well.
+    static func dayGroups(_ events: [Self], calendar: Calendar) -> [DayGroup] {
+        var groups: [DayGroup] = []
+        var indexByDay: [Date: Int] = [:]
+        for event in events {
+            let day = calendar.startOfDay(for: event.date)
+            if let index = indexByDay[day] {
+                groups[index].events.append(event)
+            } else {
+                indexByDay[day] = groups.count
+                groups.append(.init(day: day, events: [event]))
+            }
+        }
+        return groups
+    }
+
     static func examples(companies: [ResearchCompany], today: Date, calendar: Calendar) -> [Self] {
         companies.prefix(8).enumerated().flatMap { index, company in
             [2 + index * 4, -3 - index * 6].compactMap { day in
@@ -774,7 +796,6 @@ struct EarningsCalendarView: View {
     /// Holdings of the selected linked accounts, in memory only. When set, it replaces the company filter.
     var linked: EarningsCalendarLinkedScope? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
-    @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var store: ResearchStore
     @Environment(\.calendar) private var calendar
     @Environment(\.dismiss) private var dismiss
@@ -979,29 +1000,8 @@ struct EarningsCalendarView: View {
                 if sample {
                     SampleBanner(text: "Fictional reporting dates. Usable for exploring the calendar.")
                     if preview && store.mode != .demo { Button("Return to reported dates") { preview = false } }
-                } else if !dividendsShown && !owner.isConnected {
-                    Text(upcoming ? "Published issuer schedules included with Kea. Connect to check for changes."
-                         : "Reported dates and figures from SEC filings and releases included with Kea.")
-                        .foregroundStyle(Palette.muted)
                 }
-                if !dividendsShown {
-                Picker("Earnings period", selection: Binding(get: { upcoming }, set: { page.upcoming = $0 })) {
-                    Text("Upcoming").tag(true)
-                    Text("Reported").tag(false)
-                }
-                .pickerStyle(.segmented)
-                HStack {
-                    Button { move(-1) } label: {
-                        Image(systemName: "chevron.left").frame(width: 44, height: 44)
-                    }.accessibilityLabel("Previous month")
-                    Spacer()
-                    Text(month.formatted(.dateTime.month(.wide).year())).font(.kea(.headline))
-                    Spacer()
-                    Button { move(1) } label: {
-                        Image(systemName: "chevron.right").frame(width: 44, height: 44)
-                    }.accessibilityLabel("Next month")
-                }
-                }
+                if !dividendsShown { dateControls }
                 if let linked {
                     // The linked scope is fixed for this screen and never saved as a calendar filter.
                     VStack(alignment: .leading, spacing: 4) {
@@ -1022,55 +1022,12 @@ struct EarningsCalendarView: View {
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("calendar.linkedMode")
                 } else {
-                Picker("Company", selection: Binding(get: { page.filter }, set: { page.filter = $0 })) {
-                    Text("All covered companies").tag("all")
-                    Text("Following").tag("following")
-                    if missingCompany { Text("\(page.filter) · outside coverage").tag(page.filter) }
-                    if !sample && !savedPortfolios.isEmpty {
-                        Section("Portfolios") {
-                            ForEach(savedPortfolios) { book in Text(book.name).tag(EarningsCalendarPage.portfolioFilter(book.id)) }
-                        }
-                    }
-                    if let id = page.portfolioID, sample || !savedPortfolios.contains(where: { $0.id == id }) {
-                        Text("Unavailable portfolio").tag(page.filter)
-                    }
-                    ForEach(companies) { company in Text(company.symbol).tag(company.symbol) }
-                    ForEach(widerCompanies) { listing in Text(listing.symbol).tag(listing.id) }
-                }.pickerStyle(.menu)
-                .accessibilityIdentifier("earnings.company.scope")
+                    companyScopePicker
                 }
                 if dividendsShown, let linked {
                     dividends(linked)
                 } else {
-                if let note = portfolioScope?.coverageNote {
-                    Text(note).font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                }
-                if linked == nil && page.filter == "following" && !followed.isEmpty {
-                    let issuers = Set(companies.map(\.cik))
-                    let uncovered = followed.filter { !issuers.contains($0.cik) }.map(\.symbol)
-                    if !uncovered.isEmpty {
-                        Text("Outside calendar coverage: \(uncovered.joined(separator: ", ")).").font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                    }
-                }
-                if !sample && upcoming {
-                    scheduleStatus
-                    if let schedule = currentSchedule, !schedule.failed,
-                       schedule.receipt?.sources.allSatisfy({ $0.status == .checked }) == true {
-                        ReportingReminderCleanup(events: events, sample: false)
-                    }
-                }
-                let visible = EarningsCalendarEvent.inMonth(scopedEvents, month: month, symbol: nil, upcoming: upcoming, calendar: calendar)
-                let days = upcoming ? [] : EarningsCalendarEvent.reportDays(visible, calendar: calendar)
-                let selectedDay = page.reportedDay.flatMap { selection in days.first { calendar.isDate($0, inSameDayAs: selection) } }
-                if days.count > 1 { reportDayPicker(days, selected: selectedDay) }
-                if visible.isEmpty {
-                    emptyState
-                } else {
-                    ForEach(EarningsCalendarEvent.onReportDay(selectedDay, in: visible, calendar: calendar)) { event in
-                        Hairline()
-                        eventRow(event)
-                    }
-                }
+                    reports
                 }
                 if !sample && linked == nil { Button("Explore sample calendar") { preview = true }.buttonStyle(SecondaryButtonStyle()) }
             }.padding(20).readableWidth()
@@ -1100,6 +1057,106 @@ struct EarningsCalendarView: View {
             await loadSchedule(request)
             await reported
             _ = await followed
+        }
+    }
+
+    private var dateControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("Earnings period", selection: Binding(get: { upcoming }, set: { page.upcoming = $0 })) {
+                Text("Upcoming").tag(true)
+                Text("Reported").tag(false)
+            }
+            .pickerStyle(.segmented)
+            HStack {
+                Button { move(-1) } label: {
+                    Image(systemName: "chevron.left").frame(width: 44, height: 44)
+                }.accessibilityLabel("Previous month")
+                Spacer()
+                Text(month.formatted(.dateTime.month(.wide).year()))
+                    .font(.display(.title3, weight: .semibold))
+                    .multilineTextAlignment(.center)
+                Spacer()
+                Button { move(1) } label: {
+                    Image(systemName: "chevron.right").frame(width: 44, height: 44)
+                }.accessibilityLabel("Next month")
+            }
+            if !calendar.isDate(month, equalTo: today, toGranularity: .month) {
+                Button("Back to current month") { month = today }
+                    .font(.kea(.footnote, weight: .semibold))
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("calendar.currentMonth")
+            }
+        }
+    }
+
+    private var companyScopePicker: some View {
+        Picker("Company", selection: Binding(get: { page.filter }, set: { page.filter = $0 })) {
+            Text("All covered companies").tag("all")
+            Text("Following").tag("following")
+            if missingCompany { Text("\(page.filter) · outside coverage").tag(page.filter) }
+            if !sample && !savedPortfolios.isEmpty {
+                Section("Portfolios") {
+                    ForEach(savedPortfolios) { book in Text(book.name).tag(EarningsCalendarPage.portfolioFilter(book.id)) }
+                }
+            }
+            if let id = page.portfolioID, sample || !savedPortfolios.contains(where: { $0.id == id }) {
+                Text("Unavailable portfolio").tag(page.filter)
+            }
+            ForEach(companies) { company in Text(company.symbol).tag(company.symbol) }
+            ForEach(widerCompanies) { listing in Text(listing.symbol).tag(listing.id) }
+        }
+        .pickerStyle(.menu)
+        .accessibilityIdentifier("earnings.company.scope")
+    }
+
+    @ViewBuilder private var reports: some View {
+        if !sample, upcoming, let schedule = currentSchedule, !schedule.failed,
+           schedule.receipt?.sources.allSatisfy({ $0.status == .checked }) == true {
+            ReportingReminderCleanup(events: events, sample: false)
+        }
+        let visible = EarningsCalendarEvent.inMonth(scopedEvents, month: month, symbol: nil, upcoming: upcoming, calendar: calendar)
+        let days = upcoming ? [] : EarningsCalendarEvent.reportDays(visible, calendar: calendar)
+        let selectedDay = page.reportedDay.flatMap { selection in days.first { calendar.isDate($0, inSameDayAs: selection) } }
+        if days.count > 1 { reportDayPicker(days, selected: selectedDay) }
+        if visible.isEmpty {
+            emptyState
+        } else {
+            eventDays(EarningsCalendarEvent.onReportDay(selectedDay, in: visible, calendar: calendar))
+        }
+        if let note = portfolioScope?.coverageNote {
+            Text(note).font(.kea(.footnote)).foregroundStyle(Palette.muted)
+        }
+        if linked == nil && page.filter == "following" && !followed.isEmpty {
+            let issuers = Set(companies.map(\.cik))
+            let uncovered = followed.filter { !issuers.contains($0.cik) }.map(\.symbol)
+            if !uncovered.isEmpty {
+                Text("Outside calendar coverage: \(uncovered.joined(separator: ", ")).").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            }
+        }
+        if !sample {
+            if upcoming { scheduleStatus }
+            if !owner.isConnected {
+                Text(upcoming ? "Dates from published issuer schedules included with Kea. Connect to check for changes."
+                     : "Dates and figures from SEC filings and original releases included with Kea.")
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            }
+        }
+    }
+
+    private func eventDays(_ events: [EarningsCalendarEvent]) -> some View {
+        LazyVStack(alignment: .leading, spacing: 20) {
+            ForEach(EarningsCalendarEvent.dayGroups(events, calendar: calendar)) { group in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(group.day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+                        .font(.kea(.headline, weight: .semibold)).foregroundStyle(Palette.ink)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("calendar.eventDay")
+                    ForEach(group.events) { event in
+                        Hairline()
+                        eventRow(event)
+                    }
+                }
+            }
         }
     }
 
@@ -1269,10 +1326,7 @@ struct EarningsCalendarView: View {
     private func eventRow(_ event: EarningsCalendarEvent) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if !sample || store.mode == .demo {
-                Button {
-                    if let exact = event.exactListing { router.push(.secListing(exact), in: .updates) }
-                    else { router.push(.companySection(symbol: event.symbol, section: .research), in: .updates) }
-                } label: {
+                NavigationLink(value: event.exactListing.map(Route.secListing) ?? .companySection(symbol: event.symbol, section: .research)) {
                     HStack {
                         eventLabel(event)
                         Spacer()
@@ -1322,13 +1376,12 @@ struct EarningsCalendarView: View {
 
     private func eventLabel(_ event: EarningsCalendarEvent) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            let date = event.kind.hasIssuerTime
-                ? event.date.formatted(.dateTime.month(.abbreviated).day().hour().minute().timeZone(.specificName(.short)))
-                : event.date.formatted(.dateTime.weekday(.abbreviated).day().month())
-            Text(date)
-                .font(.kea(.caption)).foregroundStyle(Palette.muted)
             Text("\(event.symbol) · \(event.title)")
                 .font(.kea(.headline)).foregroundStyle(Palette.ink)
+            if event.kind.hasIssuerTime {
+                Text(event.date.formatted(.dateTime.hour().minute().timeZone(.specificName(.short))))
+                    .font(.mono(.caption)).foregroundStyle(Palette.muted)
+            }
             if event.includedReport {
                 Text("Included SEC figures").font(.mono(.caption2, weight: .medium)).foregroundStyle(Palette.muted)
             }
