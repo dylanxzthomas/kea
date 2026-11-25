@@ -352,6 +352,7 @@ enum IncludedReportedScreens {
     /// Current SEC directory identities checked November 25, 2026. These companies have
     /// included issuer history even when this exact share class doesn't enter the screener.
     private static let comparisonListings = [
+        SECListing(symbol: "ANT", name: "Anthropic, PBC", cik: "0002130357", exchange: "Nasdaq"),
         SECListing(symbol: "GOOG", name: "Alphabet Class C", cik: "0001652044", exchange: "Nasdaq"),
         SECListing(symbol: "TSM", name: "Taiwan Semiconductor Manufacturing", cik: "0001046179", exchange: "NYSE"),
     ]

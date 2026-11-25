@@ -44,6 +44,24 @@
         precondition(suggested?.listings.map(\.id) == [arista.listing.id, credo.listing.id, marvell.listing.id])
         precondition(SECPeerComparison.suggestedPeers(for: nvda, in: directory) == nil)
         let now = ResearchDate.parse("2026-11-24T21:00:00Z")!
+        let anthropic = SECListing(symbol: "ANT", name: "Anthropic, PBC", cik: "0002130357", exchange: "Nasdaq")
+        let prospectusBytes = try! Data(contentsOf: URL(filePath: "App/IncludedFinancials/ANT-prospectus-financials.json"))
+        let prospectus = try! ResearchJSON.decoder.decode(OwnerProspectusFinancials.self, from: prospectusBytes)
+        let ant = SECPeerComparison.prospectusMetrics(prospectus, listing: anthropic, now: now)
+        precondition(ant.map(\.id) == ["revenue", "operating_income", "net_income"])
+        precondition(ant.allSatisfy { $0.points.count == 7 && $0.unit == "USD" && $0.accountingBasis == "US GAAP" })
+        let latestAnt = ant[0].points[0]
+        precondition(latestAnt.periodEnd == "2026-09-30" && latestAnt.decimal == 16_956_000_000 && latestAnt.form == "424B4")
+        precondition(anthropic.originalURL(latestAnt.filingUrl, accession: latestAnt.accession)?.lastPathComponent == "anthropicpbc-424b4.htm")
+        precondition(SECPeerComparison.prospectusMetrics(prospectus, listing: nvda, now: now).isEmpty)
+        let tsmBytes = try! Data(contentsOf: URL(filePath: "App/IncludedFinancials/TSM-quarter-report.json"))
+        let report = try! ResearchJSON.decoder.decode(OwnerTSMQuarterReport.self, from: tsmBytes)
+        let tsmQuarter = SECPeerComparison.tsmQuarterMetrics(report, listing: tsm, now: now)
+        precondition(tsmQuarter.map(\.unit) == ["TWD", "TWD/shares"])
+        precondition(tsmQuarter[0].points[0].periodEnd == "2026-09-30" && tsmQuarter[0].points[0].decimal == 1_494_243_284_000)
+        precondition(tsmQuarter[1].points[0].decimal == Decimal(string: "29.43") && tsmQuarter[1].points[0].form == "6-K")
+        precondition(SECPeerComparison.rows(first: ant[0], second: tsmQuarter[0], firstListing: anthropic, secondListing: tsm, period: .quarterly)
+            .first?.status == .differentUnit)
         func quarterlyRevenue(_ receipt: SECListingDetailReceipt) -> Metric {
             receipt.validatedQuarterlyMetrics(now: now).first { $0.id == "revenue" }!
         }

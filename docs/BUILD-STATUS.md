@@ -32,6 +32,8 @@ The private service now runs `da23650ab2b3`. Its current authenticated calendar 
 
 Portfolio now opens a financial comparison within the selected holdings. The simulator compared GOOG and Dell without signing in, excluded the second Alphabet share class from the pair, and returned to the same manual portfolio. A separate simulator check selected one authored brokerage account, opened Apple versus NVIDIA directly and returned to that account. Portfolio’s connected briefing also read Dell’s verified archived report and retained its original exhibit. These app changes are in development.
 
+The next holdings comparison includes Anthropic’s seven unaudited prospectus quarters and TSMC’s original interim reports. The native check verified Anthropic’s USD 16.956 billion September-quarter revenue, TSMC’s TWD 1.494 trillion revenue and TWD 29.43 per diluted ordinary share, and the separate currency bases in a comparison. [Anthropic prospectus](https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm) · [TSMC Form 6-K exhibit](https://www.sec.gov/Archives/edgar/data/1046179/000104617926000801/a2026q3consolidatedreport-.htm)
+
 ## November 24 research workflows
 
 Manual Portfolio places the selected book’s reported value or cost basis and holdings before its filing feed. The simulator opened Apple from the holding, kept average cost in Position details, and returned to the same book. It also checked currency and report-date isolation in single-account, combined and imported history using authored account data.

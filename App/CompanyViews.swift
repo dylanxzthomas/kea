@@ -464,6 +464,45 @@ enum SECPeerComparison {
         return nil
     }
 
+    static func prospectusMetrics(_ prospectus: OwnerProspectusFinancials, listing: SECListing, now: Date) -> [SECListingDetailReceipt.Metric] {
+        guard listing.valid, listing.id == "0002130357:ANT:Nasdaq",
+              (try? prospectus.validate(now: now)) != nil, let report = prospectus.report else { return [] }
+        let values: [(OwnerFinancialHistory.Metric.ID, KeyPath<OwnerProspectusFinancials.Quarter, String>)] = [
+            (.revenue, \.revenue), (.operatingIncome, \.operatingIncome), (.netIncome, \.netIncome),
+        ]
+        return values.map { metric, path in
+            let points = report.quarterly.reversed().map { quarter in
+                OwnerFinancialHistory.Point(value: quarter[keyPath: path], periodStart: quarter.periodStart, periodEnd: quarter.periodEnd,
+                    form: "424B4", filedAt: report.filedAt, accession: report.accession, filingUrl: report.originalUrl,
+                    sourceSha256: report.sourceSha256, sourceRetrievedAt: report.retrievedAt)
+            }
+            return .init(id: metric.rawValue, label: metric.label, unit: report.currency, accountingBasis: report.accountingBasis, points: points)
+        }
+    }
+
+    static func tsmQuarterMetrics(_ quarter: OwnerTSMQuarterReport, listing: SECListing, now: Date) -> [SECListingDetailReceipt.Metric] {
+        guard listing.valid, listing.id == "0001046179:TSM:NYSE",
+              (try? quarter.validate(now: now)) != nil, let report = quarter.report else { return [] }
+        let revenue = quarter.historyPoints(now: now)
+        guard !revenue.isEmpty else { return [] }
+        var earnings: [String: OwnerFinancialHistory.Point] = [:]
+        for filing in quarter.verifiedReports(now: now) {
+            guard let eps = filing.verifiedDilutedEPS else { continue }
+            for (period, amount) in [(filing.current, eps.current.amount), (filing.prior, eps.prior.amount)] where earnings[period.periodEnd] == nil {
+                earnings[period.periodEnd] = .init(value: NSDecimalNumber(decimal: amount).stringValue, periodStart: period.periodStart,
+                    periodEnd: period.periodEnd, form: "6-K", filedAt: filing.filedAt, accession: filing.accession, filingUrl: filing.exhibitUrl)
+            }
+        }
+        var metrics: [SECListingDetailReceipt.Metric] = [
+            .init(id: "revenue", label: "Revenue", unit: report.currency, accountingBasis: report.accountingBasis, points: revenue),
+        ]
+        if !earnings.isEmpty {
+            metrics.append(.init(id: "diluted_eps", label: "Diluted EPS", unit: report.currency + "/shares", accountingBasis: report.accountingBasis,
+                                 points: earnings.values.sorted { $0.periodEnd > $1.periodEnd }))
+        }
+        return metrics
+    }
+
     /// Metric ids both receipts report, revenue first.
     static func sharedMetrics(_ first: SECListingDetailReceipt, _ second: SECListingDetailReceipt) -> [String] {
         sharedMetrics(first.annualMetrics, second.annualMetrics)
@@ -587,6 +626,12 @@ enum SECListingAbout {
 /// annual metrics; quarterly only from validated standalone 10-Q quarters, and only when present.
 enum SECListingSeries {
     static func includedMetrics(_ listing: SECListing, period: ReportedScreenPeriod, now: Date = .now) -> [SECListingDetailReceipt.Metric] {
+        if period == .quarterly, listing.id == "0002130357:ANT:Nasdaq", let prospectus = IncludedFinancialHistory.antQuarter {
+            return SECPeerComparison.prospectusMetrics(prospectus, listing: listing, now: now)
+        }
+        if period == .quarterly, listing.id == "0001046179:TSM:NYSE", let report = IncludedFinancialHistory.tsmQuarter {
+            return SECPeerComparison.tsmQuarterMetrics(report, listing: listing, now: now)
+        }
         if let receipt = IncludedListedFinancialHistory.history(for: listing) {
             let rows = metrics(receipt, period: period == .annual ? .annual : .quarterly, now: now)
             if !rows.isEmpty { return rows }
@@ -1680,6 +1725,14 @@ private struct SECPeerComparisonSection: View {
                     Text(peer.exchange).font(.kea(.caption)).foregroundStyle(Palette.muted)
                     Spacer()
                     Button("Change peer") { setPeer(nil) }.font(.kea(.subheadline, weight: .semibold))
+                }
+                if first.cik == "0002130357" || peer.cik == "0002130357" {
+                    Text("Anthropic’s quarterly figures come from its unaudited SEC prospectus.")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                }
+                if period == .quarterly && (first.cik == "0001046179" || peer.cik == "0001046179") {
+                    Text("TSMC reports in TWD. Its earnings per share are per diluted ordinary share.")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
                 comparison(peer)
             } else {
