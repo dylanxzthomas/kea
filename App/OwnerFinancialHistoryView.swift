@@ -442,6 +442,7 @@ struct OwnerFinancialHistorySection: View {
             case .income:
                 statementSummary(history, inline: true)
                 ReportedMarginTrend(series: history.profitMargins(period: period, depth: depth), quarterly: period == .quarterly)
+                appleProfitability(history)
             case .balance: balanceSheet(history, inline: true)
             case .cashFlow: cashFlowSections(history, depth: depth, inline: true)
             }
@@ -477,6 +478,7 @@ struct OwnerFinancialHistorySection: View {
                 }.tint(Palette.focus)
             }
             ReportedMarginTrend(series: history.profitMargins(period: period, depth: depth), quarterly: period == .quarterly)
+            appleProfitability(history)
             if period == .annual, metric.id == .revenue, let unit = metric.unit, let basis = metric.accountingBasis {
                 ReportedRevenueGrowthView(windows: ReportedRevenueGrowth.windows(metric.annual), unit: unit, basis: basis)
             }
@@ -506,6 +508,19 @@ struct OwnerFinancialHistorySection: View {
                 Text("Retrieved \(ownerClock(retrievedAt))").font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             .padding(.top, 5)
+        }
+    }
+
+    @ViewBuilder private func appleProfitability(_ history: OwnerFinancialHistory) -> some View {
+        let mix = period == .annual ? history.annualRevenueMix : history.quarterlyRevenueMix
+        let rows = IncludedFinancialHistory.appleProfitability(for: company, matching: mix)
+        if let mix, let source = URL(string: mix.sourceUrl), !rows.isEmpty {
+            DisclosureGroup("Products and Services margins") {
+                AppleProfitabilitySection(periods: rows, source: source, quarter: mix.fiscalQuarter, sourceTitle: mix.sourceTitle)
+                    .id(mix.accession)
+            }
+            .tint(Palette.focus)
+            .accessibilityIdentifier("financials.appleProfitability")
         }
     }
 
@@ -1066,6 +1081,67 @@ private struct CompanyTrailingComparisonView: View {
 
     private func amount(_ value: Decimal?) -> String {
         value.map { ($0 / 1_000_000_000).formatted(.number.precision(.fractionLength(0...3)).locale(locale)) } ?? "—"
+    }
+}
+
+private struct AppleProfitabilitySection: View {
+    let periods: [AppleProfitability.Period]
+    let source: URL
+    let quarter: Int?
+    let sourceTitle: String
+    @State private var selectedYear: Int?
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        if let position = periods.firstIndex(where: { $0.id == selectedYear }) ?? periods.indices.first {
+            let report = periods[position]
+            let earlier = periods.indices.contains(position + 1) ? periods[position + 1] : nil
+            VStack(alignment: .leading, spacing: 12) {
+                Text("\(quarter.map { "Q\($0)" } ?? "Fiscal year") ended \(ResearchDate.display(report.filingPeriod.periodEnd))")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                if periods.count > 1 {
+                    Picker("Filed period", selection: Binding(get: { report.id }, set: { selectedYear = $0 })) {
+                        ForEach(periods) { Text("FY\(String($0.id))").tag($0.id) }
+                    }.pickerStyle(.menu)
+                }
+                let share = percent(report.shareOfProfit)
+                FinancialNumberText(text: share, value: report.shareOfProfit,
+                                    contextID: "apple-profit|\(report.filingPeriod.periodEnd)|\(quarter ?? 0)")
+                    .font(.display(.largeTitle, weight: .light))
+                    .accessibilityLabel("\(share) of gross profit from Services")
+                Text("Share of gross profit from Services")
+                    .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                    .accessibilityHidden(true)
+                CompactSECFilingLink(title: sourceTitle, url: source)
+                Hairline()
+                segment("Products", current: report.products, previous: earlier?.products)
+                Hairline()
+                segment("Services", current: report.services, previous: earlier?.services)
+            }
+            .padding(.vertical, 8)
+        }
+    }
+
+    private func segment(_ name: String, current: AppleProfitability.Segment, previous: AppleProfitability.Segment?) -> some View {
+        let profit = (current.profit / 1_000_000_000).formatted(.number.precision(.fractionLength(2)).locale(locale))
+        let margin = percent(current.margin)
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(name).font(.kea(.subheadline, weight: .semibold))
+            Text("USD \(profit)B gross profit").font(.kea(.footnote)).monospacedDigit()
+            if let previous {
+                let points = (current.margin - previous.margin) * 100
+                let change = points.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
+                Text("\(margin) gross margin · \(change) pp YoY").font(.kea(.footnote)).monospacedDigit()
+                    .accessibilityLabel("\(margin) gross margin, \(change) percentage points year over year")
+            } else {
+                Text("\(margin) gross margin").font(.kea(.footnote)).monospacedDigit()
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func percent(_ fraction: Decimal) -> String {
+        fraction.formatted(.percent.precision(.fractionLength(1)).locale(locale))
     }
 }
 

@@ -1,0 +1,62 @@
+{
+  "annual": {
+    "periods": [
+      {
+        "cost": "245232000000",
+        "gross_profit": "233602000000",
+        "period_end": "2026-09-26",
+        "products_cost": "215874000000",
+        "products_sales": "355533000000",
+        "sales": "478834000000",
+        "services_cost": "29358000000",
+        "services_sales": "123301000000"
+      },
+      {
+        "cost": "220960000000",
+        "gross_profit": "195201000000",
+        "period_end": "2025-09-27",
+        "products_cost": "194116000000",
+        "products_sales": "307003000000",
+        "sales": "416161000000",
+        "services_cost": "26844000000",
+        "services_sales": "109158000000"
+      },
+      {
+        "cost": "210352000000",
+        "gross_profit": "180683000000",
+        "period_end": "2024-09-28",
+        "products_cost": "185233000000",
+        "products_sales": "294866000000",
+        "sales": "391035000000",
+        "services_cost": "25119000000",
+        "services_sales": "96169000000"
+      }
+    ],
+    "source_sha256": "c9c840c5f6a74120b625aac55ab757945ceb53c10867f70f076f6783223ecda3"
+  },
+  "quarterly": {
+    "periods": [
+      {
+        "cost": "59657000000",
+        "gross_profit": "54820000000",
+        "period_end": "2026-09-26",
+        "products_cost": "52064000000",
+        "products_sales": "82904000000",
+        "sales": "114477000000",
+        "services_cost": "7593000000",
+        "services_sales": "31573000000"
+      },
+      {
+        "cost": "54125000000",
+        "gross_profit": "48341000000",
+        "period_end": "2025-09-27",
+        "products_cost": "47019000000",
+        "products_sales": "73716000000",
+        "sales": "102466000000",
+        "services_cost": "7106000000",
+        "services_sales": "28750000000"
+      }
+    ],
+    "source_sha256": "3a6c384827aea07f478fe40c8dc850603f8a53c06259c3ac26f9388326a558bd"
+  }
+}

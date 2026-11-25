@@ -730,7 +730,7 @@ def apple_earnings_revenue_regions(response, *, filename, sequence):
                                   following=_APPLE_CATEGORY_HEADING)
 
 
-def _apple_sales_breakdown(response, filename, sequence, footnote, fields, *, following=None):
+def _apple_filed_statement(response, filename, sequence):
     html = _exhibit_html(response, sequence, filename)
     issuer, heading, label = _STATEMENTS[_APPLE]
     parser = _StatementParser(issuer, heading)
@@ -740,6 +740,27 @@ def _apple_sales_breakdown(response, filename, sequence, footnote, fields, *, fo
     _, current, prior, _ = _extract_table(parser, apple=True, metric_label=label)
     rows = [row for row in parser.rows if row.cells]
     _, _, count = _quarter_headers(rows[0], rows[1], apple=True)
+    return rows, count, (current.period_end.isoformat(), prior.period_end.isoformat()), label
+
+
+def apple_earnings_product_service_profit(response, *, filename, sequence):
+    """Read revenue and cost of sales with the consolidated gross-profit control."""
+    rows, count, dates, consolidated_sales = _apple_filed_statement(response, filename, sequence)
+    if len(rows) < 11 or rows[6].cells != {(0, 3): "Cost of sales:"}:
+        raise _UnprovedHeadline("Apple's cost-of-sales section could not be verified.")
+    fields = {
+        "products_sales": (3, "Products", True), "services_sales": (4, "Services", False),
+        "sales": (5, consolidated_sales, False), "products_cost": (7, "Products", False),
+        "services_cost": (8, "Services", False), "cost": (9, "Total cost of sales", False),
+        "gross_profit": (10, "Gross margin", False),
+    }
+    amounts = {field: _amounts(rows[index], title, count, dollars=dollars)
+               for field, (index, title, dollars) in fields.items()}
+    return dates, tuple({field: values[index] * 1_000_000 for field, values in amounts.items()} for index in range(count))
+
+
+def _apple_sales_breakdown(response, filename, sequence, footnote, fields, *, following=None):
+    rows, count, dates, label = _apple_filed_statement(response, filename, sequence)
     marker = {(0, 3): footnote}
     matches = [index for index, row in enumerate(rows) if row.cells == marker]
     if len(matches) != 1:
@@ -754,7 +775,7 @@ def _apple_sales_breakdown(response, filename, sequence, footnote, fields, *, fo
     if (totals != _amounts(rows[5], label, count, dollars=False)
             or any(sum(amounts) != total for amounts, total in zip(zip(*values.values()), totals))):
         raise _UnprovedHeadline("Apple's sales footnote does not reconcile to net sales.")
-    return (current.period_end.isoformat(), prior.period_end.isoformat()), tuple(
+    return dates, tuple(
         (totals[index] * 1_000_000, {field: amounts[index] * 1_000_000 for field, amounts in values.items()})
         for index in range(2)
     )

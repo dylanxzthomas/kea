@@ -57,6 +57,19 @@ enum IncludedFinancialHistory {
         return report
     }
 
+    private struct AppleProfitabilityArchive: Decodable {
+        let annual: AppleProfitability
+        let quarterly: AppleProfitability
+    }
+
+    private static let appleProfit: AppleProfitabilityArchive? = decode(resource("AAPL-profitability"))
+
+    static func appleProfitability(for company: ResearchCompany, matching mix: OwnerFinancialHistory.RevenueMix?) -> [AppleProfitability.Period] {
+        guard let mix, let geography = geographicRevenue(for: company, matching: mix), let archive = appleProfit else { return [] }
+        let report = mix.fiscalQuarter == nil ? archive.annual : archive.quarterly
+        return report.verified(productMix: mix, sourceReport: geography) ?? []
+    }
+
     private static let valuationReferences: [String: SECValuationReference.Report] = {
         guard let receipts: [SECValuationReference] = decode(resource("Valuation-references")),
               receipts.count <= SECValuationReference.issuers.count else { return [:] }

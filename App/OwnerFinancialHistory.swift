@@ -1,5 +1,63 @@
 import Foundation
 
+/// Reported sales and cost of sales from the same Apple 10-K or earnings exhibit.
+struct AppleProfitability: Decodable {
+    struct Segment {
+        let sales: Decimal
+        let cost: Decimal
+        var profit: Decimal { sales - cost }
+        var margin: Decimal { profit / sales }
+    }
+
+    struct Period: Identifiable {
+        let filingPeriod: OwnerFinancialHistory.RevenueMix.Period
+        let products: Segment
+        let services: Segment
+        let grossProfit: Decimal
+        var shareOfProfit: Decimal { services.profit / grossProfit }
+        var id: Int { filingPeriod.fiscalYear }
+    }
+
+    struct FiledPeriod: Decodable {
+        let periodEnd: String
+        let productsSales: String
+        let productsCost: String
+        let servicesSales: String
+        let servicesCost: String
+        let sales: String
+        let cost: String
+        let grossProfit: String
+
+        private func amount(_ raw: String) -> Decimal? {
+            guard raw == "0" || raw.range(of: #"\A[1-9][0-9]{0,9}000000\z"#, options: .regularExpression) != nil else { return nil }
+            return Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX"))
+        }
+
+        func period(matching filed: OwnerFinancialHistory.RevenueMix.Period) -> Period? {
+            guard periodEnd == filed.periodEnd, let productsSales = amount(productsSales), let productsCost = amount(productsCost),
+                  let servicesSales = amount(servicesSales), let servicesCost = amount(servicesCost),
+                  let sales = amount(sales), let cost = amount(cost), let profit = amount(grossProfit),
+                  productsSales > 0, servicesSales > 0, profit > 0, productsCost <= productsSales, servicesCost <= servicesSales,
+                  productsSales + servicesSales == sales, productsCost + servicesCost == cost, sales - cost == profit,
+                  sales == filed.revenue, servicesSales == filed.value(.services) else { return nil }
+            return .init(filingPeriod: filed, products: .init(sales: productsSales, cost: productsCost),
+                         services: .init(sales: servicesSales, cost: servicesCost), grossProfit: profit)
+        }
+    }
+
+    let sourceSha256: String
+    let periods: [FiledPeriod]
+
+    func verified(productMix: OwnerFinancialHistory.RevenueMix,
+                  sourceReport: OwnerFinancialHistory.RevenueMix) -> [Period]? {
+        guard productMix.kind == .products, sourceReport.kind == .appleGeography,
+              productMix.accession == sourceReport.accession, sourceReport.sourceSha256 == sourceSha256,
+              !periods.isEmpty, periods.count == productMix.periods.count else { return nil }
+        let parsed = zip(periods, productMix.periods).compactMap { $0.period(matching: $1) }
+        return parsed.count == periods.count ? parsed : nil
+    }
+}
+
 enum FinancialHistoryDepth: String, CaseIterable, Identifiable {
     case recent, extended
     var id: Self { self }

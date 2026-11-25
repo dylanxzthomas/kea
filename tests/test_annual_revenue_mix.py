@@ -9,7 +9,8 @@ from unittest.mock import Mock
 from backend.annual_revenue_mix import (
     EXPANDED_MIX_SYMBOLS, QUARTERLY_INLINE_MIX, QUARTERLY_REVENUE_FILES, REVENUE_MIX_LAYOUTS, _ALPHABET_Q3, extract_annual_revenue_mix,
     _ADI_Q4_PERIODS, _APPLE_GEOGRAPHY, _HPE_Q4_EXHIBIT, _HPE_Q4_FILING, _MICROSOFT_PRODUCTS, _analog_devices_market_periods,
-    extract_apple_geographic_revenue, extract_hpe_revenue_mix, extract_microsoft_product_revenue, extract_quarterly_revenue_mix,
+    extract_apple_geographic_revenue, extract_apple_product_service_profit,
+    extract_hpe_revenue_mix, extract_microsoft_product_revenue, extract_quarterly_revenue_mix,
 )
 from backend.documents import FetchResponse
 from backend.financial_history import FinancialHistoryUnavailable, OwnerFinancialHistory
@@ -148,6 +149,23 @@ class AnnualRevenueMixTests(unittest.TestCase):
         altered = replace(quarter, body=quarter.body.replace(b"Greater China", b"Other country"))
         with self.assertRaises(ValueError):
             extract_apple_geographic_revenue(altered, retrieved_at=NOW, quarterly=True)
+
+        costs = _row((0, 3, "Cost of sales:")) + "".join(
+            _amount_row(label, amounts, dollars=False) for label, amounts in (
+                ("Products", ("4,000", "3,000", "27,000", "25,000")),
+                ("Services", ("1,000", "800", "3,000", "3,000")),
+                ("Total cost of sales", ("5,000", "3,800", "30,000", "28,000")),
+                ("Gross margin", ("7,000", "6,200", "16,000", "14,000")),
+            )
+        )
+        quarter_with_cost = apple_exhibit(mutate=lambda html: html.replace(marker, costs + regional_rows + marker))
+        profit = extract_apple_product_service_profit(quarter_with_cost, retrieved_at=NOW, quarterly=True)
+        self.assertEqual(profit["periods"][0]["services_cost"], "1000000000")
+        self.assertEqual(profit["periods"][1]["gross_profit"], "6200000000")
+        self.assertEqual(len(profit["periods"]), 2)
+        unbalanced = replace(quarter_with_cost, body=quarter_with_cost.body.replace(b">6,200<", b">6,201<"))
+        with self.assertRaises(ValueError):
+            extract_apple_product_service_profit(unbalanced, retrieved_at=NOW, quarterly=True)
 
     def test_microsoft_products_require_both_columns_on_the_product_axis(self):
         original = source("MSFT", layout=_MICROSOFT_PRODUCTS, include_prior=True)

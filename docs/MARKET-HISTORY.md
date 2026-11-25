@@ -4,6 +4,8 @@ Kea’s personal investing assistant needs to answer two questions from the same
 
 Apple’s geographic breakdown uses all five operating segments from its FY2026 10-K and the two September-quarter columns from its earnings exhibit. The exporter requires the annual operating-segment context, checks every source column against consolidated net sales, retains the original document hash and matches the product report by period and accession. [FY2026 10-K](https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm) · [September earnings exhibit](https://www.sec.gov/Archives/edgar/data/320193/000032019326000024/a8-kex991q4202609262026.htm)
 
+The same two sources support Apple’s Products and Services gross profit. The extractor reconciles both categories’ sales and cost of sales to the reported consolidated figures. The native reader matches the filing, the exact period and the Services sales line before calculating margins and the share of gross profit.
+
 ## How comparable products get the data
 
 | Product | Publicly documented approach | What Kea should take from it |

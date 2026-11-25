@@ -185,6 +185,18 @@ final class RevenueMixStubProtocol: URLProtocol {
         precondition(annualRegions.periods.map { $0.value(.greaterChina) } == [82_378_000_000, 64_377_000_000, 66_952_000_000])
         precondition(quarterlyRegions.growth(for: .greaterChina, period: quarterlyRegions.periods[0]) == Decimal(3_046) / Decimal(14_493))
         precondition(annualRegions.largestPlatformIncrease(for: annualRegions.periods[0])?.component == .americas)
+        let profitFile = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/AAPL-profitability.json"))
+        let profits = try ResearchJSON.decoder.decode([String: AppleProfitability].self, from: profitFile)
+        let annualProfit = profits["annual"]!.verified(productMix: apple.annualRevenueMix!, sourceReport: annualRegions)!
+        let quarterProfit = profits["quarterly"]!.verified(productMix: apple.quarterlyRevenueMix!, sourceReport: quarterlyRegions)!
+        precondition(annualProfit[0].products.profit == 139_659_000_000 && annualProfit[0].services.profit == 93_943_000_000)
+        precondition(annualProfit[0].shareOfProfit == Decimal(93_943) / Decimal(233_602))
+        precondition(quarterProfit[0].products.profit == 30_840_000_000 && quarterProfit[0].services.profit == 23_980_000_000)
+        precondition(quarterProfit[0].services.margin == Decimal(23_980) / Decimal(31_573))
+        precondition(profits["annual"]!.verified(productMix: apple.quarterlyRevenueMix!, sourceReport: annualRegions) == nil)
+        let alteredProfit = try ResearchJSON.decoder.decode([String: AppleProfitability].self, from: Data(
+            String(decoding: profitFile, as: UTF8.self).replacingOccurrences(of: "29358000000", with: "29357000000").utf8))
+        precondition(alteredProfit["annual"]!.verified(productMix: apple.annualRevenueMix!, sourceReport: annualRegions) == nil)
 
         // MARK: Older periods remain readable and growth stays inside one report.
         let amazonYears = amzn.annualRevenueMix!

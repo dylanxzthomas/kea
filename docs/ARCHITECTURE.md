@@ -275,6 +275,8 @@ flowchart TD
     FinancialChart --> Evidence
     IncludedSEC --> Evidence
     Financials --> Statements["Filed statements · income, balance sheet and cash flows"]
+    Statements --> AppleMargins["Apple income statement · Products and Services gross profit and margin"]
+    AppleMargins --> Evidence
     Statements --> StatementSearch["Exact ticker and statement search · opens the same focused reader"]
     Financials --> Trailing["Trailing 12 months · full-year and like interim amounts"]
     Trailing --> FilingBrowser

@@ -8,7 +8,8 @@ import re
 
 from .documents import FetchResponse, MAX_DOCUMENT_BYTES, _VisibleTextParser, _decode_html, _reject_block_page
 from .earnings_headline import (
-    _check_exhibit, _exhibit_html, analog_devices_revenue_layout, apple_earnings_revenue_categories, apple_earnings_revenue_regions,
+    _check_exhibit, _exhibit_html, analog_devices_revenue_layout, apple_earnings_product_service_profit,
+    apple_earnings_revenue_categories, apple_earnings_revenue_regions,
 )
 from .inline_monetary_facts import DIMENSIONS, INSTANCE, monetary_facts
 from .nvda_annual_cash_flow import NVDA_FY2026
@@ -287,6 +288,45 @@ def extract_apple_geographic_revenue(response, *, retrieved_at, quarterly=False)
     report = _report(_APPLE_GEOGRAPHY.kind, filing, source, retrieved_at, periods, quarter=4)
     report["source_sha256"] = sha256(response.body).hexdigest()
     return report
+
+
+_APPLE_COST = "us-gaap:CostOfGoodsAndServicesSold"
+_APPLE_PROFIT_FIELDS = {
+    (_SALES, "us-gaap:ProductMember"): "products_sales",
+    (_SALES, "us-gaap:ServiceMember"): "services_sales",
+    (_APPLE_COST, "us-gaap:ProductMember"): "products_cost",
+    (_APPLE_COST, "us-gaap:ServiceMember"): "services_cost",
+    (_SALES, None): "sales", (_APPLE_COST, None): "cost", ("us-gaap:GrossProfit", None): "gross_profit",
+}
+
+
+def extract_apple_product_service_profit(response, *, retrieved_at, quarterly=False):
+    report = extract_apple_geographic_revenue(response, retrieved_at=retrieved_at, quarterly=quarterly)
+    if quarterly:
+        dates, columns = apple_earnings_product_service_profit(response, filename=_APPLE_Q4_EXHIBIT, sequence=2)
+        if dates != tuple(end for _, _, end in _APPLE_Q4_PERIODS):
+            raise ValueError("Apple's profitability columns do not match the selected quarters.")
+        periods = _APPLE_Q4_PERIODS
+    else:
+        periods = REVENUE_MIX_LAYOUTS["AAPL"].periods
+        observed = monetary_facts(_decode_html(response.body, response.content_type), issuer="0000320193",
+                                 currency="USD", periods={(start, end) for _, start, end in periods},
+                                 fields=_APPLE_PROFIT_FIELDS, outlays=set(_APPLE_PROFIT_FIELDS.values()), scales={"6"},
+                                 dimension_axis=_PRODUCTS)
+        columns = tuple({field: next(iter(values)) for field, values in observed.get((start, end), {}).items()
+                         if len(values) == 1} for _, start, end in periods)
+    rows = []
+    for (_, _, end), column, geographic in zip(periods, columns[:len(periods)], report["periods"], strict=True):
+        if (column.keys() != set(_APPLE_PROFIT_FIELDS.values())
+                or column["products_sales"] + column["services_sales"] != column["sales"]
+                or column["products_cost"] + column["services_cost"] != column["cost"]
+                or column["sales"] - column["cost"] != column["gross_profit"]
+                or column["sales"] != Decimal(geographic["total"])
+                or not 0 <= column["products_cost"] <= column["products_sales"]
+                or not 0 <= column["services_cost"] <= column["services_sales"]):
+            raise ValueError("Apple's product and service profit does not reconcile to its consolidated statement.")
+        rows.append({"period_end": end, **{field: format(value, "f") for field, value in column.items()}})
+    return {"source_sha256": report["source_sha256"], "periods": rows}
 
 
 def extract_annual_revenue_mix(symbol, response, *, retrieved_at):
