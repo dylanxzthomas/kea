@@ -537,11 +537,25 @@ struct PublishedManagementOutlook {
         }
     }
 
+    struct PriorAnnual {
+        let period: Period
+        let issuedAt: String
+        let exhibit: URL
+    }
+
     let issuedAt: String
     let exhibit: URL
     let target: Period
     let annual: Period?
     var currency: String? = "USD"
+    var priorAnnual: PriorAnnual? = nil
+
+    var distanceFromPriorAnnual: Decimal? {
+        guard let current = annual?.revenueMillions, let previous = priorAnnual?.period.revenueMillions else { return nil }
+        if current.lowerBound > previous.upperBound { return current.lowerBound - previous.upperBound }
+        if current.upperBound < previous.lowerBound { return current.upperBound - previous.lowerBound }
+        return nil
+    }
 }
 
 struct PublishedManagementOutlookSource {
@@ -551,17 +565,20 @@ struct PublishedManagementOutlookSource {
     let reportedEnd: String
     let targetEnd: String?
     let sha256: String
+    let annualComparisonBasis: String?
     let outlook: PublishedManagementOutlook
 
     init(symbol: String, cik: String, _ accession: String, filename: String, issued: String, reportedEnd: String,
          targetEnd: String?, sha256: String, target: PublishedManagementOutlook.Period,
-         annual: PublishedManagementOutlook.Period? = nil, currency: String? = "USD") {
+         annual: PublishedManagementOutlook.Period? = nil, currency: String? = "USD",
+         annualComparisonBasis: String? = nil) {
         self.symbol = symbol
         self.cik = cik
         self.accession = accession
         self.reportedEnd = reportedEnd
         self.targetEnd = targetEnd
         self.sha256 = sha256
+        self.annualComparisonBasis = annualComparisonBasis
         let folder = accession.replacingOccurrences(of: "-", with: "")
         let exhibit = URL(string: "https://www.sec.gov/Archives/edgar/data/\(Int(cik)!)/\(folder)/\(filename)")!
         outlook = .init(issuedAt: issued, exhibit: exhibit, target: target, annual: annual, currency: currency)
@@ -572,6 +589,21 @@ struct PublishedManagementOutlookSource {
             && release.item.publishedAt.prefix(10) == outlook.issuedAt
             && release.revenue.currency == outlook.currency && release.revenue.current.periodEnd == reportedEnd
             && release.revenue.exhibit == outlook.exhibit && release.revenue.sourceSHA256 == sha256
+    }
+
+    static func latest(for release: IssuerEarningsRelease, sources: [Self]) -> PublishedManagementOutlook? {
+        guard let selected = sources.first(where: { $0.matches(release) }) else { return nil }
+        var outlook = selected.outlook
+        if let annual = outlook.annual, let basis = selected.annualComparisonBasis,
+           let prior = sources.filter({ source in
+               source.cik == selected.cik && source.outlook.issuedAt < outlook.issuedAt
+                   && source.outlook.annual?.label == annual.label
+                   && source.outlook.annual?.revenueMeasure == annual.revenueMeasure
+                   && source.outlook.currency == outlook.currency && source.annualComparisonBasis == basis
+           }).max(by: { $0.outlook.issuedAt < $1.outlook.issuedAt }), let period = prior.outlook.annual {
+            outlook.priorAnnual = .init(period: period, issuedAt: prior.outlook.issuedAt, exhibit: prior.outlook.exhibit)
+        }
+        return outlook
     }
 
     static func comparison(for release: IssuerEarningsRelease, sources: [Self]) -> IssuerEarningsRelease.OutlookComparison? {
@@ -607,16 +639,18 @@ enum AutodeskPublishedOutlook {
             issued: "2026-08-27", reportedEnd: "2026-07-31", targetEnd: "2026-10-31",
             sha256: "a9fb725b88652999bca9dfbe114f662c37fc3d43523dc31696adace82e1219be",
             target: .init("Fiscal 2027 Q3", revenue: 2_125...2_140, epsCents: 157...187),
-            annual: .init("Fiscal 2027 full year", revenue: 8_295...8_345, epsCents: 789...872), currency: nil),
+            annual: .init("Fiscal 2027 full year", revenue: 8_295...8_345, epsCents: 789...872), currency: nil,
+            annualComparisonBasis: "Includes MaintainX"),
         PublishedManagementOutlookSource(symbol: "ADSK", cik: "0000769397", "0000769397-26-000069", filename: "q327pressrelease.htm",
             issued: "2026-11-24", reportedEnd: "2026-10-31", targetEnd: "2027-01-31",
             sha256: "01a2abe0b936cc29028accdd2212d221fca3ff7721819feaf91fe4e0b0b39c34",
             target: .init("Fiscal 2027 Q4", revenue: 2_220...2_235, epsCents: 264...302),
-            annual: .init("Fiscal 2027 full year", revenue: 8_360...8_375, epsCents: 998...1_035), currency: nil),
+            annual: .init("Fiscal 2027 full year", revenue: 8_360...8_375, epsCents: 998...1_035), currency: nil,
+            annualComparisonBasis: "Includes MaintainX"),
     ]
 
     static func next(for release: IssuerEarningsRelease) -> PublishedManagementOutlook? {
-        sources.first { $0.matches(release) }?.outlook
+        PublishedManagementOutlookSource.latest(for: release, sources: sources)
     }
 
     static func comparison(for release: IssuerEarningsRelease) -> IssuerEarningsRelease.OutlookComparison? {
@@ -630,21 +664,24 @@ enum WorkdayPublishedOutlook {
             issued: "2026-05-21", reportedEnd: "2026-04-30", targetEnd: "2026-07-31",
             sha256: "f13c9e3d50b801c2ab4d0973eed42506032c6cc911ead2276ee62122938b4d9d",
             target: .init("Fiscal 2027 Q2", revenue: 2_455...2_455, revenueMeasure: .subscription),
-            annual: .init("Fiscal 2027 full year", revenue: 9_925...9_950, revenueMeasure: .subscription), currency: nil),
+            annual: .init("Fiscal 2027 full year", revenue: 9_925...9_950, revenueMeasure: .subscription), currency: nil,
+            annualComparisonBasis: "Filed subscription revenue"),
         PublishedManagementOutlookSource(symbol: "WDAY", cik: "0001327811", "0001327811-26-000042", filename: "wday-07312026x991.htm",
             issued: "2026-08-27", reportedEnd: "2026-07-31", targetEnd: "2026-10-31",
             sha256: "2f5507cc32e38b9b350a846b79605f6f5bf95eccdbe6253b56d974ab6319b84a",
             target: .init("Fiscal 2027 Q3", revenue: 2_515...2_515, revenueMeasure: .subscription),
-            annual: .init("Fiscal 2027 full year", revenue: 9_940...9_950, revenueMeasure: .subscription), currency: nil),
+            annual: .init("Fiscal 2027 full year", revenue: 9_940...9_950, revenueMeasure: .subscription), currency: nil,
+            annualComparisonBasis: "Filed subscription revenue"),
         PublishedManagementOutlookSource(symbol: "WDAY", cik: "0001327811", "0001327811-26-000057", filename: "wday-10312026x991.htm",
             issued: "2026-11-24", reportedEnd: "2026-10-31", targetEnd: "2027-01-31",
             sha256: "095a9ccbf234dfdb9d1dfd3dedade1a32a12af92986e3fd02e3743f2300e611c",
             target: .init("Fiscal 2027 Q4", revenue: 2_600...2_600, revenueMeasure: .subscription),
-            annual: .init("Fiscal 2027 full year", revenue: 9_958...9_958, revenueMeasure: .subscription), currency: nil),
+            annual: .init("Fiscal 2027 full year", revenue: 9_958...9_958, revenueMeasure: .subscription), currency: nil,
+            annualComparisonBasis: "Filed subscription revenue"),
     ]
 
     static func next(for release: IssuerEarningsRelease) -> PublishedManagementOutlook? {
-        sources.first { $0.matches(release) }?.outlook
+        PublishedManagementOutlookSource.latest(for: release, sources: sources)
     }
 }
 
@@ -1496,6 +1533,17 @@ private struct ManagementOutlookSection: View {
             if let annual = outlook.annual {
                 Hairline()
                 range(annual)
+                if let earlier = outlook.priorAnnual {
+                    LabeledContent("Earlier outlook · \(ResearchDate.display(earlier.issuedAt))", value: revenueAmount(earlier.period))
+                        .monospacedDigit()
+                    if let difference = outlook.distanceFromPriorAnnual {
+                        let magnitude = abs(difference).formatted(.number.precision(.fractionLength(0...3)).locale(locale))
+                        Text("Current outlook is \(displayAmount(magnitude + " million")) \(difference > 0 ? "above" : "below") the earlier range.")
+                            .font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
+                            .accessibilityIdentifier("company.earnings.annualOutlookChange")
+                    }
+                    CompactSECFilingLink(title: "Original earlier full-year outlook", url: earlier.exhibit)
+                }
             }
             CompactSECFilingLink(title: "Open the original \(company) earnings release", url: outlook.exhibit)
         }
@@ -1504,19 +1552,11 @@ private struct ManagementOutlookSection: View {
     }
 
     private func range(_ period: PublishedManagementOutlook.Period) -> some View {
-        let inBillions = period.revenueMillions.lowerBound >= 1_000
-        let scale: Decimal = inBillions ? 1_000 : 1
-        let unit = inBillions ? "billion" : "million"
-        let revenue = Decimal.FormatStyle.number.locale(locale).precision(.fractionLength((inBillions ? 1 : 0)...3))
         let eps = Decimal.FormatStyle.number.locale(locale).precision(.fractionLength(2))
-        let low = (period.revenueMillions.lowerBound / scale).formatted(revenue)
-        let high = (period.revenueMillions.upperBound / scale).formatted(revenue)
         let epsLabel = period.epsBasis == .gaap ? "GAAP diluted EPS" : "Non-GAAP diluted EPS"
-        let approximation = period.approximateRevenue ? "About " : ""
-        let revenueAmount = "\(low == high ? low : "\(low)–\(high)") \(unit)"
         return VStack(alignment: .leading, spacing: 4) {
             Text(period.label).font(.kea(.subheadline, weight: .semibold))
-            LabeledContent(period.revenueMeasure.rawValue, value: approximation + displayAmount(revenueAmount)).monospacedDigit()
+            LabeledContent(period.revenueMeasure.rawValue, value: revenueAmount(period)).monospacedDigit()
             if let range = period.dilutedEPS {
                 let lowEPS = range.lowerBound.formatted(eps)
                 let highEPS = range.upperBound.formatted(eps)
@@ -1526,6 +1566,17 @@ private struct ManagementOutlookSection: View {
             }
         }
     }
+    private func revenueAmount(_ period: PublishedManagementOutlook.Period) -> String {
+        let inBillions = period.revenueMillions.lowerBound >= 1_000
+        let scale: Decimal = inBillions ? 1_000 : 1
+        let unit = inBillions ? "billion" : "million"
+        let format = Decimal.FormatStyle.number.locale(locale).precision(.fractionLength((inBillions ? 1 : 0)...3))
+        let low = (period.revenueMillions.lowerBound / scale).formatted(format)
+        let high = (period.revenueMillions.upperBound / scale).formatted(format)
+        let approximation = period.approximateRevenue ? "About " : ""
+        return approximation + displayAmount("\(low == high ? low : "\(low)–\(high)") \(unit)")
+    }
+
     private func displayAmount(_ amount: String) -> String {
         outlook.currency.map { "\($0) \(amount)" } ?? "\(amount) reported dollars"
     }

@@ -482,11 +482,17 @@ import Foundation
                 precondition(reports.compactMap { AutodeskPublishedOutlook.comparison(for: $0)?.differenceFromRange } == [20, 31, 34])
                 let next = AutodeskPublishedOutlook.next(for: latest)!
                 precondition(next.target.revenueMillions == 2_220...2_235 && next.annual?.revenueMillions == 8_360...8_375)
+                precondition(next.priorAnnual?.period.revenueMillions == 8_295...8_345
+                             && next.priorAnnual?.exhibit.lastPathComponent == "q227pressrelease.htm" && next.distanceFromPriorAnnual == 15)
+                precondition(AutodeskPublishedOutlook.next(for: reports[1])?.priorAnnual == nil)
                 precondition(WorkdayPublishedOutlook.next(for: latest) == nil)
             } else {
                 let next = WorkdayPublishedOutlook.next(for: latest)!
                 precondition(next.currency == nil && next.target.revenueMeasure == .subscription && next.target.revenueMillions == 2_600...2_600)
                 precondition(next.annual?.revenueMillions == 9_958...9_958 && next.target.dilutedEPS == nil)
+                precondition(next.priorAnnual?.period.revenueMillions == 9_940...9_950
+                             && next.priorAnnual?.issuedAt == "2026-08-27" && next.distanceFromPriorAnnual == 8)
+                precondition(WorkdayPublishedOutlook.next(for: reports[1])?.distanceFromPriorAnnual == nil)
                 precondition(WorkdayPublishedOutlook.next(for: reports[1])?.annual?.revenueMillions == 9_940...9_950)
                 precondition(AutodeskPublishedOutlook.comparison(for: latest) == nil && AutodeskPublishedOutlook.next(for: latest) == nil)
             }
