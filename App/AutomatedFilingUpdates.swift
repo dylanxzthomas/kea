@@ -348,10 +348,9 @@ struct AutomatedFilingUpdates: View {
         value.formatted(.percent.scale(1).precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
     }
 
-    /// "94,930 million USD" or, when the release text didn't prove a currency, "94,930 reported millions".
+    /// "USD 94.93B", or "94.93B reported" when the release text didn't prove a currency.
     private func millions(_ amount: Decimal, currency: String?) -> String {
-        let number = amount.formatted(.number.precision(.fractionLength(0...4)).locale(locale))
-        return currency.map { "\(number) million \($0)" } ?? "\(number) reported millions"
+        ReportedAmountText.compact(amount * 1_000_000, currency: currency, locale: locale)
     }
 
     /// Context for the numeric typography: same filing, same source bytes and same periods.

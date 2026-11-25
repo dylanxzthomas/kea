@@ -310,7 +310,7 @@ struct IncludedFilingUpdates: View {
             Text("Filed \(ResearchDate.display(entry.day))").font(.kea(.caption)).foregroundStyle(Palette.muted)
             if let figures = entry.figures, let line = figures.lines.first {
                 Text(line.label).font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
-                Text(line.current).font(featured ? .display(size: 38, weight: .light) : .kea(.headline)).monospacedDigit()
+                amount(line.current, featured: featured)
                 if let change = line.change { Text(change).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
                 Text(figures.period).font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
@@ -324,6 +324,21 @@ struct IncludedFilingUpdates: View {
         }
         .padding(featured ? 14 : 0)
         .background { if featured { FilingPreviewSurface(featured: true, color: Palette.raised) } }
+    }
+}
+
+extension IncludedFilingUpdates {
+    /// The lead amount large; an unlabeled amount's "reported" sits beside it in small type.
+    @ViewBuilder func amount(_ text: String, featured: Bool) -> some View {
+        if featured, text.hasSuffix(" reported") {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(String(text.dropLast(" reported".count))).font(.display(size: 38, weight: .light)).monospacedDigit()
+                Text("reported").font(.kea(.footnote, weight: .medium)).foregroundStyle(Palette.muted)
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            Text(text).font(featured ? .display(size: 38, weight: .light) : .kea(.headline)).monospacedDigit()
+        }
     }
 }
 
