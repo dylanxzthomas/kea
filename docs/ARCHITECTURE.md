@@ -228,6 +228,7 @@ flowchart TD
     SECCompany --> ListedFollow["Follow filings · exact listing"]
     SECCompany --> StockPositions
     SECCompany --> ListingFinancials["Listed financials · annual, quarterly and as-filed statements"]
+    ListingFinancials --> FinancialChart
     ListingFinancials --> DCF
     SECCompany --> ComparisonSEC["Compare a listed peer · separate fiscal dates and sources"]
     ComparisonSEC --> IndustryPeers["Suggested peers · same verified SEC industry code"]

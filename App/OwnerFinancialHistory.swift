@@ -255,6 +255,8 @@ struct OwnerFinancialHistory: Decodable {
             case products, communicationsAndOther = "communications_and_other"
             case licenseAndOther = "license_and_other", royalties
             case connectivityAndCloud = "connectivity_and_cloud", advancedTechnology = "advanced_technology"
+            case architectureEngineeringConstruction = "architecture_engineering_construction", autocad, manufacturing
+            case mediaAndEntertainment = "media_and_entertainment"
 
             var id: Self { self }
             var isDataCenterDetail: Bool { self == .hyperscale || self == .aiClouds }
@@ -325,6 +327,10 @@ struct OwnerFinancialHistory: Decodable {
                 case .royalties: "Royalties"
                 case .connectivityAndCloud: "Connectivity and Cloud Solutions"
                 case .advancedTechnology: "Advanced Technology Solutions"
+                case .architectureEngineeringConstruction: "Architecture, engineering, construction and operations"
+                case .autocad: "AutoCAD and AutoCAD LT"
+                case .manufacturing: "Manufacturing"
+                case .mediaAndEntertainment: "Media and entertainment"
                 }
             }
         }
@@ -339,6 +345,7 @@ struct OwnerFinancialHistory: Decodable {
             case microsoftFY2026 = "microsoft_fy2026_segments", microsoftFY2027 = "microsoft_fy2027_segments"
             case micronSegments = "micron_segments", palantirSegments = "palantir_segments"
             case crowdStrikeServices = "crowdstrike_services"
+            case workdayServices = "workday_services", autodeskProductFamilies = "autodesk_product_families"
             case irenAnnual = "iren_annual_revenue", irenQuarterly = "iren_quarterly_revenue"
             case analogDevicesMarkets = "analog_devices_end_markets"
             case hpeSegments = "hpe_segments"
@@ -358,8 +365,9 @@ struct OwnerFinancialHistory: Decodable {
                 case .metaSegments, .microsoftFY2026, .microsoftFY2027, .micronSegments, .palantirSegments, .hpeSegments,
                      .spotifySegments, .celesticaSegments:
                     "Revenue by segment"
-                case .crowdStrikeServices, .irenAnnual, .irenQuarterly, .asmlNetSales, .lamResearchRevenue, .aristaRevenue, .armRevenueSources:
+                case .crowdStrikeServices, .workdayServices, .irenAnnual, .irenQuarterly, .asmlNetSales, .lamResearchRevenue, .aristaRevenue, .armRevenueSources:
                     "Revenue by source"
+                case .autodeskProductFamilies: "Revenue by product family"
                 }
             }
 
@@ -382,6 +390,8 @@ struct OwnerFinancialHistory: Decodable {
                     "Product sales primarily come from switches, routers and related software. Services primarily come from initial support contracts and renewals."
                 case .armRevenueSources:
                     "Licensing includes support and other revenue. Royalties depend on the terms and volume of licensed chips sold."
+                case .autodeskProductFamilies:
+                    "These figures use the categories in Autodesk’s fiscal 2026 annual report. Autodesk changed its product families in fiscal 2027."
                 default: nil
                 }
             }
@@ -400,6 +410,8 @@ struct OwnerFinancialHistory: Decodable {
                 case .micronSegments: [.cloudMemory, .coreDataCenter, .mobileAndClient, .automotiveAndEmbedded, .otherSales]
                 case .palantirSegments: [.government, .commercial]
                 case .crowdStrikeServices: [.subscriptions, .professionalServices]
+                case .workdayServices: [.subscriptionServices, .professionalServices]
+                case .autodeskProductFamilies: [.architectureEngineeringConstruction, .autocad, .manufacturing, .mediaAndEntertainment, .otherSales]
                 case .irenAnnual: [.aiCloudServices, .bitcoinMining]
                 case .irenQuarterly: [.aiCloudServices, .aiCloudLease, .bitcoinMining]
                 case .analogDevicesMarkets: [.industrial, .automotive, .communications, .consumer]
@@ -490,6 +502,10 @@ struct OwnerFinancialHistory: Decodable {
         }
 
         private static let filings: [String: Filing] = [
+            "0000769397": .init(kind: .autodeskProductFamilies, accession: "0000769397-26-000015", filename: "adsk-20260131.htm",
+                                filedAt: "2026-03-03", periods: [(2026, "2025-02-01", "2026-01-31"), (2025, "2024-02-01", "2025-01-31"), (2024, "2023-02-01", "2024-01-31")]),
+            "0001327811": .init(kind: .workdayServices, accession: "0001327811-26-000014", filename: "wday-20260131.htm",
+                                filedAt: "2026-03-06", periods: [(2026, "2025-02-01", "2026-01-31"), (2025, "2024-02-01", "2025-01-31"), (2024, "2023-02-01", "2024-01-31")]),
             "0001973239": .init(kind: .armRevenueSources, accession: "0001973239-26-000097", filename: "arm-20260331.htm",
                                 filedAt: "2026-05-26", periods: [(2026, "2025-04-01", "2026-03-31"), (2025, "2024-04-01", "2025-03-31"), (2024, "2023-04-01", "2024-03-31")]),
             "0001030894": .init(kind: .celesticaSegments, accession: "0001030894-26-000011", filename: "cls-20251231.htm",
@@ -529,6 +545,8 @@ struct OwnerFinancialHistory: Decodable {
         ]
 
         private static let quarterlyFilings: [String: Filing] = [
+            "0001327811": .init(kind: .workdayServices, accession: "0001327811-26-000058", filename: "wday-20261031.htm",
+                                filedAt: "2026-11-24", periods: [(2027, "2026-08-01", "2026-10-31"), (2026, "2025-08-01", "2025-10-31")], fiscalQuarter: 3),
             "0001973239": .init(kind: .armRevenueSources, accession: "0001973239-26-000142", filename: "arm-20260930.htm",
                                 filedAt: "2026-11-04", periods: [(2027, "2026-07-01", "2026-09-30"), (2026, "2025-07-01", "2025-09-30")], fiscalQuarter: 2),
             "0001030894": .init(kind: .celesticaSegments, accession: "0001030894-26-000050", filename: "cls-20260930.htm",
@@ -582,7 +600,8 @@ struct OwnerFinancialHistory: Decodable {
                   kind != .marketPlatforms || periods.count == proof.periods.count,
                   kind != .salesPlatforms || periods.count == proof.periods.count,
                   ![.analogDevicesMarkets, .hpeSegments, .asmlNetSales, .spotifySegments, .lamResearchRevenue,
-                    .aristaRevenue, .marvellEndMarkets, .armRevenueSources, .celesticaSegments].contains(kind)
+                    .aristaRevenue, .marvellEndMarkets, .armRevenueSources, .celesticaSegments,
+                    .workdayServices, .autodeskProductFamilies].contains(kind)
                     || (periods.count == proof.periods.count && sourceSha256?
                     .range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil),
                   let acquired = OwnerFilingCheckValidator.timestamp(retrievedAt), acquired <= now.addingTimeInterval(60),

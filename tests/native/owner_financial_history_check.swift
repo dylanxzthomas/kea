@@ -232,6 +232,14 @@ import Foundation
         precondition(micron.validatedProfile(now: now)?.businessReport?.documentUrl
             == "https://www.sec.gov/Archives/edgar/data/723125/000072312526000023/mu-20260903.htm")
         let mixes = try Data(contentsOf: root.appendingPathComponent("Listed-revenue-mix.json"))
+        let workdayMix = IncludedListedRevenueMix.verified(mixes, for: workday.listing, now: historyCheckTime)!
+        precondition(workdayMix.annual?.periods.count == 3 && workdayMix.annual?.periods.first?.value(.subscriptionServices) == 8_833_000_000)
+        precondition(workdayMix.quarterly?.periods.first?.value(.subscriptionServices) == 2_532_000_000
+            && workdayMix.quarterly?.periods.first?.value(.professionalServices) == 173_000_000
+            && workdayMix.quarterly?.periods.last?.revenue == 2_432_000_000)
+        let autodeskMix = IncludedListedRevenueMix.verified(mixes, for: autodesk.listing, now: historyCheckTime)!
+        precondition(autodeskMix.annual?.periods.first?.value(.architectureEngineeringConstruction) == 3_583_000_000
+            && autodeskMix.annual?.periods.last?.revenue == 5_497_000_000 && autodeskMix.quarterly == nil)
         let lam = listed["0000707549:LRCX:Nasdaq"]!.listing
         let lamMix = IncludedListedRevenueMix.verified(mixes, for: lam, now: now)!
         precondition(lamMix.annual?.periods.map(\.fiscalYear) == [2026, 2025, 2024])

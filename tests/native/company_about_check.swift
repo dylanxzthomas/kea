@@ -12,7 +12,8 @@ import Foundation
 
         let exactProfiles = [("MU", "0000723125", "mu-20260903.htm"), ("PLTR", "0001321655", "pltr-20251231.htm"),
                              ("CRWD", "0001535527", "crwd-20260131.htm"), ("SOFI", "0001818874", "sofi-20251231.htm"),
-                             ("ALAB", "0001736297", "alab-20251231.htm"), ("IREN", "0001878848", "iren-20260630.htm")]
+                             ("ALAB", "0001736297", "alab-20251231.htm"), ("IREN", "0001878848", "iren-20260630.htm"),
+                             ("ADSK", "0000769397", "adsk-20260131.htm"), ("WDAY", "0001327811", "wday-20260131.htm")]
         for (symbol, cik, report) in exactProfiles {
             let listed = CompanyAboutProfile.lookup(listedSymbol: symbol, cik: cik, exchange: "Nasdaq")
             precondition(listed?.cik == cik && listed?.filingURL.hasSuffix(report) == true)
@@ -20,6 +21,10 @@ import Foundation
             precondition(CompanyAboutProfile.lookup(listedSymbol: symbol, cik: cik, exchange: "NYSE") == nil)
             precondition(CompanyAboutProfile.lookup(listedSymbol: symbol, cik: "0000000001", exchange: "Nasdaq") == nil)
         }
+        let workday = CompanyAboutProfile.lookup(listedSymbol: "WDAY", cik: "0001327811", exchange: "Nasdaq")!
+        let autodesk = CompanyAboutProfile.lookup(listedSymbol: "ADSK", cik: "0000769397", exchange: "Nasdaq")!
+        precondition(workday.currentFocus?.sourceURL.hasSuffix("wday-10312026x991.htm") == true)
+        precondition(autodesk.currentFocus?.sourceURL.hasSuffix("q327pressrelease.htm") == true)
 
         for (symbol, cik, business, latest) in [
             ("SCHW", "0000316709", "schw-20251231.htm", "schw-20260930.htm"),

@@ -116,6 +116,19 @@ def tsm_exhibit():
 
 
 class AnnualRevenueMixTests(unittest.TestCase):
+    def test_workday_uses_matching_standalone_revenue_sources(self):
+        _, layout = QUARTERLY_INLINE_MIX["WDAY"]
+        checked = "2026-11-25T13:00:00Z"
+        response = source("WDAY", include_prior=True, layout=layout)
+        report = extract_quarterly_revenue_mix("WDAY", response, retrieved_at=checked)
+        self.assertEqual(report["source_sha256"], sha256(response.body).hexdigest())
+        self.assertEqual([row["period_start"] for row in report["periods"]], ["2026-08-01", "2025-08-01"])
+        self.assertEqual(report["periods"][0]["components"], {"subscription_services": "30000000", "professional_services": "30000000"})
+        year_to_date = source("WDAY", include_prior=True, layout=layout,
+                              mutation=lambda html: html.replace("2026-08-01", "2026-02-01"))
+        with self.assertRaises(ValueError):
+            extract_quarterly_revenue_mix("WDAY", year_to_date, retrieved_at=checked)
+
     def test_hpe_reconciles_quarterly_and_annual_segments_independently(self):
         filing = _HPE_Q4_FILING
         exhibit = ExhibitSelection(_HPE_Q4_EXHIBIT, 2)

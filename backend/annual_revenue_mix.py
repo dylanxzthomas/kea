@@ -126,6 +126,22 @@ REVENUE_MIX_LAYOUTS = {
         (("connectivity_and_cloud", "cls:CCSSegmentMember"), ("advanced_technology", "cls:ATSSegmentMember")),
         _SALES, _SALES, plain=frozenset({"advanced_technology"}), require_all_periods=True,
     ),
+    "WDAY": RevenueMixLayout(
+        FilingIdentity("0001327811", "0001327811-26-000014", "10-K", "wday-20260131.htm", "2026-03-06"),
+        'xmlns:wday="http://www.workday.com/20260131"', _PRODUCTS, "workday_services",
+        ((2026, "2025-02-01", "2026-01-31"), (2025, "2024-02-01", "2025-01-31"), (2024, "2023-02-01", "2024-01-31")),
+        (("subscription_services", "wday:SubscriptionServicesMember"), ("professional_services", "wday:ProfessionalServicesMember")),
+        _SALES, _SALES, plain=frozenset({"professional_services"}), require_all_periods=True,
+    ),
+    "ADSK": RevenueMixLayout(
+        FilingIdentity("0000769397", "0000769397-26-000015", "10-K", "adsk-20260131.htm", "2026-03-03"),
+        'xmlns:adsk="http://www.usa.autodesk.com/20260131"', _PRODUCTS, "autodesk_product_families",
+        ((2026, "2025-02-01", "2026-01-31"), (2025, "2024-02-01", "2025-01-31"), (2024, "2023-02-01", "2024-01-31")),
+        (("architecture_engineering_construction", "adsk:ArchitectureEngineeringConstructionAndOperationMember"),
+         ("autocad", "adsk:AutoCADandAutoCADLTFamilyMember"), ("manufacturing", "adsk:ManufacturingMember"),
+         ("media_and_entertainment", "adsk:MediaAndEntertainmentMember"), ("other_sales", "adsk:OtherMember")),
+        _SALES, _SALES, plain=frozenset({"media_and_entertainment", "other_sales"}), require_all_periods=True,
+    ),
 }
 EXPANDED_MIX_SYMBOLS = frozenset({"AMZN", "META", "MSFT"})
 
@@ -215,6 +231,12 @@ QUARTERLY_INLINE_MIX = {
         REVENUE_MIX_LAYOUTS["CLS"],
         filing=FilingIdentity("0001030894", "0001030894-26-000050", "10-Q", "cls-20260930.htm", "2026-10-26"),
         issuer_namespace='xmlns:cls="http://www.celestica.com/20260930"', periods=_Q3_PERIODS,
+    )),
+    "WDAY": (3, replace(
+        REVENUE_MIX_LAYOUTS["WDAY"],
+        filing=FilingIdentity("0001327811", "0001327811-26-000058", "10-Q", "wday-20261031.htm", "2026-11-24"),
+        issuer_namespace='xmlns:wday="http://www.workday.com/20261031"',
+        periods=((2027, "2026-08-01", "2026-10-31"), (2026, "2025-08-01", "2025-10-31")),
     )),
 }
 QUARTERLY_REVENUE_FILES = {
