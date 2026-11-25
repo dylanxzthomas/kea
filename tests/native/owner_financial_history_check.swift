@@ -94,7 +94,7 @@ import Foundation
 
     private static func verifyIncludedFinancials() throws {
         let root = URL(fileURLWithPath: "App/IncludedFinancials", isDirectory: true)
-        let now = ISO8601DateFormatter().date(from: "2026-11-25T06:00:00Z")!
+        let now = ISO8601DateFormatter().date(from: "2026-11-25T08:40:00Z")!
         let coverage = ["AAPL": (10, 27), "AMD": (10, 29), "AMZN": (10, 28), "AVGO": (9, 27),
                         "COST": (10, 27), "GOOG": (10, 26), "GOOGL": (10, 26), "META": (10, 30),
                         "MSFT": (10, 28), "NVDA": (10, 40), "TSLA": (6, 16), "TSM": (10, 0)]
@@ -157,6 +157,13 @@ import Foundation
             precondition(receipt.validatedProfile(now: now)?.industry != nil && !receipt.filings.isEmpty, receipt.listing.id)
         }
         precondition(listed["0002115436:XOM:NYSE"]?.validatedProfile(now: now)?.businessReport == nil)
+        let analog = listed["0000006281:ADI:Nasdaq"]!
+        let analogYear = analog.annualMetrics.first { $0.id == "revenue" }!.points[0]
+        precondition(analogYear.periodEnd == "2026-10-31" && analogYear.decimal == 15_179_047_000
+                     && analogYear.accession == "0000006281-26-000089")
+        precondition(analog.validatedPassages(now: now)?.report.accession == analogYear.accession)
+        precondition(analog.filings.first?.documentUrl.hasSuffix("/adi-20261031.htm") == true)
+        precondition(listed["0001571996:DELL:NYSE"]?.filings.first?.accession == "0001571996-26-000050")
         let kla = listed["0000319201:KLAC:Nasdaq"]!
         let splitEPS = kla.validatedQuarterlyMetrics(now: now).first { $0.id == "diluted_eps" }!
         precondition(splitEPS.points.map(\.value) == ["1.18", "0.85"] && splitEPS.points.allSatisfy { $0.filedAt >= "2026-06-11" })
