@@ -48,6 +48,10 @@ SOURCES = {
                    re.compile(r"https://investors\.delltechnologies\.com/news-events/press-releases/detail/[1-9][0-9]{0,8}/[a-z0-9-]{1,300}/?")),
     "ZS": Source("Zscaler Investor Relations", "https://ir.zscaler.com/rss/news-releases.xml",
                  re.compile(r"https://ir\.zscaler\.com/news-releases/news-release-details/[a-z0-9-]{1,300}/?")),
+    "ADSK": Source("Autodesk Investor Relations", "https://investors.autodesk.com/rss/news-releases.xml",
+                   re.compile(r"https://investors\.autodesk\.com/news-releases/news-release-details/[a-z0-9-]{1,300}/?")),
+    "WDAY": Source("Workday Newsroom", "https://newsroom.workday.com/press-releases?pagetemplate=rss",
+                   re.compile(r"https://newsroom\.workday\.com/[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])-[A-Za-z0-9,-]{1,300}")),
 }
 _ATOM = "{http://www.w3.org/2005/Atom}"
 _MAX_BYTES = 1_000_000

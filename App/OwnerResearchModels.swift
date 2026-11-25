@@ -2457,18 +2457,25 @@ struct IssuerHeadlineReceipt: Decodable {
                  article: #"\Ahttps://investors\.delltechnologies\.com/news-events/press-releases/detail/[1-9][0-9]{0,8}/[a-z0-9-]{1,300}/?\z"#),
         "ZS": (name: "Zscaler Investor Relations", feed: "https://ir.zscaler.com/rss/news-releases.xml",
                article: #"\Ahttps://ir\.zscaler\.com/news-releases/news-release-details/[a-z0-9-]{1,300}/?\z"#),
+        "ADSK": (name: "Autodesk Investor Relations", feed: "https://investors.autodesk.com/rss/news-releases.xml",
+                 article: #"\Ahttps://investors\.autodesk\.com/news-releases/news-release-details/[a-z0-9-]{1,300}/?\z"#),
+        "WDAY": (name: "Workday Newsroom", feed: "https://newsroom.workday.com/press-releases?pagetemplate=rss",
+                 article: #"\Ahttps://newsroom\.workday\.com/[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])-[A-Za-z0-9,-]{1,300}\z"#),
     ]
 
     static let listedPublishers: [ResearchCompany] = [
+        .init(symbol: "ADSK", name: "Autodesk", cik: "0000769397"),
         .init(symbol: "CRDO", name: "Credo Technology Group", cik: "0001807794"),
         .init(symbol: "CRWD", name: "CrowdStrike", cik: "0001535527"),
         .init(symbol: "DELL", name: "Dell Technologies", cik: "0001571996"),
+        .init(symbol: "WDAY", name: "Workday", cik: "0001327811"),
         .init(symbol: "ZS", name: "Zscaler", cik: "0001713683"),
     ]
 
     static var supportedSymbols: Set<String> { Set(publishers.keys) }
     static let originalSymbols: Set<String> = ["AAPL", "NVDA"]
     static let earlierPublisherSets: [Set<String>] = [
+        ["AAPL", "AMD", "AVGO", "CRDO", "CRWD", "DELL", "GOOG", "META", "MSFT", "NVDA", "ZS"],
         ["AAPL", "AMD", "AVGO", "CRWD", "DELL", "GOOG", "META", "MSFT", "NVDA", "ZS"],
         ["AAPL", "AMD", "AVGO", "GOOG", "META", "MSFT", "NVDA"],
         ["AAPL", "AMD", "AVGO", "GOOG", "NVDA"], ["AAPL", "AMD", "AVGO", "NVDA"],

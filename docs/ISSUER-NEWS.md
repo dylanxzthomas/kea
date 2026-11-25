@@ -14,11 +14,15 @@ Kea’s private stock reader fetches feeds offered for subscription by the publi
 | CRWD | [CrowdStrike Investor Relations](https://ir.crowdstrike.com/rss/news-releases.xml) | Original CrowdStrike investor releases. |
 | CRDO | [Credo Investor Relations](https://investors.credosemi.com/rss/pressrelease.aspx) | Original Credo investor releases. |
 | DELL | [Dell Technologies Investor Relations](https://investors.delltechnologies.com/news-events/press-releases/rss) | Original Dell investor releases. |
+| ADSK | [Autodesk Investor Relations](https://investors.autodesk.com/rss/news-releases.xml) | Dated Autodesk investor releases. |
+| WDAY | [Workday Newsroom](https://newsroom.workday.com/press-releases?pagetemplate=rss) | Dated English-language Workday releases. |
 | ZS | [Zscaler Investor Relations](https://ir.zscaler.com/rss/news-releases.xml) | Original Zscaler investor releases. |
 
 Company Overview can also show recent, dated announcements bundled with Kea. These entries open the exact original, and the Overview links below open the issuer’s newsroom without a private connection. The private service checks designated RSS feeds in the table. Filing updates use the separate SEC monitoring workflow. [Anthropic investor news](https://investor.anthropic.com/news-and-events/news/default.aspx) · [TSMC Press Center](https://pr.tsmc.com/english/latest-news) · [Arista press releases](https://investors.arista.com/Communications/Press-Releases-and-Events/default.aspx) · [Arm Newsroom](https://newsroom.arm.com/) · [Celestica financial releases](https://corporate.celestica.com/news-releases)
 
 The signed-out iPhone simulator opened the dated headlines for Arm, Arista and Celestica and routed to each exact publisher URL. The included entries expire from the recent list after 30 days. [Arm leadership agreement](https://newsroom.arm.com/news/arm-ceo-rene-haas-long-term-commitment-to-lead-companys-next-phase-of-growth) · [Arista equipment announcement](https://investors.arista.com/Communications/Press-Releases-and-Events/Press-Release-Detail/2026/Arista-Announces-New-Etherlink-Offerings-for-Distributed-Inferencing/default.aspx) · [Celestica share repurchase authorization](https://corporate.celestica.com/news-releases/news-release-details/celestica-announces-tsx-acceptance-normal-course-issuer-bid-4)
+
+The app includes Workday’s October-quarter earnings release, call replay and C1.ai acquisition announcement, plus Autodesk’s October-quarter earnings release. These cards use the publication times in the issuer feeds. When a connected feed returns the same exact release, Kea keeps its earnings category, summary and call replay alongside the live publisher receipt. [Workday newsroom](https://newsroom.workday.com/press-releases) · [Autodesk RSS directory](https://investors.autodesk.com/rss-feeds)
 
 ## Private service interface
 

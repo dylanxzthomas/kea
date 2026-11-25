@@ -27,12 +27,13 @@ import Foundation
         verifyListedIssuerHeadlines()
         verifyOfficialNewsroomRoutes()
         verifyIncludedReleases()
+        try verifySoftwareReleases()
         print("Sample rules, persistence, issuer disclosure sources and live topic matching passed.")
     }
 
     private static func verifyListedIssuerHeadlines() {
         let lookup = IssuerHeadlineReceipt.listedPublishers
-        precondition(Set(lookup.map(\.symbol)) == ["CRDO", "CRWD", "DELL", "ZS"])
+        precondition(Set(lookup.map(\.symbol)) == ["ADSK", "CRDO", "CRWD", "DELL", "WDAY", "ZS"])
         for company in lookup {
             precondition(IssuerHeadlineReceipt.publisherSymbol(for: company, in: []) == company.symbol)
             let mismatched = ResearchCompany(symbol: company.symbol, name: company.name, cik: "0000320193")
@@ -49,6 +50,7 @@ import Foundation
     private static func verifyIncludedReleases() {
         let clock = ISO8601DateFormatter()
         let reports = IncludedIssuerNews.stories(now: clock.date(from: "2026-11-24T12:00:00Z")!)
+            .filter { $0.symbol != "WDAY" }
         precondition(reports.map(\.symbol) == ["CRWD", "CRWD", "ARM", "ANT", "MU", "GOOG", "NVDA", "CRDO", "ANET", "ALAB", "AAPL", "AMAT", "TSM", "LRCX", "ALAB", "CLS"])
         precondition(Set(reports.map(\.id)).count == 16 && reports.allSatisfy { $0.original?.scheme == "https" })
         let ipo = reports.first { $0.symbol == "ANT" }
@@ -94,6 +96,38 @@ import Foundation
         precondition(IncludedIssuerNews.recent(watched: ["CRWD"], now: clock.date(from: "2026-12-24T00:00:00Z")!).isEmpty)
         let beforeIPO = IncludedIssuerNews.stories(now: clock.date(from: "2026-11-19T15:00:00Z")!)
         precondition(beforeIPO.first?.symbol == "MU" && !beforeIPO.contains { ["ANT", "CRWD"].contains($0.symbol) })
+    }
+
+    private static func verifySoftwareReleases() throws {
+        let clock = ISO8601DateFormatter()
+        let workday = ResearchCompany(symbol: "WDAY", name: "Workday", cik: "0001327811")
+        let autodesk = ResearchCompany(symbol: "ADSK", name: "Autodesk", cik: "0000769397")
+        let before = clock.date(from: "2026-11-24T20:59:59Z")!
+        let after = clock.date(from: "2026-11-24T21:01:00Z")!
+        precondition(IncludedIssuerNews.recent(for: autodesk, now: before).isEmpty)
+        precondition(IncludedIssuerNews.recent(for: workday, now: before).map(\.topic) == [.companyNews])
+        let stories = IncludedIssuerNews.recent(watched: ["WDAY", "ADSK"], now: after, limit: 3)
+        precondition(stories.map(\.symbol) == ["WDAY", "ADSK", "WDAY"])
+        precondition(stories.map(\.topic) == [.earnings, .earnings, .companyNews])
+        precondition(stories.allSatisfy { $0.isIncluded && $0.timestampKind == .published })
+        precondition(stories[0].callReplay?.host() == "investor.workday.com")
+        precondition(stories[1].original?.host() == "investors.autodesk.com")
+        precondition(stories[2].original?.lastPathComponent == "2026-11-23-Workday-Completes-Acquisition-of-C1-ai")
+        precondition(IssuerDisclosureNews.newsroom(for: workday)?.absoluteString == "https://newsroom.workday.com/press-releases")
+        precondition(IncludedIssuerNews.recent(for: .init(symbol: "ADSK", name: "Autodesk", cik: workday.cik), now: after).isEmpty)
+        let stamp = "2026-11-24T21:01:00Z"
+        let data: [String: Any] = ["schema_version": "issuer-news-v1", "sources": [
+            ["symbol": "WDAY", "publisher": "Workday Newsroom", "feed_url": "https://newsroom.workday.com/press-releases?pagetemplate=rss",
+             "status": "available", "retrieved_at": stamp],
+        ], "items": [
+            ["symbol": "WDAY", "publisher": "Workday Newsroom", "title": "Workday Announces Fiscal 2027 Third Quarter Financial Results",
+             "url": stories[0].original!.absoluteString, "timestamp": stamp, "timestamp_kind": "published"],
+        ]]
+        let receipt = try ResearchJSON.decoder.decode(IssuerHeadlineReceipt.self, from: JSONSerialization.data(withJSONObject: data))
+        try receipt.validate(requested: ["WDAY"], now: after)
+        let fresh = IssuerDisclosureNews.headlines(from: receipt)
+        precondition(fresh.count == 1 && fresh[0].id == stories[0].id && fresh[0].topic == .earnings && !fresh[0].isIncluded)
+        precondition(fresh[0].body == stories[0].body && fresh[0].callReplay == stories[0].callReplay)
     }
 
     private static func verifyOfficialNewsroomRoutes() {

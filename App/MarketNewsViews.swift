@@ -101,16 +101,16 @@ protocol MarketNewsProvider {
 enum IncludedIssuerNews {
     static let transactionAnnouncement = CorporateTransaction.crowdStrikeAnnouncementURL
     private static let issuerCIKs: [String: String] = [
-        "AAPL": "0000320193", "ALAB": "0001736297", "AMAT": "0000006951", "ANET": "0001596532",
+        "AAPL": "0000320193", "ADSK": "0000769397", "ALAB": "0001736297", "AMAT": "0000006951", "ANET": "0001596532",
         "ANT": "0002130357", "ARM": "0001973239", "CLS": "0001030894", "CRDO": "0001807794",
         "CRWD": "0001535527", "GOOG": "0001652044", "GOOGL": "0001652044",
         "LRCX": "0000707549", "MRVL": "0001835632", "MU": "0000723125", "NVDA": "0001045810",
-        "TSM": "0001046179", "ZS": "0001713683",
+        "TSM": "0001046179", "WDAY": "0001327811", "ZS": "0001713683",
     ]
 
     private struct Release {
         let symbol: String
-        let day: String
+        let publication: String
         let publisher: String
         let title: String
         let summary: String
@@ -120,93 +120,113 @@ enum IncludedIssuerNews {
         var callReplay: String? = nil
 
         func story(now: Date) -> MarketStory? {
-            guard let date = OwnerFilingCheckValidator.timestamp(day, dateAllowed: true), date <= now,
+            guard let date = OwnerFilingCheckValidator.timestamp(publication, dateAllowed: true), date <= now,
                   let url = URL(string: original), url.scheme == "https" else { return nil }
             let replay = callReplay.flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil }
             return MarketStory(id: "news:\(url.absoluteString)", symbol: symbol, topic: topic,
                                headline: title, body: summary, date: date, publisher: publisher,
-                               original: url, publication: day, otherListings: otherListings, isIncluded: true, callReplay: replay)
+                               original: url, publication: publication, timestampKind: publication.count == 10 ? nil : .published,
+                               otherListings: otherListings, isIncluded: true, callReplay: replay)
         }
     }
 
-    /// Dated public announcements checked November 24, 2026. Summaries describe the issuers’ own releases.
+    /// Dated public announcements checked through November 25, 2026. Summaries describe the issuers’ own releases.
     private static let releases: [Release] = [
-        .init(symbol: "CRWD", day: "2026-11-23", publisher: "CrowdStrike Investor Relations",
+        .init(symbol: "WDAY", publication: "2026-11-24T21:01:00Z", publisher: "Workday Newsroom",
+              title: "Workday raises its full-year subscription outlook",
+              summary: "Workday reported October-quarter revenue of $2.705 billion, including $2.532 billion from subscriptions. It raised its full-year subscription revenue outlook.",
+              original: "https://newsroom.workday.com/2026-11-24-Workday-Announces-Fiscal-2027-Third-Quarter-Financial-Results",
+              topic: .earnings,
+              callReplay: "https://investor.workday.com/news-and-events/investor-relations-events/event-details/2026/Workday-Q3-FY27-Earnings-Conference-Call-2026-4Gf9087TEJ/default.aspx"),
+        .init(symbol: "ADSK", publication: "2026-11-24T21:00:00Z", publisher: "Autodesk Investor Relations",
+              title: "Autodesk raises its full-year revenue outlook",
+              summary: "Autodesk reported $2.16 billion of October-quarter revenue and GAAP diluted earnings of $2.68 per share. Management cited demand in construction and emerging markets.",
+              original: "https://investors.autodesk.com/news-releases/news-release-details/autodesk-inc-announces-fiscal-2027-third-quarter-results",
+              topic: .earnings),
+        .init(symbol: "WDAY", publication: "2026-11-23T14:15:00Z", publisher: "Workday Newsroom",
+              title: "Workday completes its acquisition of C1.ai",
+              summary: "Workday described C1.ai as adding identity and access controls for employees and AI agents.",
+              original: "https://newsroom.workday.com/2026-11-23-Workday-Completes-Acquisition-of-C1-ai"),
+        .init(symbol: "CRWD", publication: "2026-11-23", publisher: "CrowdStrike Investor Relations",
               title: "CrowdStrike agrees to acquire Zscaler",
               summary: "The companies agreed to an all-stock deal valued at about $43.9 billion based on CrowdStrike’s November 20 closing price. The agreement sets an exchange ratio of 1.135 CrowdStrike shares per Zscaler share. Closing requires approvals and other conditions.",
               original: transactionAnnouncement,
               otherListings: ["ZS"]),
-        .init(symbol: "CRWD", day: "2026-11-23", publisher: "CrowdStrike Investor Relations",
+        .init(symbol: "CRWD", publication: "2026-11-23", publisher: "CrowdStrike Investor Relations",
               title: "CrowdStrike reports 28% revenue growth",
               summary: "CrowdStrike reported $1.58 billion of October-quarter revenue, including $1.50 billion from subscriptions. The issuer replaced its December 1 results call with the November 23 earnings and transaction call.",
               original: "https://ir.crowdstrike.com/news-releases/news-release-details/crowdstrike-reports-third-quarter-fiscal-year-2027-financial",
               topic: .earnings,
               callReplay: "https://ir.crowdstrike.com/events/event-details/crowdstrike-fiscal-third-quarter-2027-results-conference-call"),
-        .init(symbol: "ARM", day: "2026-11-23", publisher: "Arm Newsroom",
+        .init(symbol: "ARM", publication: "2026-11-23", publisher: "Arm Newsroom",
               title: "Arm CEO agrees to stay through 2033",
               summary: "Rene Haas will also become a SoftBank Group vice chairman on December 1. Arm said parts of his retention agreement require shareholder approval.",
               original: "https://newsroom.arm.com/news/arm-ceo-rene-haas-long-term-commitment-to-lead-companys-next-phase-of-growth"),
-        .init(symbol: "ANT", day: "2026-11-20", publisher: "Anthropic",
+        .init(symbol: "ANT", publication: "2026-11-20", publisher: "Anthropic",
               title: "Anthropic closes its IPO",
               summary: "Anthropic said its IPO closed at $83 per Class A share, including the underwriters’ full option. The shares began Nasdaq trading under ANT on November 19.",
               original: "https://www.anthropic.com/news/ipo-close"),
-        .init(symbol: "MU", day: "2026-11-19", publisher: "Micron Investor Relations",
+        .init(symbol: "MU", publication: "2026-11-19", publisher: "Micron Investor Relations",
               title: "Micron sets December 17 for its fiscal Q1 call",
               summary: "Micron scheduled its fiscal first-quarter earnings call for December 17 at 2:30 p.m. Mountain Time and said a replay would be available through its investor site.",
               original: "https://investors.micron.com/news/press-release/2026/Micron-Technology-to-Report-Fiscal-First-Quarter-Results-on-December-17-2026/default.aspx"),
-        .init(symbol: "GOOG", day: "2026-11-18", publisher: "News from Google",
+        .init(symbol: "GOOG", publication: "2026-11-18", publisher: "News from Google",
               title: "Google starts rolling out Gemini 4 Neon",
               summary: "Google said the model had begun rolling out through the Gemini API and in selected paid consumer and business products.",
               original: "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/",
               otherListings: ["GOOGL"]),
-        .init(symbol: "NVDA", day: "2026-11-17", publisher: "NVIDIA Newsroom",
+        .init(symbol: "NVDA", publication: "2026-11-17", publisher: "NVIDIA Newsroom",
               title: "NVIDIA says its first Vera Rubin systems have shipped",
               summary: "NVIDIA confirmed the shipment in its fiscal third-quarter release. The same release reports Data Center revenue of $107.6 billion, up 110% from a year earlier.",
               original: "https://nvidianews.nvidia.com/news/nvidia-announces-financial-results-for-third-quarter-fiscal-2027/"),
-        .init(symbol: "AAPL", day: "2026-11-13", publisher: "Apple Newsroom",
+        .init(symbol: "AAPL", publication: "2026-11-13", publisher: "Apple Newsroom",
               title: "Apple begins selling HomeView",
               summary: "Apple said the Siri-enabled home display went on sale in select countries. The company listed its U.S. starting price at $299.",
               original: "https://www.apple.com/newsroom/2026/11/apple-homeview-available-today/"),
-        .init(symbol: "TSM", day: "2026-11-10", publisher: "TSMC Newsroom",
+        .init(symbol: "TSM", publication: "2026-11-10", publisher: "TSMC Newsroom",
               title: "TSMC publishes October sales",
               summary: "TSMC reported consolidated October revenue of approximately TWD 586.89 billion. The company reported 59.7% growth from October 2025.",
               original: "https://pr.tsmc.com/english/news/3349"),
-        .init(symbol: "ALAB", day: "2026-11-16", publisher: "Astera Labs Investor Relations",
+        .init(symbol: "ALAB", publication: "2026-11-16", publisher: "Astera Labs Investor Relations",
               title: "Hyve will offer Astera Labs’ Orion hardware",
               summary: "Hyve plans to add Orion compute boards and fabric hardware to its Apex server platform. The companies expect the systems to become available in the first quarter of 2027.",
               original: "https://ir.asteralabs.com/news-releases/news-release-details/hyve-solutions-and-astera-labs-collaborate-bring-ai-inference",
               topic: .operations),
-        .init(symbol: "ALAB", day: "2026-11-03", publisher: "Astera Labs Investor Relations",
+        .init(symbol: "ALAB", publication: "2026-11-03", publisher: "Astera Labs Investor Relations",
               title: "Scorpio switches become Astera Labs’ largest product line",
               summary: "Astera Labs reported about $584.9 million in September-quarter revenue and $0.99 in GAAP diluted earnings per share. Revenue increased 154% from a year earlier, and the company credited volume production for Scorpio’s growth.",
               original: "https://ir.asteralabs.com/news-releases/news-release-details/astera-labs-reports-third-quarter-2026-financial-results",
               topic: .earnings,
               callReplay: "https://ir.asteralabs.com/events/event-details/astera-labs-third-quarter-2026-earnings-call"),
-        .init(symbol: "AMAT", day: "2026-11-12", publisher: "Applied Materials Investor Relations",
+        .init(symbol: "AMAT", publication: "2026-11-12", publisher: "Applied Materials Investor Relations",
               title: "Applied Materials reports 53% quarterly revenue growth",
               summary: "Revenue reached $10.41 billion for the quarter ended October 25. Applied Materials reported a 50.4% GAAP gross margin and $3.40 in GAAP earnings per share.",
               original: "https://ir.appliedmaterials.com/news-releases/news-release-details/applied-materials-announces-fourth-quarter-and-fiscal-year-2026",
               topic: .earnings,
               callReplay: "https://ir.appliedmaterials.com/events/event-details/q4-2026-applied-materials-earnings-conference-call"),
-        .init(symbol: "CRDO", day: "2026-11-17", publisher: "Credo Investor Relations",
+        .init(symbol: "CRDO", publication: "2026-11-17", publisher: "Credo Investor Relations",
               title: "Credo and Marvell settle cable patent dispute",
               summary: "Credo said the agreement concerns patents for active electrical cables. The companies also agreed to resolve pending patent challenges at the U.S. Patent and Trademark Office. They kept the terms confidential.",
               original: "https://investors.credosemi.com/news-events/news/news-details/2026/Credo-Reaches-Settlement-in-Patent-Dispute/default.aspx",
               otherListings: ["MRVL"]),
-        .init(symbol: "ANET", day: "2026-11-17", publisher: "Arista Networks Investor Relations",
+        .init(symbol: "ANET", publication: "2026-11-17", publisher: "Arista Networks Investor Relations",
               title: "Arista adds networking hardware for AI inference across sites",
               summary: "Arista introduced R4 routing and optical transport equipment designed to connect separate data centers. It said most of the new systems were available at launch, with the 7020HR4 due in early 2027.",
               original: "https://investors.arista.com/Communications/Press-Releases-and-Events/Press-Release-Detail/2026/Arista-Announces-New-Etherlink-Offerings-for-Distributed-Inferencing/default.aspx",
               topic: .operations),
-        .init(symbol: "LRCX", day: "2026-11-05", publisher: "Lam Research Investor Relations",
+        .init(symbol: "LRCX", publication: "2026-11-05", publisher: "Lam Research Investor Relations",
               title: "Lam Research authorizes up to $25 billion in buybacks",
               summary: "The authorization adds to the earlier repurchase program. Lam also declared a $0.33 quarterly dividend per common share, payable January 6 to shareholders of record December 2.",
               original: "https://investor.lamresearch.com/2026-11-05-Lam-Research-Corporation-Announces-25-Billion-Share-Repurchase-Authorization-and-Declares-Quarterly-Dividend"),
-        .init(symbol: "CLS", day: "2026-10-30", publisher: "Celestica Investor Relations",
+        .init(symbol: "CLS", publication: "2026-10-30", publisher: "Celestica Investor Relations",
               title: "Celestica gets approval to buy back up to 3.13 million shares",
               summary: "The Toronto Stock Exchange accepted a program covering about 2.5% of public float. Celestica can choose how many shares to repurchase between November 3, 2026 and November 2, 2027.",
               original: "https://corporate.celestica.com/news-releases/news-release-details/celestica-announces-tsx-acceptance-normal-course-issuer-bid-4"),
     ]
+
+    static func matchingRelease(symbol: String, url: URL, asOf date: Date) -> MarketStory? {
+        releases.first { $0.symbol == symbol && $0.original == url.absoluteString }?.story(now: date)
+    }
 
     static func stories(now: Date, transactions: [CorporateTransaction] = []) -> [MarketStory] {
         var stories = releases.compactMap { $0.story(now: now) }
@@ -293,6 +313,8 @@ struct IssuerDisclosureNews: MarketNewsProvider {
             return URL(string: "https://corporate.celestica.com/news-releases")
         case ("TSM", "0001046179"):
             return URL(string: "https://pr.tsmc.com/english/latest-news")
+        case ("WDAY", "0001327811"):
+            return URL(string: "https://newsroom.workday.com/press-releases")
         default:
             return nil
         }
@@ -305,9 +327,11 @@ struct IssuerDisclosureNews: MarketNewsProvider {
                   !CorporateTransaction.isIncludedAnnouncement(headline.url) else { return nil }
             let issuer = publishers.first { $0.symbol == headline.symbol }
             let aliases = publishers.filter { $0.cik == issuer?.cik && $0.symbol != headline.symbol }.map(\.symbol)
-            return MarketStory(id: "news:\(headline.url.absoluteString)", symbol: headline.symbol, topic: .companyNews,
-                               headline: headline.title, body: "", date: date, publisher: headline.publisher,
-                               original: headline.url, timestampKind: headline.timestampKind, otherListings: Set(aliases))
+            let release = IncludedIssuerNews.matchingRelease(symbol: headline.symbol, url: headline.url, asOf: date)
+            return MarketStory(id: "news:\(headline.url.absoluteString)", symbol: headline.symbol, topic: release?.topic ?? .companyNews,
+                               headline: release?.headline ?? headline.title, body: release?.body ?? "", date: date,
+                               publisher: headline.publisher, original: headline.url, timestampKind: headline.timestampKind,
+                               otherListings: Set(aliases).union(release?.otherListings ?? []), callReplay: release?.callReplay)
         } ?? []
     }
 

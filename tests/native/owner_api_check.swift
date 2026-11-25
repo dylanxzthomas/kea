@@ -321,6 +321,18 @@ private final class OwnerOfflineHTTP: URLProtocol {
                 && olderCredoNews?.sources.first(where: { $0.symbol == "ZS" })?.status == .available
                 && OwnerOfflineHTTP.captured.suffix(2).compactMap({ $0.url?.query }) == ["symbols=CRDO,ZS", "symbols=ZS"],
               "A server without Credo still returns the Zscaler publisher")
+        let credoFeed: [String: Any] = [
+            "symbol": "CRDO", "publisher": "Credo Investor Relations",
+            "feed_url": "https://investors.credosemi.com/rss/pressrelease.aspx", "status": "available", "retrieved_at": time,
+        ]
+        OwnerOfflineHTTP.rejectedIssuerSymbols = ["ADSK", "WDAY"]
+        OwnerOfflineHTTP.data = try headlineData([credoFeed, zscalerFeed], [])
+        let softwareSymbols: Set<String> = ["ADSK", "CRDO", "WDAY", "ZS"]
+        let olderSoftwareNews = try await api.issuerHeadlines(symbols: softwareSymbols)
+        try olderSoftwareNews?.validate(requested: softwareSymbols, now: clock)
+        check(Set(olderSoftwareNews?.sources.filter { $0.status == .available }.map(\.symbol) ?? []) == ["CRDO", "ZS"]
+                && OwnerOfflineHTTP.captured.suffix(2).compactMap({ $0.url?.query }) == ["symbols=ADSK,CRDO,WDAY,ZS", "symbols=CRDO,ZS"],
+              "A server without Autodesk and Workday still returns Credo and Zscaler")
         OwnerOfflineHTTP.rejectedIssuerSymbols = []
 
         for (status, expected) in [(401, OwnerResearchError.authenticationRequired), (404, .draftUnavailable), (302, .serverStatus(302)), (503, .serverStatus(503))] {

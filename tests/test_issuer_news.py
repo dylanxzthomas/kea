@@ -88,6 +88,8 @@ class IssuerNewsTests(unittest.TestCase):
 
     def test_registered_listing_issuers_accept_only_their_own_release_paths(self):
         articles = {
+            "ADSK": "https://investors.autodesk.com/news-releases/news-release-details/sample-release",
+            "WDAY": "https://newsroom.workday.com/2026-11-20-Sample-Release,-For-Readers",
             "CRDO": "https://investors.credosemi.com/news-events/news/news-details/2026/Example-Release/default.aspx",
             "CRWD": "https://ir.crowdstrike.com/news-releases/news-release-details/sample-release",
             "DELL": "https://investors.delltechnologies.com/news-events/press-releases/detail/1664/sample-release",
