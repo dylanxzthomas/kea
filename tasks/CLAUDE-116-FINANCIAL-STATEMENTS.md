@@ -1,0 +1,9 @@
+# CLAUDE-116 — Make reported financial statements fast to read
+
+Use actual Claude Opus on included allowance only. Work on this branch and keep simulator artifacts in its scratch area. No provider calls or account changes.
+
+A high-value Kea job is reading a company’s actual results without opening a filing first. Start with the real AAPL Cash Flow and NVDA Income Statement routes from Companies search, using the included SEC history. Observe the existing iPhone flow and the reference notes before editing. Use Seeking Alpha’s public financials or prior REA/reference observations for how tools present statement families and periodic values. Use Dylan’s Robinhood screenshots for the principle of quickly scannable figures, and the Cosmos board and established Geist styles for Kea’s own design.
+
+Own App/OwnerFinancialHistoryView.swift and any narrowly scoped checks for its presentation. The priority is making the current statement, fiscal period, unit, reported number and original filing obvious on the first screen, then making it quick to switch among Cash Flow, Income Statement and Balance Sheet and change periods. Preserve existing metrics, original validity, share-class identity, formulas, local navigation, and routines for Anthropic and TSM. Improve the flow where an observed usability failure warrants a change. Do not add dummy figures or promises of real-time prices. Codex owns the upcoming calendar, connectors and wider-listing sources.
+
+Acceptance on your separate simulator: (1) AAPL cash flow from search, select two supported periods and open the selected source, then switch to the balance sheet and back to search; (2) NVDA statement has easily readable amounts and correct periods; (3) at least one availability or offline case; (4) text scaling where reproducible. Keep the task focused on the useful data and navigation. Commit the scoped work and record the actual paths and caveats.

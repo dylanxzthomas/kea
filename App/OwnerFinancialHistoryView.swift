@@ -14,6 +14,206 @@ struct IncludedSECSourceLabel: View {
     }
 }
 
+// BEGIN FOUNDATION STATEMENT PRESENTATION
+/// Wording and display scale for one reported statement. Every amount stays the filed value:
+/// scaling only moves the decimal point for reading, and the exact figure is one tap away.
+enum StatementPresentation {
+    enum Scale: Equatable {
+        case billions, millions, units
+        var divisor: Decimal { self == .billions ? 1_000_000_000 : self == .millions ? 1_000_000 : 1 }
+        var word: String? { self == .billions ? "billions" : self == .millions ? "millions" : nil }
+    }
+
+    /// The largest magnitude decides, so every row in one statement shares one scale.
+    static func scale(for values: [Decimal]) -> Scale {
+        let largest = values.map { $0 < 0 ? -$0 : $0 }.max() ?? 0
+        return largest >= 1_000_000_000 ? .billions : largest >= 1_000_000 ? .millions : .units
+    }
+
+    /// "145.10" in billions, "-17.28" for a negative; exact mode or unscaled values keep full grouping.
+    static func amount(_ value: Decimal, scale: Scale, exact: Bool, locale: Locale) -> String {
+        if exact || scale == .units {
+            return value.formatted(.number.locale(locale))
+        }
+        return (value / scale.divisor).formatted(.number.precision(.fractionLength(2)).locale(locale))
+    }
+
+    /// Names the filed interval from its own dates. Interim cash flows can cover several quarters.
+    static func periodTitle(start: String?, end: String) -> String {
+        let shown = ResearchDate.display(end)
+        guard let start, let from = ResearchDate.parse(start), let to = ResearchDate.parse(end) else { return "As of \(shown)" }
+        let days = Int((to.timeIntervalSince(from) / 86_400).rounded()) + 1
+        switch days {
+        case 350...380: return "Year ended \(shown)"
+        case 77...105: return "Three months ended \(shown)"
+        case 168...196: return "Six months ended \(shown)"
+        case 259...287: return "Nine months ended \(shown)"
+        default: return "Period ended \(shown)"
+        }
+    }
+
+    /// Short chip label for a period end, e.g. "Sep 2026".
+    static func chip(_ end: String) -> String {
+        guard let date = ResearchDate.parse(end) else { return end }
+        return date.formatted(.dateTime.month(.abbreviated).year())
+    }
+
+    static func unitLine(currency: String, basis: String, scale: Scale, exact: Bool) -> String {
+        let words = exact ? nil : scale.word
+        return [currency, basis, words.map { "in \($0)" }].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    static func filedLine(start: String?, end: String, form: String, filed: String) -> String {
+        let span = start.map { "\(ResearchDate.display($0)) – \(ResearchDate.display(end))" }
+        return [span, "Form \(form) filed \(ResearchDate.display(filed))"].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+// END FOUNDATION STATEMENT PRESENTATION
+
+/// One filed statement, readable at a glance: which period and filing, its unit, the original
+/// document, then each line with its amount in one scale. Shared by every statement view.
+private struct StatementTable: View {
+    struct Period: Identifiable {
+        let id: String
+        let start: String?
+        let end: String
+    }
+    struct Row: Identifiable {
+        let label: String
+        let value: Decimal
+        var perShare = false
+        var id: String { label }
+    }
+
+    let statement: String
+    let periods: [Period]
+    let selected: String
+    let select: (String) -> Void
+    let form: String
+    let filed: String
+    let currency: String
+    let basis: String
+    let original: (title: String, url: URL)?
+    let rows: [Row]
+    var notes: [String] = []
+
+    @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @AppStorage("kea.financials.exactAmounts") private var exact = false
+
+    private var current: Period? { periods.first { $0.id == selected } ?? periods.first }
+    private var scale: StatementPresentation.Scale {
+        StatementPresentation.scale(for: rows.filter { !$0.perShare }.map(\.value))
+    }
+
+    var body: some View {
+        if let current {
+            VStack(alignment: .leading, spacing: 14) {
+                if periods.count > 1 { periodChips }
+                header(current)
+                VStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        line(row, lead: index == 0)
+                        if index < rows.count - 1 { Hairline() }
+                    }
+                }
+                ForEach(notes, id: \.self) { note in
+                    Text(note).font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    /// Every filed period as a chip: one tap changes the period, the selected one is filled.
+    private var periodChips: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(periods) { period in
+                        let isOn = period.id == current?.id
+                        Button { select(period.id) } label: {
+                            Text(StatementPresentation.chip(period.end))
+                                .font(.mono(.footnote, weight: isOn ? .semibold : .regular))
+                                .foregroundStyle(isOn ? Palette.ink : Palette.muted)
+                                .padding(.horizontal, 12).frame(minHeight: 36)
+                                .background(isOn ? Palette.focus.opacity(0.16) : Palette.surface, in: Capsule())
+                                .overlay(Capsule().strokeBorder(isOn ? Palette.focus.opacity(0.6) : Palette.hairline, lineWidth: 1))
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .id(period.id)
+                        .accessibilityLabel(StatementPresentation.periodTitle(start: period.start, end: period.end))
+                        .accessibilityAddTraits(isOn ? .isSelected : [])
+                        .accessibilityIdentifier("financials.period.\(period.end)")
+                    }
+                }
+            }
+            .scrollClipDisabled()
+            .onAppear { if let id = current?.id { proxy.scrollTo(id) } }
+            .accessibilityLabel("\(statement) periods")
+        }
+    }
+
+    /// Which period, which filing, which unit, and the original document, before any number.
+    private func header(_ period: Period) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(StatementPresentation.periodTitle(start: period.start, end: period.end))
+                .font(.display(.title3)).foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("financials.statement.period")
+            Text(StatementPresentation.filedLine(start: period.start, end: period.end, form: form, filed: filed))
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) { unitLabel; Spacer(minLength: 8); exactToggle }
+                VStack(alignment: .leading, spacing: 4) { unitLabel; exactToggle }
+            }
+            if let original {
+                // The app's shared original-document link, as before this layout.
+                CompactSECFilingLink(title: original.title, url: original.url)
+                    .accessibilityIdentifier("financials.statement.original")
+            }
+        }
+    }
+
+    private var unitLabel: some View {
+        Text(StatementPresentation.unitLine(currency: currency, basis: basis, scale: scale, exact: exact))
+            .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+            .accessibilityIdentifier("financials.statement.unit")
+    }
+
+    @ViewBuilder private var exactToggle: some View {
+        if scale != .units {
+            Button(exact ? "Show in \(scale.word ?? "")" : "Show exact amounts") { exact.toggle() }
+                .font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.focus)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("financials.statement.exact")
+        }
+    }
+
+    private func line(_ row: Row, lead: Bool) -> some View {
+        let shown = row.perShare ? row.value.formatted(.number.locale(locale))
+            : StatementPresentation.amount(row.value, scale: scale, exact: exact, locale: locale)
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+                                                  : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        return layout {
+            Text(row.label).font(.kea(lead ? .body : .subheadline, weight: lead ? .semibold : .regular)).foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+            Text(row.perShare ? "\(shown) per share" : shown)
+                .font(.mono(lead ? .title3 : .subheadline, weight: lead ? .medium : .regular)).foregroundStyle(Palette.ink)
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .padding(.vertical, lead ? 10 : 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(row.label), \(row.value.formatted(.number.locale(locale))) \(row.perShare ? "\(currency) per share" : currency)")
+    }
+}
+
 struct OwnerFinancialHistoryView: View {
     let company: ResearchCompany
     @State private var selection = FinancialHistorySelection()
@@ -89,24 +289,10 @@ struct OwnerFinancialHistorySection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            if let statement = selection.statement {
-                HStack {
-                    SectionHeader(title: statement.rawValue)
-                    Spacer(minLength: 8)
-                    Menu("Statement") {
-                        Button("All financials") { selection.statement = nil }
-                        ForEach(FinancialHistorySelection.Statement.allCases) { option in
-                            Button(option.rawValue) { selection.statement = option }
-                        }
-                    }
-                    .font(.kea(.footnote, weight: .semibold))
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("financials.statement.selector")
-                }
-            }
+            if let statement = selection.statement { statementSwitcher(statement) }
             if !owner.isConnected {
                 if let included {
-                    if supportsLongTerm(included) { historyDepthPicker }
+                    if selection.statement == nil, supportsLongTerm(included) { historyDepthPicker }
                     includedContent(included)
                     Button("Connect for updated financials") { showConnection = true }.buttonStyle(SecondaryButtonStyle())
                 } else if let includedAnthropic {
@@ -114,7 +300,7 @@ struct OwnerFinancialHistorySection: View {
                     if selection.statement == nil || selection.statement == .income {
                         OwnerANTQuarterlyView(included: includedAnthropic)
                     } else {
-                        unavailableStatement()
+                        unavailableStatement(selection.statement ?? .balance)
                     }
                     Button("Connect for updated financials") { showConnection = true }.buttonStyle(SecondaryButtonStyle())
                 } else {
@@ -129,8 +315,10 @@ struct OwnerFinancialHistorySection: View {
                     OwnerANTQuarterlyView().id(owner.sessionID)
                     OwnerANTFiledAnnualView().id(owner.sessionID)
                 }
-                historyDepthPicker
-                if selection.statement == nil { CompanyTrailingFinancialsLink(company: company) }
+                if selection.statement == nil {
+                    historyDepthPicker
+                    CompanyTrailingFinancialsLink(company: company)
+                }
                 switch phase {
                 case .loading:
                     if let included {
@@ -170,6 +358,43 @@ struct OwnerFinancialHistorySection: View {
         .task(id: request) { if let request { await load(request) } }
     }
 
+    /// The three statements side by side, like a statement family on a financials page; the
+    /// company and the selected fiscal period stay as they are when switching.
+    private func statementSwitcher(_ statement: FinancialHistorySelection.Statement) -> some View {
+        let binding = Binding(get: { statement }, set: { selection.statement = $0 })
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Statements").font(.mono(.caption, weight: .semibold)).tracking(0.6).textCase(.uppercase)
+                    .foregroundStyle(Palette.muted)
+                Spacer(minLength: 8)
+                Button("All financials") { selection.statement = nil }
+                    .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("financials.statement.all")
+            }
+            Group {
+                if typeSize.isAccessibilitySize {
+                    Picker("Statement", selection: binding) {
+                        ForEach(FinancialHistorySelection.Statement.allCases) { Text($0.rawValue).tag($0) }
+                    }.pickerStyle(.menu).tint(Palette.accent)
+                } else {
+                    Picker("Statement", selection: binding) {
+                        ForEach(FinancialHistorySelection.Statement.allCases) { Text(shortName($0)).tag($0) }
+                    }.pickerStyle(.segmented)
+                }
+            }
+            .accessibilityIdentifier("financials.statement.selector")
+        }
+    }
+
+    private func shortName(_ statement: FinancialHistorySelection.Statement) -> String {
+        switch statement {
+        case .income: "Income"
+        case .balance: "Balance sheet"
+        case .cashFlow: "Cash flow"
+        }
+    }
+
     private var historyDepthPicker: some View {
         Picker("History range", selection: Binding(get: { depth }, set: { depthRaw = $0.rawValue })) {
             ForEach(FinancialHistoryDepth.allCases) { option in Text(option.title).tag(option) }
@@ -204,6 +429,8 @@ struct OwnerFinancialHistorySection: View {
             case .balance: balanceSheet(history, inline: true)
             case .cashFlow: cashFlowSections(history, depth: depth, inline: true)
             }
+            // How many past periods to load sits below the statement it changes.
+            if !isIncluded || supportsLongTerm(history) { historyDepthPicker }
         } else if let metric = metrics.first(where: { $0.id == currentID }) ?? metrics.first(where: { $0.status == .available }),
            metrics.contains(where: { $0.status == .available }) {
             metricPicker(metrics, selected: metric.id)
@@ -266,9 +493,16 @@ struct OwnerFinancialHistorySection: View {
         else { DisclosureGroup(title, content: content).tint(Palette.focus) }
     }
 
-    private func unavailableStatement() -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("No compatible statement for this period.").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+    /// Says which statement and period kind is missing here, and where the filed documents are.
+    private func unavailableStatement(_ statement: FinancialHistorySelection.Statement) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("No \(statement.rawValue.lowercased()) for \(period.rawValue.lowercased()) periods in these SEC figures.")
+                .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("financials.statement.unavailable")
+            Text("Kea shows only statements whose figures match the original filing. The filed documents are linked below.")
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
             originalLink
         }
     }
@@ -277,29 +511,19 @@ struct OwnerFinancialHistorySection: View {
         let reports = (period == .annual ? history.balanceSheets?.annual : history.balanceSheets?.quarterly) ?? []
         if let report = reports.first(where: { $0.asOf == balanceEnd }) ?? reports.first {
             statementPanel("Balance sheet", inline: inline) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Picker("As of", selection: Binding(
-                        get: { report.asOf }, set: { balanceEnd = $0 }
-                    )) {
-                        ForEach(reports) { item in
-                            Text(ResearchDate.display(item.asOf)).tag(item.asOf)
-                        }
-                    }.pickerStyle(.menu)
-                    Text("As of \(ResearchDate.display(report.asOf)) · \(report.unit) · \(report.accountingBasis)")
-                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                    ForEach(OwnerFinancialHistory.BalanceSheets.Balance.Field.allCases, id: \.self) { field in
-                        if let number = report.values[field.rawValue].flatMap({ Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX")) }) {
-                            LabeledContent(field.label, value: number.formatted(.number))
-                                .font(.kea(.subheadline)).monospacedDigit()
-                        }
-                    }
-                    if let url = URL(string: report.filingUrl) {
-                        CompactSECFilingLink(title: "Form \(report.form) filed \(ResearchDate.display(report.filedAt))", url: url)
-                    }
-                }.padding(.vertical, 8)
+                StatementTable(
+                    statement: "Balance sheet",
+                    periods: reports.map { .init(id: $0.asOf, start: nil, end: $0.asOf) },
+                    selected: report.asOf, select: { balanceEnd = $0 },
+                    form: report.form, filed: report.filedAt, currency: report.unit, basis: report.accountingBasis,
+                    original: URL(string: report.filingUrl).map { ("Original Form \(report.form)", $0) },
+                    rows: OwnerFinancialHistory.BalanceSheets.Balance.Field.allCases.compactMap { field in
+                        report.values[field.rawValue].flatMap { Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX")) }
+                            .map { StatementTable.Row(label: field.label, value: $0) }
+                    })
             }
         } else if inline {
-            unavailableStatement()
+            unavailableStatement(.balance)
         }
     }
 
@@ -309,28 +533,19 @@ struct OwnerFinancialHistorySection: View {
         let reports = history.statements(for: period)
         if let report = reports.first(where: { $0.revenue.periodEnd == statementEnd }) ?? reports.first {
             statementPanel("Financial statement summary", inline: inline) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Picker("Reporting period", selection: Binding(
-                        get: { report.revenue.periodEnd }, set: { statementEnd = $0 }
-                    )) {
-                        ForEach(reports, id: \.revenue.periodEnd) { item in
-                            Text(ResearchDate.display(item.revenue.periodEnd)).tag(item.revenue.periodEnd)
-                        }
-                    }.pickerStyle(.menu)
-                    Text("\(ResearchDate.display(report.revenue.periodStart)) – \(ResearchDate.display(report.revenue.periodEnd)) · \(report.currency) · \(report.basis)")
-                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                    let incomeMetrics: Set<OwnerFinancialHistory.Metric.ID> = [.revenue, .grossProfit, .operatingIncome, .netIncome, .dilutedEPS]
-                    ForEach(report.rows.filter { !inline || incomeMetrics.contains($0.metric) }, id: \.metric) { row in
-                        LabeledContent(row.metric.label, value: row.amount.formatted(.number))
-                            .font(.kea(.subheadline)).monospacedDigit()
-                    }
-                    if let url = URL(string: report.revenue.filingUrl) {
-                        CompactSECFilingLink(title: "Original financial statements", url: url)
-                    }
-                }.padding(.vertical, 8)
+                let incomeMetrics: Set<OwnerFinancialHistory.Metric.ID> = [.revenue, .grossProfit, .operatingIncome, .netIncome, .dilutedEPS]
+                StatementTable(
+                    statement: "Income statement",
+                    periods: reports.map { .init(id: $0.revenue.periodEnd, start: $0.revenue.periodStart, end: $0.revenue.periodEnd) },
+                    selected: report.revenue.periodEnd, select: { statementEnd = $0 },
+                    form: report.revenue.form, filed: report.revenue.filedAt, currency: report.currency, basis: report.basis,
+                    original: URL(string: report.revenue.filingUrl).map { ("Original Form \(report.revenue.form)", $0) },
+                    rows: report.rows.filter { !inline || incomeMetrics.contains($0.metric) }.map {
+                        StatementTable.Row(label: $0.metric.label, value: $0.amount, perShare: $0.metric == .dilutedEPS)
+                    })
             }
         } else if inline {
-            unavailableStatement()
+            unavailableStatement(.income)
         }
     }
 
@@ -383,44 +598,26 @@ struct OwnerFinancialHistorySection: View {
         let reports = history.cashFlows(for: period, depth: depth)
         if let report = reports.first(where: { $0.periodEnd == cashFlowEnd }) ?? reports.first {
             statementPanel("Cash flow statement", inline: inline) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Picker("Cash flow period", selection: Binding(
-                        get: { report.periodEnd }, set: { cashFlowEnd = $0 }
-                    )) {
-                        ForEach(reports) { item in
-                            Text(ResearchDate.display(item.periodEnd)).tag(item.periodEnd)
-                        }
-                    }.pickerStyle(.menu)
-                    Text("\(ResearchDate.display(report.periodStart)) – \(ResearchDate.display(report.periodEnd)) · \(report.unit) · \(report.accountingBasis)")
-                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                    if period == .quarterly {
-                        Text("As filed for this interval. Interim statements can cover several quarters.")
-                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                    }
-                    ForEach(OwnerFinancialHistory.CashFlowStatements.Report.Field.allCases, id: \.self) { field in
-                        if let value = report.amount(field) {
-                            LabeledContent(field.label, value: value.formatted(.number))
-                                .font(.kea(.subheadline)).monospacedDigit()
-                        }
-                    }
-                    if let value = report.freeCashFlow {
-                        LabeledContent("Free cash flow · calculated", value: value.formatted(.number))
-                            .font(.kea(.subheadline)).monospacedDigit()
-                        Text("Operating cash flow less capital expenditure from this filing.")
-                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                    }
-                    if let retrieved = report.retrievedAt {
-                        Text("Filed \(ResearchDate.display(report.filedAt)) · Retrieved \(ownerClock(retrieved))")
-                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                    }
-                    if let url = URL(string: report.documentUrl ?? report.filingUrl) {
-                        CompactSECFilingLink(title: "Original cash flow statement filing", url: url)
-                    }
-                }.padding(.vertical, 8)
+                var rows = OwnerFinancialHistory.CashFlowStatements.Report.Field.allCases.compactMap { field in
+                    report.amount(field).map { StatementTable.Row(label: field.label, value: $0) }
+                }
+                if let value = report.freeCashFlow { rows.append(.init(label: "Free cash flow · calculated", value: value)) }
+                let notes = [
+                    report.freeCashFlow == nil ? nil : "Free cash flow is operating cash flow less capital expenditure from this filing.",
+                    period == .quarterly ? "As filed for this interval. Interim statements can cover several quarters." : nil,
+                    report.retrievedAt.map { "Retrieved \(ownerClock($0))" }
+                ].compactMap { $0 }
+                return StatementTable(
+                    statement: "Cash flow",
+                    periods: reports.map { .init(id: $0.periodEnd, start: $0.periodStart, end: $0.periodEnd) },
+                    selected: report.periodEnd, select: { cashFlowEnd = $0 },
+                    form: report.form, filed: report.filedAt, currency: report.unit, basis: report.accountingBasis,
+                    original: URL(string: report.documentUrl ?? report.filingUrl).map { ("Original Form \(report.form)", $0) },
+                    rows: rows, notes: notes)
             }
             CashFlowComparisonSection(reports: reports, period: period).id(owner.sessionID)
         } else if inline {
-            unavailableStatement()
+            unavailableStatement(.cashFlow)
         }
     }
 
