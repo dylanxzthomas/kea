@@ -4,7 +4,7 @@
 
 Claude’s 110 Company Overview and 111 Companies Explore are integrated as `7cf93d6`, `3c97c1f` and `e418d26`. The integration fixed the Foundation market check in `e19febb`. The current branch passed all 78 checks using authored price data. The underlying task reports record the separate tests that ran on Claude’s simulator.
 
-Claude Opus’s public research reader is integrated as `152c8b8` from `claude/kea-reader-first-view-113`. Its walkthrough verified the evidence sheet, Save and return position on an authored feed. The cited Ask action lives in the separate private reader. The next assignment in `claude/kea-private-reader-first-view-114` applies the same design there and retains the cited Ask route. The branch is ready and its start is unconfirmed. Codex owns verified filing acquisition, Portfolio, the history archive and combined acceptance. [Reader results](../tasks/CLAUDE-113-READER-FIRST-VIEW-RESULT.md) · [Build status](BUILD-STATUS.md)
+Claude Opus’s public research reader is integrated as `152c8b8`. Its simulator walkthrough verified the evidence sheet, Save and return position. The private reader is integrated as `e45bbb4` from Claude’s `8a7a7bb`. On included allowance, Claude tested the private note, source quotes, cited Ask, Save and offline reopening with authored receipts. Codex verified the 81 first-view cases in the combined branch and owns archive acquisition, Portfolio and combined delivery. [Public reader results](../tasks/CLAUDE-113-READER-FIRST-VIEW-RESULT.md) · [Private reader results](../tasks/CLAUDE-114-PRIVATE-READER-FIRST-VIEW-RESULT.md) · [Build status](BUILD-STATUS.md)
 
 ## November 22 Kea checkpoint
 

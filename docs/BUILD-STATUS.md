@@ -10,6 +10,10 @@ The earnings calendar groups upcoming events and reported results by day. The iP
 
 Portfolio’s What changed preview can fill gaps in a partial private check with dated bundled reports for other holdings. The preview shows one item per issuer and labels included SEC figures. The signed-out simulator added an authored Dell holding, opened its filed earnings preview, saved a price alert for DELL on NYSE and returned to the same portfolio. The price check displayed that it was waiting for a verified USD quote. Native tests used test quotes to verify that the same ticker on another exchange cannot satisfy the alert.
 
+The private HTTPS service runs `3d9799615d7e`. The existing filing monitor and authenticated Dell listing both answered through the private HTTPS route. The listing returned the retained October 30 report with the verified SEC exhibit digest. A connected simulator supplied that receipt without bundling the same report, then opened Dell’s figures, issuer call materials and earlier July results. The full backend suite ran 1,052 tests, with four optional skips.
+
+The paired iPhone received and launched consolidated build 21 from `e45bbb4`. Xcode read back version `0.1.0 (21)` after the in-place install. It uses the existing November 27 development profile. The update includes Claude Opus’s private brief first view, with the finding, first source and Ask together in the note. The review passed 81 local presentation tests and Claude’s simulator source, Ask, Save and offline workflows with authored data. [Claude’s walkthrough](../tasks/CLAUDE-114-PRIVATE-READER-FIRST-VIEW-RESULT.md)
+
 ## November 24 research workflows
 
 Manual Portfolio places the selected book’s reported value or cost basis and holdings before its filing feed. The simulator opened Apple from the holding, kept average cost in Position details, and returned to the same book. It also checked currency and report-date isolation in single-account, combined and imported history using authored account data.

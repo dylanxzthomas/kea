@@ -135,6 +135,8 @@ flowchart TD
     IncludedStock --> ListedEarnings["Earnings documents · filed results, management outlook and call materials"]
     IncludedStock --> CorporateTransaction
     ListedEarnings --> ListedExhibits["SEC earnings 8-K indexes and verified exhibits"]
+    ListedExhibits --> ListedEarningsArchive["Retained earnings archive · exact issuer and listing match"]
+    ListedEarningsArchive --> ListedOverview["Connected stock Overview and Earnings documents"]
     ListedExhibits --> FiledCalendar
     ListedEarnings --> Evidence
     ListedSources --> Evidence
@@ -527,6 +529,8 @@ Job uniqueness is `(task_type, company, source_packet_hash, pipeline_policy_vers
 During the target pilot, use one worker with concurrency one. A persistent per-provider next-request slot serializes SEC request starts conservatively to at most one per second across workers; all deployment processes must share that limit. This extends the current prototype's **per-process** throttle. Separate API reads from source polling so opening a feed does not block for eight sequential network calls. Reader requests return cached published records plus current coverage status.
 
 The private Mac service checks the configured research issuers approximately every 30 minutes while it is awake. Updates shows the monitor checkpoint and any outages. Brief generation runs only on newly observed eligible filings, and it uses the existing authorized allowance. An independent listing watch stores up to 20 explicitly selected ticker, issuer and venue identities. It checks one due follow per minute at most and retains verified original filings across outages. For supported filings it reads the original SEC earnings exhibit through the same rate limit, verifies the comparable quarterly figures, and stores the receipt alongside the filing. The listing watch itself submits no generation jobs. The public feed refreshes independently.
+
+The separate financial history refresh checks supported exchange listings for original SEC earnings exhibits. The authenticated listing detail includes the previously verified archive for the exact ticker, CIK and exchange even when a new SEC submissions request fails. The company overview and earnings reader combine those receipts with the included history and the selected listing’s watch receipts. This background acquisition uses the shared SEC limit and has no model cost.
 
 ```mermaid
 flowchart LR
