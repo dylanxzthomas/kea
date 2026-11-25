@@ -33,6 +33,7 @@ from .source_documents import FilingIdentity
 
 SEARCH_ROUTE = "/owner/v1/listings"
 DETAIL_ROUTE = "/owner/v1/listing"
+EARNINGS_ARCHIVE_ROUTE = "/owner/v1/listed-earnings"
 LISTING_REPORT_ROUTE = "/owner/v1/listing-report"
 HOLDINGS_FILINGS_ROUTE = "/owner/v1/holdings-filings"
 LISTINGS_SOURCE = "https://www.sec.gov/files/company_tickers_exchange.json"
@@ -495,6 +496,15 @@ class OwnerSECListings:
 
     def confirmed_listing(self, symbol, cik, exchange):
         return self._confirmed(symbol, cik, exchange, self._sec.monotonic() + _SEARCH_SECONDS)
+
+    def archived_earnings(self):
+        releases = {}
+        if self._earnings_archive is not None:
+            for symbol, (cik, exchange) in LISTED_EARNINGS_ISSUERS.items():
+                items = self._earnings_archive.releases(cik)
+                if items:
+                    releases[f"{cik}:{symbol}:{exchange}"] = items
+        return {"schema_version": "sec-listed-earnings-v1", "releases": releases}
 
     def confirmed_market_listing(self, symbol, cik, exchange):
         return self._confirmed(symbol, cik, exchange, self._sec.monotonic() + _SEARCH_SECONDS, market=True)

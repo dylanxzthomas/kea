@@ -29,7 +29,7 @@ from .owner_brokerage import (BROKERAGE_ACTIVITY_ROUTE, BROKERAGE_HISTORY_ROUTE,
                               OwnerBrokerage, brokerage_activity_response, brokerage_connect_response,
                               brokerage_history_response, brokerage_options_response, brokerage_response, valid_history_account)
 from .owner_listings import (
-    DETAIL_ROUTE, HOLDINGS_FILINGS_ROUTE, LISTING_REPORT_ROUTE, SEARCH_ROUTE, ListingNotFound, OwnerSECListings,
+    DETAIL_ROUTE, EARNINGS_ARCHIVE_ROUTE, HOLDINGS_FILINGS_ROUTE, LISTING_REPORT_ROUTE, SEARCH_ROUTE, ListingNotFound, OwnerSECListings,
     holding_queries, holdings_response, listing_search_response,
 )
 from .owner_stock_screen import EXTENDED_SCREEN_FIELDS, EXTENDED_SCREEN_VERSIONS, STOCK_SCREEN_ROUTE, SCREEN_FIELDS, GrowthAndMargin, supported_screen
@@ -320,6 +320,14 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                 target = urlsplit(self.path)
                 if target.scheme or target.netloc or target.fragment:
                     raise ValueError()
+                if target.path == EARNINGS_ARCHIVE_ROUTE:
+                    if target.query:
+                        raise ValueError()
+                    if service.listings is None:
+                        self.send_json(404, {"error": "Listed earnings coverage is unavailable."})
+                    else:
+                        self.send_json(200, service.listings.archived_earnings())
+                    return
                 if target.path.startswith(MARKET_PREFIX):
                     values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=1)
                     symbol = target.path[len(MARKET_PREFIX):]

@@ -7,7 +7,8 @@ from unittest.mock import Mock
 
 from backend.market_history import MarketHistory
 from backend.owner_api import OwnerResearchService
-from backend.owner_listings import DETAIL_ROUTE, HOLDINGS_FILINGS_ROUTE, LISTING_REPORT_ROUTE, LISTINGS_SOURCE, SEARCH_ROUTE, OwnerSECListings
+from backend.owner_listings import (DETAIL_ROUTE, EARNINGS_ARCHIVE_ROUTE, HOLDINGS_FILINGS_ROUTE, LISTING_REPORT_ROUTE,
+                                    LISTINGS_SOURCE, SEARCH_ROUTE, OwnerSECListings)
 from backend.owner_market import LISTING_MARKET_ROUTE, LISTING_QUOTES_ROUTE, OwnerMarketData
 from backend.research_api import MAX_COMPANY_FACTS_BYTES, ResearchError, SECClient, SECNotFound
 from tests.test_owner_api import TOKEN, request
@@ -128,6 +129,20 @@ class SECListingTests(unittest.TestCase):
         self.assertEqual(request(self.owner, DETAIL, headers=[])[0], 401)
         self.assertEqual(request(self.owner, DETAIL + "&symbol=BRK-B")[0], 400)
         self.assertEqual(request(self.owner, DETAIL, method="POST")[0], 405)
+        self.fetch.assert_not_called()
+
+    def test_batch_earnings_archive_reads_retained_evidence_without_source_io(self):
+        cik = "0001571996"
+        retained = [{"event_id": f"sec:{cik}:0001571996-26-000050"}]
+        archive = Mock()
+        archive.releases.side_effect = lambda issuer: retained if issuer == cik else []
+        service = OwnerResearchService(Mock(), listings=self.new_service(earnings_archive=archive), owner_inspection=True)
+        self.assertEqual(request(service, EARNINGS_ARCHIVE_ROUTE, headers=[])[0], 401)
+        self.assertEqual(request(service, EARNINGS_ARCHIVE_ROUTE + "?symbols=DELL")[0], 400)
+        archive.releases.assert_not_called()
+        status, payload, _ = request(service, EARNINGS_ARCHIVE_ROUTE)
+        self.assertEqual(status, 200)
+        self.assertEqual(payload, {"schema_version": "sec-listed-earnings-v1", "releases": {f"{cik}:DELL:NYSE": retained}})
         self.fetch.assert_not_called()
         self.assertEqual(request(self.owner, DETAIL.replace(CIK, "0001067983"))[0], 404)
         self.assertEqual(request(self.owner, DETAIL.replace("Nasdaq", "NYSE"))[0], 404)
