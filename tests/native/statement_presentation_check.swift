@@ -30,6 +30,9 @@
         check(P.periodTitle(start: "2026-01-01", end: "2026-01-20").hasPrefix("Period ended "), "unusual interval is not given a name")
         check(P.filedLine(start: nil, end: "2026-09-26", form: "10-K", filed: "2026-10-31").hasPrefix("Form 10-K filed "), "balance filed line")
         check(P.filedLine(start: "2025-09-28", end: "2026-09-26", form: "10-K", filed: "2026-10-31").contains(" · Form 10-K filed "), "span then form")
+        check(P.comparedTitle(start: "2024-02-01", end: "2025-01-31") == "year ended " + ResearchDate.display("2025-01-31")
+              && P.comparedTitle(start: "2025-04-28", end: "2025-07-27").hasPrefix("three months ended "),
+              "compared period lowers only its first word, never the month")
         check(!P.chip("2026-09-26").isEmpty && P.chip("not-a-date") == "not-a-date", "chip label")
         // Year-over-year for any selected period: the same rule as the newest-period comparison.
         for symbol in ["NVDA", "AAPL"] {

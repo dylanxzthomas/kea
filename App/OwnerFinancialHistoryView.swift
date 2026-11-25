@@ -56,6 +56,12 @@ enum StatementPresentation {
         }
     }
 
+    /// The period title after "vs": "vs year ended Jan 31, 2025". Only the first word is lowered.
+    static func comparedTitle(start: String?, end: String) -> String {
+        let title = periodTitle(start: start, end: end)
+        return title.prefix(1).lowercased() + title.dropFirst()
+    }
+
     /// Short chip label for a period end, e.g. "Sep 2026".
     static func chip(_ end: String) -> String {
         guard let date = ResearchDate.parse(end) else { return end }
@@ -1473,7 +1479,7 @@ private struct ReportedHistoryChart: View {
                         badge
                     }
                 }
-                Text("Compared with \(ResearchDate.display(change.prior.periodEnd))")
+                Text("vs \(StatementPresentation.comparedTitle(start: change.prior.periodStart, end: change.prior.periodEnd))")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     .accessibilityHidden(true)
             } else {

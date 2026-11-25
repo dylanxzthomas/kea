@@ -1257,23 +1257,19 @@ private struct SECListingFinancials: View {
                         ForEach(available) { Text($0.displayLabel).tag($0.id) }
                     }
                     .pickerStyle(.menu).tint(Palette.accent)
+                    .accessibilityIdentifier("sec.listing.series.metric")
                 }
                 if listing.id == SECListingSeries.klaListingID && metric.id == OwnerFinancialHistory.Metric.ID.dilutedEPS.rawValue {
                     Text(SECListingSeries.klaPerShareBasis).font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
                 let points = SECListingSeries.chronological(metric)
                 let selected = points.first { $0.periodEnd == selectedEnd } ?? points.last
-                chart(points, metric: metric, selected: selected)
+                // The selected figure leads, directly under the controls that choose it (as in 118).
                 if let selected {
-                    Picker("Chart period", selection: Binding(get: { selected.periodEnd }, set: { selectedEnd = $0 })) {
-                        ForEach(points.reversed(), id: \.periodEnd) { point in
-                            Text(ResearchDate.display(point.periodEnd)).tag(point.periodEnd)
-                        }
-                    }
-                    .pickerStyle(.menu).tint(Palette.focus)
-                    .accessibilityIdentifier("sec.listing.series.chartPeriod")
-                    detail(selected, metric: metric, period: resolved.period)
+                    readout(selected, points: points, metric: metric)
+                    if points.count > 1 { periodChips(points, selected: selected) }
                 }
+                chart(points, metric: metric, selected: selected)
                 if resolved.period == .quarterly {
                     Text(foreignInterim ? "Gaps mark quarters without a verified standalone result. The prior-year figures use the comparison columns of the same filings."
                          : "Only standalone quarters from 10-Q reports are shown. Fourth quarters usually appear only in annual reports, so they and any missing quarters are gaps.")
@@ -1336,13 +1332,46 @@ private struct SECListingFinancials: View {
         .accessibilityHidden(true)
     }
 
-    private func detail(_ point: OwnerFinancialHistory.Point, metric: SECListingDetailReceipt.Metric,
-                        period: SECListingSeries.Period) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(metric.displayLabel).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
-            Text(SECListingSeries.valueText(point, unit: metric.unit, locale: locale)).font(.display(.title2)).monospacedDigit()
-            Text("\(period == .annual ? "Fiscal year" : "Quarter") \(ResearchDate.display(point.periodStart)) – \(ResearchDate.display(point.periodEnd))")
-                .font(.kea(.subheadline))
+    /// Amount and verified change together, then what they are: interval, units, basis, the exact
+    /// reported figure and the original filing. The change uses the shared same-period rule.
+    private func readout(_ point: OwnerFinancialHistory.Point, points: [OwnerFinancialHistory.Point],
+                         metric: SECListingDetailReceipt.Metric) -> some View {
+        let change = OwnerFinancialHistory.Metric.yearOverYear(for: point, in: points)
+        let figure = FinancialNumberText(text: SECListingSeries.valueText(point, unit: metric.unit, locale: locale),
+                                         value: point.decimal,
+                                         contextID: "\(listing.id)|\(metric.id)|\(point.periodStart)|\(point.periodEnd)")
+            .font(.display(size: 34, weight: .light)).foregroundStyle(Palette.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("sec.listing.series.amount")
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("\(metric.displayLabel) · \(StatementPresentation.periodTitle(start: point.periodStart, end: point.periodEnd))")
+                .font(.kea(.footnote, weight: .medium)).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("sec.listing.series.periodTitle")
+            if let change {
+                let text = ReportedChange.percentText(change.percent, locale: locale)
+                let badge = KeaChangePill(change: change.percent, text: text)
+                    .accessibilityLabel("\(text) year over year, compared with the period ended \(ResearchDate.display(change.prior.periodEnd))")
+                    .accessibilityIdentifier("sec.listing.series.change")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        figure.fixedSize()
+                        badge
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        figure
+                        badge
+                    }
+                }
+                Text("vs \(StatementPresentation.comparedTitle(start: change.prior.periodStart, end: change.prior.periodEnd))")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(true)
+            } else {
+                figure
+                Text("No verified year-over-year comparison for this period")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("sec.listing.series.change")
+            }
             Text("\(SECListingSeries.unitText(metric.unit)) · \(metric.accountingBasis) · reported \(point.value)")
                 .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
             if let url = listing.originalURL(point.filingUrl, accession: point.accession) {
@@ -1350,10 +1379,38 @@ private struct SECListingFinancials: View {
                     .accessibilityIdentifier("sec.listing.series.source")
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .accessibilityElement(children: .contain)
+    }
+
+    /// One chip per reported period, newest first: the keyboard and VoiceOver way to choose a period.
+    private func periodChips(_ points: [OwnerFinancialHistory.Point], selected: OwnerFinancialHistory.Point) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(points.reversed(), id: \.periodEnd) { point in
+                        let isOn = point.periodEnd == selected.periodEnd
+                        Button { selectedEnd = point.periodEnd } label: {
+                            Text(StatementPresentation.chip(point.periodEnd))
+                                .font(.mono(.footnote, weight: isOn ? .semibold : .regular))
+                                .foregroundStyle(isOn ? Palette.ink : Palette.muted)
+                                .padding(.horizontal, 12).frame(minHeight: 36)
+                                .background(isOn ? Palette.focus.opacity(0.16) : Palette.surface, in: Capsule())
+                                .overlay(Capsule().strokeBorder(isOn ? Palette.focus.opacity(0.6) : Palette.hairline, lineWidth: 1))
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .id(point.periodEnd)
+                        .accessibilityLabel(StatementPresentation.periodTitle(start: point.periodStart, end: point.periodEnd))
+                        .accessibilityAddTraits(isOn ? .isSelected : [])
+                        .accessibilityIdentifier("sec.listing.series.chip.\(point.periodEnd)")
+                    }
+                }
+            }
+            .scrollClipDisabled()
+            .onChange(of: selected.periodEnd) { _, end in proxy.scrollTo(end) }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("sec.listing.series.chartPeriod")
+        }
     }
 
     private func row(_ point: OwnerFinancialHistory.Point, metric: SECListingDetailReceipt.Metric) -> some View {
