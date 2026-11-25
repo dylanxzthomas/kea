@@ -1296,6 +1296,47 @@ def _printed_statement_amounts(rows, label, count, *, dollars=False, pattern=_AM
     return tuple(parsed)
 
 
+def _zscaler_historical_headline(visible):
+    rows = [tuple(field.strip() for field in line.split("\t") if field.strip()) for line in visible.splitlines()]
+    rows = [row for row in rows if row]
+    issuer, heading, _ = _STATEMENTS[_ZSCALER]
+    signature = [(issuer,), (heading,), ("(in thousands, except per share amounts)",), ("(unaudited)",)]
+    starts = [index + len(signature) for index in range(len(rows)) if rows[index:index + len(signature)] == signature]
+    if len(starts) != 1:
+        raise _UnprovedHeadline("One original Zscaler operations statement is required.")
+    start = starts[0]
+    try:
+        groups, months, years = rows[start:start + 3]
+        statement = rows[start + 3:rows.index((issuer,), start + 3)]
+    except ValueError:
+        raise _UnprovedHeadline("Zscaler's original comparative statement is incomplete.") from None
+    periods = {"January 31,": "Six Months Ended", "April 30,": "Nine Months Ended", "July 31,": "Year Ended"}
+    quarter = "Three Months Ended"
+    if (len(months) != 2 or months[0] != months[1] or months[0] not in periods
+            or groups != (quarter, periods[months[0]]) or len(years) != 4 or years[:2] != years[2:]):
+        raise _UnprovedHeadline("Zscaler must distinguish quarterly from cumulative figures.")
+    ends = _two_year_ends(months[0], *years[:2])
+    revenue = _printed_statement_amounts(statement, "Revenue", 4, dollars=True)
+    cost_label = "Cost of revenue (1) (2) (3)"
+    if len(statement) < 4 or statement[1] != (cost_label,) or statement[3][0] != "Gross profit":
+        raise _UnprovedHeadline("The original Zscaler cost and profit lines are required.")
+    cost = _printed_statement_amounts([statement[1] + statement[2]], cost_label, 4)
+    gross = _printed_statement_amounts(statement, "Gross profit", 4)
+    if any(total <= 0 or total - expense != profit for total, expense, profit in zip(revenue, cost, gross, strict=True)):
+        raise _UnprovedHeadline("Zscaler's original revenue and cost did not reconcile to gross profit.")
+    current, prior = _quarter_pair(ends, tuple(amount / 1_000 for amount in revenue[:2]), current_index=0)
+    eps = None
+    try:
+        net = _printed_statement_amounts(statement, "Net loss", 4, dollars=True, signed=True)
+        diluted = _printed_statement_amounts(statement, "Net loss per share, basic and diluted", 4, dollars=True,
+                                             pattern=_PER_SHARE_AMOUNT, signed=True)
+        shares = _printed_statement_amounts(statement, "Weighted-average shares used in computing net loss per share, basic and diluted", 4)
+        eps = _confirmed_eps(ends, diluted[:2], net[:2], shares[:2], "USD", current_index=0)
+    except _UnprovedHeadline:
+        pass
+    return quarter, current, prior, "USD", eps
+
+
 def _lam_research_headline(visible):
     rows = [tuple(field.strip() for field in line.split("\t") if field.strip()) for line in visible.splitlines()]
     rows = [row for row in rows if row]
@@ -1552,6 +1593,8 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         elif cik == _NVIDIA:
             label, current, prior, currency = _extract_nvidia_table(parser)
             eps = _nvidia_diluted_eps(parser, currency)
+        elif cik == _ZSCALER and parser.unit_label is None:
+            label, current, prior, currency, eps = _zscaler_historical_headline(visible)
         elif cik in {_CROWDSTRIKE, _ZSCALER}:
             label, current, prior, currency, eps = _extract_thousand_dollar_table(parser, cik=cik)
         elif cik == _ANALOG_DEVICES:

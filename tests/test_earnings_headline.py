@@ -9,7 +9,7 @@ import unittest
 
 from backend.documents import FetchResponse
 from backend.earnings_headline import (
-    _calendar_peer_headline, earnings_figures, extract_earnings_headline, verified_broadcom_guidance,
+    _calendar_peer_headline, _zscaler_historical_headline, earnings_figures, extract_earnings_headline, verified_broadcom_guidance,
     verified_cash_distribution, verified_operating_income, verified_outlook,
 )
 from backend.planned_source_acquisition import _unique_exhibit
@@ -166,6 +166,27 @@ def _response(source, statement):
 
 
 class EarningsHeadlineTests(unittest.TestCase):
+    def test_zscaler_historical_statement_pairs_quarters_and_rejects_cumulative_substitution(self):
+        statement = "\n".join((
+            "ZSCALER, INC.", "Condensed Consolidated Statements of Operations",
+            "(in thousands, except per share amounts)", "(unaudited)",
+            "Three Months Ended\tYear Ended", "July 31,\tJuly 31,", "2026\t2025\t2026\t2025",
+            "Revenue\t$\t800,000\t$\t650,000\t$\t3,100,000\t$\t2,400,000",
+            "Cost of revenue (1) (2) (3)", "200,000\t150,000\t700,000\t600,000",
+            "Gross profit\t600,000\t500,000\t2,400,000\t1,800,000",
+            "Net loss\t$\t(10,000)\t$\t(20,000)\t$\t(40,000)\t$\t(80,000)",
+            "Net loss per share, basic and diluted\t$\t(0.10)\t$\t(0.20)\t$\t(0.40)\t$\t(0.80)",
+            "Weighted-average shares used in computing net loss per share, basic and diluted\t100,000\t100,000\t100,000\t100,000",
+            "ZSCALER, INC.",
+        ))
+        _, current, prior, currency, eps = _zscaler_historical_headline(statement)
+        self.assertEqual((current.period_end, current.amount, prior.amount, currency), (date(2026, 7, 31), 800, 650, "USD"))
+        self.assertEqual(eps.current.amount, Decimal("-0.10"))
+        with self.assertRaises(ValueError):
+            _zscaler_historical_headline(statement.replace("Three Months Ended\tYear Ended", "Year Ended\tThree Months Ended"))
+        with self.assertRaises(ValueError):
+            _zscaler_historical_headline(statement.replace("600,000\t500,000", "610,000\t500,000", 1))
+
     def test_calendar_peers_use_quarter_columns_and_confirm_gaap_eps(self):
         def row(*fields):
             return "\t".join(fields)
