@@ -1584,6 +1584,15 @@ enum PortfolioChanges {
         case included(Int)
     }
 
+    /// Input is newest first. A supported figure gets the preview slot ahead of a bare
+    /// notice from the same issuer. Unclassified forms stay in the full filing history.
+    static func includedPreview(_ entries: [(issuer: String, hasFigures: Bool, priority: Int)]) -> [Int] {
+        var seen = Set<String>()
+        let figures = entries.indices.filter { entries[$0].hasFigures }
+        let notices = entries.indices.filter { !entries[$0].hasFigures && entries[$0].priority <= 2 }
+        return Array((figures + notices).filter { seen.insert(entries[$0].issuer).inserted }.prefix(limit))
+    }
+
     /// Verified checks lead. Fill remaining space with included reports for other held issuers,
     /// then filing notices. A checked item stays authoritative for its issuer.
     static func previewSlots(checked: [PortfolioChange], includedIssuers: [String]) -> [PreviewSlot] {
@@ -2023,12 +2032,12 @@ struct PortfolioChangesSection: View {
     }
 
     private func recentIncludedFilings(now: Date = .now) -> [InvestorDigest.Entry] {
-        let start = InvestorDigest.calendar.date(byAdding: .day, value: -PortfolioChanges.listingWindowDays, to: now) ?? now
-        let since = InvestorDigest.day(start)
-        let entries = InvestorDigest.included(companies: scope.companies, listings: includedListings, now: now).entries
-        return Array(entries.filter { $0.day >= since }
-            .sorted { ($0.day, $0.company.symbol) > ($1.day, $1.company.symbol) }
-            .prefix(PortfolioChanges.limit))
+        let knownListings = scope.companies.compactMap { company in
+            IncludedReportedScreens.comparisonListing(symbol: company.symbol, cik: company.cik)
+        }
+        let entries = InvestorDigest.recentIncluded(companies: scope.companies, listings: includedListings + knownListings, now: now)
+        return PortfolioChanges.includedPreview(entries.map { ($0.company.cik, $0.figures != nil, $0.priority) })
+            .map { entries[$0] }
     }
 
     private func includedRows(_ entries: [InvestorDigest.Entry]) -> some View {
@@ -2056,9 +2065,8 @@ struct PortfolioChangesSection: View {
                 .font(.kea(.caption)).foregroundStyle(Palette.muted)
             if let figures = entry.figures {
                 if let line = figures.lines.first {
-                    Text("\(line.label) · \(line.current)").font(featured ? .display(.title3, weight: .regular) : .kea(.subheadline, weight: .semibold))
-                        .monospacedDigit()
-                    if let change = line.change { Text(change).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
+                    Text(line.label).font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                    reportedAmount(line.current, change: line.change, featured: featured)
                 }
                 if let eps = figures.lines.first(where: { $0.label == "GAAP diluted EPS" }) {
                     Text("\(eps.label) · \(eps.current)")
@@ -2126,11 +2134,17 @@ struct PortfolioChangesSection: View {
                 .buttonStyle(RowPressStyle())
                 .accessibilityIdentifier("portfolio.change.company.\(listing.id)")
                 ForEach(change.amounts) { amount in
-                    let style = Decimal.FormatStyle.number.notation(.compactName).precision(.significantDigits(1...4))
                     let primary = featured && amount.id == change.amounts.first?.id
-                    Text("\(amount.label) · \(amount.currency) \(amount.current.formatted(style)) vs \(amount.prior.formatted(style)) a year earlier")
-                        .font(primary ? .display(.title3, weight: .regular) : .kea(.footnote, weight: .semibold))
-                        .monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                    let perShare = amount.id == "diluted_eps"
+                    let value = perShare ? DigestReportedFigures.perShare(amount.current, currency: amount.currency, locale: .current)
+                        : ReportedAmountText.compact(amount.current, currency: amount.currency, locale: .current)
+                    let prior = perShare ? DigestReportedFigures.perShare(amount.prior, currency: amount.currency, locale: .current)
+                        : ReportedAmountText.compact(amount.prior, currency: amount.currency, locale: .current)
+                    let percent = amount.prior > 0
+                        ? DigestReportedFigures.percentText((amount.current - amount.prior) / amount.prior * 100, locale: .current) + " year over year" : nil
+                    Text(amount.label).font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                    reportedAmount(value, change: percent, featured: primary)
+                    Text("\(prior) a year earlier").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
                 if let exhibit = change.earningsExhibit {
                     if let release = change.earningsRelease { quarterButton(listing, release) }
@@ -2150,6 +2164,33 @@ struct PortfolioChangesSection: View {
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .background { FilingPreviewSurface(featured: featured, color: Palette.raised) }
             .accessibilityElement(children: .contain)
+        }
+    }
+
+    @ViewBuilder private func reportedAmount(_ value: String, change: String?, featured: Bool) -> some View {
+        let amount = Text(value).font(featured ? .display(size: 34, weight: .light) : .kea(.subheadline, weight: .semibold))
+            .monospacedDigit()
+        if let change, let pill = UpdatesWhy.pill(change) {
+            let delta = HStack(spacing: 5) {
+                KeaChangePill(change: Decimal(pill.sign), text: pill.text)
+                Text("YoY").font(.kea(.caption)).foregroundStyle(Palette.muted)
+            }
+            .fixedSize()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(change)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    amount.fixedSize(horizontal: true, vertical: false)
+                    delta
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    amount
+                    delta
+                }
+            }
+        } else {
+            amount
+            if let change { Text(change).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
         }
     }
 
@@ -2795,6 +2836,9 @@ struct PortfolioPositionsView: View {
                     if !isSample {
                         let directory = owner.isConnected ? owner.companies : store.companies
                         let listed = listedPortfolioScope(positions.compactMap(\.listing))
+                        let companies = PortfolioChangesScope.manualCompanies(symbols: Set(quoteSymbols), listings: listed.holdings,
+                            expectedIssuers: listed.issuers, directory: directory)
+                        PortfolioChangesSection(scope: .init(companies: companies, listings: listed.holdings, expectedIssuers: listed.issuers))
                         if store.mode != .demo, addingListing == nil, addingCompany == nil {
                             let held = positions.compactMap { position -> SECListing? in
                                 if let listing = position.listing { return IncludedSECComparisonPage.canonicalListing(listing) }
@@ -2804,9 +2848,6 @@ struct PortfolioPositionsView: View {
                             }
                             PortfolioComparisonEntry(scope: scopeName, listings: held).equatable()
                         }
-                        let companies = PortfolioChangesScope.manualCompanies(symbols: Set(quoteSymbols), listings: listed.holdings,
-                            expectedIssuers: listed.issuers, directory: directory)
-                        PortfolioChangesSection(scope: .init(companies: companies, listings: listed.holdings, expectedIssuers: listed.issuers))
                         if !positions.isEmpty && store.mode != .demo && addingCompany == nil && addingListing == nil {
                             NavigationLink {
                                 let portfolios = showsAll ? book.portfolios : book.portfolios.filter { $0.id == book.activeID }

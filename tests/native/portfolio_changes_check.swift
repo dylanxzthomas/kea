@@ -108,6 +108,12 @@
         check(PortfolioChanges.previewSlots(checked: [both[2]], includedIssuers: included) == [.included(0), .included(3), .checked(0)],
               "only one preview per issuer when checked notices and included reports overlap")
         check(PortfolioChanges.previewSlots(checked: [], includedIssuers: []) == [], "an empty portfolio has no preview")
+        let candidates = [(apple.cik, false, 1), (nvidia.cik, false, 3), (goog.cik, true, 0),
+                          (apple.cik, true, 0), (goog.cik, false, 1), (company("TSLA").cik, false, 2)]
+        check(PortfolioChanges.includedPreview(candidates) == [2, 3, 5],
+              "verified figures lead in date order; a plain form and repeat issuers do not take a preview slot")
+        check(PortfolioChanges.includedPreview([candidates[0], candidates[1]]) == [0],
+              "a named filing can stand on its own when the holdings have no recent verified figures")
         let classes = PortfolioChangesScope(companies: [goog, googl], listings: [], expectedIssuers: [:])
         check(select(classes).count == 1, "two classes of one issuer count once")
 
