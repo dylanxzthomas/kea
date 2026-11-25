@@ -60,8 +60,13 @@
         precondition(tsmQuarter.map(\.unit) == ["TWD", "TWD/shares"])
         precondition(tsmQuarter[0].points[0].periodEnd == "2026-09-30" && tsmQuarter[0].points[0].decimal == 1_494_243_284_000)
         precondition(tsmQuarter[1].points[0].decimal == Decimal(string: "29.43") && tsmQuarter[1].points[0].form == "6-K")
-        precondition(SECPeerComparison.rows(first: ant[0], second: tsmQuarter[0], firstListing: anthropic, secondListing: tsm, period: .quarterly)
-            .first?.status == .differentUnit)
+        let crossCurrency = SECPeerComparison.rows(first: ant[0], second: tsmQuarter[0], firstListing: anthropic, secondListing: tsm, period: .quarterly)
+        precondition(crossCurrency.first?.status == .differentUnit)
+        precondition(SECPeerComparison.revenueGrowth(crossCurrency).isEmpty)
+        let independentGrowth = SECPeerComparison.revenueGrowth(crossCurrency, independentBases: .quarterly)
+        precondition(independentGrowth.count > 1 && independentGrowth[0].firstChange == 0 && independentGrowth[0].secondChange == 0)
+        precondition(independentGrowth.last?.first.periodEnd == "2026-09-30" && independentGrowth.last?.second.periodEnd == "2026-09-30")
+        precondition(SECPeerComparison.revenueGrowth(crossCurrency, independentBases: .annual).isEmpty)
         func quarterlyRevenue(_ receipt: SECListingDetailReceipt) -> Metric {
             receipt.validatedQuarterlyMetrics(now: now).first { $0.id == "revenue" }!
         }

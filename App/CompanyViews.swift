@@ -401,11 +401,21 @@ enum SECPeerComparison {
         var id: String { first.periodEnd + "|" + second.periodEnd }
     }
 
-    /// Percentage change from the first comparable reported period for each issuer.
-    static func revenueGrowth(_ rows: [Row]) -> [RevenueGrowth] {
+    /// Percentage change from a shared reporting window. Each line uses its own reported baseline.
+    static func revenueGrowth(_ rows: [Row], independentBases period: ReportedScreenPeriod? = nil) -> [RevenueGrowth] {
         let matched = rows.reversed().compactMap { row -> (OwnerFinancialHistory.Point, OwnerFinancialHistory.Point)? in
-            guard case .comparable = row.status, let first = row.first, let second = row.second else { return nil }
-            return (first, second)
+            guard let first = row.first, let second = row.second else { return nil }
+            switch row.status {
+            case .comparable:
+                return (first, second)
+            case .differentUnit, .differentBasis:
+                guard let period, let start = day(first.periodStart), let end = day(first.periodEnd),
+                      let otherEnd = day(second.periodEnd), abs(end.timeIntervalSince(otherEnd)) <= 7 * 86_400,
+                      matchingPeriods(start: start, end: end, other: second, period: period) else { return nil }
+                return (first, second)
+            default:
+                return nil
+            }
         }
         guard matched.count > 1, let firstPair = matched.first,
               let firstBase = firstPair.0.decimal, firstBase > 0,
@@ -1867,21 +1877,26 @@ private struct SECPeerComparisonSection: View {
                 Text(SECListingSeries.klaPerShareBasis).font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             let rows = SECPeerComparison.rows(first: lhs, second: rhs, firstListing: first, secondListing: peer, period: period)
-            if lhs.unit == rhs.unit && lhs.accountingBasis == rhs.accountingBasis && lhs.isNetRevenue == rhs.isNetRevenue
-                && (!included || (lhs.points.count > 1 && rhs.points.count > 1)) {
-                let growth = id == "revenue" ? SECPeerComparison.revenueGrowth(rows) : []
-                if growth.count > 1 {
-                    Picker("Revenue chart", selection: $chartScale) {
-                        ForEach(ChartScale.allCases, id: \.self) { scale in Text(scale.rawValue).tag(scale) }
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("sec.peer.chartScale")
+            let commonDefinition = lhs.isNetRevenue == rhs.isNetRevenue
+            let canPlotAmounts = lhs.unit == rhs.unit && lhs.accountingBasis == rhs.accountingBasis && commonDefinition
+                && (!included || (lhs.points.count > 1 && rhs.points.count > 1))
+            let growth = id == "revenue" && commonDefinition
+                ? SECPeerComparison.revenueGrowth(rows, independentBases: period) : []
+            if canPlotAmounts, growth.count > 1 {
+                Picker("Revenue chart", selection: $chartScale) {
+                    ForEach(ChartScale.allCases, id: \.self) { scale in Text(scale.rawValue).tag(scale) }
                 }
-                if chartScale == .growth, growth.count > 1 {
-                    growthChart(growth, lhs, rhs, peer: peer, period: period)
-                } else {
-                    chart(lhs, rhs, peer: peer)
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("sec.peer.chartScale")
+            }
+            if growth.count > 1 && (chartScale == .growth || !canPlotAmounts) {
+                if !canPlotAmounts {
+                    Text("Revenue growth · each company’s reported currency and accounting basis")
+                        .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                 }
+                growthChart(growth, lhs, rhs, peer: peer, period: period)
+            } else if canPlotAmounts {
+                chart(lhs, rhs, peer: peer)
             }
             if lhs.unit == "%" {
                 marginPeriods(rows, lhs, rhs, peer: peer, period: period)
