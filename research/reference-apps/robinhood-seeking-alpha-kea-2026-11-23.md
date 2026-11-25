@@ -53,6 +53,10 @@ Set A means the first set of ten images. Set B means the second set. Holdings, b
 
 ## Build in this order
 
+On November 25, REA opened Robinhood’s public stock-detail guide and read its Position section, which groups share count, market value, cost, weight and return. It also reached Dylan’s public Cosmos board and its posted design references. The Robinhood phone screenshots informed the compact holdings rows. Kea shows the original CSV date and compares its reported amount with saved cost. Its company position view shows weight only for a matched portfolio and a common valuation basis. [Robinhood position guide](https://robinhood.com/us/en/support/articles/viewing-stock-detail-pages/) · [Cosmos board](https://www.cosmos.so/dylanszeto/finance-app)
+
+REA evidence `ev_d64e7ce7d0ba7849f7354fabfbc07bd637ecee0b33b0c73b1d8ffbb42fd42c14` and `ev_ea5f8b6b2295023da1ea866f4acc6deaf3833c705875fa9a6da32b53209c82a3` captures the signed-out help page and the collection. The supplied Robinhood screenshots show the signed-in experience.
+
 | Priority | Product change | Starting point in Kea | Completion check |
 | --- | --- | --- | --- |
 | 1 | **Portfolio answers what changed.** Lead with the selected account, latest checked value or cost, and up to three applicable events. Pair any verified price change with related filings or earnings context when both exist. Label that relationship as context unless a source establishes a cause. | Portfolio already has linked/manual scope, value history, holdings and a separate changes section. The filing reader, watchlist digest and source paths already provide useful events. Broker and quote providers still require configuration for live balances and prices. | With two accounts and a third followed stock, change accounts and see the relevant financial items update without leaking the old scope. Open the exact original evidence in two taps from Portfolio and return to the same account and range. With quotes unavailable, the same scope still shows its checked disclosures. |

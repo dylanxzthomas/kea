@@ -17,6 +17,11 @@ import Foundation
         precondition(reopened.positions == [fractional, foreign])
         precondition(PortfolioPosition.costs(reopened.positions) == ["USD": 250, "EUR": 90])
         precondition(fractional.valuation(price: 95, currency: "USD")?.change == -12.5)
+        precondition(fractional.changeFromSavedCost(value: 237.5, currency: "USD") == .init(amount: -12.5, fraction: -0.05))
+        precondition(fractional.changeFromSavedCost(value: 275, currency: "USD") == .init(amount: 25, fraction: 0.1))
+        precondition(fractional.changeFromSavedCost(value: 250, currency: "USD") == .init(amount: 0, fraction: 0))
+        precondition(fractional.changeFromSavedCost(value: 237.5, currency: "EUR") == nil)
+        precondition(fractional.changeFromSavedCost(value: -1, currency: "USD") == nil)
         precondition(fractional.valuation(price: 95, currency: "EUR") == nil)
         precondition(fractional.valuation(price: 0, currency: "USD") == nil)
         precondition(PortfolioPosition.input("0,00015", locale: Locale(identifier: "fr_FR")) == Decimal(string: "0.00015"))
@@ -72,11 +77,13 @@ import Foundation
         precondition(unknown.valid && unknown.cost == nil)
         precondition(unknown.valuation(price: 90, currency: "USD")?.market == 270)
         precondition(unknown.valuation(price: 90, currency: "USD")?.change == nil)
+        precondition(unknown.changeFromSavedCost(value: 270, currency: "USD") == nil)
         precondition(PortfolioPosition.marketValues([fractional, unknown], quotes: ["AAPL": (90, "USD"), "NVDA": (90, "USD")]) == ["USD": 495])
         precondition(PortfolioPosition.costs([fractional, unknown, foreign]) == ["EUR": 90])
         precondition(PortfolioPosition.allocations([fractional, unknown, foreign]).map(\.currency) == ["EUR"])
         let half = PortfolioPosition(symbol: "GOOG", shares: 0.5, averageCost: 500, currency: "USD")
         let zero = PortfolioPosition(symbol: "XYZ", shares: 1, averageCost: 0, currency: "USD")
+        precondition(zero.changeFromSavedCost(value: 10, currency: "USD") == .init(amount: 10, fraction: nil))
         let breakdown = PortfolioPosition.allocations([zero, foreign, half, fractional])
         precondition(breakdown.map(\.currency) == ["EUR", "USD"])
         precondition(breakdown[0].total == 90 && breakdown[0].weight(of: foreign) == 1)
@@ -126,6 +133,17 @@ import Foundation
         precondition(imported.holdings.map(\.id) == ["AAPL", "NVDA"])
         precondition(imported.weight(of: imported.holdings[0]) == Decimal(650) / 750)
 
+        let apple = ResearchCompany.initial.first { $0.symbol == "AAPL" }!
+        let company = CompanyPositionContext(company: apple)
+        let whole = NamedPortfolio(id: "whole", name: "One report", positions: [aapl, nvda, mixed])
+        let lot = company.manual([whole], directory: [apple]).first!
+        let reported = lot.value(in: [whole])!
+        precondition(reported.amount == 400 && reported.imported?.day == day && reported.weight == 0.8)
+        let incomplete = NamedPortfolio(id: whole.id, name: whole.name, positions: [aapl,
+            .init(symbol: "NVDA", shares: 1, averageCost: 50, currency: "USD")])
+        precondition(lot.value(in: [incomplete])?.amount == 400 && lot.value(in: [incomplete])?.weight == nil)
+        precondition(lot.value(in: [NamedPortfolio(id: "another", name: whole.name, positions: [aapl])]) == nil)
+
         var otherReport = extra
         otherReport.importedValue = .init(amount: 250, day: day, fileID: UUID())
         let partial = PortfolioPosition.allocationBases([aapl, nvda, otherReport], quotes: ["AAPL": (90, "USD")])
@@ -156,6 +174,9 @@ import Foundation
                           NamedPortfolio(id: "b", name: "Manual B", positions: [manualB]),
                           NamedPortfolio(id: "c", name: "Unrelated", positions: [otherIssuer])]
         precondition(google.manual(portfolios, directory: directory).map(\.position) == [manualA, manualB])
+        let values = google.manual(portfolios, directory: directory).compactMap { $0.value(in: portfolios) }
+        precondition(values.map(\.amount) == [550, 53] && values.map(\.weight) == [Decimal(550) / 2_926, 1])
+        precondition(values.allSatisfy { $0.imported == nil })
         precondition(google.manual(portfolios, directory: []).isEmpty)
         let crowd = SECListing(symbol: "CRWD", name: "CrowdStrike", cik: "0001535527", exchange: "Nasdaq")
         let exact = CompanyPositionContext(company: .init(symbol: crowd.symbol, name: crowd.name, cik: crowd.cik), listing: crowd)

@@ -69,6 +69,18 @@ struct PortfolioPosition: Codable, Equatable, Identifiable {
         return (value, cost.map { value - $0 })
     }
 
+    struct ValueChange: Equatable {
+        let amount: Decimal
+        let fraction: Decimal?
+    }
+
+    func changeFromSavedCost(value: Decimal, currency valueCurrency: String) -> ValueChange? {
+        guard valid, currency == valueCurrency, !value.isNaN, value >= 0, let cost else { return nil }
+        let difference = value - cost
+        guard !difference.isNaN else { return nil }
+        return .init(amount: difference, fraction: cost > 0 ? difference / cost : nil)
+    }
+
     static func costs(_ positions: [Self]) -> [String: Decimal] {
         Dictionary(grouping: positions, by: \.currency).compactMapValues { group in
             let costs = group.compactMap(\.cost)
@@ -1222,10 +1234,28 @@ struct CompanyPositionContext {
     var listing: SECListing? = nil
 
     struct Manual: Identifiable {
+        struct Value {
+            let amount: Decimal
+            let imported: ImportedPositionValue?
+            let weight: Decimal?
+        }
+
         let portfolioID: String
         let name: String
         let position: PortfolioPosition
         var id: String { portfolioID }
+
+        func value(in portfolios: [NamedPortfolio]) -> Value? {
+            guard let holdings = portfolios.first(where: { $0.id == portfolioID })?.positions,
+                  holdings.contains(position), let amount = position.importedValue?.amount ?? position.cost else { return nil }
+            let imported = position.importedValue
+            let options = PortfolioPosition.allocationBases(holdings, quotes: [:])[position.currency] ?? []
+            let group = options.first { $0.basis == (imported == nil ? .cost : .imported) }
+            let weight = group.flatMap { allocation in
+                allocation.holdings.first(where: { $0.id == position.quoteID }).flatMap(allocation.weight(of:))
+            }
+            return .init(amount: amount, imported: imported, weight: weight)
+        }
     }
 
     func manual(_ portfolios: [NamedPortfolio], directory: [ResearchCompany]) -> [Manual] {
@@ -1330,7 +1360,11 @@ struct CompanyPositionsEntry: View {
                                 let amount = position.shares.formatted(digits)
                                 Text("\(amount) \(position.shares == 1 ? "share" : "shares") · \(holding.name)")
                                     .font(.kea(.footnote)).foregroundStyle(Palette.muted).monospacedDigit()
-                                if let cost = position.averageCost {
+                                if let imported = position.importedValue {
+                                    let value = imported.amount.formatted(.number.precision(.fractionLength(2)).locale(locale))
+                                    Text("\(position.currency) \(value) · CSV \(ResearchDate.display(imported.day))")
+                                        .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
+                                } else if let cost = position.averageCost {
                                     Text("Avg. cost \(position.currency) \(cost.formatted(digits)) per share")
                                         .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                                 }
@@ -1409,6 +1443,7 @@ private struct CompanyPositionsSheet: View {
                             position(lot.accountName, shares: lot.shares, cost: cost, currency: lot.position.currency,
                                      date: dates[lot.accountID])
                                 .accessibilityIdentifier("company.position.linked")
+                            Hairline()
                         }
                     }
                 }
@@ -1416,9 +1451,9 @@ private struct CompanyPositionsSheet: View {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionHeader(title: "Manual portfolios", detail: nil)
                         ForEach(manual) { item in
-                            position(item.name, shares: item.position.shares, cost: item.position.averageCost,
-                                     currency: item.position.currency, date: nil)
+                            manualPosition(item)
                                 .accessibilityIdentifier("company.position.manual")
+                            Hairline()
                         }
                     }
                 }
@@ -1463,6 +1498,29 @@ private struct CompanyPositionsSheet: View {
         }
     }
 
+    @ViewBuilder private func manualPosition(_ holding: CompanyPositionContext.Manual) -> some View {
+        let row = holding.position
+        VStack(alignment: .leading, spacing: 7) {
+            position(holding.name, shares: row.shares, cost: row.averageCost, currency: row.currency, date: nil)
+            if let value = holding.value(in: book.portfolios) {
+                let amount = value.amount.formatted(.number.precision(.fractionLength(2)).locale(locale))
+                let basis = value.imported == nil ? "Saved cost basis" : "Reported value"
+                LabeledContent(basis, value: "\(row.currency) \(amount)").monospacedDigit()
+                if let imported = value.imported {
+                    Text("From your CSV · \(ResearchDate.display(imported.day))").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    if let change = HoldingRowAmount.Change.make(for: row, value: imported.amount, currency: row.currency, imported: true, locale: locale) {
+                        LabeledContent(change.label, value: change.fullText).monospacedDigit()
+                    }
+                }
+                if let weight = value.weight {
+                    let label = value.imported == nil ? "Share of \(row.currency) cost basis" : "Share of reported \(row.currency) value"
+                    LabeledContent(label, value: weight.formatted(.percent.precision(.fractionLength(0...1)).locale(locale)))
+                        .monospacedDigit().accessibilityIdentifier("company.position.weight")
+                }
+            }
+        }
+    }
+
     private func position(_ name: String, shares: Decimal, cost: Decimal?, currency: String?, date: String?) -> some View {
         let digits = Decimal.FormatStyle.number.precision(.fractionLength(0...12)).locale(locale)
         return VStack(alignment: .leading, spacing: 7) {
@@ -1474,7 +1532,6 @@ private struct CompanyPositionsSheet: View {
             if let date {
                 Text("As of \(ResearchDate.displayWithTimeZone(date))").font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
-            Hairline()
         }
         .accessibilityElement(children: .contain)
     }
@@ -3522,7 +3579,7 @@ struct PortfolioPositionsView: View {
             .foregroundStyle(Palette.ink)
             .accessibilityLabel(position.listing != nil || canOpenCompany
                                 ? "Open \(position.symbol) research" : "\(position.symbol) details")
-            .accessibilityValue([shares, amount.map { "\($0.basis) \($0.text)" }].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityValue([shares, amount?.accessibilityValue].compactMap { $0 }.joined(separator: ", "))
             Menu {
                 Button("Position details") { detailedPosition = position }
                 if canEdit {
@@ -3544,11 +3601,13 @@ struct PortfolioPositionsView: View {
         let context = "\(scope)|\(position.quoteID)|\(position.currency)"
         if let quote = quote(position), let value = position.valuation(price: quote.price, currency: quote.currency) {
             return .init(basis: "Market value", text: money(value.market, position.currency), value: value.market,
-                         context: "\(context)|market|\(quotedSession ?? "")|\(quote.feed)")
+                         context: "\(context)|market|\(quotedSession ?? "")|\(quote.feed)",
+                         change: .make(for: position, value: value.market, currency: quote.currency, imported: false))
         }
         if let reported = position.importedValue {
             return .init(basis: "CSV · \(ResearchDate.display(reported.day))", text: money(reported.amount, position.currency),
-                         value: reported.amount, context: "\(context)|imported|\(reported.fileID)")
+                         value: reported.amount, context: "\(context)|imported|\(reported.fileID)",
+                         change: .make(for: position, value: reported.amount, currency: position.currency, imported: true))
         }
         if let cost = position.cost {
             return .init(basis: "Cost basis", text: money(cost, position.currency), value: cost, context: "\(context)|cost")
@@ -3570,12 +3629,19 @@ struct PortfolioPositionsView: View {
                     Section {
                         LabeledContent("Market value", value: money(value.market, position.currency))
                         LabeledContent("Price per share", value: money(quote.price, position.currency))
-                        if let change = value.change {
-                            LabeledContent("Unrealized gain/loss", value: money(change, position.currency))
+                        if let change = HoldingRowAmount.Change.make(for: position, value: value.market, currency: quote.currency, imported: false) {
+                            LabeledContent(change.label, value: change.fullText)
                         }
                     } footer: { Text(quote.attribution) }
-                } else if position.importedValue != nil {
-                    Section("Last imported value") { ImportedHoldingValue(position: position) }
+                } else if let imported = position.importedValue {
+                    Section {
+                        LabeledContent("Reported value", value: money(imported.amount, position.currency))
+                        if let change = HoldingRowAmount.Change.make(for: position, value: imported.amount, currency: position.currency, imported: true) {
+                            LabeledContent(change.label, value: change.fullText)
+                        }
+                    } header: { Text("Last imported value") } footer: {
+                        Text("From your CSV · \(ResearchDate.display(imported.day))")
+                    }
                 } else {
                     Section("Market value") {
                         Text("Awaiting a \(position.currency) quote").foregroundStyle(Palette.muted)
@@ -4386,10 +4452,36 @@ private struct ImportedPortfolioHistory: View {
 }
 
 private struct HoldingRowAmount {
+    struct Change {
+        let amount: Decimal
+        let text: String
+        let currency: String
+        let imported: Bool
+
+        var label: String { imported ? "Compared with saved cost" : "Unrealized change" }
+        var shortLabel: String { imported ? "vs saved cost" : "Unrealized" }
+        var fullText: String { "\(currency) \(text)" }
+
+        static func make(for position: PortfolioPosition, value: Decimal, currency: String, imported: Bool,
+                         locale: Locale = .current) -> Self? {
+            guard let change = position.changeFromSavedCost(value: value, currency: currency) else { return nil }
+            let amountFormat = Decimal.FormatStyle.number.precision(.fractionLength(2)).sign(strategy: .always(includingZero: false)).locale(locale)
+            let percentFormat = Decimal.FormatStyle.Percent.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale)
+            let amount = change.amount.formatted(amountFormat)
+            let text = change.fraction.map { "\(amount) (\($0.formatted(percentFormat)))" } ?? amount
+            return .init(amount: change.amount, text: text, currency: currency, imported: imported)
+        }
+    }
+
     let basis: String
     let text: String
     let value: Decimal
     let context: String
+    var change: Change? = nil
+
+    var accessibilityValue: String {
+        ["\(basis) \(text)", change.map { "\($0.label) \($0.fullText)" }].compactMap { $0 }.joined(separator: ", ")
+    }
 }
 
 private struct HoldingRowLabel: View {
@@ -4442,6 +4534,19 @@ private struct HoldingRowLabel: View {
             FinancialNumberText(text: amount.text, value: amount.value, contextID: amount.context)
                 .font(.kea(.subheadline, weight: .medium))
             Text(amount.basis).font(.kea(.caption)).foregroundStyle(Palette.muted)
+            if let change = amount.change {
+                let label = Text(change.shortLabel).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        label.fixedSize()
+                        KeaChangePill(change: change.amount, text: change.text).fixedSize()
+                    }
+                    VStack(alignment: alignment, spacing: 4) {
+                        label
+                        KeaChangePill(change: change.amount, text: change.text)
+                    }
+                }
+            }
         }
     }
 }
