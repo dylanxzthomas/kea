@@ -431,6 +431,24 @@ import Foundation
         precondition(EarningsCalendarEvent.latestFiledResult(crowdStrike, now: earlier) { growth(crowdStrike, $0) }?.periodEnd != "2026-10-31")
 
         let earnings = IncludedListedEarnings.decode(try Data(contentsOf: root.appendingPathComponent("Listed-earnings.json")))
+        let softwareCheckTime = ResearchDate.parse("2026-11-26T18:00:00Z")!
+        for (id, count, revenue, prior, eps, exhibit) in [
+            ("0001327811:WDAY:Nasdaq", 3, Decimal(2705), Decimal(2432), Decimal(96) / 100, "wday-10312026x991.htm"),
+            ("0000769397:ADSK:Nasdaq", 4, Decimal(2160), Decimal(1853), Decimal(268) / 100, "q327pressrelease.htm"),
+        ] {
+            let listing = histories[id]!.listing
+            let items = IncludedListedEarnings.verified(earnings[id]!, for: listing, now: softwareCheckTime)
+            let issuer = ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik)
+            let reports = IssuerEarningsRelease.recent(for: issuer, history: nil, watch: nil, now: softwareCheckTime, listedArchive: items)
+            precondition(reports.count == count && reports.first?.item.publishedAt == "2026-11-24")
+            let latest = reports[0]
+            precondition(latest.revenue.current.amountMillions == revenue && latest.revenue.prior.amountMillions == prior)
+            precondition(latest.revenue.current.periodEnd == "2026-10-31" && latest.revenue.currency == nil)
+            precondition(latest.eps?.current.amount == eps && latest.revenue.exhibit.lastPathComponent == exhibit)
+            let materials = IssuerEarningsPeriod.forCompany(issuer)
+            precondition(materials.filter { $0.matches(latest) }.first?.documents.count == 2)
+            precondition(materials.filter { $0.matches(reports[1]) }.first?.documents.count == 1)
+        }
         let hpe = histories["0001645590:HPE:NYSE"]!.listing
         let hpeItems = IncludedListedEarnings.verified(earnings[hpe.id]!, for: hpe, now: now)
         let hpeReports = IssuerEarningsRelease.recent(for: .init(symbol: hpe.symbol, name: hpe.name, cik: hpe.cik),

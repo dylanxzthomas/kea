@@ -145,17 +145,26 @@ import Foundation
         precondition(ant.report?.quarterly.last?.periodEnd == "2026-09-30")
 
         let listed = IncludedListedFinancialHistory.decode(try Data(contentsOf: root.appendingPathComponent("Listed-histories.json")))
-        precondition(listed.count >= 61)
+        let historyCheckTime = ISO8601DateFormatter().date(from: "2026-11-26T18:00:00Z")!
+        precondition(listed.count >= 63)
         for id in ["0001811074:TPL:NYSE", "0002104882:EROK:NYSE", "0001121404:SNY:Nasdaq", "0001104506:INSM:Nasdaq",
                    "0000006951:AMAT:Nasdaq", "0000319201:KLAC:Nasdaq"] {
             precondition(listed[id] != nil, id)
         }
         for receipt in listed.values {
-            precondition(IncludedListedFinancialHistory.valid(receipt, for: receipt.listing, now: now), receipt.listing.id)
-            precondition(!receipt.validatedBalanceSheets(now: now).isEmpty, receipt.listing.id)
-            precondition(!receipt.validatedCashFlows(now: now).isEmpty, receipt.listing.id)
-            precondition(receipt.validatedProfile(now: now)?.industry != nil && !receipt.filings.isEmpty, receipt.listing.id)
+            precondition(IncludedListedFinancialHistory.valid(receipt, for: receipt.listing, now: historyCheckTime), receipt.listing.id)
+            precondition(!receipt.validatedBalanceSheets(now: historyCheckTime).isEmpty, receipt.listing.id)
+            precondition(!receipt.validatedCashFlows(now: historyCheckTime).isEmpty, receipt.listing.id)
+            precondition(receipt.validatedProfile(now: historyCheckTime)?.industry != nil && !receipt.filings.isEmpty, receipt.listing.id)
         }
+        let workday = listed["0001327811:WDAY:Nasdaq"]!
+        let workdayRevenue = workday.validatedQuarterlyMetrics(now: historyCheckTime).first { $0.id == "revenue" }!
+        precondition(workdayRevenue.unit == "USD" && workdayRevenue.points.first?.decimal == 2_705_000_000
+            && workdayRevenue.points.first?.accession == "0001327811-26-000058")
+        let autodesk = listed["0000769397:ADSK:Nasdaq"]!
+        let autodeskRevenue = autodesk.validatedQuarterlyMetrics(now: historyCheckTime).first { $0.id == "revenue" }!
+        precondition(autodeskRevenue.unit == "USD" && autodeskRevenue.points.first?.periodEnd == "2026-07-31"
+            && autodeskRevenue.points.first?.decimal == 2_046_000_000)
         precondition(listed["0002115436:XOM:NYSE"]?.validatedProfile(now: now)?.businessReport == nil)
         let analog = listed["0000006281:ADI:Nasdaq"]!
         let analogYear = analog.annualMetrics.first { $0.id == "revenue" }!.points[0]

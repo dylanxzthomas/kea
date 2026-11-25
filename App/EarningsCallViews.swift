@@ -68,6 +68,17 @@ struct IssuerEarningsPeriod: Identifiable {
                     ("Call transcript (PDF)", "static-files/ac142f15-c3fb-44b3-9c2c-4274a48d843a"),
                 ]),
             ]
+        case ("ADSK", "0000769397"):
+            let origin = "investors.autodesk.com"
+            return [
+                .init("Fiscal 2027 Q3", date: "2026-11-24", origin: origin, reportedEnd: "2026-10-31", paths: [
+                    ("Issuer earnings release (PDF)", "static-files/97d63568-ebd8-4880-9c51-ec5eee18dce6"),
+                    ("Quarterly presentation (PDF)", "static-files/e278ccaf-fea6-4de9-8706-036ed5b6b333"),
+                ]),
+                .init("Fiscal 2027 Q2", date: "2026-08-27", origin: origin, reportedEnd: "2026-07-31", paths: [
+                    ("Issuer earnings release", "index.php/news-releases/news-release-details/autodesk-inc-announces-fiscal-2027-second-quarter-results"),
+                ]),
+            ]
         case ("AMAT", "0000006951"):
             return [
                 .init("Fiscal 2026 Q4", date: "2026-11-12", origin: "ir.appliedmaterials.com", reportedEnd: "2026-10-25", paths: [
@@ -149,6 +160,18 @@ struct IssuerEarningsPeriod: Identifiable {
                 ]),
                 .init("Fiscal 2026 Q3", date: "2026-09-02", origin: "www.hpe.com", reportedEnd: "2026-07-31", paths: [
                     ("Earnings release", "us/en/newsroom/press-release/2026/09/hpe-reports-fiscal-2026-third-quarter-results.html"),
+                ]),
+            ]
+        case ("WDAY", "0001327811"):
+            let origin = "investor.workday.com"
+            let releases = "news-and-events/press-releases/news-details/2026"
+            return [
+                .init("Fiscal 2027 Q3", date: "2026-11-24", origin: origin, reportedEnd: "2026-10-31", paths: [
+                    ("Issuer earnings release", "\(releases)/Workday-Announces-Fiscal-2027-Third-Quarter-Financial-Results/default.aspx"),
+                    ("Issuer call webcast", "news-and-events/investor-relations-events/event-details/2026/Workday-Q3-FY27-Earnings-Conference-Call-2026-4Gf9087TEJ/default.aspx"),
+                ]),
+                .init("Fiscal 2027 Q2", date: "2026-08-27", origin: origin, reportedEnd: "2026-07-31", paths: [
+                    ("Issuer earnings release", "\(releases)/Workday-Announces-Fiscal-2027-Second-Quarter-Financial-Results/default.aspx"),
                 ]),
             ]
         case ("AVGO", "0001730168"):

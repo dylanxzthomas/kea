@@ -24,13 +24,16 @@ _APPLIED_MATERIALS = "0000006951"
 _ASTERA_LABS = "0001736297"
 _ARISTA = "0001596532"
 _CELESTICA = "0001030894"
+_AUTODESK = "0000769397"
+_WORKDAY = "0001327811"
 PEER_EARNINGS_SYMBOLS = ("AMD", "AVGO")
 EARNINGS_ARCHIVE_SYMBOLS = ("AAPL", "GOOG", "NVDA", *PEER_EARNINGS_SYMBOLS)
 LISTED_EARNINGS_ISSUERS = {
-    "ADI": (_ANALOG_DEVICES, "Nasdaq"), "ALAB": (_ASTERA_LABS, "Nasdaq"),
+    "ADI": (_ANALOG_DEVICES, "Nasdaq"), "ADSK": (_AUTODESK, "Nasdaq"), "ALAB": (_ASTERA_LABS, "Nasdaq"),
     "AMAT": (_APPLIED_MATERIALS, "Nasdaq"), "ANET": (_ARISTA, "NYSE"),
     "CLS": (_CELESTICA, "NYSE"), "CRWD": (_CROWDSTRIKE, "Nasdaq"),
-    "DELL": (_DELL, "NYSE"), "HPE": (_HPE, "NYSE"), "LRCX": (_LAM_RESEARCH, "Nasdaq"), "ZS": (_ZSCALER, "Nasdaq"),
+    "DELL": (_DELL, "NYSE"), "HPE": (_HPE, "NYSE"), "LRCX": (_LAM_RESEARCH, "Nasdaq"),
+    "WDAY": (_WORKDAY, "Nasdaq"), "ZS": (_ZSCALER, "Nasdaq"),
 }
 _HPE_COMPANY = "HEWLETT PACKARD ENTERPRISE COMPANY AND SUBSIDIARIES"
 _HPE_HEADING = "Condensed Consolidated Statements of Earnings"
@@ -55,6 +58,10 @@ _ARISTA_UNITS = "(Unaudited, in millions, except per share amounts)"
 _CELESTICA_COMPANY = "CELESTICA INC."
 _CELESTICA_HEADING = "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS"
 _CELESTICA_UNITS = "(in millions of U.S. dollars, except per share amounts)"
+_AUTODESK_UNITS = "(In millions, except per share data)"
+_WORKDAY_UNITS = "(in millions, except number of shares which are reflected in thousands and per share data)"
+_SOFTWARE_STATEMENT = "Condensed Consolidated Statements of Operations"
+_SOFTWARE_UNITS = {_AUTODESK: _AUTODESK_UNITS, _WORKDAY: _WORKDAY_UNITS}
 _STATEMENTS = {
     _APPLE: ("Apple Inc.", "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS (Unaudited)", "Total net sales (1)"),
     _ALPHABET: ("Alphabet Inc.", "CONSOLIDATED STATEMENTS OF INCOME", "Revenues"),
@@ -71,6 +78,8 @@ _STATEMENTS = {
     _ASTERA_LABS: (_ASTERA_COMPANY, _ASTERA_HEADING, "Revenue"),
     _ARISTA: (_ARISTA_COMPANY, "Condensed Consolidated Income Statements", "Total revenue"),
     _CELESTICA: (_CELESTICA_COMPANY, _CELESTICA_HEADING, "Revenue"),
+    _AUTODESK: ("Autodesk, Inc.", _SOFTWARE_STATEMENT, "Total net revenue"),
+    _WORKDAY: ("Workday, Inc.", _SOFTWARE_STATEMENT, "Total revenues"),
 }
 _MAX_EXHIBIT_BYTES = 2_000_000
 _TABLE_WIDTH = 24
@@ -1561,6 +1570,69 @@ def _calendar_peer_headline(visible, *, arista):
     return f"Three months ended {end}", current, prior, "USD", diluted
 
 
+def _software_headline(visible, cik):
+    rows = [tuple(cell.strip() for cell in row.split("\t") if cell.strip()) for row in visible.splitlines()]
+    rows = [row for row in rows if row]
+    issuer, heading, metric = _STATEMENTS[cik]
+    signature = [(issuer,), (heading,), (_SOFTWARE_UNITS[cik],)]
+    if cik == _WORKDAY:
+        signature.append(("(unaudited)",))
+    starts = [i + len(signature) for i in range(len(rows)) if rows[i:i + len(signature)] == signature]
+    if len(starts) != 1:
+        raise _UnprovedHeadline("One consolidated statement with its original units is required.")
+    start = starts[0]
+    try:
+        statement = rows[start:rows.index((issuer,), start)]
+        groups, years = statement[:2]
+        revenue_header = statement.index(("Revenues:" if cik == _WORKDAY else "Net revenue:",))
+        (revenue_end,) = (i for i, row in enumerate(statement) if row[0] == metric)
+    except ValueError:
+        raise _UnprovedHeadline("The original period columns and consolidated revenue are required.") from None
+
+    periods = {"April 30,": None, "July 31,": "Six Months Ended", "October 31,": "Nine Months Ended", "January 31,": "Fiscal Year Ended"}
+    for month_end, cumulative in periods.items():
+        labels = (f"Three Months Ended {month_end}",)
+        if cumulative:
+            labels += (f"{cumulative} {month_end}",)
+        if groups == labels:
+            break
+    else:
+        raise _UnprovedHeadline("The quarterly columns must be separate from cumulative totals.")
+    count = len(groups) * 2
+    if len(years) != count or (count == 4 and years[:2] != years[2:]) or revenue_end <= revenue_header:
+        raise _UnprovedHeadline("The original columns must identify matching quarterly dates.")
+    ends = _two_year_ends(month_end, *years[:2])
+    revenue_rows = statement[revenue_header + 1:revenue_end + 1]
+    revenue = _printed_statement_amounts(revenue_rows, metric, count)
+    if cik == _WORKDAY:
+        subscription = _printed_statement_amounts(revenue_rows, "Subscription services", count, dollars=True)
+        other = _printed_statement_amounts(revenue_rows, "Professional services", count)
+        eps_label = "Net income per share, diluted"
+        share_label = "Weighted-average shares used to compute net income per share, diluted"
+    else:
+        legacy_maintenance = any(row[0] == "Maintenance" for row in revenue_rows)
+        subscription_label = "Total subscription and maintenance revenue" if legacy_maintenance else "Subscription (1)"
+        subscription = _printed_statement_amounts(revenue_rows, subscription_label, count, dollars=not legacy_maintenance)
+        other = _printed_statement_amounts(revenue_rows, "Other", count)
+        eps_label = "Diluted net income per share"
+        share_label = "Weighted average shares used in computing diluted net income per share"
+    if any(sub + remaining != total for sub, remaining, total in zip(subscription, other, revenue, strict=True)):
+        raise _UnprovedHeadline("The reported revenue components did not reconcile.")
+    current, prior = _quarter_pair(ends, revenue[:2], current_index=0)
+
+    # The earnings exhibits stop at dollar signs, so their currency stays unset.
+    eps = None
+    try:
+        net = _printed_statement_amounts(statement, "Net income", count, dollars=True, signed=True)
+        diluted = _printed_statement_amounts(statement, eps_label, count, dollars=True, pattern=_PER_SHARE_AMOUNT, signed=True)
+        shares = _printed_statement_amounts(statement, share_label, count)
+        eps = _confirmed_eps(ends, diluted[:2], net[:2], shares[:2], None, current_index=0,
+                             shares_per_million=1000 if cik == _WORKDAY else 1)
+    except _UnprovedHeadline:
+        pass  # Revenue is still supported if the printed per-share evidence is incomplete.
+    return f"Three months ended {month_end.rstrip(',')}", current, prior, None, eps
+
+
 def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, *, retrieved_at: str) -> EarningsHeadline | None:
     """Read immutable captured SEC bytes. Return None when any proof is absent."""
     try:
@@ -1569,7 +1641,7 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         cik = source.filing.cik
         width = {_NVIDIA: _NVIDIA_TABLE_WIDTH, _AMD: _PEER_TABLE_WIDTH, _BROADCOM: _PEER_TABLE_WIDTH}.get(cik, _TABLE_WIDTH)
         audit_label_offset = {_NVIDIA: 1, _CROWDSTRIKE: 1, _ZSCALER: 1, _ANALOG_DEVICES: 2}.get(cik, 0)
-        parser = (_VisibleTextParser() if cik in {_HPE, _DELL, _LAM_RESEARCH, _APPLIED_MATERIALS, _ASTERA_LABS, _ARISTA, _CELESTICA} else
+        parser = (_VisibleTextParser() if cik in {_HPE, _DELL, _LAM_RESEARCH, _APPLIED_MATERIALS, _ASTERA_LABS, _ARISTA, _CELESTICA, *_SOFTWARE_UNITS} else
                   _StatementParser(issuer, heading, width=width, audit_label_offset=audit_label_offset,
                                    ignore_hidden_padding=cik == _ANALOG_DEVICES))
         parser.feed(html)
@@ -1588,6 +1660,8 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
             label, current, prior, currency, eps = _astera_labs_headline(visible)
         elif cik in {_ARISTA, _CELESTICA}:
             label, current, prior, currency, eps = _calendar_peer_headline(visible, arista=cik == _ARISTA)
+        elif cik in _SOFTWARE_UNITS:
+            label, current, prior, currency, eps = _software_headline(visible, cik)
         elif cik in {_AMD, _BROADCOM}:
             label, current, prior, currency, eps = _extract_peer_table(parser, amd=cik == _AMD)
         elif cik == _NVIDIA:
@@ -1615,7 +1689,7 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
                                 label, current, prior, 1_000_000, currency,
                                 {_HPE: _HPE_UNITS, _DELL: _DELL_UNITS, _LAM_RESEARCH: _LAM_UNITS,
                                  _APPLIED_MATERIALS: _APPLIED_UNITS, _ASTERA_LABS: _ASTERA_UNITS,
-                                 _ARISTA: _ARISTA_UNITS, _CELESTICA: _CELESTICA_UNITS}.get(cik) or parser.unit_label,
+                                 _ARISTA: _ARISTA_UNITS, _CELESTICA: _CELESTICA_UNITS, **_SOFTWARE_UNITS}.get(cik) or parser.unit_label,
                                 eps, outlook, distribution, guidance, income)
     except ValueError:
         return None
