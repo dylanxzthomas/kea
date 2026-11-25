@@ -198,6 +198,8 @@
         }
         let archived = archiveChanges(knownDELL, cik: dell.cik)
         check(archived.count == 1 && archived.first?.isVerified == true, "verified archive stays visible if the holdings filing check is unavailable")
+        check(archived.first?.earningsRelease?.eventId == "sec:0001571996:0001571996-26-000050",
+              "Portfolio opens the retained exact earnings release rather than resolving the latest quarter again")
         check(archived.first?.amounts.first?.current == 54_937_000_000 && archived.first?.earningsExhibit?.lastPathComponent == "exhibit991earnings8kq3fy27.htm",
               "the portfolio figures preserve the exact financial result and its original exhibit")
         let dellNotice = try entry(dell, requested: dell.symbol, exchange: dell.exchange, filed: "2026-11-24",

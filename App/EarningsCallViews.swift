@@ -864,11 +864,12 @@ struct ListedEarningsHistoryReader: View {
     let listing: SECListing
     let openingReleaseID: String
     let retainedReleases: [OwnerFilingWatch.Item]
+    var embedded = false
 
     var body: some View {
         EarningsDocumentReader(company: .init(symbol: listing.symbol, name: listing.name, cik: listing.cik),
                                filedListing: listing, retainedListedReleases: retainedReleases,
-                               openingReleaseID: openingReleaseID)
+                               openingReleaseID: openingReleaseID, embedded: embedded)
     }
 }
 
@@ -877,6 +878,7 @@ private struct EarningsDocumentReader: View {
     var filedListing: SECListing? = nil
     var retainedListedReleases: [OwnerFilingWatch.Item] = []
     var openingReleaseID: String? = nil
+    var embedded = false
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
@@ -886,6 +888,11 @@ private struct EarningsDocumentReader: View {
     @State private var loading = false
     @State private var selection: String?
     @State private var selectedRelease: String?
+
+    @ViewBuilder private func readerNavigation<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        if embedded { content() }
+        else { NavigationStack { content() } }
+    }
 
     private var periods: [IssuerEarningsPeriod] { IssuerEarningsPeriod.forCompany(company) }
 
@@ -918,7 +925,7 @@ private struct EarningsDocumentReader: View {
         }
         let liveTSMQuarters = Set(liveTSM.map(\.id))
         let displayedTSM = liveTSM + includedTSM.filter { !liveTSMQuarters.contains($0.id) }
-        NavigationStack {
+        readerNavigation {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if let nextCall {
@@ -975,7 +982,11 @@ private struct EarningsDocumentReader: View {
             .canvasBackground()
             .navigationTitle("\(company.symbol) earnings documents")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                if !embedded {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
+            }
             .task(id: owner.sessionID) {
                 let session = owner.sessionID
                 releases = nil

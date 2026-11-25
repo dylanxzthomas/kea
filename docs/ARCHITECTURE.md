@@ -194,6 +194,7 @@ flowchart TD
     Portfolio --> IncludedHoldingDisclosures["Recent included reports · selected manual holdings"]
     IncludedHoldingDisclosures --> Evidence
     IncludedHoldingDisclosures --> IncludedStock
+    IncludedHoldingDisclosures --> ExactQuarter["Read this quarter · verified release and original exhibit"]
     ListedExhibits --> IncludedHoldingDisclosures
     LinkedAccounts --> BrokerAdapter["SnapTrade Personal · separate server credentials"]
     BrokerAdapter --> BrokerPortal["On explicit request · read-only provider consent"]
@@ -287,6 +288,7 @@ flowchart TD
     Quotes --> QuoteFilings["Filing dates in the visible range · exact issuer and SEC archives"]
     QuoteFilings --> Evidence
     Portfolio --> HoldingChanges["Recent SEC developments scoped to the selected accounts"]
+    HoldingChanges --> ExactQuarter
     HoldingChanges --> FilingUpdate
     HoldingChanges --> ReportedChanges
     Portfolio --> FollowHoldings["Follow filings · select verified holdings"]
@@ -327,6 +329,7 @@ flowchart TD
     UpdatesUpcoming --> MacroCalendar["U.S. macro calendar · published jobs, CPI and Federal Reserve dates"]
     MacroCalendar --> MacroSources["BLS release schedules and Federal Reserve calendars"]
     UpdatesUpcoming --> LastReported["Last reported · latest followed-company results"]
+    LastReported --> ExactQuarter
     LastReported --> Evidence
     UpdatesUpcoming --> Evidence
     UpdatesUpcoming --> ReportingReminder

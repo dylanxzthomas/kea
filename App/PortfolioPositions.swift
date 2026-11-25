@@ -1482,6 +1482,7 @@ struct PortfolioChange: Identifiable, Equatable {
     let day: String
     var amounts: [ReportedAmount] = []
     var earningsExhibit: URL? = nil
+    var earningsRelease: OwnerFilingWatch.Item? = nil
 
     var id: String {
         switch source {
@@ -1615,7 +1616,7 @@ enum PortfolioChanges {
                                  current: eps.current.amount, prior: eps.prior.amount))
         }
         return .init(source: .listing(listing, filing), issuer: listing.cik, day: filing.filedAt,
-                     amounts: amounts, earningsExhibit: revenue.exhibit)
+                     amounts: amounts, earningsExhibit: revenue.exhibit, earningsRelease: item)
     }
 }
 // END FOUNDATION PORTFOLIO CHANGES
@@ -1989,6 +1990,10 @@ struct PortfolioChangesSection: View {
                 }
                 Text(figures.period).font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
+            if let listing, entry.figures?.isEarningsExhibit == true,
+               let release = IncludedListedEarnings.forListing(listing, now: .now).first(where: { $0.eventId == entry.id }) {
+                quarterButton(listing, release)
+            }
             if let source = entry.source {
                 CompactSECFilingLink(title: "Original SEC report", url: source)
                     .accessibilityIdentifier("portfolio.includedChange.source.\(entry.company.symbol)")
@@ -2038,6 +2043,7 @@ struct PortfolioChangesSection: View {
                         .monospacedDigit().fixedSize(horizontal: false, vertical: true)
                 }
                 if let exhibit = change.earningsExhibit {
+                    if let release = change.earningsRelease { quarterButton(listing, release) }
                     CompactSECFilingLink(title: "Original SEC earnings exhibit", url: exhibit)
                         .accessibilityIdentifier("portfolio.checkedEarnings.\(listing.symbol)")
                 } else if !change.amounts.isEmpty {
@@ -2055,6 +2061,18 @@ struct PortfolioChangesSection: View {
             .background { FilingPreviewSurface(featured: featured, color: Palette.raised) }
             .accessibilityElement(children: .contain)
         }
+    }
+
+    private func quarterButton(_ listing: SECListing, _ release: OwnerFilingWatch.Item) -> some View {
+        NavigationLink {
+            ListedEarningsHistoryReader(listing: listing, openingReleaseID: release.eventId,
+                                       retainedReleases: [release], embedded: true)
+        } label: {
+            Label("Read this quarter", systemImage: "chart.bar.xaxis")
+                .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+        }
+        .buttonStyle(SecondaryButtonStyle())
+        .accessibilityIdentifier("portfolio.change.quarter.\(listing.symbol)")
     }
 
     /// Only while the Portfolio root is visible and connected; a new session or scope always reads once.

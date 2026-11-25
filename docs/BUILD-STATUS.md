@@ -34,6 +34,8 @@ Portfolio now opens a financial comparison within the selected holdings. The sim
 
 The next holdings comparison includes Anthropic’s seven unaudited prospectus quarters and TSMC’s original interim reports. The native check verified Anthropic’s USD 16.956 billion September-quarter revenue, TSMC’s TWD 1.494 trillion revenue and TWD 29.43 per diluted ordinary share, and the separate currency bases in a comparison. [Anthropic prospectus](https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm) · [TSMC Form 6-K exhibit](https://www.sec.gov/Archives/edgar/data/1046179/000104617926000801/a2026q3consolidatedreport-.htm)
 
+Read this quarter opens from both Portfolio’s What changed and Updates’ Last reported. Both iPhone simulator routes opened the same verified Dell release, displayed USD 54.937 billion in revenue, and returned to the original list with Back. The checks used a saved original SEC receipt and an authored holding. Featured figures use the blue spectral field and the reader keeps the original exhibit available. [Dell SEC exhibit](https://www.sec.gov/Archives/edgar/data/1571996/000157199626000050/exhibit991earnings8kq3fy27.htm)
+
 ## November 24 research workflows
 
 Manual Portfolio places the selected book’s reported value or cost basis and holdings before its filing feed. The simulator opened Apple from the holding, kept average cost in Position details, and returned to the same book. It also checked currency and report-date isolation in single-account, combined and imported history using authored account data.
