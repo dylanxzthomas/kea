@@ -39,6 +39,14 @@ enum FollowedRows {
         let change: Decimal?
     }
 
+    /// Today's "Top growth" glance (Robinhood's Top mover, on verified filed figures): the followed
+    /// company with the largest year-over-year change, only when at least two have one to compare.
+    static func topGrowth(_ rows: [Figure]) -> Figure? {
+        let changed = rows.filter { $0.change != nil }
+        guard changed.count >= 2 else { return nil }
+        return order(changed, by: .change).first.map { changed[$0] }
+    }
+
     /// Indices into `rows` in display order. Rows without the sorted value go last, in followed order.
     static func order(_ rows: [Figure], by sort: Sort) -> [Int] {
         let indices = Array(rows.indices)
@@ -159,6 +167,7 @@ struct TodayView: View {
                     if store.mode != .demo { CorporateTransactionEntry(issuers: transactionIssuers) }
                     TodayFilingSection(filings: filings, notRefreshed: latestFiling.notRefreshed)
                     TodayGlanceStrip(showsWatchlistTools: store.mode != .demo, live: showsWatchedCompanies,
+                                     topGrowth: showsWatchedCompanies || store.mode == .demo ? nil : topGrowth,
                                      openPortfolio: { portfolioShown = true })
                     if !quotedWatchlist.isEmpty {
                         WatchlistMarketMoves(companies: quotedWatchlist, sample: store.mode == .demo, refresh: filingRefresh)
@@ -356,6 +365,12 @@ struct TodayView: View {
             }
         }
         .padding(.top, 12)
+    }
+
+    private var topGrowth: FollowedRows.Figure? {
+        FollowedRows.topGrowth(includedWatchlistRows.map {
+            FollowedRows.Figure(symbol: $0.0.symbol, name: $0.0.displayName, periodEnd: $0.1?.end, change: $0.1?.change)
+        })
     }
 
     /// Every followed company keeps its row; the included figure is shown wherever one qualifies.
@@ -763,12 +778,22 @@ private struct WatchlistMarketMoves: View {
 private struct TodayGlanceStrip: View {
     let showsWatchlistTools: Bool
     let live: Bool
+    var topGrowth: FollowedRows.Figure? = nil
     let openPortfolio: () -> Void
     @EnvironmentObject private var router: AppRouter
+    @Environment(\.locale) private var locale
     @AppStorage(UpdatesSection.storageKey) private var updatesSection = UpdatesSection.now.rawValue
 
     var body: some View {
         KeaGlanceRail {
+            if let topGrowth, let change = topGrowth.change {
+                let percent = change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
+                KeaGlanceCard(title: "Top growth", detail: "\(topGrowth.symbol) \(percent) revenue YoY", symbol: "chart.line.uptrend.xyaxis") {
+                    router.push(.company(topGrowth.symbol))
+                }
+                .accessibilityLabel("Top growth among followed companies: \(topGrowth.name), \(percent) revenue year over year")
+                .accessibilityIdentifier("today.topGrowth")
+            }
             KeaGlanceCard(title: "Portfolio", detail: "Holdings and value", symbol: "chart.pie", action: openPortfolio)
                 .accessibilityIdentifier("today.portfolio")
             if showsWatchlistTools {

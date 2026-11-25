@@ -38,6 +38,9 @@
         check(symbols(.change) == ["NVDA", "GOOG", "AAPL", "PLTR", "TSM"], "highest change first; no change last in followed order")
         check(symbols(.period) == ["NVDA", "TSM", "GOOG", "AAPL", "PLTR"], "latest period first; equal dates keep followed order; missing last")
         check(!FollowedRows.Sort.allCases.map(\.title).contains { $0.lowercased().contains("revenue") }, "revenue is not offered as a cross-currency sort")
+        check(FollowedRows.topGrowth(figures)?.symbol == "NVDA", "top growth is the largest verified change")
+        check(FollowedRows.topGrowth([figures[0], figures[1]]) == nil, "one comparable figure is not a ranking")
+        check(FollowedRows.topGrowth([figures[1], figures[3]]) == nil, "no verified change, no card")
         print("followed rows: \(passed) checks passed")
     }
 }
