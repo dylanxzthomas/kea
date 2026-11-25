@@ -355,6 +355,16 @@ struct IncludedFilingUpdates: View {
             .filter { seen.insert($0.company.cik).inserted }.prefix(5))
     }
 
+    private func changePill(sign: Int, text: String, label: String) -> some View {
+        HStack(spacing: 6) {
+            KeaChangePill(change: Decimal(sign), text: text)
+            Text("YoY").font(.kea(.caption)).foregroundStyle(Palette.muted)
+        }
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+    }
+
     private func row(_ entry: InvestorDigest.Entry, featured: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Button {
@@ -379,18 +389,20 @@ struct IncludedFilingUpdates: View {
                 .accessibilityIdentifier("updates.included.why.\(entry.id)")
             if let figures = entry.figures, let line = figures.lines.first {
                 Text(line.label).font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
-                amount(line.current, featured: featured)
-                if let change = line.change {
-                    if let pill = UpdatesWhy.pill(change) {
-                        HStack(spacing: 8) {
-                            KeaChangePill(change: Decimal(pill.sign), text: pill.text)
-                            Text("year over year").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                if let change = line.change, let pill = UpdatesWhy.pill(change) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            amount(line.current, featured: featured).fixedSize(horizontal: true, vertical: false)
+                            changePill(sign: pill.sign, text: pill.text, label: change)
                         }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(change)
-                    } else {
-                        Text(change).font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                        VStack(alignment: .leading, spacing: 6) {
+                            amount(line.current, featured: featured)
+                            changePill(sign: pill.sign, text: pill.text, label: change)
+                        }
                     }
+                } else {
+                    amount(line.current, featured: featured)
+                    if let change = line.change { Text(change).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
                 }
                 Text(figures.period).font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
