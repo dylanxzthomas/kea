@@ -4032,7 +4032,8 @@ struct QuarterlyRevenueGrowth: Equatable {
 
     static func make(from history: OwnerFinancialHistory, company: ResearchCompany?) -> Self? {
         if let company, history.symbol != company.symbol || history.cik != company.cik { return nil }
-        guard let sales = history.reportedRevenue(period: .quarterly), sales.status == .available,
+        // Pair each displayed quarter with its prior-year filing before applying the chart's eight-point limit.
+        guard let sales = history.reportedRevenue(period: .quarterly, depth: .extended), sales.status == .available,
               let currency = sales.unit, let basis = sales.accountingBasis, !basis.isEmpty else { return nil }
         struct Quarter { let start: String; let end: String; let startDate: Date; let endDate: Date; let value: Decimal; let url: URL }
         var byInterval: [String: Quarter] = [:], conflicted = Set<String>()
@@ -5115,7 +5116,12 @@ private struct CompanyComparisonDesk: View {
     }
 
     @MainActor private func comparisonReports(for company: ResearchCompany) async -> [Period: ComparisonFigures] {
-        let history = try? await owner.readFinancialHistory(for: company)
+        let history: OwnerFinancialHistory?
+        if let extended = try? await owner.readFinancialHistory(for: company, depth: .extended), extended.status == .available {
+            history = extended
+        } else {
+            history = try? await owner.readFinancialHistory(for: company)
+        }
         let supplemental = await owner.supplementalReport(for: company)
         return comparisonSeries(for: company, history: history, supplemental: supplemental)
     }
