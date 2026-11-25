@@ -108,6 +108,13 @@ struct IssuerEarningsPeriod: Identifiable {
                 ], filedDocuments: [.init(title: "SEC-filed earnings and transaction call transcript", url: CrowdStrikeRevenueOutlook.transcript)]),
                 .init("Fiscal 2027 Q2", date: "2026-08-26", origin: "ir.crowdstrike.com", reportedEnd: "2026-07-31", paths: [
                     ("Earnings release", "news-releases/news-release-details/crowdstrike-reports-second-quarter-fiscal-year-2027-financial"),
+                    ("Issuer webcast", "events/event-details/crowdstrike-fiscal-second-quarter-2027-results-conference-call"),
+                ]),
+                .init("Fiscal 2027 Q1", date: "2026-06-03", origin: "ir.crowdstrike.com", reportedEnd: "2026-04-30", paths: [
+                    ("Issuer webcast", "events/event-details/crowdstrike-fiscal-first-quarter-2027-results-conference-call"),
+                ]),
+                .init("Fiscal 2026 Q4", date: "2026-03-03", origin: "ir.crowdstrike.com", reportedEnd: "2026-01-31", paths: [
+                    ("Issuer webcast", "events/event-details/crowdstrike-fiscal-fourth-quarter-2026-results-conference-call"),
                 ]),
             ]
         case ("ZS", "0001713683"):
@@ -519,14 +526,17 @@ struct CrowdStrikeRevenueOutlook {
     let fiscalQuarter: Int
     let targetEnd: String
     let revenueMillions: ClosedRange<Decimal>
+    let recurringRevenueMillions: ClosedRange<Decimal>
 
     private static let published = [
         Self(issuedAt: "2026-08-26",
              exhibit: URL(string: "https://www.sec.gov/Archives/edgar/data/1535527/000153552726000029/crwd-20260826xex991.htm")!,
-             fiscalQuarter: 3, targetEnd: "2026-10-31", revenueMillions: (Decimal(15_232) / 10)...(Decimal(15_292) / 10)),
+             fiscalQuarter: 3, targetEnd: "2026-10-31", revenueMillions: (Decimal(15_232) / 10)...(Decimal(15_292) / 10),
+             recurringRevenueMillions: (Decimal(61_844) / 10)...(Decimal(61_884) / 10)),
         Self(issuedAt: "2026-11-23",
              exhibit: URL(string: "https://www.sec.gov/Archives/edgar/data/1535527/000153552726000035/crwd-20261123xex991.htm")!,
-             fiscalQuarter: 4, targetEnd: "2027-01-31", revenueMillions: (Decimal(16_381) / 10)...(Decimal(16_441) / 10)),
+             fiscalQuarter: 4, targetEnd: "2027-01-31", revenueMillions: (Decimal(16_381) / 10)...(Decimal(16_441) / 10),
+             recurringRevenueMillions: (Decimal(67_122) / 10)...(Decimal(67_162) / 10)),
     ]
 
     static func recorded(for listing: SECListing, on issueDay: String) -> Self? {
@@ -536,12 +546,61 @@ struct CrowdStrikeRevenueOutlook {
 
     static func comparison(for listing: SECListing, periodEnd: String, filedAt: String,
                            actualRevenueUSD: Decimal) -> IssuerEarningsRelease.OutlookComparison? {
-        guard listing.id == listingID, actualRevenueUSD > 0,
-              let prior = published.first(where: { $0.targetEnd == periodEnd }),
-              prior.issuedAt < periodEnd, periodEnd < filedAt else { return nil }
+        guard actualRevenueUSD > 0, let prior = earlier(for: listing, periodEnd: periodEnd, filedAt: filedAt) else { return nil }
         return .init(actualMillions: actualRevenueUSD / 1_000_000, forecastMillions: prior.revenueMillions,
                      periodEnd: periodEnd, currency: "USD", issuedAt: prior.issuedAt, exhibit: prior.exhibit)
     }
+
+    static func earlier(for listing: SECListing, periodEnd: String, filedAt: String) -> Self? {
+        guard listing.id == listingID, periodEnd < filedAt else { return nil }
+        return published.first { $0.targetEnd == periodEnd && $0.issuedAt < periodEnd }
+    }
+}
+
+struct CrowdStrikeRecurringRevenue {
+    let periodEnd: String
+    let priorEnd: String
+    let filedAt: String
+    let filing: URL
+    let ending: Decimal
+    let priorEnding: Decimal
+    let netNew: Decimal
+    let priorNetNew: Decimal?
+    let netNewSource: URL?
+
+    private init(_ periodEnd: String, _ priorEnd: String, filedAt: String, accession: String,
+                 endingThousands: Int, priorEndingThousands: Int, netNewTenths: Int, priorNetNewTenths: Int? = nil,
+                 netNewSource: URL? = nil) {
+        self.periodEnd = periodEnd
+        self.priorEnd = priorEnd
+        self.filedAt = filedAt
+        let suffix = periodEnd.replacingOccurrences(of: "-", with: "")
+        filing = URL(string: "https://www.sec.gov/Archives/edgar/data/1535527/\(accession)/crwd-\(suffix).htm")!
+        ending = Decimal(endingThousands) / 1_000
+        priorEnding = Decimal(priorEndingThousands) / 1_000
+        netNew = Decimal(netNewTenths) / 10
+        priorNetNew = priorNetNewTenths.map { Decimal($0) / 10 }
+        self.netNewSource = netNewSource
+    }
+
+    private static let filed = [
+        Self("2026-10-31", "2025-10-31", filedAt: "2026-11-23", accession: "000153552726000038",
+             endingThousands: 6_260_640, priorEndingThousands: 4_922_006, netNewTenths: 4_192, priorNetNewTenths: 2_653),
+        Self("2026-07-31", "2025-07-31", filedAt: "2026-08-27", accession: "000153552726000031",
+             endingThousands: 5_841_421, priorEndingThousands: 4_656_682, netNewTenths: 3_328, priorNetNewTenths: 2_211),
+        Self("2026-04-30", "2025-04-30", filedAt: "2026-06-04", accession: "000153552726000025",
+             endingThousands: 5_508_596, priorEndingThousands: 4_435_596, netNewTenths: 2_558, priorNetNewTenths: 1_938),
+        Self("2026-01-31", "2025-01-31", filedAt: "2026-03-05", accession: "000153552726000010",
+             endingThousands: 5_252_751, priorEndingThousands: 4_241_838, netNewTenths: 3_307,
+             netNewSource: URL(string: "https://www.sec.gov/Archives/edgar/data/1535527/000153552726000007/crwd-20260303xex991.htm")),
+    ]
+
+    static func report(for listing: SECListing, periodEnd: String, now: Date) -> Self? {
+        guard listing.id == CrowdStrikeRevenueOutlook.listingID else { return nil }
+        return filed.first { $0.periodEnd == periodEnd && OwnerFinancialHistory.calendarDay($0.filedAt).map { $0 <= now } == true }
+    }
+
+    static func change(_ amount: Decimal, from prior: Decimal) -> Decimal { (amount / prior - 1) * 100 }
 }
 
 struct PublishedManagementOutlook {
@@ -1287,7 +1346,83 @@ struct EarningsDocumentReader: View {
                 CompactSECFilingLink(title: "Open the original quarterly filing", url: original)
             }
         }
+        if let end = period.reportedEnd { crowdStrikeRecurringRevenue(for: listing, periodEnd: end) }
         crowdStrikeOutlook(for: listing, published: period.eventDate)
+    }
+
+    @ViewBuilder private func crowdStrikeRecurringRevenue(for listing: SECListing, periodEnd: String) -> some View {
+        if let metrics = CrowdStrikeRecurringRevenue.report(for: listing, periodEnd: periodEnd, now: .now) {
+            VStack(alignment: .leading, spacing: 8) {
+                Hairline()
+                SectionHeader(title: "Subscription growth", detail: "Quarter ended \(ResearchDate.display(periodEnd))")
+                recurringMetric("Ending annual recurring revenue", amount: metrics.ending, prior: metrics.priorEnding,
+                                priorEnd: metrics.priorEnd, decimals: 2...3, identifier: "ending")
+                recurringMetric("Net new ARR", amount: metrics.netNew, prior: metrics.priorNetNew,
+                                priorEnd: metrics.priorEnd, decimals: 1...1, identifier: "netNew")
+                Text("ARR annualizes subscription contracts at quarter-end and assumes renewals at existing terms. Net new ARR measures how much that base changed during the quarter.")
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                CompactSECFilingLink(title: "Open the filing with ARR and its definition", url: metrics.filing)
+                if let source = metrics.netNewSource {
+                    CompactSECFilingLink(title: "Open the release with net new ARR", url: source)
+                }
+                if let earlier = CrowdStrikeRevenueOutlook.earlier(for: listing, periodEnd: periodEnd, filedAt: metrics.filedAt) {
+                    let range = earlier.recurringRevenueMillions
+                    Text("Earlier ending ARR outlook · \(recurringRange(range))")
+                        .font(.kea(.subheadline, weight: .medium))
+                    if metrics.ending > range.upperBound {
+                        let gap = metrics.ending - range.upperBound
+                        Text("\(recurringAmount(gap, decimals: 2...3)) above the upper end")
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    } else if metrics.ending < range.lowerBound {
+                        let gap = range.lowerBound - metrics.ending
+                        Text("\(recurringAmount(gap, decimals: 2...3)) below the lower end")
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    } else {
+                        Text("Within management’s range").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    }
+                    CompactSECFilingLink(title: "Open the earlier ARR outlook", url: earlier.exhibit)
+                }
+            }
+        }
+    }
+
+    private func recurringMetric(_ title: String, amount: Decimal, prior: Decimal?, priorEnd: String,
+                                 decimals: ClosedRange<Int>, identifier: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.kea(.caption)).foregroundStyle(Palette.muted)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    recurringMetricValue(amount, prior: prior, decimals: decimals)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    recurringMetricValue(amount, prior: prior, decimals: decimals)
+                }
+            }
+            if let prior {
+                Text("\(recurringAmount(prior, decimals: decimals)) · \(ResearchDate.display(priorEnd))")
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("earnings.crowdStrikeARR.\(identifier)")
+    }
+
+    @ViewBuilder private func recurringMetricValue(_ amount: Decimal, prior: Decimal?, decimals: ClosedRange<Int>) -> some View {
+        Text(recurringAmount(amount, decimals: decimals)).font(.display(.title3, weight: .semibold)).monospacedDigit()
+        if let prior {
+            let change = CrowdStrikeRecurringRevenue.change(amount, from: prior)
+            Text("\(EarningsCalendarResult.percentText(change, locale: locale)) YoY")
+                .font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
+        }
+    }
+
+    private func recurringAmount(_ value: Decimal, decimals: ClosedRange<Int>) -> String {
+        "USD \(value.formatted(.number.precision(.fractionLength(decimals)).locale(locale)))M"
+    }
+
+    private func recurringRange(_ range: ClosedRange<Decimal>) -> String {
+        let format = Decimal.FormatStyle.number.precision(.fractionLength(1)).locale(locale)
+        return "USD \(range.lowerBound.formatted(format))–\(range.upperBound.formatted(format))M"
     }
 
     @ViewBuilder private func crowdStrikeOutlook(for listing: SECListing, published: String) -> some View {
@@ -1299,6 +1434,7 @@ struct EarningsDocumentReader: View {
                 let format = Decimal.FormatStyle.number.precision(.fractionLength(1)).locale(locale)
                 let range = outlook.revenueMillions.lowerBound.formatted(format) + "–" + outlook.revenueMillions.upperBound.formatted(format)
                 LabeledContent("Revenue", value: "USD \(range) million").monospacedDigit()
+                LabeledContent("Ending ARR", value: recurringRange(outlook.recurringRevenueMillions)).monospacedDigit()
                 CompactSECFilingLink(title: "Open the original release with the outlook", url: outlook.exhibit)
             }
             .font(.kea(.subheadline))
@@ -1372,6 +1508,7 @@ struct EarningsDocumentReader: View {
             if let income = selected.operatingIncome {
                 operatingIncome(income)
             }
+            if let filedListing { crowdStrikeRecurringRevenue(for: filedListing, periodEnd: revenue.current.periodEnd) }
             if let comparison = selected.priorGuidance {
                 BroadcomGuidanceComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
             }

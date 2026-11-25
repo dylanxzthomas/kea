@@ -828,6 +828,22 @@ import Foundation
         precondition(EarningsCalendarEvent.watchedListedReports(unconfirmed, now: now).isEmpty)
 
         let crwdListing = crowdStrike.listing
+        let crwdPeriods = ["2026-10-31", "2026-07-31", "2026-04-30", "2026-01-31"]
+        let recentCRWD = IncludedListedEarnings.verified(earnings[crwdListing.id]!, for: crwdListing, now: softwareCheckTime)
+        precondition(recentCRWD.compactMap { $0.verifiedRevenue(now: softwareCheckTime)?.current.periodEnd } == crwdPeriods)
+        let arr = crwdPeriods.compactMap { CrowdStrikeRecurringRevenue.report(for: crwdListing, periodEnd: $0, now: now) }
+        precondition(arr.map(\.ending) == [6_260_640, 5_841_421, 5_508_596, 5_252_751].map { Decimal($0) / 1_000 })
+        precondition(arr.map(\.netNew) == [4_192, 3_328, 2_558, 3_307].map { Decimal($0) / 10 })
+        precondition(arr[0].priorEnding == Decimal(4_922_006) / 1_000 && arr[0].priorNetNew == Decimal(2_653) / 10)
+        let gain = CrowdStrikeRecurringRevenue.change(arr[0].ending, from: arr[0].priorEnding)
+        precondition(gain > 27.19 && gain < 27.20)
+        let earlierARR = CrowdStrikeRevenueOutlook.earlier(for: crwdListing, periodEnd: arr[0].periodEnd, filedAt: arr[0].filedAt)!
+        precondition(arr[0].ending - earlierARR.recurringRevenueMillions.upperBound == Decimal(7224) / 100)
+        precondition(arr[3].netNewSource?.lastPathComponent == "crwd-20260303xex991.htm" && arr[3].priorNetNew == nil)
+        let wrongVenue = SECListing(symbol: "CRWD", name: crwdListing.name, cik: crwdListing.cik, exchange: "NYSE")
+        precondition(CrowdStrikeRecurringRevenue.report(for: wrongVenue, periodEnd: crwdPeriods[0], now: now) == nil)
+        let beforeReport = OwnerFinancialHistory.calendarDay("2026-11-22")!
+        precondition(CrowdStrikeRecurringRevenue.report(for: crwdListing, periodEnd: crwdPeriods[0], now: beforeReport) == nil)
         let reportAccession = "0001535527-26-000038"
         let reportURL = "https://www.sec.gov/Archives/edgar/data/1535527/000153552726000038/crwd-20261031.htm"
         let filing = SECListingDetailReceipt.Filing(form: "10-Q", accession: reportAccession, filedAt: "2026-11-23", documentUrl: reportURL)

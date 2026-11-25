@@ -167,6 +167,44 @@ def _response(source, statement):
 
 
 class EarningsHeadlineTests(unittest.TestCase):
+    def test_crowdstrike_quarter_only_and_year_end_headers_preserve_standalone_figures(self):
+        # July and October use cumulative columns, but April prints only two standalone quarters.
+        for day, totals in (("April 30,", ""), ("January 31,", "Year Ended January 31,")):
+            with self.subTest(day=day):
+                width = 24 if totals else 12
+                groups = [(3, 12, f"Three Months Ended {day}")]
+                years = [(3, 6, "2026"), (9, 12, "2025")]
+                if totals:
+                    groups.append((15, 24, totals))
+                    years.extend(((15, 18, "2026"), (21, 24, "2025")))
+
+                def amounts(label, quarter, earlier, *, dollars=False):
+                    numbers = (quarter, earlier)
+                    if totals:
+                        numbers += tuple(4 * value for value in numbers)
+                    return _amount_row(label, tuple(f"{value:,}" for value in numbers), dollars=dollars, width=width)
+
+                rows = [
+                    _row(*groups, width=width), _row(*years, width=width), _row((0, 3, "Revenue"), width=width),
+                    amounts("Subscription", 1_200_000, 900_000, dollars=True),
+                    amounts("Professional services", 200_000, 100_000),
+                    amounts("Total revenue", 1_400_000, 1_000_000),
+                    _row((0, 3, "Cost of revenue"), width=width),
+                    amounts("Subscription", 320_000, 250_000), amounts("Professional services", 80_000, 50_000),
+                    amounts("Total cost of revenue", 400_000, 300_000), amounts("Gross profit", 1_000_000, 700_000),
+                ]
+                rows.extend(_row((0, 3, "Additional line"), width=width) for _ in range(20))
+                html = ("<p>CROWDSTRIKE HOLDINGS, INC.</p><p>Condensed Consolidated Statements of Operations</p>"
+                        "<p>(in thousands, except per share amounts)</p><p>(Unaudited)</p><table>"
+                        + "".join(rows) + "</table>")
+                published = "2026-03-03" if totals else "2026-06-03"
+                active = _source("0001535527", published_at=published)
+                report = extract_earnings_headline(active, _response(active, html), retrieved_at=_ACQUIRED)
+                self.assertIsNotNone(report)
+                self.assertEqual((report.current.amount, report.prior.amount), (Decimal(1400), Decimal(1000)))
+                incorrect = html.replace("1,400,000", "1,400,001", 1)
+                self.assertIsNone(extract_earnings_headline(active, _response(active, incorrect), retrieved_at=_ACQUIRED))
+
     def test_palantir_wraps_rows_and_keeps_cumulative_periods_out_of_earnings(self):
         visible = "\n".join((
             "Palantir Technologies Inc.", "Condensed Consolidated Statements of Operations",

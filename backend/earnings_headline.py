@@ -1030,14 +1030,16 @@ def _two_year_ends(month_day, current, prior):
     return tuple(date(int(year), month, day) for year in (current, prior))
 
 
-def _crowdstrike_eps(rows, ends):
+def _crowdstrike_eps(rows, ends, count, width):
     try:
         if (rows[25].cells != {(0, 3): "Net income (loss) per share attributable to CrowdStrike common stockholders:"}
                 or rows[28].cells != {(0, 3): "Weighted-average shares used in computing net income (loss) per share attributable to CrowdStrike common stockholders:"}):
             return None
-        net = _amounts(rows[24], "Net income (loss) attributable to CrowdStrike", 4, dollars=True, accounting=True)
-        diluted = _amounts(rows[27], "Diluted", 4, dollars=True, accounting=True, number_pattern=_PER_SHARE_AMOUNT)
-        shares = _amounts(rows[30], "Diluted", 4, dollars=False)
+        net = _amounts(rows[24], "Net income (loss) attributable to CrowdStrike", count,
+                       dollars=True, width=width, accounting=True)
+        diluted = _amounts(rows[27], "Diluted", count, dollars=True, width=width, accounting=True,
+                           number_pattern=_PER_SHARE_AMOUNT)
+        shares = _amounts(rows[30], "Diluted", count, dollars=False, width=width)
         return _confirmed_eps(ends, diluted[:2], net[:2], shares[:2], "USD", current_index=0)
     except _UnprovedHeadline:
         return None
@@ -1045,27 +1047,34 @@ def _crowdstrike_eps(rows, ends):
 
 def _extract_crowdstrike_table(rows):
     groups, periods = rows[:2]
-    label, cumulative = (groups.cells.get(key, "") for key in (_QUARTER_GROUP, _TOTALS_GROUP))
+    label = groups.cells.get(_QUARTER_GROUP, "")
     prefix = "Three Months Ended "
-    if (groups.width != _TABLE_WIDTH or periods.width != _TABLE_WIDTH
-            or set(groups.cells) != {_QUARTER_GROUP, _TOTALS_GROUP}
-            or set(periods.cells) != set(_PERIOD_COLUMNS) or not label.startswith(prefix)):
-        raise _UnprovedHeadline("CrowdStrike's statement must separate quarter and cumulative amounts.")
+    if not label.startswith(prefix) or not set(_PERIOD_COLUMNS[:2]).issubset(periods.cells):
+        raise _UnprovedHeadline("CrowdStrike's statement must identify both standalone quarters.")
     month_day = label.removeprefix(prefix)
-    dates = [periods.cells[column] for column in _PERIOD_COLUMNS]
-    ends = _two_year_ends(month_day, *dates[:2])
-    cumulative_prefix = {(4, 30): "Three", (7, 31): "Six", (10, 31): "Nine", (1, 31): "Twelve"}.get((ends[0].month, ends[0].day))
-    if cumulative_prefix is None or dates[:2] != dates[2:] or cumulative != f"{cumulative_prefix} Months Ended {month_day}":
+    years = tuple(periods.cells[column] for column in _PERIOD_COLUMNS[:2])
+    ends = _two_year_ends(month_day, *years)
+    duration = {(4, 30): "Three Months", (7, 31): "Six Months", (10, 31): "Nine Months", (1, 31): "Year"}.get(
+        (ends[0].month, ends[0].day))
+    count = 2 if duration == "Three Months" and groups.width == 12 else 4
+    width = 12 if count == 2 else _TABLE_WIDTH
+    headings = {_QUARTER_GROUP} if count == 2 else {_QUARTER_GROUP, _TOTALS_GROUP}
+    cumulative_labels = {f"{duration} Ended {month_day}"}
+    if duration == "Year":
+        cumulative_labels.add(f"Twelve Months Ended {month_day}")
+    expected_periods = dict(zip(_PERIOD_COLUMNS[:count], years * (count // 2)))
+    if (duration is None or groups.width != width or periods.width != width or periods.cells != expected_periods
+            or set(groups.cells) != headings or (count == 4 and groups.cells[_TOTALS_GROUP] not in cumulative_labels)):
         raise _UnprovedHeadline("The quarter and cumulative headings do not share the same periods.")
-    revenue = _amounts(rows[5], "Total revenue", 4, dollars=False)
-    subscriptions = _amounts(rows[3], "Subscription", 4, dollars=True)
-    services = _amounts(rows[4], "Professional services", 4, dollars=False)
-    cost = _amounts(rows[9], "Total cost of revenue", 4, dollars=False)
-    profit = _amounts(rows[10], "Gross profit", 4, dollars=False)
+    revenue = _amounts(rows[5], "Total revenue", count, dollars=False, width=width)
+    subscriptions = _amounts(rows[3], "Subscription", count, dollars=True, width=width)
+    services = _amounts(rows[4], "Professional services", count, dollars=False, width=width)
+    cost = _amounts(rows[9], "Total cost of revenue", count, dollars=False, width=width)
+    profit = _amounts(rows[10], "Gross profit", count, dollars=False, width=width)
     if any(total != sub + service or total != expense + gross
            for total, sub, service, expense, gross in zip(revenue, subscriptions, services, cost, profit)):
         raise _UnprovedHeadline("CrowdStrike's consolidated revenue does not reconcile.")
-    return label, ends, revenue[:2], _crowdstrike_eps(rows, ends)
+    return label, ends, revenue[:2], _crowdstrike_eps(rows, ends, count, width)
 
 
 def _zscaler_amounts(row, label, *, dollars, accounting=False, number_pattern=_AMOUNT):

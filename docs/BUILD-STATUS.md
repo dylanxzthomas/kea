@@ -2,6 +2,10 @@
 
 ## November 25 development
 
+CrowdStrike’s earnings reader now covers four SEC-verified quarters and their published call links. Subscription growth shows October ending ARR of USD 6,260.64 million, up 27.2% year over year and USD 72.24 million above the earlier range. Quarter net new ARR was USD 419.2 million, up 58.0%. The signed-out iPhone simulator opened the October filing, moved to April and January, opened January’s issuer webcast and returned to the selected quarter. Native checks and the full backend suite passed 1,071 tests with four optional skips. [October 10-Q](https://www.sec.gov/Archives/edgar/data/1535527/000153552726000038/crwd-20261031.htm) · [August outlook](https://www.sec.gov/Archives/edgar/data/1535527/000153552726000029/crwd-20260826xex991.htm)
+
+The consolidated build 24 compiled and was signed with the existing development profile from `421fc74`. The package includes statement search by name and holding-specific price alerts. Xcode confirmed build 23 on the phone before the phone became unavailable during the update attempt. Positions by stock and CrowdStrike subscription growth were completed after this package.
+
 All manual portfolios now has Positions by stock. The signed-out iPhone simulator combined 2.5 and 1.5 authored Apple shares, displayed 4 shares at a weighted average cost of MXN 135 and a same-day imported value of MXN 900, then opened the second portfolio’s holding and the exact Nasdaq research page. Back preserved the combined view. Native checks covered separate share classes, venues, currencies and unmatched report dates.
 
 Manual holdings open Price alerts for the selected stock. A single check updates every active target for the same quote identity. The iPhone simulator opened Apple’s two test targets from Portfolio, verified that NVIDIA and a separately saved Nasdaq rule stayed outside the directory-ticker scope, checked the unavailable-quote state, and returned through Apple research to the same portfolio. The walkthrough used test rules and no live quote provider.

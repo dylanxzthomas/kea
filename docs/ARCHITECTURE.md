@@ -137,6 +137,9 @@ flowchart TD
     IncludedStock --> ListedEarnings["Earnings documents · filed results, management outlook and call materials"]
     IncludedStock --> CorporateTransaction
     ListedEarnings --> ListedExhibits["SEC earnings 8-K indexes and verified exhibits"]
+    ListedEarnings --> SubscriptionGrowth["Subscription growth · filed ARR, net new ARR and matched prior guidance"]
+    SubscriptionGrowth --> ListedExhibits
+    SubscriptionGrowth --> ListedSources
     ListedExhibits --> ListedEarningsArchive["Retained earnings archive · exact issuer and listing match"]
     ListedEarningsArchive --> ListedOverview["Connected stock Overview and Earnings documents"]
     ListedEarningsArchive --> FiledCalendar
