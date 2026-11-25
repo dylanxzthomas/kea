@@ -2768,6 +2768,7 @@ struct PortfolioPositionsView: View {
     private let importRequested: Binding<Bool>?
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var router: AppRouter
     @Environment(\.companyMarketSource) private var market
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
@@ -3662,6 +3663,13 @@ struct PortfolioPositionsView: View {
             .accessibilityValue([shares, amount?.accessibilityValue].compactMap { $0 }.joined(separator: ", "))
             Menu {
                 Button("Position details") { detailedPosition = position }
+                if embedded && !isSample && store.mode != .demo && position.currency == "USD" {
+                    if let listing = position.listing {
+                        Button("Price alerts") { router.push(.listingPriceAlerts(listing), in: .portfolio) }
+                    } else if company != nil {
+                        Button("Price alerts") { router.push(.priceAlerts(symbol: position.symbol), in: .portfolio) }
+                    }
+                }
                 if canEdit {
                     Button("Edit position") { editor = Editor(existing: position) }
                     Button("Remove position", role: .destructive) { deleting = position }

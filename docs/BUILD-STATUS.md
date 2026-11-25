@@ -2,6 +2,8 @@
 
 ## November 25 development
 
+Manual holdings open Price alerts for the selected stock. A single check updates every active target for the same quote identity. The iPhone simulator opened Apple’s two test targets from Portfolio, verified that NVIDIA and a separately saved Nasdaq rule stayed outside the directory-ticker scope, checked the unavailable-quote state, and returned through Apple research to the same portfolio. The walkthrough used test rules and no live quote provider.
+
 Statement search now opens a filed statement from a company name or ticker. The simulator opened the income statement and original filing from `Apple income`. It also offered GOOG and GOOGL for `Alphabet income`, opened the chosen Class C statement, and preserved both choices on return. This was verified after the build 24 package was compiled.
 
 The unsigned arm64 build 24 compiled from `5052523`. It includes combined imported portfolio history, ranked revenue drivers, Apple’s filed regional sales and Products and Services margins, and the saved event in new reporting reminders. The package has 66 exact listing histories, 47 archived releases, and 18 screens with 3,479 ranked rows. The backend suite passed 1,070 tests with four optional skips. The installed iPhone release is build 23.

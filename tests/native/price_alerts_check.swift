@@ -39,6 +39,16 @@ import Foundation
         precondition(rule.evaluate(snap, at: t, listing: listing) == .awaiting)
         let venueBytes = try JSONEncoder().encode(StoredPriceAlerts(rules: [venueRule]))
         precondition(StoredPriceAlerts.read(venueBytes)?.rules == [venueRule])
+        let sameTickerOtherVenue = PriceAlertRule(id: UUID(), symbol: "AAPL", direction: .above,
+                                               threshold: 125, enabled: true, listing: otherVenue)
+        let otherCompany = PriceAlertRule(id: UUID(), symbol: "NVDA", direction: .above, threshold: 125, enabled: false)
+        let scopes = StoredPriceAlerts(rules: [rule, venueRule, sameTickerOtherVenue, otherCompany])
+        precondition(scopes.visible(symbol: nil, listing: nil) == scopes.rules)
+        precondition(scopes.visible(symbol: "AAPL", listing: nil) == [rule])
+        precondition(scopes.visible(symbol: nil, listing: listing) == [venueRule])
+        precondition(scopes.visible(symbol: nil, listing: otherVenue) == [sameTickerOtherVenue])
+        precondition(scopes.visible(symbol: "NVDA", listing: nil) == [otherCompany])
+        precondition(scopes.visible(symbol: "TSM", listing: nil).isEmpty)
         venueRule.symbol = "TSM"
         precondition(!venueRule.valid)
         rule.enabled = false
