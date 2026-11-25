@@ -40,19 +40,19 @@
                 let points = quarterly ? revenue.quarterly : revenue.annual
                 guard let newest = points.first else { continue }
                 let existing = revenue.yearOverYear(quarterly: quarterly)
-                let selected = ReportedChange.change(for: newest, in: points)
+                let selected = OwnerFinancialHistory.Metric.yearOverYear(for: newest, in: points)
                 check(existing?.prior.periodEnd == selected?.prior.periodEnd && existing?.percent == selected?.percent,
                       "\(symbol) \(quarterly ? "quarterly" : "annual"): newest period matches the existing comparison")
                 // An earlier period gets its own comparable year-earlier period, or none.
                 if points.count > 2 {
                     let earlier = points[1]
-                    if let found = ReportedChange.change(for: earlier, in: points) {
+                    if let found = OwnerFinancialHistory.Metric.yearOverYear(for: earlier, in: points) {
                         check(found.prior.periodEnd < earlier.periodEnd && found.prior.periodEnd != newest.periodEnd,
                               "\(symbol): an earlier selection compares with its own year-earlier period")
                     }
                 }
                 // The oldest period has nothing a year before it in this window.
-                if let oldest = points.last { check(ReportedChange.change(for: oldest, in: points) == nil, "\(symbol): oldest period shows no change") }
+                if let oldest = points.last { check(OwnerFinancialHistory.Metric.yearOverYear(for: oldest, in: points) == nil, "\(symbol): oldest period shows no change") }
             }
         }
         check(ReportedChange.percentText(6.42, locale: en) == "+6.4%" && ReportedChange.percentText(-3, locale: en) == "-3.0%"

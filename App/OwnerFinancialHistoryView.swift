@@ -72,32 +72,7 @@ enum StatementPresentation {
         return [span, "Form \(form) filed \(ResearchDate.display(filed))"].compactMap { $0 }.joined(separator: " · ")
     }
 }
-/// The year-over-year change for any selected reported period, by the same rule the newest-period
-/// comparison already uses: one period of the same length ending a year earlier (within a week),
-/// a non-negative current amount and a positive baseline. No match, no change: never estimated.
 enum ReportedChange {
-    static func change(for current: OwnerFinancialHistory.Point,
-                       in points: [OwnerFinancialHistory.Point]) -> (prior: OwnerFinancialHistory.Point, percent: Decimal)? {
-        guard let value = current.decimal, value >= 0,
-              let end = OwnerFinancialHistory.calendarDay(current.periodEnd),
-              let start = OwnerFinancialHistory.calendarDay(current.periodStart) else { return nil }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        guard let expected = calendar.date(byAdding: .year, value: -1, to: end) else { return nil }
-        let week: TimeInterval = 7 * 86_400
-        let matches = points.filter { point in
-            guard point.periodEnd != current.periodEnd || point.periodStart != current.periodStart,
-                  let otherEnd = OwnerFinancialHistory.calendarDay(point.periodEnd),
-                  let otherStart = OwnerFinancialHistory.calendarDay(point.periodStart) else { return false }
-            return abs(otherEnd.timeIntervalSince(expected)) <= week
-                && abs(otherEnd.timeIntervalSince(otherStart) - end.timeIntervalSince(start)) <= week
-        }
-        guard matches.count == 1, let prior = matches.first, let baseline = prior.decimal, baseline > 0 else { return nil }
-        let percent = (value - baseline) / baseline * 100
-        guard !percent.isNaN else { return nil }
-        return (prior, percent)
-    }
-
     /// "+6.4%", "-3.0%", "0.0%": one decimal, an explicit plus for a rise.
     static func percentText(_ percent: Decimal, locale: Locale) -> String {
         let readable = (percent / 100).formatted(.percent.precision(.fractionLength(1)).locale(locale))
@@ -1461,32 +1436,41 @@ private struct ReportedHistoryChart: View {
 
     /// Robinhood-style readout: what was reported for the selected period, how it compares, and where it was filed.
     private func readout(_ point: OwnerFinancialHistory.Point) -> some View {
-        let change = ReportedChange.change(for: point, in: points)
+        let change = OwnerFinancialHistory.Metric.yearOverYear(for: point, in: points)
         let amount = point.decimal.map { value in
             let scale = StatementPresentation.scale(for: [value])
             let suffix = scale == .billions ? "B" : scale == .millions ? "M" : ""
             return "\(currency) \(StatementPresentation.amount(value, scale: scale, exact: false, locale: locale))\(suffix)"
         } ?? "\(currency) \(point.value)"
+        let figure = FinancialNumberText(text: amount, value: point.decimal, contextID: "\(context)|\(point.periodStart)|\(point.periodEnd)")
+            .font(.display(size: 34, weight: .light)).foregroundStyle(Palette.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("financials.chartAmount")
         return VStack(alignment: .leading, spacing: 6) {
             Text("\(metricLabel) · \(StatementPresentation.periodTitle(start: point.periodStart, end: point.periodEnd))")
                 .font(.kea(.footnote, weight: .medium)).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("financials.chartPeriodTitle")
-            FinancialNumberText(text: amount, value: point.decimal, contextID: "\(context)|\(point.periodStart)|\(point.periodEnd)")
-                .font(.display(size: 34, weight: .light)).foregroundStyle(Palette.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("financials.chartAmount")
             if let change {
                 let text = ReportedChange.percentText(change.percent, locale: locale)
-                HStack(spacing: 8) {
-                    KeaChangePill(change: change.percent, text: text)
-                    Text("vs \(StatementPresentation.periodTitle(start: change.prior.periodStart, end: change.prior.periodEnd).lowercased())")
-                        .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                let badge = KeaChangePill(change: change.percent, text: text)
+                    .accessibilityLabel("\(text) year over year, compared with the period ended \(ResearchDate.display(change.prior.periodEnd))")
+                    .accessibilityIdentifier("financials.chartChange")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        figure.fixedSize()
+                        badge
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        figure
+                        badge
+                    }
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(text) year over year, compared with the period ended \(ResearchDate.display(change.prior.periodEnd))")
-                .accessibilityIdentifier("financials.chartChange")
+                Text("vs \(StatementPresentation.periodTitle(start: change.prior.periodStart, end: change.prior.periodEnd).lowercased())")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(true)
             } else {
+                figure
                 Text("No verified year-over-year comparison for this period")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("financials.chartChange")

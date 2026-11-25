@@ -184,14 +184,20 @@ struct OwnerFinancialHistory: Decodable {
         /// Avoid a growth percentage on negative, zero or otherwise unmatched baselines.
         func yearOverYear(quarterly useQuarterly: Bool) -> (current: Point, prior: Point, percent: Decimal)? {
             let points = useQuarterly ? quarterly : annual
-            guard let current = points.first, let value = current.decimal, value >= 0,
+            guard let current = points.first, let change = Self.yearOverYear(for: current, in: points) else { return nil }
+            return (current, change.prior, change.percent)
+        }
+
+        /// Compare one selected period with its unique year-earlier period of the same duration.
+        static func yearOverYear(for current: Point, in points: [Point]) -> (prior: Point, percent: Decimal)? {
+            guard let value = current.decimal, value >= 0,
                   let end = OwnerFinancialHistory.calendarDay(current.periodEnd),
                   let start = OwnerFinancialHistory.calendarDay(current.periodStart) else { return nil }
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = TimeZone(secondsFromGMT: 0)!
             guard let expected = calendar.date(byAdding: .year, value: -1, to: end) else { return nil }
             let week: TimeInterval = 7 * 86_400
-            let matches = points.dropFirst().filter { point in
+            let matches = points.filter { point in
                 guard let otherEnd = OwnerFinancialHistory.calendarDay(point.periodEnd),
                       let otherStart = OwnerFinancialHistory.calendarDay(point.periodStart) else { return false }
                 return abs(otherEnd.timeIntervalSince(expected)) <= week
@@ -200,7 +206,7 @@ struct OwnerFinancialHistory: Decodable {
             guard matches.count == 1, let prior = matches.first, let baseline = prior.decimal, baseline > 0 else { return nil }
             let percent = (value - baseline) / baseline * 100
             guard !percent.isNaN else { return nil }
-            return (current, prior, percent)
+            return (prior, percent)
         }
     }
 
