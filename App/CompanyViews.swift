@@ -2268,6 +2268,14 @@ private struct SECListingReader: View {
 
     private enum Anchor: Hashable { case financials, compare, analysts, filings }
 
+    private var canAddToPortfolio: Bool {
+        switch state {
+        case .loaded: true
+        case .missing: false
+        case .loading, .failed: IncludedListedFinancialHistory.contains(listing)
+        }
+    }
+
     private func retainedEarnings(now: Date) -> [OwnerFilingWatch.Item] {
         guard case .loaded(let receipt) = state else { return [] }
         return receipt.validatedEarningsReleases(now: now)
@@ -2351,24 +2359,7 @@ private struct SECListingReader: View {
                 ListingPriceAlertsLink(listing: listing)
                 ListedEarningsDocumentsLink(listing: listing, retainedReleases: retainedEarnings(now: .now))
                 CompanyIssuerHeadlinesSection(company: .init(symbol: listing.symbol, name: listing.name, cik: listing.cik))
-                switch state {
-                case .loading:
-                    ProgressView("Reading SEC records")
-                    IncludedListingHistoryLink(listing: listing)
-                    IncludedListingSourcesLink(listing: listing)
-                case .missing:
-                    Text("The connected service couldn’t confirm this listing.")
-                    IncludedListingHistoryLink(listing: listing)
-                    IncludedListingSourcesLink(listing: listing)
-                case .failed:
-                    Text("The SEC records couldn’t be read.")
-                    Button("Retry") { pass += 1 }
-                    IncludedListingHistoryLink(listing: listing)
-                    IncludedListingSourcesLink(listing: listing)
-                    // Independent of the SEC read, so a failed read doesn't hide it.
-                    analystEntry
-                    insiderEntry
-                case .loaded(let receipt):
+                if canAddToPortfolio {
                     NavigationLink {
                         PortfolioPositionsView(addingListing: listing, embedded: true)
                     } label: {
@@ -2376,6 +2367,22 @@ private struct SECListingReader: View {
                             .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 40)
                     }
                     .accessibilityIdentifier("sec.listing.addPosition")
+                }
+                switch state {
+                case .loading:
+                    ProgressView("Checking for newer SEC records")
+                    includedPreview
+                case .missing:
+                    Text("The connected service couldn’t confirm this listing.")
+                    includedPreview
+                case .failed:
+                    Text("The SEC records couldn’t be read.")
+                    Button("Retry") { pass += 1 }
+                    includedPreview
+                    // Independent of the SEC read, so a failed read doesn't hide it.
+                    analystEntry
+                    insiderEntry
+                case .loaded(let receipt):
                     SECReportedChangesSection(receipt: receipt)
                     SECListingAboutContent(listing: listing, receipt: receipt)
                     SECListingOverviewActivityView(activity: activity, listing: listing, receipt: receipt,
@@ -2416,6 +2423,25 @@ private struct SECListingReader: View {
             } catch is CancellationError { return }
             catch { if !Task.isCancelled { state = .failed } }
         }
+    }
+
+    @ViewBuilder private var includedPreview: some View {
+        if let receipt = IncludedListedFinancialHistory.history(for: listing) {
+            if !IncludedListedEarnings.supports(listing),
+               let latest = EarningsCalendarEvent.includedFiledResult(for: listing, now: .now),
+               let figures = latest.filedFigures, let end = latest.periodEnd, let url = latest.source {
+                VStack(alignment: .leading, spacing: 5) {
+                    SectionHeader(title: "Included SEC figures", detail: "Period ended \(ResearchDate.display(end))")
+                    Text(figures.summary(locale: locale)).font(.kea(.footnote, weight: .semibold)).monospacedDigit()
+                        .fixedSize(horizontal: false, vertical: true)
+                    CompactSECFilingLink(title: "Original SEC report", url: url)
+                }
+                .accessibilityIdentifier("sec.listing.includedPreview")
+            }
+            SECListingAboutContent(listing: listing, receipt: receipt, included: true)
+        }
+        IncludedListingHistoryLink(listing: listing)
+        IncludedListingSourcesLink(listing: listing)
     }
 
     @ViewBuilder private var listedEarningsSummary: some View {

@@ -20,6 +20,8 @@ The live private service at `68858d7` returned a watch covering seven issuers, 5
 
 The next Reported calendar keeps earlier quarters on their original filing dates. The simulator moved back to September, used Read this quarter on Dell’s release, verified that the July quarter and its USD 46.971 billion of revenue opened with the matched documents, and returned to the same calendar. The new action leaves the company link and original SEC documents available on the report row. [Dell July quarter SEC exhibit](https://www.sec.gov/Archives/edgar/data/1571996/000157199626000039/exhibit991earnings8kq2fy27.htm)
 
+Exact company pages keep dated, included SEC figures and original filings available while Kea checks for newer records. The connected simulator opened Palantir’s financial history after a simulated service outage. Reopening the same listing briefly reuses its last complete response within the same connection.
+
 ## November 24 research workflows
 
 Manual Portfolio places the selected book’s reported value or cost basis and holdings before its filing feed. The simulator opened Apple from the holding, kept average cost in Position details, and returned to the same book. It also checked currency and report-date isolation in single-account, combined and imported history using authored account data.
