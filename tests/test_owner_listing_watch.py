@@ -122,10 +122,12 @@ class ListingWatchTests(unittest.TestCase):
         self.listings.watched_filings.side_effect = lambda *_: (self.now, [BASELINE, NEW_REPORT])
 
         def acquire(url, **options):
-            self.assertEqual(url, EXHIBIT_INDEX)
             self.assertEqual(options["published_at"], NEW_REPORT["filed_at"])
             self.assertEqual(self.watch.snapshot()["results"][0]["filings"], [NEW_REPORT, BASELINE])
-            return self._exhibit_index(), self.now
+            if url == EXHIBIT_INDEX:
+                return self._exhibit_index(), self.now
+            self.assertEqual(url, EXHIBIT_URL)
+            return FetchResponse(200, b"Unrecognized exhibit", url), self.now
 
         self.watch.documents._acquire.side_effect = acquire
         self.watch.tick()
@@ -134,7 +136,8 @@ class ListingWatchTests(unittest.TestCase):
         self.now = "2026-11-23T20:30:00Z"
         self.watch.tick()
         self.assertEqual(self.watch.snapshot()["results"][0]["filings"], filings)
-        self.watch.documents._acquire.assert_called_once()
+        self.assertEqual([call.args[0] for call in self.watch.documents._acquire.call_args_list], [EXHIBIT_INDEX, EXHIBIT_URL])
+        self.assertNotIn("earnings_release", self.watch.snapshot()["results"][0])
 
     def test_supported_listing_polls_earnings_figures_once_and_keeps_exact_receipts(self):
         listing = {"symbol": "ZS", "cik": "0001713683", "exchange": "Nasdaq"}
@@ -207,7 +210,7 @@ class ListingWatchTests(unittest.TestCase):
         self.now = "2026-11-23T20:30:00Z"
         self.watch.tick()
         self.watch.management.assert_called_once_with(LISTING["cik"], BASELINE, self.watch.documents)
-        self.assertEqual(self.watch.documents._acquire.call_count, 1)
+        self.assertEqual([call.args[0] for call in self.watch.documents._acquire.call_args_list], [EXHIBIT_INDEX, EXHIBIT_URL])
         self.watch.insider.assert_not_called()
         self.now = "2026-11-23T21:00:00Z"
         self.watch.tick()
