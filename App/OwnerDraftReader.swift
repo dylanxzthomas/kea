@@ -46,6 +46,72 @@ enum OwnerBriefPresentation {
         if !draft.draft.questions.isEmpty { ids.append("questions") }
         return ids + ["sources", "next", "record", "end"]
     }
+
+    // First view: the note on the brand field. Selection and counting only.
+
+    /// Same words as the desk hero, so the card a reader taps and the reader it opens agree.
+    static func findingLabel(_ hero: HeroContent) -> String {
+        switch hero {
+        case .interpretation: "Possible interpretation · AI-written · not reviewed"
+        case .sourceStatement: "Source statement"
+        case .sourceOverview: "Selected source brief"
+        }
+    }
+
+    /// An honest overview for a source-only table, never a shortened or invented summary.
+    static func overview(_ draft: OwnerDraft) -> String {
+        "\(count(draft.sources.count, "acquired excerpt")) · source statements only"
+    }
+
+    static func kicker(_ draft: OwnerDraft) -> String { "Private brief · \(draft.company.symbol)" }
+
+    /// The disclosure's own publication date (its first source), not when the brief was written.
+    static func originalPublication(_ draft: OwnerDraft) -> String? { draft.sources.first?.publishedAt }
+
+    /// Counts of what this version carries: "3 source statements · 1 calculated comparison · 2 acquired excerpts".
+    static func evidenceLine(_ draft: OwnerDraft) -> String {
+        [draft.draft.facts.isEmpty ? nil : count(draft.draft.facts.count, "source statement"),
+         draft.comparisons.isEmpty ? nil : count(draft.comparisons.count, "calculated comparison"),
+         count(draft.sources.count, "acquired excerpt")].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// The one source opened beside the finding, with the exact quotes the sheet focuses on.
+    struct SourceRoute: Equatable {
+        let evidenceID: String
+        let quotes: [String]
+    }
+
+    /// The finding's own first citation; for a source statement, the quoted fact's; otherwise
+    /// the first comparison's current figure; otherwise the first acquired excerpt.
+    static func sourceRoute(_ draft: OwnerDraft, hero: HeroContent) -> SourceRoute? {
+        func route(_ pairs: [(id: String, quote: String)]) -> SourceRoute? {
+            guard let id = pairs.first?.id else { return nil }
+            var seen = Set<String>()
+            return SourceRoute(evidenceID: id, quotes: pairs.filter { $0.id == id }.map(\.quote).filter { seen.insert($0).inserted })
+        }
+        let claimPairs: ([OwnerDraftCitation]) -> [(id: String, quote: String)] = { $0.map { ($0.evidenceId, $0.quote) } }
+        switch hero {
+        case .interpretation(let claim):
+            if let found = route(claimPairs(claim.citations)) { return found }
+        case .sourceStatement(let statement):
+            if let fact = draft.draft.facts.first(where: { $0.text == statement }), let found = route(claimPairs(fact.citations)) { return found }
+        case .sourceOverview:
+            break
+        }
+        if let comparison = draft.comparisons.first,
+           let found = route((comparison.current.citations + comparison.previous.citations).map { ($0.evidenceId, $0.quote) }) {
+            return found
+        }
+        guard let first = draft.sources.first?.id else { return nil }
+        let claimQuotes: [String] = (draft.draft.facts + draft.draft.interpretations)
+            .flatMap { $0.citations }.filter { $0.evidenceId == first }.map { $0.quote }
+        let figureQuotes: [String] = draft.comparisons
+            .flatMap { $0.current.citations + $0.previous.citations }.filter { $0.evidenceId == first }.map { $0.quote }
+        var seen = Set<String>()
+        return SourceRoute(evidenceID: first, quotes: (claimQuotes + figureQuotes).filter { seen.insert($0).inserted })
+    }
+
+    private static func count(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
 }
 // END FOUNDATION BRIEF PRESENTATION
 
@@ -401,12 +467,11 @@ struct OwnerDraftReader: View {
     @State private var showAsk = false
     @State private var showProvenance = false
     @State private var showLimits = false
-    /// Reader-level, so the lead figure arrives once per opening and never replays on scroll,
-    /// on return from a sheet, or on refresh.
-    @State private var figureArrived = false
     /// Later comparisons open on demand; each result keeps inputs/method one disclosure away.
     @State private var expandedComparisons: Set<String> = []
     @ScaledMetric(relativeTo: .title2) private var compactFigureSize: CGFloat = 26
+    /// The note's one strong figure: Light, growing with Dynamic Type up to a cap.
+    @ScaledMetric(relativeTo: .largeTitle) private var leadFigureSize: CGFloat = 52
     @State private var saveFailure: String?
     @ScaledMetric(relativeTo: .footnote) private var indexWidth: CGFloat = 18
 
@@ -423,9 +488,11 @@ struct OwnerDraftReader: View {
     }
     /// A model can return the required qualifier as the whole "interpretation". That is not analysis.
     private var writtenInterpretations: [OwnerDraftClaim] { OwnerBriefPresentation.writtenInterpretations(draft) }
-    /// Source-only briefs offer a useful next step before long quoted tables.
-    /// Grounded comparisons keep their existing first position.
+    /// Source-only briefs are labeled as such under the note.
     private var askNearHeader: Bool { OwnerBriefPresentation.askNearHeader(draft) }
+    private var hero: OwnerBriefPresentation.HeroContent {
+        OwnerBriefPresentation.heroContent(draft, summaryIsTable: OwnerQuotedText.isTableRow(draft.draft.summary))
+    }
     private var interpretationLeads: Bool { OwnerBriefPresentation.interpretationLeads(draft) }
 
     var body: some View {
@@ -437,8 +504,7 @@ struct OwnerDraftReader: View {
                 // where it was tapped. The ids here are the ones in `sectionOrder`, and they are
                 // the stored section checkpoints: keep both in step and do not rename them.
                 VStack(alignment: .leading, spacing: 30) {
-                    header.readingSection("top", layout)
-                    if askNearHeader { askEntry }
+                    firstView(proxy).readingSection("top", layout)
                     ForEach(Array(draft.comparisons.enumerated()), id: \.element.id) { index, comparison in
                         comparisonItem(index, comparison).readingSection(index == 0 ? "comparisons" : "comparison-\(index)", layout)
                     }
@@ -448,7 +514,8 @@ struct OwnerDraftReader: View {
                     factsSection.readingSection("facts", layout)
                     if !interpretationLeads { interpretationSection.readingSection("interpretation", layout) }
                     if !draft.draft.questions.isEmpty { questionsSection.readingSection("questions", layout) }
-                    if !askNearHeader { askEntry }
+                    // The note offers Ask beside its finding; this keeps the question thread.
+                    askEntry
                     sourcesSection.readingSection("sources", layout)
                     nextSection.readingSection("next", layout)
                     // The long technical record comes last and stays folded.
@@ -630,11 +697,6 @@ struct OwnerDraftReader: View {
         layout.visible = true
         layout.foreground = scenePhase == .active
         markReturnReadIfVisible()
-        if reduceMotion || restoreDestination != nil {
-            figureArrived = true
-        } else if !figureArrived {
-            withAnimation(Motion.financialNumber.delay(0.18)) { figureArrived = true }
-        }
         beginIfNeeded()
         layout.changed()
     }
@@ -770,29 +832,202 @@ struct OwnerDraftReader: View {
         evidence = .init(evidenceID: evidenceID, quotes: quotes.filter { seen.insert($0).inserted })
     }
 
-    // MARK: Header
+    // MARK: First view
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 14) {
+    /// The note on the brand field, then where the brief comes from and which copy this is.
+    private func firstView(_ proxy: ScrollViewProxy) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            // A synthetic fixture says so before anything is read.
+            OwnerSyntheticBanner()
+            note(proxy)
+            provenance
+        }
+    }
+
+    /// Company and original publication date, the headline, the verified comparison as one
+    /// strong figure when there is one, the finding with its exact label, and its first source
+    /// beside it, with Ask next to it while questions are permitted on this connection.
+    private func note(_ proxy: ScrollViewProxy) -> some View {
+        let hero = hero
+        return VStack(alignment: .leading, spacing: 14) {
+            kickerLine
+
             NavigationLink(value: OwnerRoute.company(draft.company.symbol)) {
-                HStack(spacing: 7) {
-                    metaLine([draft.company.symbol, draft.company.name], emphasizeFirst: true)
-                        .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.accent)
+                HStack(spacing: 6) {
+                    Text(draft.company.name).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold)).foregroundStyle(Self.fieldSecondary)
                         .accessibilityHidden(true)
                 }
                 .frame(minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(RowPressStyle())
+            .accessibilityLabel("Open \(draft.company.name), \(draft.company.symbol)")
             .accessibilityHint("Opens the company page and financials. Back returns to this brief.")
 
-            Text(draft.draft.title).font(.display(.title)).tracking(-0.5).foregroundStyle(Palette.ink)
+            Text(draft.draft.title).font(.display(.title3)).foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
 
-            // What this is about and how old it is, before anything else. The read time is in the status sheet.
+            if let comparison = draft.comparisons.first { leadFigure(comparison, proxy) }
+
+            finding(hero, leads: draft.comparisons.isEmpty)
+
+            actions(hero)
+
+            Text(OwnerBriefPresentation.evidenceLine(draft))
+                .font(.kea(.caption)).foregroundStyle(Self.fieldSecondary).monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .keaFluidField()
+        // A group, so the controls inside keep their own identifiers.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("owner.reader.note")
+    }
+
+    private var kickerLine: some View {
+        let date = OwnerBriefPresentation.originalPublication(draft).map(ResearchDate.display)
+        // Side by side when it fits; stacked at large text sizes rather than squeezed.
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(OwnerBriefPresentation.kicker(draft)).fixedSize()
+                Spacer(minLength: 8)
+                if let date { Text(date).monospacedDigit().fixedSize() }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(OwnerBriefPresentation.kicker(draft))
+                if let date { Text(date).monospacedDigit() }
+            }
+        }
+        .font(.mono(.caption, weight: .semibold)).tracking(0.6).textCase(.uppercase)
+        .foregroundStyle(Self.fieldSecondary)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Private brief, \(draft.company.symbol)\(date.map { ", source published \($0)" } ?? "")")
+    }
+
+    /// The exact supplied result, whole. Inputs, periods and method are one tap away below.
+    private func leadFigure(_ comparison: ResearchComparison, _ proxy: ScrollViewProxy) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(comparison.current.metricLabel) · year over year")
+                    .font(.kea(.footnote, weight: .medium)).foregroundStyle(Self.fieldSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                FinancialNumberText(text: "\(comparison.signedResult)%", value: Decimal(string: comparison.result),
+                                    contextID: "\(draft.numberContext(snapshot == nil ? "stored" : "saved"))|\(comparison.id)|lead")
+                    .font(.display(size: min(leadFigureSize, 84), weight: .light)).foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Fiscal \(comparison.current.fiscalPeriod) · ended \(ResearchDate.display(comparison.current.periodEnd)) against \(ResearchDate.display(comparison.previous.periodEnd)) · calculated from cited figures, not reviewed")
+                    .font(.kea(.caption)).foregroundStyle(Self.fieldSecondary).monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Calculated, not reviewed. \(comparison.explanation)")
+            Button {
+                withMotion(Motion.disclose, reduceMotion: reduceMotion) { _ = expandedComparisons.insert(comparison.id) }
+                withMotion(reduceMotion: reduceMotion) { proxy.scrollTo("comparisons", anchor: .top) }
+            } label: {
+                Label("Source figures and method", systemImage: "arrow.down")
+                    .font(.kea(.footnote, weight: .semibold)).foregroundStyle(KeaField.onField)
+                    .frame(minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows both source figures, their periods and citations, and the calculation")
+        }
+    }
+
+    /// The finding, labeled as what it is. A full source table is described, never shortened.
+    @ViewBuilder private func finding(_ hero: OwnerBriefPresentation.HeroContent, leads: Bool) -> some View {
+        let label = OwnerBriefPresentation.findingLabel(hero)
+        let size: Font = leads ? .display(.title2, weight: .regular) : .kea(.body)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label).font(.kea(.caption, weight: .semibold)).foregroundStyle(Self.fieldSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
+            switch hero {
+            case .interpretation(let claim):
+                Text(claim.text).font(size).foregroundStyle(Palette.ink).lineSpacing(leads ? 4 : 2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("\(label): \(claim.text)")
+                Text(claim.qualifier).font(.kea(.footnote)).foregroundStyle(Self.fieldSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            case .sourceStatement(let statement):
+                OwnerQuotedText(text: statement, font: size, spokenPrefix: label)
+            case .sourceOverview:
+                Text(OwnerBriefPresentation.overview(draft)).font(size).foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("\(label): \(OwnerBriefPresentation.overview(draft))")
+                Text("The quoted statements and tables follow below, exactly as written.")
+                    .font(.kea(.footnote)).foregroundStyle(Self.fieldSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// One route to the finding's first source, and Ask beside it while it is permitted.
+    @ViewBuilder private func actions(_ hero: OwnerBriefPresentation.HeroContent) -> some View {
+        let route = OwnerBriefPresentation.sourceRoute(draft, hero: hero)
+        if route != nil || canOpenQuestions {
+            // Side by side, the source title truncating; stacked at accessibility sizes.
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                                                      : AnyLayout(HStackLayout(spacing: 10))
+            layout { sourcePill(route); askPill }
+        }
+    }
+
+    @ViewBuilder private func sourcePill(_ route: OwnerBriefPresentation.SourceRoute?) -> some View {
+        if let route {
+            let label = draft.evidenceLabel(route.evidenceID)
+            let title = draft.source(route.evidenceID)?.title ?? "Source not included in this version"
+            let seen = viewed.contains(route.evidenceID)
+            Button { open(route.evidenceID, quotes: route.quotes) } label: {
+                HStack(spacing: 10) {
+                    Text(label).font(.mono(.footnote, weight: .semibold))
+                    Text(title).font(.kea(.footnote, weight: .semibold)).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Image(systemName: seen ? "checkmark" : "arrow.up.right").font(.kea(.caption, weight: .bold))
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(Self.pillInk)
+                .padding(.horizontal, 16).frame(minHeight: 44)
+                .background(KeaField.onField, in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(RowPressStyle())
+            .accessibilityLabel("Open source \(label), \(title)\(seen ? ", viewed" : "")")
+            .accessibilityHint("Opens the acquired excerpt with the quoted lines")
+            .accessibilityIdentifier("owner.reader.firstSource")
+        }
+    }
+
+    /// The same permission gate as the toolbar Ask and the question entry below.
+    @ViewBuilder private var askPill: some View {
+        if canOpenQuestions {
+            Button { showAsk = true } label: {
+                Label("Ask", systemImage: "text.bubble")
+                    .font(.kea(.footnote, weight: .semibold)).foregroundStyle(KeaField.onField)
+                    .padding(.horizontal, 16).frame(minHeight: 44)
+                    .overlay(Capsule().strokeBorder(KeaField.onField.opacity(0.55), lineWidth: 1))
+                    .contentShape(Capsule())
+                    .fixedSize()
+            }
+            .buttonStyle(RowPressStyle())
+            .accessibilityLabel("Ask about this brief")
+            .accessibilityHint("Opens questions about this version. Nothing is sent until you tap Ask in the question panel.")
+            .accessibilityIdentifier("owner.reader.noteAsk")
+        }
+    }
+
+    /// Secondary text on the field: light ink stays legible over the ice-cyan corner.
+    private static let fieldSecondary = KeaField.onField.opacity(0.78)
+    private static let pillInk = Color(red: 0x04 / 255, green: 0x05 / 255, blue: 0x25 / 255)
+
+    /// Which disclosure, when this version was prepared, and which copy is open.
+    private var provenance: some View {
+        VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("From \(draft.sourceLine)")
                     .font(.kea(.footnote, weight: .medium)).foregroundStyle(Palette.ink)
@@ -802,12 +1037,9 @@ struct OwnerDraftReader: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
-
-            OwnerSyntheticBanner()
             if askNearHeader {
                 Kicker(text: "Source statements only · no interpretation")
             }
-
             if let snapshot {
                 NoticeView(text: "Saved privately \(snapshot.savedAt.formatted(date: .abbreviated, time: .shortened)).", symbol: "archivebox.fill")
             }
@@ -844,14 +1076,14 @@ struct OwnerDraftReader: View {
                               detail: draft.comparisons.count == 1 ? "A selected year-over-year comparison, not complete financial coverage."
                                                                      : "Selected year-over-year comparisons, not complete financial coverage.")
             }
-            if index == 0 || expandedComparisons.contains(comparison.id) {
+            // The note above carries the first result as the one strong figure; here every result
+            // stays compact until opened for its source figures and method.
+            if expandedComparisons.contains(comparison.id) {
                 ComparisonRow(comparison: comparison, viewed: viewed,
                               versionContext: draft.numberContext(snapshot == nil ? "stored" : "saved"),
-                              collapsesInputs: true, detailsInitiallyExpanded: index > 0, open: opensEvidence)
-                if index > 0 {
-                    Button("Show less") { withMotion(Motion.disclose, reduceMotion: reduceMotion) { _ = expandedComparisons.remove(comparison.id) } }
-                        .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink).frame(minHeight: 44)
-                }
+                              collapsesInputs: true, detailsInitiallyExpanded: true, open: opensEvidence)
+                Button("Show less") { withMotion(Motion.disclose, reduceMotion: reduceMotion) { _ = expandedComparisons.remove(comparison.id) } }
+                    .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink).frame(minHeight: 44)
             } else {
                 compactComparison(comparison)
             }
@@ -859,10 +1091,6 @@ struct OwnerDraftReader: View {
         // Later rows sit close under the one before, separated by a rule, not a section gap.
         .padding(.top, index == 0 ? 0 : -18)
         .overlay(alignment: .top) { if index > 0 { Hairline().offset(y: -18) } }
-        // Arrival of the same exact amount shown on the desk or company page: position and
-        // opacity only. The digits are the final supplied string from the first frame.
-        .opacity(index > 0 || figureArrived ? 1 : 0)
-        .offset(y: index > 0 || figureArrived ? 0 : 14)
     }
 
     private func compactComparison(_ comparison: ResearchComparison) -> some View {
@@ -903,9 +1131,6 @@ struct OwnerDraftReader: View {
                 ForEach(Array(indices.enumerated()), id: \.element) { position, index in
                     claimRow(shown[index], index: position + 1, key: "fact-\(index)", kind: "Source statement", spoken: "Source statement, exact quote")
                         .id("fact-\(index)")
-                        // With no calculated figure, the first exact statement is what arrives.
-                        .opacity(index > 0 || !draft.comparisons.isEmpty || figureArrived ? 1 : 0)
-                        .offset(y: index > 0 || !draft.comparisons.isEmpty || figureArrived ? 0 : 14)
                     if position < indices.count - 1 { Hairline(inset: 30) }
                 }
             }

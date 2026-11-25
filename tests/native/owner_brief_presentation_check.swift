@@ -88,6 +88,50 @@
             }
         }
 
+        // First view (CLAUDE-114): the note's labels, counts and its one source route.
+        typealias P = OwnerBriefPresentation
+        let factQuotes = (originalClaim["citations"] as! [[String: Any]]).map { $0["quote"] as! String }
+        let factSource = (originalClaim["citations"] as! [[String: Any]])[0]["evidence_id"] as! String
+        func unique(_ values: [String]) -> [String] { var seen = Set<String>(); return values.filter { seen.insert($0).inserted } }
+        check(P.kicker(sourceOnly) == "Private brief · NVDA" && P.originalPublication(sourceOnly) == sourceOnly.sources[0].publishedAt,
+              "Kicker names the private brief and ticker; the date is the source's own publication, not generation")
+        let overviewHero = P.heroContent(sourceOnly, summaryIsTable: true)
+        check(P.findingLabel(overviewHero) == "Selected source brief" && P.overview(sourceOnly) == "1 acquired excerpt · source statements only",
+              "A source-only table is described by count, never shortened into a summary")
+        check(P.sourceRoute(sourceOnly, hero: overviewHero) == .init(evidenceID: sourceOnly.sources[0].id, quotes: unique(factQuotes)),
+              "Without a cited finding, the route opens the first acquired excerpt focused on every quote this version takes from it")
+        check(P.evidenceLine(sourceOnly) == "1 source statement · 1 acquired excerpt", "Evidence line counts statements and excerpts")
+
+        let statementDraft = try draft(summary: originalClaim["text"] as! String)
+        let statementHero = P.heroContent(statementDraft, summaryIsTable: false)
+        check(P.findingLabel(statementHero) == "Source statement", "Prose summary is labeled a source statement, not AI text")
+        check(P.sourceRoute(statementDraft, hero: statementHero) == .init(evidenceID: factSource, quotes: unique(factQuotes)),
+              "A quoted statement routes to the citation of the fact it quotes")
+
+        let interpretedHero = P.heroContent(interpreted, summaryIsTable: true)
+        check(P.findingLabel(interpretedHero) == "Possible interpretation · AI-written · not reviewed",
+              "Interpretation keeps the desk hero's AI-written, not reviewed label")
+        if case .interpretation(let claim) = interpretedHero {
+            let first = claim.citations[0].evidenceId
+            check(P.sourceRoute(interpreted, hero: interpretedHero) == .init(evidenceID: first, quotes: unique(claim.citations.filter { $0.evidenceId == first }.map(\.quote))),
+                  "An interpretation routes to its own first citation with exactly its quoted lines")
+        } else { check(false, "interpretation hero expected") }
+        check(!P.findingLabel(statementHero).contains("AI") && !P.findingLabel(overviewHero).contains("AI"),
+              "Source labels never say AI; only the interpretation label does")
+
+        let comparedSource = try draft(comparisons: 1)
+        let comparedHero = P.heroContent(comparedSource, summaryIsTable: true)
+        let comparison = comparedSource.comparisons[0]
+        let figureCitations = comparison.current.citations + comparison.previous.citations
+        check(P.sourceRoute(comparedSource, hero: comparedHero) == .init(evidenceID: figureCitations[0].evidenceId,
+                                                                        quotes: unique(figureCitations.filter { $0.evidenceId == figureCitations[0].evidenceId }.map(\.quote))),
+              "With no cited finding, a comparison's own cited figure is the route")
+        check(P.evidenceLine(comparedSource) == "1 source statement · 1 calculated comparison · 1 acquired excerpt",
+              "Calculated comparisons are counted apart from source statements")
+        let firstViewBefore = try encoder.encode(compared)
+        _ = P.sourceRoute(compared, hero: P.heroContent(compared, summaryIsTable: true)); _ = P.evidenceLine(compared); _ = P.overview(compared)
+        check(try encoder.encode(compared) == firstViewBefore, "First-view selection rewrites nothing in the version")
+
         // Alias wrappers share the authored issuer's immutable version ID. The symbols exercise
         // the same routing shape as Alphabet's share classes, with no real Alphabet figures.
         func wrapper(_ file: String, symbol: String) throws -> OwnerDraft {
