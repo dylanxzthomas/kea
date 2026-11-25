@@ -1844,6 +1844,10 @@ private struct SECPeerComparisonSection: View {
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("sec.peer.period")
+                } else {
+                    Text("\(selected.label) results")
+                        .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
+                        .accessibilityIdentifier("sec.peer.periodLabel")
                 }
                 reportedComparison(anchor[selected] ?? [], figures[selected] ?? [], period: selected, peer: peer)
             } else {

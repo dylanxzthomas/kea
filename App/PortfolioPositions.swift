@@ -1447,6 +1447,18 @@ struct PortfolioChangesScope: Equatable, Hashable {
 
     var isEmpty: Bool { companies.isEmpty && listings.isEmpty }
 
+    /// An exact manual or imported holding still uses the issuer’s financial archive when its
+    /// ticker, exchange and saved CIK match the verified directory listing.
+    static func manualCompanies(symbols: Set<String>, listings: [HeldSECListing], expectedIssuers: [String: String],
+                                directory: [ResearchCompany]) -> [ResearchCompany] {
+        directory.filter { company in
+            symbols.contains(company.symbol) || listings.contains { holding in
+                holding.symbol == company.symbol && expectedIssuers[holding.id] == company.cik
+                    && IncludedReportedScreens.comparisonListing(symbol: holding.symbol, cik: company.cik, exchange: holding.exchange) != nil
+            }
+        }
+    }
+
     /// Directory companies and eligible wider listings held in exactly these accounts.
     static func linked(_ accounts: [BrokeragePortfolioReceipt.Account], directory: [ResearchCompany]) -> Self {
         let held = accounts.flatMap { $0.positions ?? [] }
@@ -1990,9 +2002,15 @@ struct PortfolioChangesSection: View {
                 }
                 Text(figures.period).font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
-            if let listing, entry.figures?.isEarningsExhibit == true,
-               let release = IncludedListedEarnings.forListing(listing, now: .now).first(where: { $0.eventId == entry.id }) {
-                quarterButton(listing, release)
+            if entry.figures?.isEarningsExhibit == true {
+                if let listing, let release = IncludedListedEarnings.forListing(listing, now: .now).first(where: { $0.eventId == entry.id }) {
+                    quarterButton(listing, release)
+                } else if IssuerEarningsRelease.supports(entry.company),
+                          IncludedFinancialHistory.recent(for: entry.company)?.earningsReleases?.contains(where: { $0.eventId == entry.id }) == true {
+                    quarterButton(entry.company.symbol) {
+                        EarningsDocumentReader(company: entry.company, openingReleaseID: entry.id, embedded: true)
+                    }
+                }
             }
             if let source = entry.source {
                 CompactSECFilingLink(title: "Original SEC report", url: source)
@@ -2009,10 +2027,18 @@ struct PortfolioChangesSection: View {
         let featured = !compact && change.isVerified
         switch change.source {
         case .watch(let filing):
-            TodayFilingCard(filing: filing, briefTitle: nil, notRefreshed: false, compact: compact,
-                            eyebrow: filing.figure == nil ? "Holding filing" : "Reported change",
-                            featured: featured) {
-                router.push(.filingUpdate(symbol: filing.item.symbol, eventID: filing.item.id), in: .portfolio)
+            VStack(alignment: .leading, spacing: 4) {
+                TodayFilingCard(filing: filing, briefTitle: nil, notRefreshed: false, compact: compact,
+                                eyebrow: filing.figure == nil ? "Holding filing" : "Reported change",
+                                featured: featured) {
+                    router.push(.filingUpdate(symbol: filing.item.symbol, eventID: filing.item.id), in: .portfolio)
+                }
+                if case .quarter? = filing.figure, IssuerEarningsRelease.supports(filing.company) {
+                    quarterButton(filing.company.symbol) {
+                        EarningsDocumentReader(company: filing.company, openingReleaseID: filing.item.eventId,
+                                               embedded: true, retainedIssuerReleases: [filing.item])
+                    }
+                }
             }
         case .listing(let listing, let filing):
             VStack(alignment: .leading, spacing: 3) {
@@ -2064,15 +2090,19 @@ struct PortfolioChangesSection: View {
     }
 
     private func quarterButton(_ listing: SECListing, _ release: OwnerFilingWatch.Item) -> some View {
-        NavigationLink {
+        quarterButton(listing.symbol) {
             ListedEarningsHistoryReader(listing: listing, openingReleaseID: release.eventId,
                                        retainedReleases: [release], embedded: true)
-        } label: {
+        }
+    }
+
+    private func quarterButton<Destination: View>(_ symbol: String, @ViewBuilder destination: () -> Destination) -> some View {
+        NavigationLink(destination: destination) {
             Label("Read this quarter", systemImage: "chart.bar.xaxis")
                 .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
         }
         .buttonStyle(SecondaryButtonStyle())
-        .accessibilityIdentifier("portfolio.change.quarter.\(listing.symbol)")
+        .accessibilityIdentifier("portfolio.change.quarter.\(symbol)")
     }
 
     /// Only while the Portfolio root is visible and connected; a new session or scope always reads once.
@@ -2457,7 +2487,7 @@ private struct PortfolioComparisonEntry: View, Equatable {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     SectionHeader(title: scope, detail: first.map { "Compare \($0.listing.symbol) with a second holding." } ?? "Choose the first stock.")
-                    if let first {
+                    if first != nil {
                         Button("Change first stock") { self.first = nil }
                             .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
                     }
@@ -2703,8 +2733,9 @@ struct PortfolioPositionsView: View {
                             }
                             PortfolioComparisonEntry(scope: scopeName, listings: held).equatable()
                         }
-                        PortfolioChangesSection(scope: .init(companies: directory.filter { quoteSymbols.contains($0.symbol) },
-                                                             listings: listed.holdings, expectedIssuers: listed.issuers))
+                        let companies = PortfolioChangesScope.manualCompanies(symbols: Set(quoteSymbols), listings: listed.holdings,
+                            expectedIssuers: listed.issuers, directory: directory)
+                        PortfolioChangesSection(scope: .init(companies: companies, listings: listed.holdings, expectedIssuers: listed.issuers))
                     }
                     if !isSample && owner.isConnected && store.mode != .demo {
                         let listed = listedPortfolioScope(positions.compactMap(\.listing))
@@ -2714,7 +2745,10 @@ struct PortfolioPositionsView: View {
                     }
                     NavigationLink {
                         let listed = listedPortfolioScope(positions.compactMap(\.listing))
-                        let scope = PortfolioDigestScope(name: scopeName, symbols: Set(quoteSymbols), isSample: isSample,
+                        let directory = owner.isConnected ? owner.companies : store.companies
+                        let companies = PortfolioChangesScope.manualCompanies(symbols: Set(quoteSymbols), listings: listed.holdings,
+                            expectedIssuers: listed.issuers, directory: directory)
+                        let scope = PortfolioDigestScope(name: scopeName, symbols: Set(quoteSymbols + companies.map(\.symbol)), isSample: isSample,
                                                          extraListings: listed.holdings, expectedListedIssuers: listed.issuers,
                                                          selectionID: showsAll ? "local:all" : "local:\(book.activeID)")
                         InvestorDigestView(portfolio: scope, openHolding: openCompany)

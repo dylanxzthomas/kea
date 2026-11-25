@@ -330,6 +330,7 @@ flowchart TD
     MacroCalendar --> MacroSources["BLS release schedules and Federal Reserve calendars"]
     UpdatesUpcoming --> LastReported["Last reported · latest followed-company results"]
     LastReported --> ExactQuarter
+    ExactQuarter --> Evidence
     LastReported --> Evidence
     UpdatesUpcoming --> Evidence
     UpdatesUpcoming --> ReportingReminder

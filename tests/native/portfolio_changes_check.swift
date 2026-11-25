@@ -73,6 +73,16 @@
         check(Mirror(reflecting: all).children.map(\.label) == ["companies", "listings", "expectedIssuers"],
               "the research scope carries tickers and issuers only, never account IDs, quantities or balances")
 
+        let nvdaListing = HeldSECListing(symbol: "NVDA", exchange: "Nasdaq")
+        let nvdaOtherVenue = HeldSECListing(symbol: "NVDA", exchange: "NYSE")
+        let exact = PortfolioChangesScope.manualCompanies(symbols: ["AAPL"], listings: [nvdaListing],
+            expectedIssuers: [nvdaListing.id: nvidia.cik], directory: directory)
+        check(Set(exact.map(\.symbol)) == ["AAPL", "NVDA"], "a verified exact holding includes the same issuer research as a ticker-only holding")
+        check(PortfolioChangesScope.manualCompanies(symbols: [], listings: [nvdaListing],
+            expectedIssuers: [nvdaListing.id: apple.cik], directory: directory).isEmpty, "a different saved issuer never inherits the ticker’s figures")
+        check(PortfolioChangesScope.manualCompanies(symbols: [], listings: [nvdaOtherVenue],
+            expectedIssuers: [nvdaOtherVenue.id: nvidia.cik], directory: directory).isEmpty, "the venue must match the verified listing too")
+
         func select(_ scope: PortfolioChangesScope, watch: OwnerFilingWatch? = receipt, listed: [HeldSECFilingReceipt.Entry] = [],
                     listingWatch: SECListingWatchReceipt? = nil) -> [PortfolioChange] {
             PortfolioChanges.select(watch: watch, directory: directory, scope: scope, listed: listed, listingWatch: listingWatch, session: session, readAt: now)

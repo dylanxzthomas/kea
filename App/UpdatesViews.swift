@@ -866,6 +866,7 @@ struct UpdatesUpcomingSection: View {
         let schedule: [EarningsCalendarEvent]
         let uncheckedSchedules: [String]
         let reported: [EarningsCalendarEvent]
+        let filingWatch: OwnerFilingWatch?
         let retainedEarnings: ListedEarningsArchiveReceipt?
         let at: Date
     }
@@ -1162,19 +1163,7 @@ struct UpdatesUpcomingSection: View {
                 CompactSECFilingLink(title: event.monthlyReport == nil ? "Original SEC document" : "Original SEC monthly filing", url: url)
                     .accessibilityIdentifier("updates.reported.source.\(event.id)")
             }
-            if let listing = event.exactListing, event.kind == .release, event.result != nil {
-                let archived = current?.retainedEarnings?.releases(for: listing, now: .now) ?? []
-                let checked = owner.currentListingWatch?.entry(for: listing)?.verifiedEarningsRelease(now: .now)
-                let releases = archived + (checked.map { [$0] } ?? [])
-                NavigationLink {
-                    ListedEarningsHistoryReader(listing: listing, openingReleaseID: event.id, retainedReleases: releases, embedded: true)
-                } label: {
-                    Label("Read this quarter", systemImage: "chart.bar.xaxis")
-                        .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
-                }
-                .buttonStyle(SecondaryButtonStyle())
-                .accessibilityIdentifier("updates.reported.quarter.\(event.id)")
-            }
+            quarterLink(event)
             if let company = event.exactListing, let filing = event.statementFiling {
                 NavigationLink {
                     SECListingStatementView(listing: company, filing: filing)
@@ -1184,6 +1173,35 @@ struct UpdatesUpcomingSection: View {
                 .accessibilityIdentifier("updates.reported.details.\(event.id)")
             }
         }
+    }
+
+    @ViewBuilder private func quarterLink(_ event: EarningsCalendarEvent) -> some View {
+        if event.kind == .release, event.result != nil {
+            if let listing = event.exactListing {
+                let archived = current?.retainedEarnings?.releases(for: listing, now: .now) ?? []
+                let checked = owner.currentListingWatch?.entry(for: listing)?.verifiedEarningsRelease(now: .now)
+                let releases = archived + (checked.map { [$0] } ?? [])
+                quarterLink(event.id) {
+                    ListedEarningsHistoryReader(listing: listing, openingReleaseID: event.id, retainedReleases: releases, embedded: true)
+                }
+            } else if let company = (owner.isConnected ? followed : store.followedCompanies).first(where: {
+                $0.symbol == event.symbol && event.id.hasPrefix("sec:\($0.cik):") && IssuerEarningsRelease.supports($0)
+            }) {
+                let releases = current?.filingWatch?.items ?? []
+                quarterLink(event.id) {
+                    EarningsDocumentReader(company: company, openingReleaseID: event.id, embedded: true, retainedIssuerReleases: releases)
+                }
+            }
+        }
+    }
+
+    private func quarterLink<Destination: View>(_ id: String, @ViewBuilder destination: () -> Destination) -> some View {
+        NavigationLink(destination: destination) {
+            Label("Read this quarter", systemImage: "chart.bar.xaxis")
+                .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
+        }
+        .buttonStyle(SecondaryButtonStyle())
+        .accessibilityIdentifier("updates.reported.quarter.\(id)")
     }
 
     private func monthlyRevenueSummary(_ report: OwnerFilingWatch.VerifiedMonthlyRevenue) -> String {
@@ -1278,7 +1296,8 @@ struct UpdatesUpcomingSection: View {
                                                                          for: coveredListings, excluding: requested.followed)
         let wider = EarningsCalendarEvent.newerListedReports(checked: retainedWider + checkedWider, included: includedWider)
         let reported = EarningsCalendarEvent.merge(releases: releases, filings: monthly + includedReports + wider)
-        read = Read(request: requested, coveredListings: coveredListings, schedule: schedule, uncheckedSchedules: unchecked, reported: reported, retainedEarnings: retainedEarnings, at: now)
+        read = Read(request: requested, coveredListings: coveredListings, schedule: schedule, uncheckedSchedules: unchecked,
+                    reported: reported, filingWatch: filingWatch, retainedEarnings: retainedEarnings, at: now)
     }
 }
 

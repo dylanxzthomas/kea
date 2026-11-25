@@ -873,12 +873,13 @@ struct ListedEarningsHistoryReader: View {
     }
 }
 
-private struct EarningsDocumentReader: View {
+struct EarningsDocumentReader: View {
     let company: ResearchCompany
     var filedListing: SECListing? = nil
     var retainedListedReleases: [OwnerFilingWatch.Item] = []
     var openingReleaseID: String? = nil
     var embedded = false
+    var retainedIssuerReleases: [OwnerFilingWatch.Item] = []
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
@@ -904,7 +905,8 @@ private struct EarningsDocumentReader: View {
             IncludedListedEarnings.forListing($0, checked: watchedRelease, retained: retainedListedReleases, now: now)
         } ?? []
         let bundledIDs = Set(filedListing.map { IncludedListedEarnings.forListing($0, now: now).map(\.eventId) } ?? [])
-        let included = IssuerEarningsRelease.recent(for: company, history: history, watch: nil, now: now, listedArchive: listingArchive)
+        let included = IssuerEarningsRelease.recent(for: company, history: history, watch: nil, now: now,
+                                                   listedArchive: listingArchive + retainedIssuerReleases)
         let includedTSM = TSMEarningsArchive.reports(in: history, now: now)
         let connected = owner.isConnected && releases?.session == owner.sessionID ? releases : nil
         let live = connected?.reports ?? []
@@ -941,7 +943,8 @@ private struct EarningsDocumentReader: View {
                         Hairline()
                     }
                     if let selected {
-                        let isIncluded = filedListing == nil ? useIncluded : selected.id != watchedRelease?.eventId && bundledIDs.contains(selected.id)
+                        let cameFromWatch = retainedIssuerReleases.contains { $0.eventId == selected.id && $0.verifiedRevenue(now: now) != nil }
+                        let isIncluded = filedListing == nil ? useIncluded && !cameFromWatch : selected.id != watchedRelease?.eventId && bundledIDs.contains(selected.id)
                         reportedQuarter(selected, reports: displayed, included: isIncluded)
                         Hairline()
                     } else if loading {
@@ -993,7 +996,7 @@ private struct EarningsDocumentReader: View {
                 loading = false
                 let supportsReleases = IssuerEarningsRelease.supports(company)
                 let isTSM = company.symbol == "TSM" && company.cik == "0001046179"
-                guard filedListing == nil, owner.isConnected, supportsReleases || isTSM else { return }
+                guard openingReleaseID == nil, filedListing == nil, owner.isConnected, supportsReleases || isTSM else { return }
                 loading = true
                 async let history = try? owner.readFinancialHistory(for: company)
                 async let watch = supportsReleases ? try? owner.readFilingWatch() : nil

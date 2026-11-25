@@ -36,6 +36,8 @@ The next holdings comparison includes Anthropic’s seven unaudited prospectus q
 
 Read this quarter opens from both Portfolio’s What changed and Updates’ Last reported. Both iPhone simulator routes opened the same verified Dell release, displayed USD 54.937 billion in revenue, and returned to the original list with Back. The checks used a saved original SEC receipt and an authored holding. Featured figures use the blue spectral field and the reader keeps the original exhibit available. [Dell SEC exhibit](https://www.sec.gov/Archives/edgar/data/1571996/000157199626000050/exhibit991earnings8kq3fy27.htm)
 
+The next development version also opens NVIDIA’s exact October quarter from an authored NASDAQ holding and from followed results in Updates. The simulator verified USD 115.844 billion in revenue and the return to each tab. The position check covers mismatched issuer and exchange. A second simulator walkthrough compared Anthropic and TSMC as two holdings, confirmed the quarterly view, and read growth and amounts in each original currency. [NVIDIA SEC exhibit](https://www.sec.gov/Archives/edgar/data/1045810/000104581026000088/q3fy27pr.htm)
+
 ## November 24 research workflows
 
 Manual Portfolio places the selected book’s reported value or cost basis and holdings before its filing feed. The simulator opened Apple from the holding, kept average cost in Position details, and returned to the same book. It also checked currency and report-date isolation in single-account, combined and imported history using authored account data.
