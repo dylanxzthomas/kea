@@ -242,6 +242,9 @@ struct OwnerFinancialHistory: Decodable {
             case productivityAndBusinessProcesses = "productivity_and_business_processes", intelligentCloud = "intelligent_cloud"
             case morePersonalComputing = "more_personal_computing"
             case agentsAndInfra = "agents_and_infra", devicesAndConsumer = "devices_and_consumer"
+            case azure, microsoft365Cloud = "microsoft_365_cloud", productivityAndServerLicensing = "productivity_and_server_licensing"
+            case searchAndAdvertising = "search_and_advertising", xbox, industrySolutions = "industry_solutions"
+            case windowsOEMAndDevices = "windows_oem_and_devices", frontierAndSupportServices = "frontier_and_support_services"
             case cloudMemory = "cloud_memory", coreDataCenter = "core_data_center", mobileAndClient = "mobile_and_client"
             case automotiveAndEmbedded = "automotive_and_embedded"
             case industrial, communications, consumer
@@ -299,6 +302,14 @@ struct OwnerFinancialHistory: Decodable {
                 case .morePersonalComputing: "More Personal Computing"
                 case .agentsAndInfra: "Agents and Infra"
                 case .devicesAndConsumer: "Devices and Consumer"
+                case .azure: "Azure"
+                case .microsoft365Cloud: "Microsoft 365 cloud"
+                case .productivityAndServerLicensing: "Productivity and server licensing"
+                case .searchAndAdvertising: "Search and advertising"
+                case .xbox: "Xbox"
+                case .industrySolutions: "Industry solutions"
+                case .windowsOEMAndDevices: "Windows OEM and devices"
+                case .frontierAndSupportServices: "Frontier and support services"
                 case .cloudMemory: "Cloud Memory"
                 case .coreDataCenter: "Core Data Center"
                 case .mobileAndClient: "Mobile and Client"
@@ -343,6 +354,7 @@ struct OwnerFinancialHistory: Decodable {
             /// Microsoft's two filed segment structures never share a view: FY2026 annual from its 10-K,
             /// and the FY2027 structure from its Q1 FY2027 10-Q (both quarters, prior year restated).
             case microsoftFY2026 = "microsoft_fy2026_segments", microsoftFY2027 = "microsoft_fy2027_segments"
+            case microsoftProducts = "microsoft_product_offerings"
             case micronSegments = "micron_segments", palantirSegments = "palantir_segments"
             case crowdStrikeServices = "crowdstrike_services"
             case workdayServices = "workday_services", autodeskProductFamilies = "autodesk_product_families"
@@ -368,6 +380,7 @@ struct OwnerFinancialHistory: Decodable {
                 case .crowdStrikeServices, .workdayServices, .irenAnnual, .irenQuarterly, .asmlNetSales, .lamResearchRevenue, .aristaRevenue, .armRevenueSources:
                     "Revenue by source"
                 case .autodeskProductFamilies: "Revenue by product family"
+                case .microsoftProducts: "Revenue by product and service"
                 }
             }
 
@@ -378,6 +391,8 @@ struct OwnerFinancialHistory: Decodable {
                     "Microsoft’s three FY2026 segments as filed in its 10-K. From fiscal 2027 Microsoft reports two different segments, so these aren’t comparable with its quarterly view."
                 case .microsoftFY2027:
                     "Microsoft’s FY2027 segments as filed in its Q1 FY2027 10-Q, which restates the prior-year quarter on the same basis. They aren’t comparable with the FY2026 annual segments."
+                case .microsoftProducts:
+                    "Both quarters use the product categories in the same filing. Products and segments are two views of the same consolidated revenue."
                 case .irenQuarterly:
                     "IREN reports these quarterly figures to the nearest million and shows lease revenue separately."
                 case .hpeSegments:
@@ -407,6 +422,8 @@ struct OwnerFinancialHistory: Decodable {
                 case .metaSegments: [.familyOfApps, .realityLabs]
                 case .microsoftFY2026: [.productivityAndBusinessProcesses, .intelligentCloud, .morePersonalComputing]
                 case .microsoftFY2027: [.agentsAndInfra, .devicesAndConsumer]
+                case .microsoftProducts: [.azure, .microsoft365Cloud, .productivityAndServerLicensing, .searchAndAdvertising,
+                                          .xbox, .industrySolutions, .windowsOEMAndDevices, .frontierAndSupportServices]
                 case .micronSegments: [.cloudMemory, .coreDataCenter, .mobileAndClient, .automotiveAndEmbedded, .otherSales]
                 case .palantirSegments: [.government, .commercial]
                 case .crowdStrikeServices: [.subscriptions, .professionalServices]
@@ -483,7 +500,8 @@ struct OwnerFinancialHistory: Decodable {
 
         func largestPlatformIncrease(for period: Period) -> (component: Component, value: Decimal)? {
             guard [.salesPlatforms, .analogDevicesMarkets, .hpeSegments, .asmlNetSales, .spotifySegments,
-                   .lamResearchRevenue, .aristaRevenue, .marvellEndMarkets, .armRevenueSources, .celesticaSegments].contains(kind),
+                   .lamResearchRevenue, .aristaRevenue, .marvellEndMarkets, .armRevenueSources, .celesticaSegments,
+                   .microsoftProducts].contains(kind),
                   let prior = periods.first(where: { $0.fiscalYear == period.fiscalYear - 1 }) else { return nil }
             return kind.components.compactMap { component -> (component: Component, value: Decimal)? in
                 guard let now = period.value(component), let before = prior.value(component), now > before else { return nil }
@@ -593,7 +611,24 @@ struct OwnerFinancialHistory: Decodable {
 
         func validate(cik: String, quarterly: Bool, now: Date) throws {
             let files = quarterly ? Self.quarterlyFilings : Self.filings
-            guard let proof = files[cik], let issuer = UInt64(cik), kind == proof.kind, accession == proof.accession,
+            guard let proof = files[cik] else { throw OwnerResearchError.invalidResponse }
+            try validate(cik: cik, proof: proof, now: now)
+        }
+
+        func validateMicrosoftProducts(now: Date) throws {
+            let cik = "0000789019"
+            guard let segment = Self.quarterlyFilings[cik],
+                  sourceSha256 == "80e814eae1b06c623b0070cb5b5a6916949e9c7b6a36798e3cba60f63cc6885b",
+                  periods.map(\.total) == ["92279000000", "77673000000"] else {
+                throw OwnerResearchError.invalidResponse
+            }
+            let proof = Filing(kind: .microsoftProducts, accession: segment.accession, filename: segment.filename,
+                               filedAt: segment.filedAt, periods: segment.periods, fiscalQuarter: segment.fiscalQuarter)
+            try validate(cik: cik, proof: proof, now: now)
+        }
+
+        private func validate(cik: String, proof: Filing, now: Date) throws {
+            guard let issuer = UInt64(cik), kind == proof.kind, accession == proof.accession,
                   fiscalQuarter == proof.fiscalQuarter,
                   filedAt == proof.filedAt, unit == proof.unit, periods.first?.fiscalYear == proof.periods.first?.0,
                   (1...proof.periods.count).contains(periods.count),
@@ -623,7 +658,7 @@ struct OwnerFinancialHistory: Decodable {
                       unsigned.allSatisfy({ $0 >= 0 }),
                       ![.salesPlatforms, .analogDevicesMarkets, .asmlNetSales, .lamResearchRevenue].contains(kind)
                         || ([period.total] + period.components.values).allSatisfy({ $0 == "0" || $0.hasSuffix("000") }),
-                      ![.hpeSegments, .spotifySegments, .armRevenueSources].contains(kind)
+                      ![.hpeSegments, .spotifySegments, .armRevenueSources, .microsoftProducts].contains(kind)
                         || ([period.total] + period.components.values).allSatisfy({ $0 == "0" || $0.hasSuffix("000000") }),
                       ![.aristaRevenue, .marvellEndMarkets, .celesticaSegments].contains(kind)
                         || ([period.total] + period.components.values).allSatisfy({ $0 == "0" || $0.hasSuffix("00000") }),

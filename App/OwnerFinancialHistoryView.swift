@@ -515,6 +515,13 @@ struct OwnerFinancialHistorySection: View {
                 RevenueMixSection(report: mix).id(mix.accession)
             }.tint(Palette.focus)
         }
+        if period == .quarterly,
+           let products = IncludedFinancialHistory.productRevenue(for: company, matching: history.quarterlyRevenueMix) {
+            DisclosureGroup("Revenue by product and service") {
+                IncludedSECSourceLabel(retrievedAt: products.retrievedAt)
+                RevenueMixSection(report: products).id(products.accession)
+            }.tint(Palette.focus)
+        }
     }
 
     @State private var balanceEnd: String?
@@ -1083,6 +1090,7 @@ struct RevenueMixSection: View {
                     case .salesPlatforms: "platform"
                     case .hpeSegments, .spotifySegments: "segment"
                     case .asmlNetSales: "category"
+                    case .microsoftProducts: "product or service"
                     default: "end-market"
                     }
                     Text("\(driver.component.label) added \(format(driver.value)), the largest \(group) increase year over year.")
@@ -1097,14 +1105,14 @@ struct RevenueMixSection: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("financials.revenueMix.basis")
                 }
+                if let source = URL(string: report.sourceUrl) {
+                    CompactSECFilingLink(title: report.sourceTitle, url: source)
+                }
                 ForEach(report.kind.components) { component in
                     if let value = period.value(component) {
                         Hairline()
                         row(component, value: value, total: total, period: period)
                     }
-                }
-                if let source = URL(string: report.sourceUrl) {
-                    CompactSECFilingLink(title: report.sourceTitle, url: source)
                 }
             }
             .padding(.vertical, 8)
@@ -1124,11 +1132,11 @@ struct RevenueMixSection: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     label(component)
                     Spacer(minLength: 4)
-                    figure(value, component, period)
+                    reportedReadout(value, component, period)
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     label(component)
-                    figure(value, component, period)
+                    reportedReadout(value, component, period)
                 }
             }
             if component != .hedging {
@@ -1144,10 +1152,6 @@ struct RevenueMixSection: View {
                     .animation(Motion.animation(Motion.select, reduceMotion: reduceMotion), value: period.fiscalYear)
                 Text("\(percent(share)) of total")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                if let growth = report.growth(for: component, period: period) {
-                    Text("\(percent(growth, signed: true, fractionDigits: report.kind == .marketPlatforms ? 0 : 1)) year over year")
-                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                }
             } else {
                 Text("Consolidated revenue adjustment")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
@@ -1167,6 +1171,27 @@ struct RevenueMixSection: View {
         FinancialNumberText(text: format(value), value: value,
                             contextID: "\(report.accession)|\(period.periodEnd)|\(component.rawValue)|\(report.unit)")
             .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+    }
+
+    @ViewBuilder private func reportedReadout(_ value: Decimal, _ component: OwnerFinancialHistory.RevenueMix.Component,
+                                             _ period: OwnerFinancialHistory.RevenueMix.Period) -> some View {
+        if let growth = report.growth(for: component, period: period) {
+            let change = percent(growth, signed: true, fractionDigits: report.kind == .marketPlatforms ? 0 : 1)
+            let delta = Text("\(change) YoY").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                .accessibilityLabel("\(change) year over year")
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    figure(value, component, period).fixedSize()
+                    delta.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    figure(value, component, period)
+                    delta
+                }
+            }
+        } else {
+            figure(value, component, period)
+        }
     }
 
     private func percent(_ value: Decimal, signed: Bool = false, fractionDigits: Int = 1) -> String {

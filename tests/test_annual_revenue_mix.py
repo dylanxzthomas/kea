@@ -8,8 +8,8 @@ from unittest.mock import Mock
 
 from backend.annual_revenue_mix import (
     EXPANDED_MIX_SYMBOLS, QUARTERLY_INLINE_MIX, QUARTERLY_REVENUE_FILES, REVENUE_MIX_LAYOUTS, _ALPHABET_Q3, extract_annual_revenue_mix,
-    _ADI_Q4_PERIODS, _HPE_Q4_EXHIBIT, _HPE_Q4_FILING, _analog_devices_market_periods,
-    extract_hpe_revenue_mix, extract_quarterly_revenue_mix,
+    _ADI_Q4_PERIODS, _HPE_Q4_EXHIBIT, _HPE_Q4_FILING, _MICROSOFT_PRODUCTS, _analog_devices_market_periods,
+    extract_hpe_revenue_mix, extract_microsoft_product_revenue, extract_quarterly_revenue_mix,
 )
 from backend.documents import FetchResponse
 from backend.financial_history import FinancialHistoryUnavailable, OwnerFinancialHistory
@@ -116,6 +116,19 @@ def tsm_exhibit():
 
 
 class AnnualRevenueMixTests(unittest.TestCase):
+    def test_microsoft_products_require_both_columns_on_the_product_axis(self):
+        original = source("MSFT", layout=_MICROSOFT_PRODUCTS, include_prior=True)
+        actual = extract_microsoft_product_revenue(original, retrieved_at=NOW)
+        self.assertEqual(actual["kind"], "microsoft_product_offerings")
+        self.assertEqual(actual["source_sha256"], sha256(original.body).hexdigest())
+        self.assertEqual([period["total"] for period in actual["periods"]], ["240000000", "240000000"])
+        self.assertEqual(actual["periods"][0]["components"]["azure"], "30000000")
+        segments = source("MSFT", layout=QUARTERLY_INLINE_MIX["MSFT"][1], include_prior=True)
+        with self.assertRaises(ValueError):
+            extract_microsoft_product_revenue(segments, retrieved_at=NOW)
+        with self.assertRaises(ValueError):
+            extract_microsoft_product_revenue(source("MSFT", layout=_MICROSOFT_PRODUCTS), retrieved_at=NOW)
+
     def test_workday_uses_matching_standalone_revenue_sources(self):
         _, layout = QUARTERLY_INLINE_MIX["WDAY"]
         checked = "2026-11-25T13:00:00Z"

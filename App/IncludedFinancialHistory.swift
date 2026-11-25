@@ -28,6 +28,18 @@ enum IncludedFinancialHistory {
         return report
     }()
 
+    private static let microsoftProducts: OwnerFinancialHistory.RevenueMix? = {
+        guard let report: OwnerFinancialHistory.RevenueMix = decode(resource("MSFT-quarter-products")),
+              (try? report.validateMicrosoftProducts(now: .now)) != nil else { return nil }
+        return report
+    }()
+
+    static func productRevenue(for company: ResearchCompany, matching quarterlyMix: OwnerFinancialHistory.RevenueMix?) -> OwnerFinancialHistory.RevenueMix? {
+        guard company.symbol == "MSFT", company.cik == "0000789019", let report = microsoftProducts,
+              report.accession == quarterlyMix?.accession else { return nil }
+        return report
+    }
+
     private static let valuationReferences: [String: SECValuationReference.Report] = {
         guard let receipts: [SECValuationReference] = decode(resource("Valuation-references")),
               receipts.count <= SECValuationReference.issuers.count else { return [:] }

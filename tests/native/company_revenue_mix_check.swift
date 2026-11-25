@@ -150,6 +150,18 @@ final class RevenueMixStubProtocol: URLProtocol {
         precondition(msQ.periods[0].value(.agentsAndInfra) == 76_795_000_000 && msQ.periods[0].value(.devicesAndConsumer) == 15_484_000_000
                      && msQ.periods[0].revenue == 92_279_000_000)
         precondition(msQ.growth(for: .agentsAndInfra, period: msQ.periods[0]) == Decimal(14_795) / Decimal(62_000), "against the restated quarter")
+        let productFile = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/MSFT-quarter-products.json"))
+        let product = try ResearchJSON.decoder.decode(Mix.self, from: productFile)
+        let productReadAt = ISO8601DateFormatter().date(from: "2026-11-24T00:00:00Z")!
+        try product.validateMicrosoftProducts(now: productReadAt)
+        precondition(product.kind == .microsoftProducts && product.accession == msQ.accession && product.sourceUrl == msQ.sourceUrl)
+        precondition(product.periods.map(\.revenue) == [92_279_000_000, 77_673_000_000])
+        precondition(product.periods.map { $0.value(.azure) } == [33_165_000_000, 22_384_000_000])
+        precondition(product.periods.map { $0.value(.microsoft365Cloud) } == [27_778_000_000, 23_694_000_000])
+        precondition(product.growth(for: .azure, period: product.periods[0]) == Decimal(10_781) / Decimal(22_384))
+        precondition(product.largestPlatformIncrease(for: product.periods[0])?.component == .azure)
+        precondition((try? product.validate(cik: microsoft.cik, quarterly: true, now: productReadAt)) == nil)
+        precondition((try? msQ.validateMicrosoftProducts(now: productReadAt)) == nil)
 
         // MARK: Older periods remain readable and growth stays inside one report.
         let amazonYears = amzn.annualRevenueMix!

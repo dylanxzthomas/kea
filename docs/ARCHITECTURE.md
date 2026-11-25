@@ -1,6 +1,6 @@
 # Kea: canonical engineering architecture
 
-The November 24, 2026 revision describes the private pilot and the current iPhone workflows. Integration lives in the `/Users/dylanszeto/Projects/kea-development` worktree on `gpt/product-focus-08`. The old AI Investment Analyst remains a separate project.
+The November 25, 2026 revision describes the private pilot and the current iPhone workflows. Integration lives in the `/Users/dylanszeto/Projects/kea-development` worktree on `gpt/product-focus-08`. The old AI Investment Analyst remains a separate project.
 
 Read with [PRODUCT.md](PRODUCT.md), [WORKFLOWS.md](WORKFLOWS.md), [API-CONTRACT.md](API-CONTRACT.md), and [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md). Product research and design hypotheses live in the Seeking Alpha research documents. A future implementation must update its status rather than quietly turn a target into a claimed capability.
 
@@ -36,7 +36,7 @@ The implemented column describes the current development checkout. Device and se
 | Private assistant | Authenticated capability, question, research and job endpoints, connected to native filing actions and question sheets | The installed pilot demonstrated a cited question and exact saved brief recovery. Questions use the acquired source excerpts. |
 | Source-to-brief pipeline | Exact SEC metadata, bounded primary/exhibit acquisition, provenance, model synthesis, deterministic validation and private projection | Optional curated layouts can select complete bounded passages without old character offsets. Unknown layouts refuse selection. Current live coverage is recorded in BUILD-STATUS, not inferred from a registry entry or passing fixture. |
 | Return continuity | Original saved snapshots, local origin and version read markers, opt-in local filing notifications and reporting reminders | Filing alerts read retained watches in the foreground and can request a background refresh while the private connection is active. Recent notifications link to the exact document. Cloud sync and remote push delivery remain separate development work. |
-| Endpoint/device readiness | Private Tailscale HTTPS route to the Mac, session import and signed build 20 installed and launched on the pilot iPhone | Individual simulator and live-provider checks are tracked separately. The development profile expires November 27, 2026. |
+| Endpoint/device readiness | Private Tailscale HTTPS route to the Mac, session import and signed build 22 installed on the pilot iPhone | Individual simulator and live-provider checks are tracked separately. The development profile expires November 27, 2026. |
 | Verification | Offline contracts/state tests, actual source/model evaluations and macOS native HTTP round trips | Each proves its own scope. Generic builds and transport tests do not establish physical-device gestures, broad investment quality, retention or payment. |
 | Broader connectors | SEC submissions/EDGAR, selected issuer feeds and earnings documents, and configured OpenAI Responses are in the private pipeline | The quote and read-only brokerage interfaces need their provider configurations. Independent news, broad transcript access and licensed analyst data need their own sources. |
 
@@ -131,6 +131,8 @@ flowchart TD
     ListedHistory --> MarginGrowth["Same-filing margins and annualized growth · exact periods and sources"]
     IncludedStock --> ListedSources["About and filings · verified SEC submissions and annual report links"]
     ListedSources --> RevenueModel["Revenue breakdown · fiscal period, mix, year-over-year change and exact filing"]
+    RevenueModel --> ProductRevenue["Microsoft products and segments · comparable quarters from the same report"]
+    ProductRevenue --> Evidence
     RevenueModel --> Evidence
     IncludedStock --> ListedEarnings["Earnings documents · filed results, management outlook and call materials"]
     IncludedStock --> CorporateTransaction
@@ -166,6 +168,9 @@ flowchart TD
     Directory --> Portfolio["Portfolio · all or one named local portfolio"]
     PortfolioHome --> Portfolio
     Portfolio --> ManualHoldings["Holdings · shares and the available market, CSV or cost figure"]
+    ManualHoldings --> ManualAllocation["Allocation · amount and weight per currency and valuation basis"]
+    Portfolio --> ManualCalendar["Upcoming reports · selected named or combined manual portfolios"]
+    ManualCalendar --> Calendar
     ManualHoldings --> AddPosition
     AddPosition --> PositionSearch["Find a stock · included listings or private SEC listing search"]
     PositionSearch --> LocalBooks

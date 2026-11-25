@@ -247,6 +247,22 @@ QUARTERLY_REVENUE_FILES = {
 }
 
 
+_MICROSOFT_PRODUCTS = replace(
+    QUARTERLY_INLINE_MIX["MSFT"][1], axis=_PRODUCTS, kind="microsoft_product_offerings", require_all_periods=True,
+    components=(("azure", "msft:AzureMember"), ("microsoft_365_cloud", "msft:MicrosoftThreeSixFiveCloudMember"),
+                ("productivity_and_server_licensing", "msft:ProductivityAndServerLicensingMember"),
+                ("search_and_advertising", "msft:SearchAndAdvertisingMember"), ("xbox", "msft:XBOXMember"),
+                ("industry_solutions", "msft:IndustrySolutionsMember"),
+                ("windows_oem_and_devices", "msft:WindowsOEMAndDevicesMember"),
+                ("frontier_and_support_services", "msft:FrontierAndSupportServicesMember")),
+)
+
+
+def extract_microsoft_product_revenue(response, *, retrieved_at):
+    """Read the two like-for-like product columns in Microsoft's fiscal Q1 2027 filing."""
+    return _inline_revenue_mix(_MICROSOFT_PRODUCTS, response, retrieved_at, quarter=QUARTERLY_INLINE_MIX["MSFT"][0])
+
+
 def extract_annual_revenue_mix(symbol, response, *, retrieved_at):
     layout = REVENUE_MIX_LAYOUTS.get(symbol)
     if layout is None:

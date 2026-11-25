@@ -1,0 +1,44 @@
+{
+  "accession": "0001193125-26-436133",
+  "filed_at": "2026-10-28",
+  "fiscal_quarter": 1,
+  "kind": "microsoft_product_offerings",
+  "periods": [
+    {
+      "components": {
+        "azure": "33165000000",
+        "frontier_and_support_services": "2108000000",
+        "industry_solutions": "5337000000",
+        "microsoft_365_cloud": "27778000000",
+        "productivity_and_server_licensing": "8407000000",
+        "search_and_advertising": "6554000000",
+        "windows_oem_and_devices": "3551000000",
+        "xbox": "5379000000"
+      },
+      "fiscal_year": 2027,
+      "period_end": "2026-09-30",
+      "period_start": "2026-07-01",
+      "total": "92279000000"
+    },
+    {
+      "components": {
+        "azure": "22384000000",
+        "frontier_and_support_services": "2022000000",
+        "industry_solutions": "4894000000",
+        "microsoft_365_cloud": "23694000000",
+        "productivity_and_server_licensing": "8678000000",
+        "search_and_advertising": "5942000000",
+        "windows_oem_and_devices": "4551000000",
+        "xbox": "5508000000"
+      },
+      "fiscal_year": 2026,
+      "period_end": "2025-09-30",
+      "period_start": "2025-07-01",
+      "total": "77673000000"
+    }
+  ],
+  "retrieved_at": "2026-11-23T21:33:48Z",
+  "source_sha256": "80e814eae1b06c623b0070cb5b5a6916949e9c7b6a36798e3cba60f63cc6885b",
+  "source_url": "https://www.sec.gov/Archives/edgar/data/789019/000119312526436133/msft-20260930.htm",
+  "unit": "USD"
+}

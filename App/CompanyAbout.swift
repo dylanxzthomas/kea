@@ -1162,6 +1162,7 @@ private struct CompanyRevenueMixReader: View {
     @Environment(\.dismiss) private var dismiss
     @State private var result: (session: UUID, annual: OwnerFinancialHistory.RevenueMix?, quarterly: OwnerFinancialHistory.RevenueMix?)?
     @State private var period: FinancialHistorySelection.Period = .quarterly
+    @State private var showProducts = true
     @State private var retry = 0
 
     private var included: IncludedListedRevenueMix.Reports {
@@ -1179,19 +1180,28 @@ private struct CompanyRevenueMixReader: View {
         let archive = included
         let annual = connected?.annual ?? archive.annual
         let quarterly = connected?.quarterly ?? archive.quarterly
-        let report = period == .annual ? annual ?? quarterly : quarterly ?? annual
+        let products = IncludedFinancialHistory.productRevenue(for: company, matching: quarterly)
+        let showingProducts = period == .quarterly && products != nil && showProducts
+        let report = period == .annual ? annual ?? quarterly : (showingProducts ? products : quarterly ?? annual)
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(company.displayName).font(.kea(.headline)).foregroundStyle(Palette.ink)
+                    if period == .quarterly, products != nil {
+                        Picker("Revenue breakdown", selection: $showProducts) {
+                            Text("Products").tag(true)
+                            Text("Segments").tag(false)
+                        }.pickerStyle(.segmented)
+                            .accessibilityIdentifier("company.revenueMix.dimension")
+                    }
                     if let report {
-                        if (report.fiscalQuarter == nil ? connected?.annual : connected?.quarterly) == nil {
+                        if showingProducts || (report.fiscalQuarter == nil ? connected?.annual : connected?.quarterly) == nil {
                             IncludedSECSourceLabel(retrievedAt: report.retrievedAt)
                             if owner.isConnected && listedRevenue == nil && connected == nil {
                                 ProgressView("Checking SEC reports").font(.kea(.caption)).foregroundStyle(Palette.muted)
                             }
                         }
-                        RevenueMixSection(report: report).id("\(report.accession)|\(report.fiscalQuarter ?? 0)")
+                        RevenueMixSection(report: report).id("\(report.accession)|\(report.kind.rawValue)")
                     } else if owner.isConnected && connected == nil {
                         ProgressView("Reading reported figures")
                     } else {

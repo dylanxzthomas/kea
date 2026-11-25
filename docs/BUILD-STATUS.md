@@ -2,6 +2,8 @@
 
 ## November 25 development
 
+Microsoft’s Revenue breakdown now opens to Products for the September quarter and offers a separate Segments view. Azure contributed USD 33.165 billion, up 48.2% year over year. All eight product amounts reconcile to consolidated revenue in both periods. The signed-out simulator checked Azure in both quarters, the original filing link, the separate quarterly segments and the annual view. [Microsoft’s original revenue note](https://www.sec.gov/Archives/edgar/data/789019/000119312526436133/msft-20260930.htm)
+
 Portfolio’s What changed preview now shows verified figures first, with year-over-year change beside the amount. Recent classified SEC filings can fill open slots. The simulator opened Dell’s original earnings exhibit from one manual portfolio and switched to Microsoft’s filed results in a separate portfolio. The 48 holdings-scope checks passed. [Dell original exhibit](https://www.sec.gov/Archives/edgar/data/1571996/000157199626000050/exhibit991earnings8kq3fy27.htm)
 
 Microsoft’s earnings reader compares the filed quarterly result with management’s earlier range when the period and USD figures match. September revenue of USD 92.279 billion landed USD 1.329 billion above the earlier range. The simulator opened the original July call, the September SEC report and the October call behind the next USD 96.0–97.1 billion outlook, then returned to the same quarter. [July call](https://www.microsoft.com/en-us/investor/events/fy-2026/earnings-fy-2026-q4) · [September SEC report](https://www.sec.gov/Archives/edgar/data/789019/000119312526436133/msft-20260930.htm) · [October call](https://www.microsoft.com/en-us/investor/events/fy-2027/earnings-fy-2027-q1)
@@ -16,7 +18,7 @@ TSMC’s company page offers a signed-out revenue breakdown by platform, chip te
 
 Microsoft’s annual shareholder meeting appears on December 8 at 8:30 AM Pacific in the development calendar. The staged private reader checked the date directly against Microsoft. The iPhone simulator followed MSFT through Companies, opened the original issuer address from Updates, then opened Microsoft from the full calendar and returned to the selected month. The meeting is labeled as an investor event. [Microsoft annual meeting](https://www.microsoft.com/en-us/investor/annual-meeting)
 
-The consolidated unsigned Kea build 23 compiled at `3878e32`. The arm64 package has four Geist faces, 66 exact listing histories, 43 verified earnings releases and 18 reported screens with 3,479 ranked rows. The iPhone still has build 22.
+The consolidated unsigned Kea build 23 compiled at `dc66736`. The arm64 package has four Geist faces, 66 exact listing histories, 43 verified earnings releases for wider listings, four Microsoft quarters and 18 reported screens with 3,479 ranked rows. The iPhone still has build 22.
 
 In the subsequent development version, Workday and Autodesk show each company’s current and previous full-year outlook together. Workday’s 9.958 billion subscription forecast is 8 million above its earlier high. Autodesk’s current 8.360–8.375 billion range starts 15 million above its August range. Both Autodesk releases include MaintainX. The earlier excluded-acquisition basis stays out of that comparison. Simulator checks opened the earlier annual release and returned to the same place. [Workday August exhibit](https://www.sec.gov/Archives/edgar/data/1327811/000132781126000042/wday-07312026x991.htm) · [Autodesk August exhibit](https://www.sec.gov/Archives/edgar/data/769397/000076939726000059/q227pressrelease.htm)
 
