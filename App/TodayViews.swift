@@ -166,7 +166,7 @@ struct TodayView: View {
                     if !store.items.isEmpty { TodaySummary(items: store.items, unread: store.items.filter { !store.isRead($0.id) }.count) }
                     if store.mode != .demo { CorporateTransactionEntry(issuers: transactionIssuers) }
                     TodayFilingSection(filings: filings, notRefreshed: latestFiling.notRefreshed)
-                    TodayGlanceStrip(showsWatchlistTools: store.mode != .demo, live: showsWatchedCompanies,
+                    TodayGlanceStrip(showsWatchlistTools: store.mode != .demo,
                                      topGrowth: showsWatchedCompanies || store.mode == .demo ? nil : topGrowth,
                                      openPortfolio: { portfolioShown = true })
                     if !quotedWatchlist.isEmpty {
@@ -777,7 +777,6 @@ private struct WatchlistMarketMoves: View {
 /// digest and upcoming reports. Each opens an existing screen; none shows a figure of its own.
 private struct TodayGlanceStrip: View {
     let showsWatchlistTools: Bool
-    let live: Bool
     var topGrowth: FollowedRows.Figure? = nil
     let openPortfolio: () -> Void
     @EnvironmentObject private var router: AppRouter
@@ -797,7 +796,7 @@ private struct TodayGlanceStrip: View {
             KeaGlanceCard(title: "Portfolio", detail: "Holdings and value", symbol: "chart.pie", action: openPortfolio)
                 .accessibilityIdentifier("today.portfolio")
             if showsWatchlistTools {
-                KeaGlanceCard(title: "Watchlist digest", detail: live ? "What changed by day" : "Included SEC reports", symbol: "list.bullet.rectangle") {
+                KeaGlanceCard(title: "Watchlist digest", detail: "What changed by day", symbol: "list.bullet.rectangle") {
                     router.updates = [.investorDigest]
                     router.show(.updates)
                 }

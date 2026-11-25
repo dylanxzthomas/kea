@@ -395,6 +395,25 @@ import Foundation
         precondition(dates.visibleUpdateDays(selected: "2026-11-01") == ["2026-11-07", "2026-11-06", "2026-11-05", "2026-11-04", "2026-11-03", "2026-11-01"])
         precondition(dates.visibleUpdateDays(selected: "2026-11-12").count == 5, "No chip suggests a day with no retained update")
 
+        let palantir = ResearchCompany(symbol: "PLTR", name: "Palantir", cik: "0001321655")
+        let namesake = ResearchCompany(symbol: "PLTR", name: "Unrelated company", cik: apple.cik)
+        let customerNews = empty.addingIncludedNews(for: [namesake, palantir, palantir], now: archiveReadAt)
+        precondition(customerNews.days == ["2026-11-05"] && customerNews.entries.count == 2)
+        precondition(customerNews.entries.allSatisfy { $0.company == palantir && $0.source != nil })
+        precondition(customerNews.entries.first?.detail?.hasPrefix("AmeriLife Newsroom · ") == true)
+        let customerBriefing = DigestBriefingScript.make(groups: customerNews.groups(on: "2026-11-05"),
+            day: "2026-11-05", scope: "portfolio", isSample: false, locale: locale)
+        precondition(customerBriefing?.segments.contains { $0.source?.host() == "amerilife.com" && $0.text.contains("Crump Life") } == true)
+        precondition(customerNews.addingIncludedNews(for: [palantir], now: archiveReadAt).entries.count == 2)
+        let beforeCustomerNews = ISO8601DateFormatter().date(from: "2026-11-04T23:59:59Z")!
+        precondition(empty.addingIncludedNews(for: [palantir], now: beforeCustomerNews).entries.isEmpty)
+        let crowdStrike = ResearchCompany(symbol: "CRWD", name: "CrowdStrike", cik: "0001535527")
+        let crowdStrikeNews = empty.addingIncludedNews(for: [crowdStrike], now: archiveReadAt).entries
+        precondition(crowdStrikeNews.count == 1 && crowdStrikeNews[0].transactionID == nil)
+        let duplicateEarnings = InvestorDigest.Entry(id: "reported", day: crowdStrikeNews[0].day, company: crowdStrike,
+            title: "Reported earnings", detail: nil, priority: 0, filing: nil, source: release.source, figures: release.figures)
+        precondition(InvestorDigest(entries: [duplicateEarnings]).addingIncludedNews(for: [crowdStrike], now: archiveReadAt).entries.count == 1)
+
         let asml = SECListing(symbol: "ASML", name: "ASML", cik: "0000937966", exchange: "Nasdaq")
         let histories = try ResearchJSON.decoder.decode([String: SECListingDetailReceipt].self,
             from: Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/Listed-histories.json")))

@@ -473,6 +473,27 @@ struct InvestorDigest {
         return .init(entries: entries + stories)
     }
 
+    func addingIncludedNews(for companies: [ResearchCompany], now: Date) -> Self {
+        var seen = Set(entries.map(\.id))
+        var sources = Set(entries.compactMap(\.source))
+        let earningsDays = Set(entries.filter { $0.figures?.isEarningsExhibit == true }.map {
+            "\($0.company.cik):\($0.day)"
+        })
+        let stories = companies.flatMap { company in
+            IncludedIssuerNews.recent(for: company, now: now).compactMap { story -> Entry? in
+                guard story.transactionID == nil, let source = story.original,
+                      let publication = story.publication, let day = Self.publishedDay(publication),
+                      day <= Self.day(now),
+                      story.topic != .earnings || !earningsDays.contains("\(company.cik):\(day)"),
+                      !seen.contains(story.id), sources.insert(source).inserted else { return nil }
+                seen.insert(story.id)
+                return .init(id: story.id, day: day, company: company, title: story.headline,
+                             detail: "\(story.publisher) · \(story.body)", priority: 4, filing: nil, source: source)
+            }
+        }
+        return .init(entries: entries + stories)
+    }
+
     static func sample(briefs: [ResearchBrief], watched: [ResearchCompany]) -> Self {
         var seen = Set<String>()
         let entries = briefs.compactMap { brief -> Entry? in
@@ -1410,13 +1431,15 @@ struct InvestorDigestView: View {
     private var digest: InvestorDigest? {
         let base = sourceDigest
         guard !isSample else { return base }
-        var issuers = Set(watched.map(\.cik) + includedListed.map(\.cik))
-        issuers.formUnion(connectedListings?.compactMap(\.listing?.cik) ?? [])
+        let listings = locallyMatchedListings + (connectedListings?.compactMap(\.listing) ?? [])
+        let companies = watched + listings.map { ResearchCompany(symbol: $0.symbol, name: $0.name, cik: $0.cik) }
+        let withNews = (base ?? .init(entries: [])).addingIncludedNews(for: companies, now: .now)
+        var issuers = Set(companies.map(\.cik))
         if let portfolio { issuers.formUnion(portfolio.expectedListedIssuers.values) }
         else { issuers.formUnion(IncludedListingWatchlist.listings(from: includedListings).map(\.cik)) }
         let transactions = CorporateTransaction.included.filter { $0.matches(issuers) }
-        guard !transactions.isEmpty else { return base }
-        return transactions.reduce(base ?? .init(entries: [])) { $0.addingTransaction($1, issuers: issuers) }
+        if withNews.entries.isEmpty && transactions.isEmpty && base == nil { return nil }
+        return transactions.reduce(withNews) { $0.addingTransaction($1, issuers: issuers) }
     }
 
     private var sourceDigest: InvestorDigest? {
@@ -1460,7 +1483,7 @@ struct InvestorDigestView: View {
                 if isSample {
                     Text("Sample digest · fictional events").font(.kea(.subheadline, weight: .semibold))
                 } else if !owner.isConnected && digest != nil {
-                    Text("Included SEC reports · by filing date")
+                    Text("Included filings and company news · by date")
                         .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                 } else if let checked = current?.lastCheckedAt {
                     Text("SEC monitor last checked \(ownerClock(checked))")
@@ -1817,7 +1840,9 @@ struct InvestorDigestView: View {
                                 .accessibilityIdentifier("digest.day.\(day)")
                         }
                     }
-                }.scrollIndicators(.hidden)
+                }
+                .scrollIndicators(.hidden)
+                .accessibilityIdentifier("digest.dateRail")
             }
         }
     }
@@ -1853,7 +1878,8 @@ struct InvestorDigestView: View {
                 CompactSECFilingLink(title: "Original SEC filing", url: url)
                     .accessibilityIdentifier("digest.original.\(row.id)")
             } else {
-                Link("Read issuer update", destination: url)
+                SafariLinkButton(title: "Read original update", url: url, prominent: false)
+                    .accessibilityIdentifier("digest.news.original.\(row.id)")
             }
         } else if isSample, row.filing == nil {
             Button("Read sample brief") { router.push(.brief(row.id), in: .updates) }.font(.kea(.footnote, weight: .semibold))

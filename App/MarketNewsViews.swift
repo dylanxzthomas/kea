@@ -104,7 +104,7 @@ enum IncludedIssuerNews {
         "AAPL": "0000320193", "ADSK": "0000769397", "ALAB": "0001736297", "AMAT": "0000006951", "ANET": "0001596532",
         "ANT": "0002130357", "ARM": "0001973239", "CLS": "0001030894", "CRDO": "0001807794",
         "CRWD": "0001535527", "GOOG": "0001652044", "GOOGL": "0001652044",
-        "LRCX": "0000707549", "MRVL": "0001835632", "MU": "0000723125", "NVDA": "0001045810",
+        "LRCX": "0000707549", "MRVL": "0001835632", "MU": "0000723125", "NVDA": "0001045810", "PLTR": "0001321655",
         "TSM": "0001046179", "WDAY": "0001327811", "ZS": "0001713683",
     ]
 
@@ -218,6 +218,15 @@ enum IncludedIssuerNews {
               title: "Lam Research authorizes up to $25 billion in buybacks",
               summary: "The authorization adds to the earlier repurchase program. Lam also declared a $0.33 quarterly dividend per common share, payable January 6 to shareholders of record December 2.",
               original: "https://investor.lamresearch.com/2026-11-05-Lam-Research-Corporation-Announces-25-Billion-Share-Repurchase-Authorization-and-Declares-Quarterly-Dividend"),
+        .init(symbol: "PLTR", publication: "2026-11-05", publisher: "AmeriLife Newsroom",
+              title: "AmeriLife brings Palantir to insurance distribution",
+              summary: "AmeriLife said the agreement brings Foundry and AIP to its insurance and retirement distribution businesses. It described Crump Life Insurance Services as the first deployment in production.",
+              original: "https://amerilife.com/newsroom/technology/amerilife-and-palantir-announce-enterprise-partnership-to-bring-ai-driven-transformation-to-insurance-and-retirement-distribution"),
+        .init(symbol: "PLTR", publication: "2026-11-05", publisher: "Changshin",
+              title: "Changshin plans to use Palantir in footwear production",
+              summary: "Changshin said it will use Foundry and AIP to connect design and development decisions with factory operations and production feedback.",
+              original: "https://www.changshininc.com/pr/news/%EC%B0%BD%EC%8B%A0-%ED%8C%94%EB%9E%80%ED%8B%B0%EC%96%B4%EC%99%80-%ED%8C%8C%ED%8A%B8%EB%84%88%EC%8B%AD-%EC%B2%B4%EA%B2%B0-ai-%EA%B8%B0%EB%B0%98-%EC%8B%A0%EB%B0%9C-%EC%A0%9C%EC%A1%B0-%ED%98%81/",
+              topic: .operations),
         .init(symbol: "CLS", publication: "2026-10-30", publisher: "Celestica Investor Relations",
               title: "Celestica gets approval to buy back up to 3.13 million shares",
               summary: "The Toronto Stock Exchange accepted a program covering about 2.5% of public float. Celestica can choose how many shares to repurchase between November 3, 2026 and November 2, 2027.",
@@ -311,6 +320,8 @@ struct IssuerDisclosureNews: MarketNewsProvider {
             return URL(string: "https://newsroom.arm.com/")
         case ("CLS", "0001030894"):
             return URL(string: "https://corporate.celestica.com/news-releases")
+        case ("PLTR", "0001321655"):
+            return URL(string: "https://www.palantir.com/newsroom/press-releases/")
         case ("TSM", "0001046179"):
             return URL(string: "https://pr.tsmc.com/english/latest-news")
         case ("WDAY", "0001327811"):
