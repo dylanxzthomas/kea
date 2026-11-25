@@ -2,6 +2,8 @@
 
 ## November 25 development
 
+The paired iPhone received Kea build 20 from the verified app snapshot at `0c5ae31`. Xcode reported a successful in-place install and launch and read back build 20. The same bundle identifier and existing development profile carried over. The profile expires November 27, 2026.
+
 Dell’s fiscal 2027 third quarter is in the included earnings archive. Its original SEC exhibit verifies USD 54.937 billion in net revenue and USD 8.82 in GAAP diluted EPS for the October 30 quarter. The reader compares those results with Dell’s September management guidance and opens the official call replay and prepared remarks. Native checks preserve Dell’s earlier quarters and put the new release in Reported. [SEC exhibit](https://www.sec.gov/Archives/edgar/data/1571996/000157199626000050/exhibit991earnings8kq3fy27.htm) · [Dell call materials](https://investors.delltechnologies.com/news-events/events/detail/20261124-dell-technologies-fiscal-year-2027-third-quarter-results)
 
 ## November 24 research workflows
@@ -10,7 +12,7 @@ Manual Portfolio places the selected book’s reported value or cost basis and h
 
 The signed-out simulator found Astera Labs from Portfolio, added 2.25 authored shares to the selected book, opened the exact company and confirmed the same stock could not be added twice. A separate check saved shares without an average cost and edited the cost later without losing the holding.
 
-The consolidated unsigned iPhone release compiled at `8a8545b` as Kea build 20. It includes the portfolio, search, company switcher and research improvements below. It retains the pilot’s existing bundle identifier. The iPhone still runs the previously signed build 19.
+The first build 20 checkpoint compiled at `8a8545b` and verified the portfolio, search and company switcher improvements below. The installed build 20 uses the later verified revision noted above.
 
 Portfolio history keeps the selected day’s amount and date visible after tapping or dragging the chart. The iPhone simulator tapped November 12 for an authored CAD 2,000.00 estimate, scrubbed to November 23 for CAD 2,145.67, and selected the earlier date again.
 
