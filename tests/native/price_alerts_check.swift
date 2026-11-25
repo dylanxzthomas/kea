@@ -28,6 +28,19 @@ import Foundation
         precondition(rule.evaluate(snapshot(currency: "TWD", feed: "Test"), at: t) == .awaiting)
         precondition(rule.evaluate(snapshot(currency: "USD", feed: " "), at: t) == .awaiting)
         precondition(rule.evaluate(snapshot(currency: "USD", feed: "Test", availability: .notConfigured), at: t) == .awaiting)
+        let listing = SECListing(symbol: "AAPL", name: "Apple Inc.", cik: "0000320193", exchange: "Nasdaq")
+        let otherVenue = SECListing(symbol: "AAPL", name: listing.name, cik: listing.cik, exchange: "NYSE")
+        var venueRule = PriceAlertRule(id: UUID(), symbol: rule.symbol, direction: .above,
+                                      threshold: snap.price!.value, enabled: true, listing: listing)
+        precondition(venueRule.valid && venueRule.quoteKey != rule.quoteKey)
+        precondition(venueRule.evaluate(snap, at: t, listing: listing) == .matched)
+        precondition(venueRule.evaluate(snap, at: t, listing: otherVenue) == .awaiting)
+        precondition(venueRule.evaluate(snap, at: t) == .awaiting)
+        precondition(rule.evaluate(snap, at: t, listing: listing) == .awaiting)
+        let venueBytes = try JSONEncoder().encode(StoredPriceAlerts(rules: [venueRule]))
+        precondition(StoredPriceAlerts.read(venueBytes)?.rules == [venueRule])
+        venueRule.symbol = "TSM"
+        precondition(!venueRule.valid)
         rule.enabled = false
         precondition(rule.evaluate(snap, at: t) == .paused)
         var list = StoredPriceAlerts.read(Data())!

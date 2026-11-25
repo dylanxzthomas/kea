@@ -9,10 +9,14 @@ struct PriceAlertRule: Codable, Equatable, Identifiable {
     var direction: Direction
     var threshold: Decimal
     var enabled: Bool
+    var listing: SECListing? = nil
+
+    var quoteKey: String { listing?.id ?? symbol }
 
     var valid: Bool {
         symbol.range(of: #"\A[A-Z][A-Z0-9.-]{0,14}\z"#, options: .regularExpression) != nil
             && !threshold.isNaN && threshold > 0 && threshold <= 1_000_000_000
+            && (listing.map { $0.valid && $0.symbol == symbol } ?? true)
     }
 
     static func parseUSD(_ text: String, locale: Locale) -> Decimal? {
@@ -26,9 +30,9 @@ struct PriceAlertRule: Codable, Equatable, Identifiable {
 
     enum Outcome: Equatable { case paused, awaiting, oldQuote, matched, outside }
     static let freshness: TimeInterval = 15 * 60
-    func evaluate(_ snapshot: MarketSnapshot?, at now: Date) -> Outcome {
+    func evaluate(_ snapshot: MarketSnapshot?, at now: Date, listing pricedListing: SECListing? = nil) -> Outcome {
         guard enabled else { return .paused }
-        guard let snapshot, snapshot.ticker == symbol, snapshot.range == .day, snapshot.availability == .available,
+        guard listing?.id == pricedListing?.id, let snapshot, snapshot.ticker == symbol, snapshot.range == .day, snapshot.availability == .available,
               snapshot.currency == "USD", let price = snapshot.price?.value, price > 0, !price.isNaN,
               let time = snapshot.asOf, let feed = snapshot.feed, !feed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               time <= now else { return .awaiting }
@@ -63,21 +67,25 @@ import SwiftUI
 
 struct PriceAlertsView: View {
     var initialSymbol: String? = nil
+    var initialListing: SECListing? = nil
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
 
     var body: some View {
         let sample = store.mode == .demo
-        PriceAlertDesk(initialSymbol: initialSymbol, sample: sample, directory: sample || !owner.isConnected ? store.companies : owner.companies)
+        PriceAlertDesk(initialSymbol: initialSymbol, initialListing: sample ? nil : initialListing, sample: sample,
+                       directory: sample || !owner.isConnected ? store.companies : owner.companies)
             .id("\(sample)|\(owner.sessionID)")
     }
 }
 
 private struct PriceAlertDesk: View {
     let initialSymbol: String?
+    let initialListing: SECListing?
     let sample: Bool
     let directory: [ResearchCompany]
     @Environment(\.companyMarketSource) private var source
+    @EnvironmentObject private var owner: OwnerResearchStore
     @AppStorage("kea.price-alerts.sample.v1") private var demoData = Data()
     @AppStorage("kea.price-alerts.live.v1") private var liveData = Data()
     @State private var editing: PriceAlertRule?
@@ -87,7 +95,9 @@ private struct PriceAlertDesk: View {
     @State private var confirmingRemoval: PriceAlertRule?
 
     private var list: StoredPriceAlerts? { StoredPriceAlerts.read(sample ? demoData : liveData) }
-    private var firstSymbol: String? { directory.first(where: { $0.symbol == initialSymbol })?.symbol ?? directory.first?.symbol }
+    private var firstSymbol: String? {
+        initialListing?.symbol ?? directory.first(where: { $0.symbol == initialSymbol })?.symbol ?? directory.first?.symbol
+    }
 
     var body: some View {
         ScrollView {
@@ -96,16 +106,17 @@ private struct PriceAlertDesk: View {
                 Text("Check a rule to compare its USD threshold with the latest trade. A live match requires a trade from the last 15 minutes.")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 if let list {
+                    let visible = list.rules.filter { initialListing == nil || $0.listing?.id == initialListing?.id }
                     if let symbol = firstSymbol, list.rules.count < StoredPriceAlerts.limit {
                         Button("Add price alert") {
-                            editing = .init(id: UUID(), symbol: symbol, direction: .above, threshold: 0, enabled: true)
+                            editing = .init(id: UUID(), symbol: symbol, direction: .above, threshold: 0, enabled: true, listing: initialListing)
                         }.buttonStyle(SecondaryButtonStyle())
                         if sample { Button("Try a matching sample rule") { trySample(symbol) }.font(.kea(.footnote, weight: .semibold)) }
                     }
-                    if list.rules.isEmpty {
+                    if visible.isEmpty {
                         Text("No price alerts yet.").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                     }
-                    ForEach(list.rules) { rule in
+                    ForEach(visible) { rule in
                         Hairline()
                         ruleRow(rule)
                     }
@@ -118,7 +129,11 @@ private struct PriceAlertDesk: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editing) { rule in
             PriceRuleEditor(original: rule, directory: directory) { updated in
-                if put(updated) { checked.remove(updated.symbol); quotes.removeValue(forKey: updated.symbol); editing = nil }
+                if put(updated) {
+                    clearQuote(rule.quoteKey)
+                    if updated.quoteKey != rule.quoteKey { clearQuote(updated.quoteKey) }
+                    editing = nil
+                }
             }
         }
         .alert("Remove price alert?", isPresented: Binding(get: { confirmingRemoval != nil }, set: { if !$0 { confirmingRemoval = nil } }),
@@ -142,9 +157,10 @@ private struct PriceAlertDesk: View {
     }
 
     @ViewBuilder private func ruleRow(_ rule: PriceAlertRule) -> some View {
+        let key = rule.quoteKey
         HStack {
             VStack(alignment: .leading, spacing: 3) {
-                Text(rule.symbol).font(.kea(.headline))
+                Text(rule.listing.map { "\($0.symbol) · \($0.exchange)" } ?? rule.symbol).font(.kea(.headline))
                 Text("\(rule.direction.label) \(rule.threshold.formatted(.currency(code: "USD").precision(.fractionLength(2...6))))")
                     .font(.kea(.subheadline)).monospacedDigit()
             }
@@ -154,7 +170,7 @@ private struct PriceAlertDesk: View {
                 Button(rule.enabled ? "Pause" : "Resume") {
                     var updated = rule
                     updated.enabled.toggle()
-                    if put(updated) { quotes.removeValue(forKey: rule.symbol); checked.remove(rule.symbol) }
+                    if put(updated) { clearQuote(key) }
                 }
                 Button("Remove", role: .destructive) { confirmingRemoval = rule }
             } label: {
@@ -162,10 +178,10 @@ private struct PriceAlertDesk: View {
             }.accessibilityLabel("Manage \(rule.symbol) price alert")
         }
         TimelineView(.periodic(from: .now, by: 60)) { clock in
-            let quote = quotes[rule.symbol]
-            let status = rule.evaluate(quote, at: sample ? SampleMarketSeries.end : clock.date)
+            let quote = quotes[key]
+            let status = rule.evaluate(quote, at: sample ? SampleMarketSeries.end : clock.date, listing: rule.listing)
             VStack(alignment: .leading, spacing: 4) {
-                Text(statusText(status, symbol: rule.symbol)).font(.kea(.subheadline, weight: .semibold))
+                Text(statusText(status, quoteKey: key)).font(.kea(.subheadline, weight: .semibold))
                 if [.matched, .outside, .oldQuote].contains(status), let quote, let time = quote.asOf, let price = quote.price, let feed = quote.feed {
                     Text("\(MarketFormat.money(price, currency: quote.currency)) · \(MarketFormat.instant(time, range: .day)) · \(feed)")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
@@ -173,34 +189,49 @@ private struct PriceAlertDesk: View {
             }
         }
         if rule.enabled {
-            Button(tasks[rule.symbol] == nil ? "Check \(rule.symbol) quote" : "Checking quote…") { check(rule.symbol) }
-                .font(.kea(.footnote, weight: .semibold)).disabled(tasks[rule.symbol] != nil)
+            Button(tasks[key] == nil ? "Check \(rule.symbol) quote" : "Checking quote…") { check(rule) }
+                .font(.kea(.footnote, weight: .semibold)).disabled(tasks[key] != nil)
         }
     }
 
-    private func statusText(_ outcome: PriceAlertRule.Outcome, symbol: String) -> String {
+    private func statusText(_ outcome: PriceAlertRule.Outcome, quoteKey: String) -> String {
         switch outcome {
         case .paused: return "Paused"
-        case .awaiting: return checked.contains(symbol) ? "Awaiting a verified USD quote" : "Ready to check"
+        case .awaiting: return checked.contains(quoteKey) ? "Awaiting a verified USD quote" : "Ready to check"
         case .oldQuote: return "Awaiting a newer trade"
         case .matched: return sample ? "Sample threshold met" : "Threshold met"
         case .outside: return "Threshold not reached"
         }
     }
 
-    @MainActor private func check(_ symbol: String) {
-        guard tasks[symbol] == nil else { return }
-        checked.insert(symbol)
-        quotes.removeValue(forKey: symbol)
+    private func clearQuote(_ key: String) {
+        tasks.removeValue(forKey: key)?.cancel()
+        checked.remove(key)
+        quotes.removeValue(forKey: key)
+    }
+
+    @MainActor private func check(_ rule: PriceAlertRule) {
+        let key = rule.quoteKey
+        guard tasks[key] == nil else { return }
+        clearQuote(key)
+        checked.insert(key)
         if sample {
-            quotes[symbol] = SampleMarketSeries.snapshot(symbol: symbol, range: .day)
-        } else if let source, directory.contains(where: { $0.symbol == symbol }) {
-            tasks[symbol] = Task {
-                let quote = try? await source.load(symbol, .day)
-                guard !Task.isCancelled else { return }
-                quotes[symbol] = quote
-                tasks[symbol] = nil
+            if rule.listing == nil { quotes[key] = SampleMarketSeries.snapshot(symbol: rule.symbol, range: .day) }
+            return
+        }
+        let session = owner.sessionID
+        tasks[key] = Task {
+            let quote: MarketSnapshot?
+            if let listing = rule.listing, owner.isConnected, owner.canReadListingMarket {
+                quote = try? await owner.readListingMarket(listing, range: .day, session: session)
+            } else if rule.listing == nil, let source, directory.contains(where: { $0.symbol == rule.symbol }) {
+                quote = try? await source.load(rule.symbol, .day)
+            } else {
+                quote = nil
             }
+            guard !Task.isCancelled, owner.sessionID == session else { return }
+            quotes[key] = quote
+            tasks[key] = nil
         }
     }
 
@@ -209,7 +240,7 @@ private struct PriceAlertDesk: View {
         var rule = list?.rules.first { $0.symbol == symbol && $0.direction == .above && $0.threshold == value }
             ?? .init(id: UUID(), symbol: symbol, direction: .above, threshold: value, enabled: true)
         rule.enabled = true
-        if put(rule) { check(symbol) }
+        if put(rule) { check(rule) }
     }
 
     @discardableResult private func put(_ rule: PriceAlertRule) -> Bool {
@@ -221,6 +252,18 @@ private struct PriceAlertDesk: View {
         guard let bytes = try? JSONEncoder().encode(list) else { return false }
         if sample { demoData = bytes } else { liveData = bytes }
         return true
+    }
+}
+
+struct ListingPriceAlertsLink: View {
+    let listing: SECListing
+
+    var body: some View {
+        NavigationLink(value: Route.listingPriceAlerts(listing)) {
+            Label("Price alerts", systemImage: "bell")
+                .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+        }
+        .accessibilityIdentifier("company.listing.priceAlerts")
     }
 }
 
@@ -237,8 +280,12 @@ private struct PriceRuleEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Picker("Company", selection: $symbol) {
-                    ForEach(directory) { Text("\($0.symbol) · \($0.displayName)").tag($0.symbol) }
+                if let listing = original.listing {
+                    LabeledContent("Company", value: "\(listing.symbol) · \(listing.exchange)")
+                } else {
+                    Picker("Company", selection: $symbol) {
+                        ForEach(directory) { Text("\($0.symbol) · \($0.displayName)").tag($0.symbol) }
+                    }
                 }
                 Picker("Condition", selection: $direction) {
                     ForEach(PriceAlertRule.Direction.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -251,8 +298,10 @@ private struct PriceRuleEditor: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         guard let threshold = PriceAlertRule.parseUSD(amount, locale: locale) else { return }
-                        save(.init(id: original.id, symbol: symbol, direction: direction, threshold: threshold, enabled: original.enabled))
-                    }.disabled(PriceAlertRule.parseUSD(amount, locale: locale) == nil || !directory.contains(where: { $0.symbol == symbol }))
+                        save(.init(id: original.id, symbol: symbol, direction: direction, threshold: threshold,
+                                   enabled: original.enabled, listing: original.listing))
+                    }.disabled(PriceAlertRule.parseUSD(amount, locale: locale) == nil
+                               || (original.listing == nil && !directory.contains(where: { $0.symbol == symbol })))
                 }
             }
             .onAppear {

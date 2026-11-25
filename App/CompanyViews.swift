@@ -869,6 +869,7 @@ private struct IncludedSECListingReader: View {
                 ListedEarningsDocumentsLink(listing: listing)
                 IncludedListingSourcesLink(listing: listing)
                 IncludedListingWatchButton(listing: listing)
+                ListingPriceAlertsLink(listing: listing)
                 NavigationLink {
                     PortfolioPositionsView(addingListing: listing, embedded: true)
                 } label: {
@@ -2342,6 +2343,7 @@ private struct SECListingReader: View {
                 CompanyPositionsEntry(context: .init(company: .init(symbol: listing.symbol, name: listing.name, cik: listing.cik), listing: listing))
                     .id(listing.id)
                 SECListingFollowControl(listing: listing)
+                ListingPriceAlertsLink(listing: listing)
                 ListedEarningsDocumentsLink(listing: listing)
                 CompanyIssuerHeadlinesSection(company: .init(symbol: listing.symbol, name: listing.name, cik: listing.cik))
                 switch state {
