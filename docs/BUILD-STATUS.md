@@ -42,6 +42,8 @@ Claude Opus’s statement reader and the approved Geist data typography are inte
 
 The combined iPhone simulator confirmed Apple cash flow from Companies search, the exact amounts switch, prior-year selection, the balance sheet and return to the same query. The same build passed Anthropic–TSMC comparison and the direct NVIDIA quarter from Updates. Twenty statement presentation checks also verify precise fractional amounts. The app registers four Geist faces with tabular digit support.
 
+The stock and portfolio charts now use the spectral line and subtle dots. The iPhone simulator changed the stock range, tapped an exact historical price, returned to Latest, and selected an earlier portfolio value. Both checks used labeled sample data. The market suite passed 83 cases, including when the date, range or quote cannot support a previous-close reference. Live market credentials are still unconfigured.
+
 ## November 24 research workflows
 
 Manual Portfolio places the selected book’s reported value or cost basis and holdings before its filing feed. The simulator opened Apple from the holding, kept average cost in Position details, and returned to the same book. It also checked currency and report-date isolation in single-account, combined and imported history using authored account data.

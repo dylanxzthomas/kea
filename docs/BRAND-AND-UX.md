@@ -18,6 +18,8 @@ On November 24, REA confirmed the Stocks & ETFs section in Robinhood’s public 
 
 Featured surfaces use the shared blue spectral field and one light-weight lead figure or finding. Deep ultramarine spreads in from the trailing edge into a near-black field. A smaller icy highlight gives the edge depth. The updated references show this treatment on primary cards beside quiet reading surfaces. Kea uses a dim reflection at the top of Portfolio and Company Overview, and concentrates the color behind featured research, earnings and Updates. Holdings, statement rows, chart axes and sources use solid reading surfaces. Data colors carry their usual meaning. The background drifts slowly behind stable content, holds still with Reduce Motion and stops updating outside the active screen. [Cosmos color reference](https://www.cosmos.so/e/1576300471) · [SwiftUI animation scheduling](https://developer.apple.com/documentation/swiftui/timelineschedule/animation(minimuminterval:paused:))
 
+The dark stock-chart reference supplied on November 25 informs Kea’s thin blue-to-ice trace, faint plot dots and understated range underline. The stock chart keeps price and time above the trace during selection. Tap or scrub to pin a reported observation, then tap Latest to return. The one-day reference is drawn only for a confirmed previous close on the same exchange date and within the plot’s scale. Portfolio uses the same trace on estimated account histories and keeps individual dots for imported report dates.
+
 ## Visual system
 
 | Role | Light | Dark |

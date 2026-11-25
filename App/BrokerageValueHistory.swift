@@ -292,15 +292,19 @@ struct ValueHistoryChart: View {
                 if !pointsOnly {
                     LineMark(x: .value("Date", value.day), y: .value(amountLabel, NSDecimalNumber(decimal: value.amount).doubleValue),
                              series: .value("Reported interval", value.segment))
-                        .foregroundStyle(MarketTint.line)
+                        .foregroundStyle(MarketTint.trace)
+                        .alignsMarkStylesWithPlotArea()
+                        .lineStyle(StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
                 }
                 if pointsOnly || values.count <= 12 {
                     PointMark(x: .value("Date", value.day), y: .value(amountLabel, NSDecimalNumber(decimal: value.amount).doubleValue))
                         .foregroundStyle(MarketTint.line)
+                        .symbolSize(24)
                 }
             }
             PointMark(x: .value("Date", selected.day), y: .value(amountLabel, NSDecimalNumber(decimal: selected.amount).doubleValue))
                 .foregroundStyle(MarketTint.dot)
+                .symbolSize(40)
         }
         .chartXSelection(value: $picked)
         .chartGesture { proxy in
@@ -311,9 +315,12 @@ struct ValueHistoryChart: View {
                 }
         }
         .chartXScale(range: .plotDimension(padding: 14))
+        .chartPlotStyle { plot in
+            plot.background { if values.count > 1 { FinancialPlotDots() } }
+        }
         .chartXAxis {
             AxisMarks(values: axisDates) { mark in
-                AxisGridLine()
+                AxisGridLine().foregroundStyle(Palette.hairline.opacity(0.55))
                 let date = mark.as(Date.self)
                 let anchor: UnitPoint = axisDates.count < 2 ? .top
                     : date == axisDates.first ? .topLeading
@@ -321,6 +328,7 @@ struct ValueHistoryChart: View {
                 AxisValueLabel(format: Date.FormatStyle(date: .omitted, time: .omitted, locale: locale,
                                                       calendar: utc, timeZone: utc.timeZone).month(.abbreviated).day(),
                                centered: false, anchor: anchor)
+                    .foregroundStyle(Palette.muted)
             }
         }
         .chartYScale(domain: .automatic(includesZero: false))
