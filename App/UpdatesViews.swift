@@ -119,13 +119,19 @@ struct UpdatesView: View {
                         .accessibilityIdentifier("updates.followedListings")
                     }
                 }
+                // Signed out, the private desk is a lower option, after the followed-company read and the tools.
+                if !owner.isConnected && store.mode != .demo {
+                    Hairline()
+                    privateDesk
+                }
                 if owner.isConnected && store.mode != .demo {
                     Hairline()
                     UpdatesPrivateBriefs(ledger: owner.returnLedger, companies: owner.priorityCompanies) { route in
                         workspace = OwnerWorkspaceStart(route: route)
                     }
                 }
-                if store.mode == .live {
+                // Signed out with nothing followed, the lead card is the one way to find a company.
+                if store.mode == .live && (owner.isConnected || !store.symbols.isEmpty) {
                     Hairline()
                     researchSection
                 }
@@ -194,30 +200,85 @@ struct UpdatesView: View {
                                                open: { workspace = OwnerWorkspaceStart(route: $0) })
                             .id(FilingReadScope(session: owner.sessionID, issuers: issuers))
                     }
+                    companyNews(transactionScope, detail: "From issuers on your watchlist")
                 case .connecting, .disconnected, .failed:
-                    SectionHeader(title: "What changed")
-                    CorporateTransactionEntry(issuers: transactionScope)
-                    IncludedFilingUpdates(companies: store.followedCompanies, listings: exactWatchlist, companyScope: .followed)
-                    UpdatesConnectionPrompt()
-                    if owner.connection != .connecting {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 10) { fallbacks }
-                            VStack(alignment: .leading, spacing: 10) { fallbacks }
-                        }
+                    let lead = signedOutLead(transactionScope)
+                    SectionHeader(title: "What changed", detail: lead == .discover ? nil : "Companies you follow")
+                    switch lead {
+                    case .discover:
+                        discoverCompanies
+                    case .quiet:
+                        Text("No included SEC filings or company announcements in the past 30 days for the companies you follow.")
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("updates.now.quiet")
+                    case .results:
+                        CorporateTransactionEntry(issuers: transactionScope)
+                        IncludedFilingUpdates(companies: store.followedCompanies, listings: exactWatchlist, companyScope: .followed)
+                        companyNews(transactionScope, detail: "From companies you follow")
                     }
                 }
-                RecentIssuerNews(symbols: watchedSymbols, detail: "From issuers on your watchlist", issuers: publisherScope,
-                                 excludingTransactions: Set(CorporateTransaction.recent(in: transactionScope).map(\.id)))
-                    .accessibilityIdentifier("updates.includedHeadlines")
             }
         }
     }
 
-    @ViewBuilder private var fallbacks: some View {
-        Button { router.companies = []; router.show(.companies) } label: {
-            Label("Browse companies", systemImage: "list.bullet")
+    /// Original issuer announcements, from the issuers' own newsroom or SEC filing, opened in the shared reader.
+    private func companyNews(_ transactionScope: Set<String>?, detail: String) -> some View {
+        RecentIssuerNews(symbols: watchedSymbols, detail: detail, issuers: publisherScope,
+                         excludingTransactions: Set(CorporateTransaction.recent(in: transactionScope).map(\.id)))
+            .accessibilityIdentifier("updates.includedHeadlines")
+    }
+
+    private func signedOutLead(_ transactionScope: Set<String>?) -> UpdatesNowLead {
+        let now = Date.now
+        return UpdatesNowLead.state(
+            followed: store.followedCompanies.count, listings: exactWatchlist.count,
+            filings: InvestorDigest.recentIncluded(companies: store.followedCompanies, listings: exactWatchlist, now: now).count,
+            news: IncludedIssuerNews.recent(watched: watchedSymbols, now: now, transactions: CorporateTransaction.included,
+                                            excludingTransactions: Set(CorporateTransaction.recent(in: transactionScope).map(\.id))).count,
+            transactions: CorporateTransaction.recent(in: transactionScope, now: now).count)
+    }
+
+    /// Nothing followed yet: one direct way to the company directory.
+    private var discoverCompanies: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Follow a company to see what changed")
+                .font(.kea(.headline)).foregroundStyle(Palette.ink)
+            Text("Updates shows original SEC filings and company announcements for the stocks you follow.")
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            Button { router.companies = []; router.show(.companies) } label: {
+                Label("Find a company", systemImage: "list.bullet")
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .accessibilityIdentifier("updates.now.findCompany")
         }
-        .buttonStyle(SecondaryButtonStyle())
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .keaFluidField()
+    }
+
+    /// Signed out: connecting adds private filing checks and Kea briefs; saved research stays readable.
+    private var privateDesk: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "Private desk")
+            UpdatesConnectionPrompt()
+            if owner.connection != .connecting {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { fallbacks }
+                    VStack(alignment: .leading, spacing: 10) { fallbacks }
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("updates.privateDesk")
+    }
+
+    @ViewBuilder private var fallbacks: some View {
+        if !store.followedCompanies.isEmpty || !exactWatchlist.isEmpty {
+            Button { router.companies = []; router.show(.companies) } label: {
+                Label("Browse companies", systemImage: "list.bullet")
+            }
+            .buttonStyle(SecondaryButtonStyle())
+        }
         Button("Open Private desk") { workspace = .desk }
             .buttonStyle(SecondaryButtonStyle())
             .accessibilityHint("Saved private research stays readable without a connection")
@@ -707,6 +768,23 @@ struct UpdatesConnectionPrompt: View {
     }
 
 }
+
+// BEGIN FOUNDATION UPDATES NOW LEAD
+/// What signed-out Updates → Now leads with. Pure, so each state can be checked off-device.
+enum UpdatesNowLead: Equatable {
+    /// Nothing followed: one direct way to find a company.
+    case discover
+    /// Companies followed, but nothing included from the past 30 days.
+    case quiet
+    /// Original filings, transactions or announcements from followed companies.
+    case results
+
+    static func state(followed: Int, listings: Int, filings: Int, news: Int, transactions: Int) -> Self {
+        guard followed + listings > 0 else { return .discover }
+        return filings + news + transactions > 0 ? .results : .quiet
+    }
+}
+// END FOUNDATION UPDATES NOW LEAD
 
 // BEGIN FOUNDATION UPDATES RECONNECT
 /// What disconnected Updates offers. Pure, so every connection state can be checked off-device.
