@@ -126,6 +126,70 @@ struct PortfolioPosition: Codable, Equatable, Identifiable {
         }
     }
 
+    struct Allocation: Identifiable {
+        enum Basis: String, Identifiable {
+            case market = "Market value", imported = "Imported value", cost = "Cost basis"
+            var id: Self { self }
+        }
+
+        struct Holding: Identifiable {
+            let id: String
+            let symbol: String
+            let exchange: String?
+            let amount: Decimal
+        }
+
+        let currency: String
+        let basis: Basis
+        let total: Decimal
+        let day: String?
+        let holdings: [Holding]
+        var id: Basis { basis }
+
+        func weight(of holding: Holding) -> Decimal? {
+            guard total > 0 else { return nil }
+            return holding.amount / total
+        }
+    }
+
+    /// Allocation uses complete holdings from a single basis, in their original currency.
+    /// The same exact security can occur in more than one manual account.
+    static func allocationBases(_ positions: [Self], quotes: [String: (price: Decimal, currency: String)]) -> [String: [Allocation]] {
+        let groups = Dictionary(grouping: positions, by: \.currency)
+        let markets = marketValues(positions, quotes: quotes)
+        let imports = importedValues(positions)
+        let cost = allocations(positions)
+        return groups.mapValues { group in
+            guard let currency = group.first?.currency else { return [] }
+            let byListing = Dictionary(grouping: group, by: \.quoteID)
+            func allocation(_ basis: Allocation.Basis, total: Decimal, day: String? = nil,
+                            amount: (PortfolioPosition) -> Decimal?) -> Allocation? {
+                guard !total.isNaN && total >= 0 else { return nil }
+                let holdings = byListing.compactMap { id, positions -> Allocation.Holding? in
+                    guard let first = positions.first else { return nil }
+                    let amounts = positions.compactMap(amount)
+                    guard amounts.count == positions.count else { return nil }
+                    return .init(id: id, symbol: first.symbol, exchange: first.listing?.exchange, amount: amounts.reduce(0, +))
+                }.sorted { lhs, rhs in lhs.amount == rhs.amount ? (lhs.symbol, lhs.id) < (rhs.symbol, rhs.id) : lhs.amount > rhs.amount }
+                guard holdings.count == byListing.count && holdings.reduce(Decimal.zero, { $0 + $1.amount }) == total else { return nil }
+                return .init(currency: currency, basis: basis, total: total, day: day, holdings: holdings)
+            }
+            let market = markets[currency].flatMap { total in
+                allocation(.market, total: total) { position in
+                    guard let quote = quotes[position.quoteID] else { return nil }
+                    return position.valuation(price: quote.price, currency: quote.currency)?.market
+                }
+            }
+            let imported = imports[currency].flatMap { imported in
+                allocation(.imported, total: imported.amount, day: imported.day) { $0.importedValue?.amount }
+            }
+            let savedCost = cost.first { $0.currency == currency }.flatMap { total in
+                allocation(.cost, total: total.total) { $0.cost }
+            }
+            return [market, imported, savedCost].compactMap { $0 }
+        }.filter { !$0.value.isEmpty }
+    }
+
     /// A strict, locale-aware decimal entry. Grouping and scientific notation are ambiguous in a position form.
     static func input(_ text: String, locale: Locale) -> Decimal? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2709,6 +2773,7 @@ struct PortfolioPositionsView: View {
                     if let transferMessage, !isSample, !positions.isEmpty {
                         NoticeView(text: transferMessage, symbol: "checkmark.circle").accessibilityIdentifier("portfolio.confirmation")
                     }
+                    if !positions.isEmpty { allocationLinks }
                     importedHistoryEntry
                     if showsAll {
                         combinedPositions
@@ -2773,7 +2838,6 @@ struct PortfolioPositionsView: View {
                         }.accessibilityIdentifier("portfolio.importedActivity")
                     }
                     priceChanges
-                    if !showsAll && !positions.isEmpty { allocationLinks }
                     if !isSample, let fund = FundResearch.included,
                        let overlap = FundPortfolioOverlap.make(fund: fund, issuer: FundIssuerHoldings.included,
                                                                securities: Set(positions.compactMap(\.fundOverlapSecurity))) {
@@ -3244,72 +3308,36 @@ struct PortfolioPositionsView: View {
     }
 
     private var allocationLinks: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(PortfolioPosition.allocations(positions)) { allocation in
-                let currency = allocation.currency
-                NavigationLink {
-                    allocationDetail(allocation)
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Allocation by cost basis")
-                            if let largest = allocation.holdings.first, let weight = allocation.weight(of: largest) {
-                                Text("Largest holding · \(largest.symbol) \(weight.formatted(.percent.precision(.fractionLength(0...1))))")
+        let options = PortfolioPosition.allocationBases(positions, quotes: quotedPrices)
+        return VStack(alignment: .leading, spacing: 2) {
+            ForEach(options.keys.sorted(), id: \.self) { currency in
+                if let allocations = options[currency], let selected = allocations.first {
+                    NavigationLink {
+                        PositionAllocationView(scope: scopeName, allocations: allocations, isSample: isSample)
+                    } label: {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Holdings allocation").font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                                Text("\(currency) · \(selected.basis.rawValue)")
                                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                                if let largest = selected.holdings.first, let weight = selected.weight(of: largest) {
+                                    Text("\(largest.symbol) · \(weight.formatted(.percent.precision(.fractionLength(0...1)).locale(locale))) of holdings")
+                                        .font(.kea(.footnote)).foregroundStyle(Palette.ink).monospacedDigit()
+                                }
                             }
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                                .accessibilityHidden(true)
                         }
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.kea(.caption))
-                    }.frame(minHeight: 44)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(RowPressStyle())
+                    .accessibilityIdentifier("portfolio.allocation.\(currency)")
                 }
-                .accessibilityLabel("View \(currency) allocation by cost basis")
-                .accessibilityIdentifier("portfolio.allocation.\(currency)")
             }
         }
-    }
-
-    private func allocationDetail(_ allocation: PortfolioPosition.CostAllocation) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text(isSample ? "Sample portfolio" : (book.portfolios.first { $0.id == book.activeID }?.name ?? "Portfolio"))
-                    .font(.kea(.headline))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Total \(allocation.currency) cost basis").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-                    Text(money(allocation.total, allocation.currency)).font(.kea(.largeTitle, weight: .bold)).monospacedDigit()
-                }
-                Text(isSample
-                     ? "Based on the sample share counts and average costs."
-                     : "Based on the share counts and average costs you saved on this device.")
-                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                if allocation.total == 0 {
-                    Text("All \(allocation.currency) holdings have zero recorded cost. Enter an average cost to see their percentage weights.")
-                        .font(.kea(.subheadline))
-                }
-                ForEach(allocation.holdings) { holding in
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(holding.symbol).font(.kea(.headline))
-                            Spacer()
-                            if let weight = allocation.weight(of: holding) {
-                                Text(weight.formatted(.percent.precision(.fractionLength(0...1))))
-                                    .font(.kea(.headline)).monospacedDigit()
-                            }
-                        }
-                        if let weight = allocation.weight(of: holding) {
-                            ProgressView(value: NSDecimalNumber(decimal: weight).doubleValue)
-                                .tint(Palette.focus).accessibilityHidden(true)
-                        }
-                        if let cost = holding.cost {
-                            Text(money(cost, holding.currency)).font(.kea(.subheadline)).monospacedDigit()
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(20).readableWidth()
-        }.canvasBackground()
-        .navigationTitle("Cost allocation").navigationBarTitleDisplayMode(.inline)
     }
 
     private func money(_ value: Decimal, _ currency: String) -> String {
@@ -4375,6 +4403,116 @@ private struct ImportedHoldingValue: View {
             Text("Imported value · \(position.currency) \(amount) · \(ResearchDate.display(value.day))")
                 .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
         }
+    }
+}
+
+private struct PositionAllocationView: View {
+    let scope: String
+    let allocations: [PortfolioPosition.Allocation]
+    let isSample: Bool
+    @Environment(\.locale) private var locale
+    @State private var basis: PortfolioPosition.Allocation.Basis?
+
+    var body: some View {
+        ScrollView {
+            if let active = allocations.first(where: { $0.basis == basis }) ?? allocations.first {
+                VStack(alignment: .leading, spacing: 16) {
+                    headline(active)
+                    if allocations.count > 1 {
+                        Picker("Allocation basis", selection: Binding(get: { active.basis }, set: { basis = $0 })) {
+                            ForEach(allocations) { option in Text(option.basis.rawValue).tag(option.basis) }
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("portfolio.allocation.basis")
+                    }
+                    if active.total == 0 {
+                        Text("The holdings on this basis total zero, so there are no percentage weights.")
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    }
+                    ForEach(active.holdings) { holding in
+                        allocationRow(holding, in: active)
+                        Hairline()
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(20).readableWidth()
+            }
+        }
+        .canvasBackground()
+        .navigationTitle("Holdings allocation")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func headline(_ allocation: PortfolioPosition.Allocation) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(scope).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+            PortfolioHeadlineValue(label: allocation.basis.rawValue, text: money(allocation.total, allocation.currency),
+                                   value: allocation.total, context: "allocation|\(scope)|\(allocation.currency)|\(allocation.basis.rawValue)|\(allocation.day ?? "")")
+            if let day = allocation.day {
+                Text("From your CSV · \(ResearchDate.display(day))").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            } else {
+                Text(attribution(allocation.basis)).font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .keaFluidField()
+        .accessibilityIdentifier("portfolio.allocation.summary")
+    }
+
+    private func attribution(_ basis: PortfolioPosition.Allocation.Basis) -> String {
+        if isSample { return "Fictional sample holdings." }
+        if basis == .market { return "Based on checked prices for every holding shown." }
+        return "Based on the average costs you saved."
+    }
+
+    private func allocationRow(_ holding: PortfolioPosition.Allocation.Holding, in allocation: PortfolioPosition.Allocation) -> some View {
+        let weight = allocation.weight(of: holding)
+        return VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    ticker(holding)
+                    Spacer(minLength: 4)
+                    figures(holding, allocation: allocation, weight: weight)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    ticker(holding)
+                    figures(holding, allocation: allocation, weight: weight)
+                }
+            }
+            if let weight {
+                ProgressView(value: NSDecimalNumber(decimal: weight).doubleValue)
+                    .tint(Palette.focus).accessibilityHidden(true)
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("portfolio.allocation.holding.\(holding.id)")
+    }
+
+    private func ticker(_ holding: PortfolioPosition.Allocation.Holding) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(holding.symbol).font(.mono(.headline, weight: .semibold))
+            if let exchange = holding.exchange {
+                Text(exchange).font(.kea(.caption)).foregroundStyle(Palette.muted)
+            }
+        }
+    }
+
+    private func figures(_ holding: PortfolioPosition.Allocation.Holding, allocation: PortfolioPosition.Allocation,
+                         weight: Decimal?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(money(holding.amount, allocation.currency)).font(.mono(.subheadline))
+            if let weight {
+                Text(weight.formatted(.percent.precision(.fractionLength(0...1)).locale(locale)))
+                    .font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.focus)
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func money(_ amount: Decimal, _ currency: String) -> String {
+        "\(currency) \(amount.formatted(.number.precision(.fractionLength(2...4)).locale(locale)))"
     }
 }
 

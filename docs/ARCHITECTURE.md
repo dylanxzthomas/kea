@@ -251,6 +251,7 @@ flowchart TD
     PositionFiles --> ListingReview["Map columns · select account · match stock listings"]
     ListingReview --> SearchSEC
     ListingReview --> Portfolio
+    Portfolio --> ManualAllocation["Manual holdings allocation · complete quote, import or cost basis by currency"]
     Watch --> Hub
     Compare --> Financials["Company Financials · metric, period and history range"]
     Compare --> CSV["Comparison CSV · exact values and source links"]

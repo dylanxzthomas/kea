@@ -102,7 +102,45 @@ import Foundation
         try verifyQuickAdd(at: dir)
         try verifyListedPosition(at: dir)
         verifyCompanyPositions()
+        verifyAllocationBases()
         print("Portfolio migrations, separate positions, exact company matching, selection/rename, stale writes, unreadable data and currency-isolated valuation passed.")
+    }
+
+    private static func verifyAllocationBases() {
+        let id = UUID()
+        let day = "2026-11-20"
+        let aapl = PortfolioPosition(symbol: "AAPL", shares: 2, averageCost: 100, currency: "USD",
+                                     importedValue: .init(amount: 400, day: day, fileID: id))
+        let nvda = PortfolioPosition(symbol: "NVDA", shares: 1, averageCost: 50, currency: "USD",
+                                     importedValue: .init(amount: 100, day: day, fileID: id))
+        let extra = PortfolioPosition(symbol: "AAPL", shares: 1, averageCost: 150, currency: "USD",
+                                      importedValue: .init(amount: 250, day: day, fileID: id))
+        let mixed = PortfolioPosition(symbol: "TSM", shares: 1, averageCost: nil, currency: "TWD")
+        let quotes = ["AAPL": (Decimal(80), "USD"), "NVDA": (Decimal(40), "USD"), "TSM": (Decimal(70), "TWD")]
+        let bases = PortfolioPosition.allocationBases([aapl, nvda, extra, mixed], quotes: quotes)
+        precondition(bases["USD"]?.map(\.basis) == [.market, .imported, .cost])
+        precondition(bases["USD"]?.map(\.total) == [280, 750, 400])
+        precondition(bases["USD"]?[1].day == day && bases["USD"]?[1].holdings.map(\.amount) == [650, 100])
+        precondition(bases["TWD"]?.map(\.basis) == [.market] && bases["TWD"]?.first?.total == 70)
+        let imported = bases["USD"]![1]
+        precondition(imported.holdings.map(\.id) == ["AAPL", "NVDA"])
+        precondition(imported.weight(of: imported.holdings[0]) == Decimal(650) / 750)
+
+        var otherReport = extra
+        otherReport.importedValue = .init(amount: 250, day: day, fileID: UUID())
+        let partial = PortfolioPosition.allocationBases([aapl, nvda, otherReport], quotes: ["AAPL": (90, "USD")])
+        precondition(partial["USD"]?.map(\.basis) == [.cost])
+        let mismatched = PortfolioPosition.allocationBases([aapl, nvda], quotes: ["AAPL": (90, "USD"), "NVDA": (40, "CAD")])
+        precondition(mismatched["USD"]?.map(\.basis) == [.imported, .cost])
+
+        var otherListing = extra
+        otherListing.listing = .init(symbol: "AAPL", name: "Example listing", cik: "0000000001", exchange: "NYSE")
+        let sameTicker = PortfolioPosition.allocationBases([aapl, otherListing], quotes: ["AAPL": (90, "USD")])
+        precondition(sameTicker["USD"]?.map(\.basis) == [.imported, .cost])
+        precondition(sameTicker["USD"]?.first?.holdings.map(\.id) == ["AAPL", "0000000001:AAPL:NYSE"])
+        let zero = PortfolioPosition(symbol: "XYZ", shares: 1, averageCost: 0, currency: "USD")
+        let flat = PortfolioPosition.allocationBases([zero], quotes: [:])["USD"]!.first!
+        precondition(flat.total == 0 && flat.weight(of: flat.holdings[0]) == nil)
     }
 
     private static func verifyCompanyPositions() {
