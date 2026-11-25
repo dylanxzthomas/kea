@@ -314,6 +314,24 @@ struct InvestorDigest {
         return Self(entries: entries + additions)
     }
 
+    /// Add source-backed results only for the exact listings in this briefing. A figure
+    /// from the retained release can replace bare metadata for the same SEC accession.
+    func addingListedEarnings(_ archive: ListedEarningsArchiveReceipt, for listings: [SECListing], now: Date) -> Self {
+        let firstDay = Self.day(Self.calendar.date(byAdding: .day, value: -29, to: now) ?? now)
+        let knownFigures = Set(entries.filter { $0.figures != nil }.map(\.id))
+        var results: [String: Entry] = [:]
+        for listing in listings {
+            let company = ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik)
+            for item in archive.releases(for: listing, now: now) where !knownFigures.contains(item.eventId) {
+                if let entry = Self.includedRelease([item], company: company, periodFrom: nil,
+                                                    now: now, dilutedEPSLabel: "GAAP diluted EPS"), entry.day >= firstDay {
+                    if results[entry.id] == nil { results[entry.id] = entry }
+                }
+            }
+        }
+        return Self(entries: entries.filter { results[$0.id] == nil } + results.values.sorted { $0.id < $1.id })
+    }
+
     func addingTransaction(_ transaction: CorporateTransaction, issuers: Set<String>, locale: Locale = .current) -> Self {
         let parties = [transaction.buyer, transaction.target]
         guard let covered = parties.first(where: { issuers.contains($0.cik) }) else { return self }
@@ -1212,6 +1230,7 @@ struct InvestorDigestView: View {
     @State private var listedLookup: (scope: ListedScope, results: [HeldSECFilingReceipt.Entry])?
     @State private var listedRequestID = UUID()
     @State private var listedWatchChecked: UUID?
+    @State private var listedEarnings: (session: UUID, archive: ListedEarningsArchiveReceipt)?
     private var listedScope: ListedScope? {
         guard !isSample, owner.isConnected, let listings = portfolio?.extraListings, !listings.isEmpty else { return nil }
         return .init(session: owner.sessionID, listings: listings, expectedIssuers: portfolio?.expectedListedIssuers ?? [:])
@@ -1229,7 +1248,7 @@ struct InvestorDigestView: View {
         return owner.currentListingWatch.map { InvestorDigest.explicitlyFollowedFilings($0) }
     }
     private var hasSelectedCompanies: Bool {
-        !watched.isEmpty || !includedListed.isEmpty || !(connectedListings?.isEmpty ?? true)
+        !watched.isEmpty || !locallyMatchedListings.isEmpty || !(connectedListings?.isEmpty ?? true)
     }
     private var marketReadScope: MarketReadScope? {
         guard !isSample, owner.isConnected, !watched.isEmpty || listedScope != nil else { return nil }
@@ -1297,12 +1316,26 @@ struct InvestorDigestView: View {
         return PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).resolved(in: owner.companies)
     }
     private var includedListed: [SECListing] {
-        guard !isSample, !owner.isConnected else { return [] }
+        !isSample && !owner.isConnected ? locallyMatchedListings : []
+    }
+
+    private var locallyMatchedListings: [SECListing] {
+        guard !isSample else { return [] }
         guard let portfolio else { return IncludedListingWatchlist.listings(from: includedListings) }
         return portfolio.extraListings.compactMap { holding in
             guard let cik = portfolio.expectedListedIssuers[holding.id] else { return nil }
             return IncludedReportedScreens.exactListings(symbol: holding.normalizedSymbol).first { $0.cik == cik && $0.exchange == holding.exchange }
         }
+    }
+
+    private var scopedEarningsListings: [SECListing] {
+        var seen = Set<String>()
+        let checked = (connectedListings ?? []).filter { $0.status == .available }.compactMap(\.listing)
+        return (checked + locallyMatchedListings).filter { seen.insert($0.id).inserted }
+    }
+
+    private var listedEarningsSession: UUID? {
+        !isSample && owner.isConnected && !scopedEarningsListings.isEmpty ? owner.sessionID : nil
     }
 
     private var publishers: [String: ResearchCompany] {
@@ -1372,7 +1405,10 @@ struct InvestorDigestView: View {
         }
         if let checked { merged = checked.combined(with: merged ?? .init(entries: []), held: watched) }
         if let connectedListings {
-            return (merged ?? .init(entries: [])).addingListedFilings(connectedListings, listingWatch: owner.currentListingWatch)
+            merged = (merged ?? .init(entries: [])).addingListedFilings(connectedListings, listingWatch: owner.currentListingWatch)
+        }
+        if let listedEarningsSession, let listedEarnings, listedEarnings.session == listedEarningsSession {
+            merged = (merged ?? .init(entries: [])).addingListedEarnings(listedEarnings.archive, for: scopedEarningsListings, now: .now)
         }
         return watched.isEmpty ? merged ?? .init(entries: []) : merged
     }
@@ -1535,6 +1571,7 @@ struct InvestorDigestView: View {
             if let marketReadScope { await readBriefingMoves(marketReadScope) }
             if let screenSession { await readBriefingIdeas(screenSession) }
             if let calendarScope { await readUpcoming(calendarScope) }
+            await readRetainedEarnings(listedEarningsSession)
         }
         .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(isSample)|\(publishers.keys.sorted().joined(separator: ","))|\(watched.isEmpty)") {
             if load?.session != owner.sessionID || isSample { load = nil; failed = false }
@@ -1553,6 +1590,9 @@ struct InvestorDigestView: View {
             guard let session = listedWatchSession, owner.currentListingWatch == nil else { return }
             _ = try? await owner.readListingWatch()
             if !Task.isCancelled, session == listedWatchSession { listedWatchChecked = session }
+        }
+        .task(id: listedEarningsSession) {
+            await readRetainedEarnings(listedEarningsSession)
         }
         .task(id: marketReadScope) {
             if let marketReadScope { await readBriefingMoves(marketReadScope) }
@@ -1590,6 +1630,13 @@ struct InvestorDigestView: View {
             } label: { Text(title).font(.kea(.headline)) }
                 .foregroundStyle(Palette.focus)
         }
+    }
+
+    @MainActor private func readRetainedEarnings(_ session: UUID?) async {
+        guard let session else { listedEarnings = nil; return }
+        guard let archive = try? await owner.readListedEarningsArchive(), !Task.isCancelled,
+              session == listedEarningsSession else { return }
+        listedEarnings = (session, archive)
     }
 
     @MainActor private func readListedHoldings(_ scope: ListedScope) async {

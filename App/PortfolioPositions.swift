@@ -2382,6 +2382,113 @@ struct PortfolioHomeView: View {
     private func openCompany(_ ticker: String) { router.push(.company(ticker), in: .portfolio) }
 }
 
+private struct PortfolioComparisonEntry: View, Equatable {
+    let scope: String
+    let listings: [SECListing]
+
+    private struct Holding: Identifiable {
+        let listing: SECListing
+        let metrics: [ReportedScreenPeriod: Set<String>]
+        var id: String { listing.id }
+
+        func period(with other: Holding) -> ReportedScreenPeriod? {
+            guard SECPeerComparison.rejection(first: listing, candidate: other.listing) == nil else { return nil }
+            return [ReportedScreenPeriod.quarterly, .annual].first { period in
+                !metrics[period, default: []].isDisjoint(with: other.metrics[period, default: []])
+            }
+        }
+    }
+
+    var body: some View {
+        let holdings = availableHoldings
+        if holdings.count >= 2 {
+            NavigationLink {
+                if holdings.count == 2, let period = holdings[0].period(with: holdings[1]) {
+                    IncludedSECComparisonPage(listing: holdings[0].listing, suggestedPeer: holdings[1].listing, startingPeriod: period)
+                } else {
+                    Picker(scope: scope, holdings: holdings)
+                }
+            } label: {
+                Label("Compare holdings", systemImage: "rectangle.split.2x1")
+                    .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("portfolio.compare")
+        }
+    }
+
+    private var availableHoldings: [Holding] {
+        var seen = Set<String>()
+        let unique = listings.filter { seen.insert($0.id).inserted }
+        let holdings = unique.map { listing in
+            let pairs = ReportedScreenPeriod.allCases.map { period in
+                let ids = SECListingSeries.includedMetrics(listing, period: period).map(\.id)
+                return (period, Set(ids).intersection(SECPeerComparison.metricOrder))
+            }
+            return Holding(listing: listing, metrics: Dictionary(uniqueKeysWithValues: pairs))
+        }
+        return holdings.filter { first in holdings.contains { first.period(with: $0) != nil } }
+            .sorted { ($0.listing.symbol, $0.id) < ($1.listing.symbol, $1.id) }
+    }
+
+    private struct Picker: View {
+        let scope: String
+        let holdings: [Holding]
+        @State private var first: Holding?
+
+        var body: some View {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    SectionHeader(title: scope, detail: first.map { "Compare \($0.listing.symbol) with a second holding." } ?? "Choose the first stock.")
+                    if let first {
+                        Button("Change first stock") { self.first = nil }
+                            .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+                    }
+                    ForEach(holdings) { holding in
+                        if let first {
+                            if let period = first.period(with: holding) {
+                                NavigationLink {
+                                    IncludedSECComparisonPage(listing: first.listing, suggestedPeer: holding.listing, startingPeriod: period)
+                                } label: {
+                                    row(holding, note: period == .quarterly ? "Quarterly figures" : "Annual figures")
+                                }
+                                .buttonStyle(RowPressStyle())
+                                .accessibilityIdentifier("portfolio.compare.peer.\(holding.id)")
+                                Hairline()
+                            }
+                        } else {
+                            Button { first = holding } label: { row(holding, note: holding.listing.exchange) }
+                                .buttonStyle(RowPressStyle())
+                                .accessibilityIdentifier("portfolio.compare.first.\(holding.id)")
+                            Hairline()
+                        }
+                    }
+                }
+                .padding(20).readableWidth()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .canvasBackground()
+            .navigationTitle("Compare holdings")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+
+        private func row(_ held: Holding, note: String) -> some View {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(held.listing.symbol).font(.mono(.subheadline, weight: .semibold))
+                    Text(held.listing.name).font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                }
+                Spacer(minLength: 8)
+                Text(note).font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(Palette.ink)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+    }
+}
+
 struct PortfolioPositionsView: View {
     /// A company page's quick-add: opens the position editor with this exact company, once, after a directory check.
     let addingCompany: ResearchCompany?
@@ -2569,6 +2676,15 @@ struct PortfolioPositionsView: View {
                     if !isSample {
                         let directory = owner.isConnected ? owner.companies : store.companies
                         let listed = listedPortfolioScope(positions.compactMap(\.listing))
+                        if store.mode != .demo, addingListing == nil, addingCompany == nil {
+                            let held = positions.compactMap { position -> SECListing? in
+                                if let listing = position.listing { return IncludedSECComparisonPage.canonicalListing(listing) }
+                                let companies = directory.filter { $0.symbol == position.symbol }
+                                guard companies.count == 1 else { return nil }
+                                return IncludedReportedScreens.comparisonListing(symbol: position.symbol, cik: companies[0].cik)
+                            }
+                            PortfolioComparisonEntry(scope: scopeName, listings: held).equatable()
+                        }
                         PortfolioChangesSection(scope: .init(companies: directory.filter { quoteSymbols.contains($0.symbol) },
                                                              listings: listed.holdings, expectedIssuers: listed.issuers))
                     }
@@ -4532,6 +4648,19 @@ private struct LinkedBrokerageAccounts: View {
                 positionsByStock(stockPositions)
             } else if let account = selected.first {
                 accountHoldings(account)
+            }
+            if sample == nil {
+                let held = stockPositions.rows.compactMap { row -> SECListing? in
+                    switch row.instrument {
+                    case .company(let company):
+                        IncludedReportedScreens.comparisonListing(symbol: company.symbol, cik: company.cik)
+                    case .listing(let holding):
+                        IncludedReportedScreens.comparisonListing(symbol: holding.normalizedSymbol, exchange: holding.exchange)
+                    }
+                }
+                PortfolioComparisonEntry(scope: scope == "all" ? "All linked accounts" : (selected.first?.name ?? "Linked account"),
+                                         listings: held)
+                    .equatable()
             }
             if let exposure = LinkedStockExposure.make(stockPositions) {
                 stockExposure(exposure, positions: stockPositions, accounts: selected)

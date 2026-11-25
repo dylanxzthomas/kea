@@ -30,6 +30,8 @@ The development calendar also shows Analog Devices’ December 1 investor confer
 
 The private service now runs `da23650ab2b3`. Its current authenticated calendar returned the original MongoDB and Analog Devices dates. The same check confirmed the filing monitor and retained Dell and Zscaler earnings. The first service update was rolled back after its staged code path failed to import. The corrected path was verified on the private connection.
 
+Portfolio now opens a financial comparison within the selected holdings. The simulator compared GOOG and Dell without signing in, excluded the second Alphabet share class from the pair, and returned to the same manual portfolio. A separate simulator check selected one authored brokerage account, opened Apple versus NVIDIA directly and returned to that account. Portfolio’s connected briefing also read Dell’s verified archived report and retained its original exhibit. These app changes are in development.
+
 ## November 24 research workflows
 
 Manual Portfolio places the selected book’s reported value or cost basis and holdings before its filing feed. The simulator opened Apple from the holding, kept average cost in Position details, and returned to the same book. It also checked currency and report-date isolation in single-account, combined and imported history using authored account data.

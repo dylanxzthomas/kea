@@ -349,6 +349,23 @@ enum IncludedReportedScreens {
         listings.first { $0.id == id } ?? FundResearch.listings.first { $0.id == id }
     }
 
+    /// Current SEC directory identities checked November 25, 2026. These companies have
+    /// included issuer history even when this exact share class doesn't enter the screener.
+    private static let comparisonListings = [
+        SECListing(symbol: "GOOG", name: "Alphabet Class C", cik: "0001652044", exchange: "Nasdaq"),
+        SECListing(symbol: "TSM", name: "Taiwan Semiconductor Manufacturing", cik: "0001046179", exchange: "NYSE"),
+    ]
+
+    static func comparisonListing(symbol: String, cik: String? = nil, exchange: String? = nil) -> SECListing? {
+        guard cik != nil || exchange != nil else { return nil }
+        var seen = Set<String>()
+        let matches = (exactListings(symbol: symbol) + comparisonListings).filter { listing in
+            listing.symbol == symbol && (cik == nil || listing.cik == cik) && (exchange == nil || listing.exchange == exchange)
+                && seen.insert(listing.id).inserted
+        }
+        return matches.count == 1 ? matches[0] : nil
+    }
+
     static func hasFigures(_ listing: SECListing, period: ReportedScreenPeriod) -> Bool {
         listedByPeriod[period]?.contains(listing.id) == true
     }

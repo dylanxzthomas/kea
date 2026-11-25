@@ -200,6 +200,9 @@ flowchart TD
     LinkedAccounts --> LinkedPositions["Single-account holdings or all-account stock breakdown"]
     LinkedAccounts --> LinkedHistory["Account history · selected accounts and original currencies"]
     LinkedPositions --> HoldingDetails
+    ManualHoldings --> HoldingsCompare["Compare holdings · two distinct issuers with included figures"]
+    LinkedPositions --> HoldingsCompare
+    HoldingsCompare --> ComparisonSEC
     LinkedPositions --> Hub
     LinkedAccounts --> Hub
     LinkedAccounts --> SearchSEC
@@ -237,6 +240,7 @@ flowchart TD
     StockPositions --> Portfolio
     Portfolio --> Hub
     Portfolio --> HoldingsDigest["Portfolio updates · filings and company news for held tickers"]
+    ListedExhibits --> HoldingsDigest
     HoldingsDigest --> Audio["Listen · dated briefing and original-source transcript"]
     Audio --> MiniPlayer["Bottom playback controls · same script across tabs"]
     MiniPlayer --> Evidence

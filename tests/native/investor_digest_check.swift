@@ -367,6 +367,21 @@ import Foundation
         precondition(audio?.segments.contains(where: { $0.source == release.source && $0.text.contains("GAAP diluted EPS") }) == true)
         precondition(empty.addingListedFilings([], listingWatch: listingWatch, now: latest).entries.isEmpty)
 
+        let retained = ListedEarningsArchiveReceipt(schemaVersion: "sec-listed-earnings-v1", releases: [exact.id: .init([item])])
+        try retained.validate()
+        let listedMetadata = empty.addingListedFilings([own], now: latest)
+        precondition(listedMetadata.entries.count == 1 && listedMetadata.entries[0].figures == nil)
+        let enriched = listedMetadata.addingListedEarnings(retained, for: [exact, exact], now: latest)
+        precondition(enriched.entries.count == 1 && enriched.entries[0].figures == release.figures
+                     && enriched.entries[0].source == release.source)
+        let spoken = DigestBriefingScript.make(groups: enriched.groups(on: release.day),
+                                               day: release.day, scope: "portfolio", isSample: false, locale: locale)
+        precondition(spoken?.segments.contains { $0.source == release.source && $0.text.contains("GAAP diluted EPS") } == true)
+        let otherVenue = SECListing(symbol: exact.symbol, name: exact.name, cik: exact.cik, exchange: "NYSE")
+        precondition(empty.addingListedEarnings(retained, for: [otherVenue], now: latest).entries.isEmpty)
+        precondition(empty.addingListedEarnings(retained, for: [], now: latest).entries.isEmpty)
+        precondition(empty.addingListedEarnings(retained, for: [exact], now: latest.addingTimeInterval(31 * 86_400)).entries.isEmpty)
+
         let asml = SECListing(symbol: "ASML", name: "ASML", cik: "0000937966", exchange: "Nasdaq")
         let histories = try ResearchJSON.decoder.decode([String: SECListingDetailReceipt].self,
             from: Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/Listed-histories.json")))

@@ -586,6 +586,27 @@ enum SECListingAbout {
 /// Selection rules for a listed company's interactive financials. Annual comes from the validated
 /// annual metrics; quarterly only from validated standalone 10-Q quarters, and only when present.
 enum SECListingSeries {
+    static func includedMetrics(_ listing: SECListing, period: ReportedScreenPeriod, now: Date = .now) -> [SECListingDetailReceipt.Metric] {
+        if let receipt = IncludedListedFinancialHistory.history(for: listing) {
+            let rows = metrics(receipt, period: period == .annual ? .annual : .quarterly, now: now)
+            if !rows.isEmpty { return rows }
+        }
+        if let company = ResearchCompany.initial.first(where: { $0.symbol == listing.symbol && $0.cik == listing.cik }),
+           let history = IncludedFinancialHistory.recent(for: company) {
+            let rows = (history.metrics + (history.supplementalMetrics ?? [])).compactMap { metric -> SECListingDetailReceipt.Metric? in
+                let points = period == .annual ? metric.annual : metric.quarterly
+                guard SECPeerComparison.metricOrder.contains(metric.id.rawValue), !points.isEmpty,
+                      let unit = metric.unit, let basis = metric.accountingBasis else { return nil }
+                let concept = ReportedRevenueConcept.required(for: listing.cik, metric: metric.id.rawValue)
+                guard concept.map({ metric.concept == $0.rawValue }) ?? true else { return nil }
+                return .init(id: metric.id.rawValue, label: metric.label, unit: unit, accountingBasis: basis,
+                             points: points, revenueConcept: concept)
+            }
+            if !rows.isEmpty { return rows }
+        }
+        return IncludedReportedScreens.comparisonMetrics(for: listing, period: period)
+    }
+
     static let klaListingID = "0000319201:KLAC:Nasdaq"
     private static let klaSplitDate = "2026-06-11"
     static let klaPerShareBasis = "KLA’s per-share chart uses filings after its June 2026 ten-for-one split."
@@ -1549,7 +1570,7 @@ struct IncludedSECComparisonPage: View {
     @EnvironmentObject private var store: ResearchStore
 
     var body: some View {
-        if store.mode != .demo, let canonical = IncludedReportedScreens.listing(id: listing.id), hasFigures(canonical) {
+        if store.mode != .demo, let canonical = Self.canonicalListing(listing), Self.hasFigures(canonical) {
             ScrollView {
                 SECPeerComparisonSection(first: canonical, suggestedPeer: exactPeer, startingPeriod: startingPeriod)
                     .padding(20).readableWidth()
@@ -1563,13 +1584,17 @@ struct IncludedSECComparisonPage: View {
         }
     }
 
-    private func hasFigures(_ listing: SECListing) -> Bool {
-        ReportedScreenPeriod.allCases.contains { IncludedReportedScreens.hasFigures(listing, period: $0) }
+    static func canonicalListing(_ listing: SECListing) -> SECListing? {
+        IncludedReportedScreens.comparisonListing(symbol: listing.symbol, cik: listing.cik, exchange: listing.exchange)
+    }
+
+    private static func hasFigures(_ listing: SECListing) -> Bool {
+        ReportedScreenPeriod.allCases.contains { !SECListingSeries.includedMetrics(listing, period: $0).isEmpty }
     }
 
     private var exactPeer: SECListing? {
-        guard let suggestedPeer, let canonical = IncludedReportedScreens.listing(id: suggestedPeer.id),
-              SECPeerComparison.rejection(first: listing, candidate: canonical) == nil, hasFigures(canonical) else { return nil }
+        guard let suggestedPeer, let canonical = Self.canonicalListing(suggestedPeer),
+              SECPeerComparison.rejection(first: listing, candidate: canonical) == nil, Self.hasFigures(canonical) else { return nil }
         return canonical
     }
 }
@@ -1622,34 +1647,13 @@ private struct SECPeerComparisonSection: View {
     }
 
     private func includedMetrics(_ listing: SECListing) -> [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]] {
-        Dictionary(uniqueKeysWithValues: ReportedScreenPeriod.allCases.map { ($0, includedMetrics(listing, period: $0)) })
+        Dictionary(uniqueKeysWithValues: ReportedScreenPeriod.allCases.map { ($0, SECListingSeries.includedMetrics(listing, period: $0)) })
     }
 
     private var industryPeers: SECIndustryPeers? {
         if included { return IncludedReportedScreens.industryPeers(for: first) }
         guard let industry, industry.session == owner.sessionID, industry.receipt.listing.id == first.id else { return nil }
         return industry.receipt
-    }
-
-    private func includedMetrics(_ listing: SECListing, period: ReportedScreenPeriod) -> [SECListingDetailReceipt.Metric] {
-        if let receipt = IncludedListedFinancialHistory.history(for: listing),
-           let rows = metrics(receipt)[period], !rows.isEmpty {
-            return rows
-        }
-        if let company = ResearchCompany.initial.first(where: { $0.symbol == listing.symbol && $0.cik == listing.cik }),
-           let history = IncludedFinancialHistory.recent(for: company) {
-            let rows = (history.metrics + (history.supplementalMetrics ?? [])).compactMap { metric -> SECListingDetailReceipt.Metric? in
-                let points = period == .annual ? metric.annual : metric.quarterly
-                guard SECPeerComparison.metricOrder.contains(metric.id.rawValue), !points.isEmpty,
-                      let unit = metric.unit, let basis = metric.accountingBasis else { return nil }
-                let concept = ReportedRevenueConcept.required(for: listing.cik, metric: metric.id.rawValue)
-                guard concept.map({ metric.concept == $0.rawValue }) ?? true else { return nil }
-                return .init(id: metric.id.rawValue, label: metric.label, unit: unit, accountingBasis: basis,
-                             points: points, revenueConcept: concept)
-            }
-            if !rows.isEmpty { return rows }
-        }
-        return IncludedReportedScreens.comparisonMetrics(for: listing, period: period)
     }
 
     private func setPeer(_ listing: SECListing?) {
