@@ -2,6 +2,8 @@
 
 ## November 25 development
 
+TSMC’s company page offers a signed-out revenue breakdown by platform, chip technology and geography. Each share appears beside the change versus the previous quarter or the same quarter a year earlier. The simulator verified high-performance computing at 68% of net revenue, up 11 percentage points year over year, and 7 nm and more advanced technologies at 79% of wafer revenue. It reached the original TSMC report address, returned to the selected comparison and closed back to About. [TSMC management report, page 2](https://investor.tsmc.com/english/encrypt/files/encrypt_file/qr/phase4_reports/2026-10/f53a64fd40fc0b453f94e077e5aba8cad506f27b/3Q26%20ManagementReport.pdf)
+
 Microsoft’s annual shareholder meeting appears on December 8 at 8:30 AM Pacific in the development calendar. The staged private reader checked the date directly against Microsoft. The iPhone simulator followed MSFT through Companies, opened the original issuer address from Updates, then opened Microsoft from the full calendar and returned to the selected month. The meeting is labeled as an investor event. [Microsoft annual meeting](https://www.microsoft.com/en-us/investor/annual-meeting)
 
 The consolidated unsigned Kea build 23 compiled at `3878e32`. The arm64 package has four Geist faces, 66 exact listing histories, 43 verified earnings releases and 18 reported screens with 3,479 ranked rows. The iPhone still has build 22.

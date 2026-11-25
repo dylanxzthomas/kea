@@ -828,6 +828,93 @@ struct CompanyAboutProfile {
     }
 }
 
+/// Shares published together on page 2 of TSMC’s Q3 2026 management report.
+enum TSMCRevenueShares {
+    static let source = URL(string: "https://investor.tsmc.com/english/encrypt/files/encrypt_file/qr/phase4_reports/2026-10/f53a64fd40fc0b453f94e077e5aba8cad506f27b/3Q26%20ManagementReport.pdf")!
+
+    static func supports(_ company: ResearchCompany) -> Bool {
+        company.symbol == "TSM" && company.cik == "0001046179"
+    }
+
+    enum Basis: String, CaseIterable, Identifiable {
+        case platform = "Platform", technology = "Technology", geography = "Geography"
+        var id: Self { self }
+        var denominator: String {
+            self == .technology ? "total wafer revenue" : "total net revenue"
+        }
+        var rows: [Row] {
+            switch self {
+            case .platform:
+                [
+                    .init("High-performance computing", 68, 66, 57),
+                    .init("Smartphones", 21, 22, 30),
+                    .init("Internet of Things", 4, 5, 5),
+                    .init("Automotive", 4, 4, 5),
+                    .init("Digital consumer electronics", 1, 1, 1),
+                    .init("Other", 2, 2, 2),
+                ]
+            case .technology:
+                [
+                    .init("2 nm", 8, 3, 0),
+                    .init("3 nm", 33, 30, 23),
+                    .init("5 nm", 28, 33, 37),
+                    .init("7 nm", 10, 11, 14),
+                    .init("16 / 20 nm", 6, 6, 7),
+                    .init("28 nm", 6, 6, 7),
+                    .init("40 / 45 nm", 2, 2, 3),
+                    .init("65 nm", 4, 4, 4),
+                    .init("90 nm to 0.13 μm", 1, 2, 2),
+                    .init("0.15 μm and larger", 2, 3, 3),
+                ]
+            case .geography:
+                [
+                    .init("North America", 79, 78, 76),
+                    .init("Asia Pacific", 10, 8, 9),
+                    .init("China", 5, 6, 8),
+                    .init("Japan", 3, 4, 4),
+                    .init("Europe, Middle East and Africa", 3, 4, 3),
+                ]
+            }
+        }
+
+        var featured: Row {
+            switch self {
+            case .platform, .geography: rows[0]
+            case .technology: .init("7 nm and more advanced", 79, 77, 74)
+            }
+        }
+    }
+
+    enum Comparison: String, CaseIterable, Identifiable {
+        case priorYear = "Year over year", priorQuarter = "Previous quarter"
+        var id: Self { self }
+        var period: String { self == .priorYear ? "Q3 2025" : "Q2 2026" }
+    }
+
+    struct Row: Identifiable {
+        let name: String
+        let current: Int
+        let priorQuarter: Int
+        let priorYear: Int
+        var id: String { name }
+
+        init(_ name: String, _ current: Int, _ priorQuarter: Int, _ priorYear: Int) {
+            self.name = name
+            self.current = current
+            self.priorQuarter = priorQuarter
+            self.priorYear = priorYear
+        }
+
+        func previous(_ comparison: Comparison) -> Int {
+            comparison == .priorYear ? priorYear : priorQuarter
+        }
+
+        func change(_ comparison: Comparison) -> Int {
+            current - previous(comparison)
+        }
+    }
+}
+
 #if canImport(UIKit)
 import SwiftUI
 
@@ -855,7 +942,8 @@ struct CompanyAboutSection: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     // Sourced quantitative figures stay in the existing reported breakdown.
-                    if listedRevenue != nil || (listedProfile == nil && OwnerFinancialHistory.RevenueMix.supports(cik: company.cik)) {
+                    if TSMCRevenueShares.supports(company) || listedRevenue != nil
+                        || (listedProfile == nil && OwnerFinancialHistory.RevenueMix.supports(cik: company.cik)) {
                         Button("Revenue breakdown") { showRevenueMix = true }
                             .buttonStyle(SecondaryButtonStyle())
                             .accessibilityIdentifier("company.about.revenueMix")
@@ -914,7 +1002,13 @@ struct CompanyAboutSection: View {
                     }
                 }
             }
-            .sheet(isPresented: $showRevenueMix) { CompanyRevenueMixReader(company: company, profile: profile, listedRevenue: listedRevenue) }
+            .sheet(isPresented: $showRevenueMix) {
+                if TSMCRevenueShares.supports(company) {
+                    TSMCRevenueShareReader()
+                } else {
+                    CompanyRevenueMixReader(company: company, profile: profile, listedRevenue: listedRevenue)
+                }
+            }
             .onChange(of: company.symbol) { _, _ in showRevenueMix = false }
         }
     }
@@ -933,6 +1027,130 @@ struct CompanyAboutSection: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct TSMCRevenueShareReader: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
+    @State private var basis: TSMCRevenueShares.Basis = .platform
+    @State private var comparison: TSMCRevenueShares.Comparison = .priorYear
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    featured
+                    SafariLinkButton(title: "Original TSMC management report", url: TSMCRevenueShares.source, prominent: false)
+                        .accessibilityIdentifier("tsm.mix.source")
+                    Picker("Compare with", selection: $comparison) {
+                        ForEach(TSMCRevenueShares.Comparison.allCases) { option in
+                            Text(option.rawValue).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("tsm.mix.comparison")
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(basis.rows) { row in
+                            shareRow(row)
+                            Hairline()
+                        }
+                    }
+                    Text(basis == .technology
+                         ? "TSMC rounds these shares. The 7 nm and more advanced figure adds the four reported leading-edge shares."
+                         : "TSMC rounds these shares. Changes are in percentage points.")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                }
+                .padding(20)
+                .readableWidth()
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                TextTabs(options: TSMCRevenueShares.Basis.allCases.map { ($0, $0.rawValue) }, selection: $basis)
+                    .padding(.horizontal, 20)
+                    .readableWidth()
+                    .background(Palette.canvas)
+            }
+            .canvasBackground()
+            .navigationTitle("Revenue breakdown")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+
+    private var featured: some View {
+        let row = basis.featured
+        return VStack(alignment: .leading, spacing: 7) {
+            Text("TSMC · Q3 2026").font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+            Text(row.name).font(.kea(.headline)).foregroundStyle(Palette.ink)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) { heroFigure(row) }
+                VStack(alignment: .leading, spacing: 4) { heroFigure(row) }
+            }
+            Text("Share of \(basis.denominator) · \(share(row.previous(comparison))) in \(comparison.period)")
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .keaFluidField()
+    }
+
+    @ViewBuilder private func heroFigure(_ row: TSMCRevenueShares.Row) -> some View {
+        Text(share(row.current)).font(.display(.largeTitle, weight: .light)).monospacedDigit()
+            .foregroundStyle(Palette.ink).accessibilityIdentifier("tsm.mix.headline")
+        Text(changeText(row)).font(.mono(.subheadline, weight: .medium)).foregroundStyle(Palette.focus)
+            .accessibilityLabel(spokenChange(row))
+            .accessibilityIdentifier("tsm.mix.headline.change")
+    }
+
+    private func shareRow(_ row: TSMCRevenueShares.Row) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(row.name).fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 4)
+                    figures(row)
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(row.name)
+                    figures(row)
+                }
+            }
+            GeometryReader { geometry in
+                Capsule().fill(Palette.raised)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(Palette.focus).frame(width: geometry.size.width * CGFloat(row.current) / 100)
+                    }
+            }
+            .frame(height: 4)
+            .accessibilityHidden(true)
+        }
+        .font(.kea(.subheadline)).foregroundStyle(Palette.ink)
+        .padding(.vertical, 10)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(row.name), \(share(row.current)) of \(basis.denominator), \(share(row.previous(comparison))) in \(comparison.period), \(spokenChange(row))")
+    }
+
+    private func figures(_ row: TSMCRevenueShares.Row) -> some View {
+        HStack(spacing: 9) {
+            Text(share(row.current)).font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+            Text(changeText(row)).font(.mono(.caption)).foregroundStyle(Palette.muted)
+        }
+        .fixedSize()
+    }
+
+    private func share(_ percent: Int) -> String {
+        (Double(percent) / 100).formatted(.percent.precision(.fractionLength(0)).locale(locale))
+    }
+
+    private func changeText(_ row: TSMCRevenueShares.Row) -> String {
+        "\(row.change(comparison).formatted(.number.sign(strategy: .always(includingZero: false)).locale(locale))) pp"
+    }
+
+    private func spokenChange(_ row: TSMCRevenueShares.Row) -> String {
+        let change = row.change(comparison)
+        if change == 0 { return "Unchanged from \(comparison.period)" }
+        return "\(abs(change)) percentage \(abs(change) == 1 ? "point" : "points") \(change > 0 ? "higher" : "lower") than \(comparison.period)"
     }
 }
 

@@ -184,6 +184,26 @@ import Foundation
         precondition(!texasPacific.whoPays.isEmpty && !eagleRock.whoPays.isEmpty)
         precondition(CompanyAboutProfile.lookup(listedSymbol: "EROK", cik: "0001811074", exchange: "NYSE") == nil)
 
-        print("Company About profiles: \(covered.count) listings passed issuer identity, business and history sections, attributed filings and share-class checks.")
+        let tsmCompany = directory.first { $0.symbol == "TSM" }!
+        precondition(TSMCRevenueShares.supports(tsmCompany))
+        precondition(!TSMCRevenueShares.supports(.init(symbol: tsmCompany.symbol, name: tsmCompany.name, cik: "0000000001")))
+        precondition(TSMCRevenueShares.source.host == "investor.tsmc.com" && TSMCRevenueShares.source.lastPathComponent == "3Q26 ManagementReport.pdf")
+        for basis in TSMCRevenueShares.Basis.allCases {
+            for total in [basis.rows.map(\.current), basis.rows.map(\.priorQuarter), basis.rows.map(\.priorYear)] {
+                precondition(total.allSatisfy { (0...100).contains($0) } && total.reduce(0, +) == 100)
+            }
+        }
+        let platforms = TSMCRevenueShares.Basis.platform
+        precondition(platforms.denominator == "total net revenue" && platforms.featured.current == 68)
+        precondition(platforms.featured.change(.priorYear) == 11 && platforms.featured.change(.priorQuarter) == 2)
+        let technology = TSMCRevenueShares.Basis.technology
+        precondition(technology.denominator == "total wafer revenue" && technology.featured.current == 79)
+        precondition(technology.featured.change(.priorYear) == 5 && technology.featured.change(.priorQuarter) == 2)
+        precondition(technology.rows[0].previous(.priorYear) == 0 && technology.rows[0].change(.priorYear) == 8)
+        let regions = TSMCRevenueShares.Basis.geography
+        precondition(regions.denominator == "total net revenue" && regions.featured.current == 79)
+        precondition(regions.featured.change(.priorYear) == 3 && regions.featured.change(.priorQuarter) == 1)
+
+        print("Company About profiles: \(covered.count) listings passed issuer identity, attributed filings and share-class checks. TSMC’s three revenue share comparisons passed.")
     }
 }
