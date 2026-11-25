@@ -116,9 +116,56 @@ import Foundation
         try verifyQuickAdd(at: dir)
         try verifyListedPosition(at: dir)
         verifyCompanyPositions()
+        verifyManualPositionsByStock()
         verifyAllocationBases()
         verifyCombinedImportedHistory()
         print("Portfolio migrations, separate positions, exact company matching, selection/rename, stale writes, unreadable data and currency-isolated valuation passed.")
+    }
+
+    private static func verifyManualPositionsByStock() {
+        let apple = SECListing(symbol: "AAPL", name: "Apple Inc.", cik: "0000320193", exchange: "Nasdaq")
+        let otherVenue = SECListing(symbol: "AAPL", name: "Apple Inc.", cik: apple.cik, exchange: "NYSE")
+        let day = "2026-11-24"
+        let directory = ResearchCompany.initial
+        let first = NamedPortfolio(id: "a", name: "Main", positions: [
+            .init(symbol: "AAPL", shares: 2.5, averageCost: 120, currency: "USD",
+                  importedValue: .init(amount: 550, day: day, fileID: UUID())),
+            .init(symbol: "GOOG", shares: 1, averageCost: 100, currency: "USD"),
+            .init(symbol: "LOCAL", shares: 2, averageCost: nil, currency: "USD"),
+        ])
+        let second = NamedPortfolio(id: "b", name: "Retirement", positions: [
+            .init(symbol: "AAPL", shares: 1.5, averageCost: 160, currency: "USD", listing: apple,
+                  importedValue: .init(amount: 350, day: day, fileID: UUID())),
+            .init(symbol: "GOOG", shares: 3, averageCost: nil, currency: "USD"),
+            .init(symbol: "GOOGL", shares: 1, averageCost: 70, currency: "USD"),
+            .init(symbol: "LOCAL", shares: 4, averageCost: 30, currency: "USD"),
+        ])
+        let otherBooks = [
+            NamedPortfolio(id: "c", name: "Other venue", positions: [
+                .init(symbol: "AAPL", shares: 14, averageCost: nil, currency: "USD", listing: otherVenue)]),
+            NamedPortfolio(id: "d", name: "International", positions: [
+                .init(symbol: "AAPL", shares: 22, averageCost: 120, currency: "CAD", listing: apple)]),
+        ]
+        let rows = ManualPositionsByStock.rows(in: [first, second] + otherBooks, directory: directory)
+        precondition(rows.count == 7)
+        let appleUSD = rows.first { $0.id == "\(apple.id)|USD" }!
+        precondition(appleUSD.shares == 4 && appleUSD.cost == 540 && appleUSD.averageCost == 135)
+        precondition(appleUSD.importedValue?.amount == 900 && appleUSD.importedValue?.day == day)
+        precondition(appleUSD.positions.map(\.name) == ["Main", "Retirement"])
+        precondition(appleUSD.positions.map(\.position.listing?.id) == [nil, apple.id])
+        precondition(rows.first { $0.id == "\(otherVenue.id)|USD" }?.shares == 14)
+        precondition(rows.first { $0.id == "\(apple.id)|CAD" }?.shares == 22)
+        let google = rows.first { $0.symbol == "GOOG" }!
+        precondition(google.shares == 4 && google.cost == nil && google.averageCost == nil && google.importedValue == nil)
+        precondition(rows.first { $0.symbol == "GOOGL" }?.shares == 1)
+        precondition(rows.filter { $0.symbol == "LOCAL" }.map(\.shares) == [2, 4])
+
+        var stale = second
+        stale.positions[0].importedValue = .init(amount: 350, day: "2026-11-23", fileID: UUID())
+        let mismatched = ManualPositionsByStock.rows(in: [first, stale], directory: directory).first { $0.symbol == "AAPL" }
+        precondition(mismatched?.importedValue == nil && mismatched?.cost == 540)
+        let unresolved = ManualPositionsByStock.rows(in: [first, second], directory: []).filter { $0.symbol == "AAPL" }
+        precondition(unresolved.count == 2)
     }
 
     private static func verifyCombinedImportedHistory() {

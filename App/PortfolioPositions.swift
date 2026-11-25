@@ -1355,6 +1355,67 @@ struct CompanyPositionContext {
     }
 }
 
+struct ManualPositionsByStock {
+    struct Row: Identifiable {
+        let id: String
+        let symbol: String
+        let currency: String
+        let company: ResearchCompany?
+        let listing: SECListing?
+        let positions: [CompanyPositionContext.Manual]
+
+        var shares: Decimal { positions.reduce(0) { $0 + $1.position.shares } }
+        var cost: Decimal? { PortfolioPosition.costs(positions.map(\.position))[currency] }
+        var averageCost: Decimal? { cost.map { $0 / shares } }
+
+        var importedValue: (amount: Decimal, day: String)? {
+            let values = positions.compactMap(\.position.importedValue)
+            guard values.count == positions.count, let day = values.first?.day,
+                  values.allSatisfy({ $0.day == day }) else { return nil }
+            return (values.reduce(0) { $0 + $1.amount }, day)
+        }
+    }
+
+    static func rows(in portfolios: [NamedPortfolio], directory: [ResearchCompany]) -> [Row] {
+        struct Security: Hashable {
+            let id: String
+            let currency: String
+        }
+        struct Holding {
+            let security: Security
+            let company: ResearchCompany?
+            let listing: SECListing?
+            let account: CompanyPositionContext.Manual
+        }
+
+        let companies = Dictionary(grouping: directory, by: \.symbol)
+        let canonicalListings = companies.compactMapValues { candidates -> SECListing? in
+            guard candidates.count == 1, let company = candidates.first else { return nil }
+            return IncludedReportedScreens.comparisonListing(symbol: company.symbol, cik: company.cik)
+        }
+        let holdings = portfolios.flatMap { portfolio in
+            portfolio.positions.filter(\.valid).map { position -> Holding in
+                let candidates = companies[position.symbol, default: []]
+                let company = candidates.count == 1 ? candidates.first : nil
+                let canonical = canonicalListings[position.symbol]
+                let listing = position.listing ?? canonical
+                let resolvedCompany = position.listing == nil || position.listing?.id == canonical?.id ? company : nil
+                // A ticker from the directory can join its one confirmed venue. Unresolved legacy
+                // tickers stay with their own portfolios, since there is no shared issuer to prove.
+                let identity = listing?.id ?? resolvedCompany.map { "directory:\($0.cik):\($0.symbol)" }
+                    ?? "portfolio:\(portfolio.id):\(position.symbol)"
+                return .init(security: .init(id: identity, currency: position.currency), company: resolvedCompany,
+                             listing: listing, account: .init(portfolioID: portfolio.id, name: portfolio.name, position: position))
+            }
+        }
+        return Dictionary(grouping: holdings, by: \.security).compactMap { key, group -> Row? in
+            guard let first = group.first else { return nil }
+            return .init(id: "\(key.id)|\(key.currency)", symbol: first.account.position.symbol, currency: key.currency,
+                         company: first.company, listing: first.listing, positions: group.map(\.account))
+        }.sorted { ($0.symbol, $0.currency, $0.id) < ($1.symbol, $1.currency, $1.id) }
+    }
+}
+
 /// USD stock exposure from fully priced, exact listings, netted within each ticker.
 struct LinkedStockExposure {
     struct Holding: Identifiable {
@@ -2929,6 +2990,7 @@ struct PortfolioPositionsView: View {
                     if let transferMessage, !isSample, !positions.isEmpty {
                         NoticeView(text: transferMessage, symbol: "checkmark.circle").accessibilityIdentifier("portfolio.confirmation")
                     }
+                    if showsAll && !positions.isEmpty { combinedStockEntry }
                     if !positions.isEmpty { allocationLinks }
                     importedHistoryEntry
                     if showsAll {
@@ -3343,6 +3405,83 @@ struct PortfolioPositionsView: View {
         catch { self.error = "Couldn’t save this change. Reopen Portfolio to reload the saved positions."; return false }
     }
 
+    private var combinedStockEntry: some View {
+        let rows = ManualPositionsByStock.rows(in: book.portfolios, directory: ResearchCompany.initial)
+        return NavigationLink {
+            List(rows) { stock in
+                NavigationLink {
+                    combinedStockDetails(stock)
+                } label: {
+                    let name = stock.company?.displayName ?? stock.listing?.name ?? stock.positions.first?.name
+                    HoldingRowLabel(ticker: stock.symbol,
+                                    subtitle: [name, stock.listing?.exchange, stock.currency].compactMap { $0 }.joined(separator: " · "),
+                                    amount: .init(basis: "Shares", text: shareCount(stock.shares), value: stock.shares,
+                                                  context: stock.id))
+                }
+                .accessibilityIdentifier("portfolio.combinedStock.\(stock.id)")
+            }
+            .navigationTitle("Positions by stock").navigationBarTitleDisplayMode(.inline)
+        } label: {
+            HStack {
+                Label("Positions by stock", systemImage: "square.stack")
+                    .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityIdentifier("portfolio.combinedStocks")
+    }
+
+    private func combinedStockDetails(_ stock: ManualPositionsByStock.Row) -> some View {
+        List {
+            Section {
+                LabeledContent("Total shares", value: shareCount(stock.shares))
+                    .font(.kea(.headline))
+                    .accessibilityIdentifier("portfolio.combinedStock.shares")
+                LabeledContent("Average cost", value: stock.averageCost.map { money($0, stock.currency) } ?? "Incomplete")
+                if let cost = stock.cost { LabeledContent("Cost basis", value: money(cost, stock.currency)) }
+                if let imported = stock.importedValue {
+                    LabeledContent("Imported value", value: money(imported.amount, stock.currency))
+                    Text("Shares valued in your CSV reports for \(ResearchDate.display(imported.day))")
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                }
+            } header: {
+                Text([stock.listing?.exchange, stock.currency].compactMap { $0 }.joined(separator: " · "))
+            }
+            Section("Portfolios") {
+                ForEach(stock.positions) { account in
+                    NavigationLink {
+                        holdingDetailList(account.position, heading: account.name)
+                    } label: {
+                        let shares = "\(shareCount(account.position.shares)) \(account.position.shares == 1 ? "share" : "shares")"
+                        HoldingRowLabel(ticker: account.name, subtitle: shares,
+                                        amount: holdingAmount(account.position, scope: account.portfolioID))
+                    }
+                    .accessibilityIdentifier("portfolio.combinedStock.account.\(account.portfolioID)")
+                }
+            }
+            if let listing = stock.listing {
+                NavigationLink("Open \(stock.symbol) research") { SECListingView(listing: listing) }
+            } else if let company = stock.company, let openCompany {
+                Button("Open \(stock.symbol) research") { openCompany(company.symbol) }
+            } else if let company = stock.company, embedded {
+                NavigationLink("Open \(stock.symbol) research") {
+                    CompanyHub(company: company, originTab: .portfolio, startingSection: .overview, startingFinancials: .init())
+                }
+            }
+        }
+        .monospacedDigit()
+        .navigationTitle("\(stock.symbol) positions").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func shareCount(_ shares: Decimal) -> String {
+        shares.formatted(.number.precision(.fractionLength(0...8)))
+    }
+
     private var combinedPositions: some View {
         VStack(alignment: .leading, spacing: 16) {
             ForEach(book.portfolios) { portfolio in
@@ -3705,43 +3844,47 @@ struct PortfolioPositionsView: View {
 
     private func holdingDetails(_ position: PortfolioPosition) -> some View {
         NavigationStack {
-            List {
-                Section("Position") {
-                    LabeledContent("Shares", value: position.shares.formatted())
-                    LabeledContent("Average cost", value: position.averageCost.map { money($0, position.currency) } ?? "Unknown")
-                    if let cost = position.cost {
-                        LabeledContent("Cost basis", value: money(cost, position.currency))
-                    }
+            holdingDetailList(position, heading: "Position")
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { detailedPosition = nil } }
                 }
-                if let quote = quote(position), let value = position.valuation(price: quote.price, currency: quote.currency) {
-                    Section {
-                        LabeledContent("Market value", value: money(value.market, position.currency))
-                        LabeledContent("Price per share", value: money(quote.price, position.currency))
-                        if let change = HoldingRowAmount.Change.make(for: position, value: value.market, currency: quote.currency, imported: false) {
-                            LabeledContent(change.label, value: change.fullText)
-                        }
-                    } footer: { Text(quote.attribution) }
-                } else if let imported = position.importedValue {
-                    Section {
-                        LabeledContent("Reported value", value: money(imported.amount, position.currency))
-                        if let change = HoldingRowAmount.Change.make(for: position, value: imported.amount, currency: position.currency, imported: true) {
-                            LabeledContent(change.label, value: change.fullText)
-                        }
-                    } header: { Text("Last imported value") } footer: {
-                        Text("From your CSV · \(ResearchDate.display(imported.day))")
-                    }
-                } else {
-                    Section("Market value") {
-                        Text("Awaiting a \(position.currency) quote").foregroundStyle(Palette.muted)
-                    }
+        }
+    }
+
+    private func holdingDetailList(_ position: PortfolioPosition, heading: String) -> some View {
+        List {
+            Section(heading) {
+                LabeledContent("Shares", value: position.shares.formatted())
+                LabeledContent("Average cost", value: position.averageCost.map { money($0, position.currency) } ?? "Unknown")
+                if let cost = position.cost {
+                    LabeledContent("Cost basis", value: money(cost, position.currency))
                 }
             }
-            .monospacedDigit()
-            .navigationTitle("\(position.symbol) position").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { detailedPosition = nil } }
+            if let quote = quote(position), let value = position.valuation(price: quote.price, currency: quote.currency) {
+                Section {
+                    LabeledContent("Market value", value: money(value.market, position.currency))
+                    LabeledContent("Price per share", value: money(quote.price, position.currency))
+                    if let change = HoldingRowAmount.Change.make(for: position, value: value.market, currency: quote.currency, imported: false) {
+                        LabeledContent(change.label, value: change.fullText)
+                    }
+                } footer: { Text(quote.attribution) }
+            } else if let imported = position.importedValue {
+                Section {
+                    LabeledContent("Reported value", value: money(imported.amount, position.currency))
+                    if let change = HoldingRowAmount.Change.make(for: position, value: imported.amount, currency: position.currency, imported: true) {
+                        LabeledContent(change.label, value: change.fullText)
+                    }
+                } header: { Text("Last imported value") } footer: {
+                    Text("From your CSV · \(ResearchDate.display(imported.day))")
+                }
+            } else {
+                Section("Market value") {
+                    Text("Awaiting a \(position.currency) quote").foregroundStyle(Palette.muted)
+                }
             }
         }
+        .monospacedDigit()
+        .navigationTitle("\(position.symbol) position").navigationBarTitleDisplayMode(.inline)
     }
 
     private struct QuoteRequest: Hashable {

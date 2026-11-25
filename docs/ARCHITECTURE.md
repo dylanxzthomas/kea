@@ -192,6 +192,11 @@ flowchart TD
     Portfolio --> ImportedHistory
     Portfolio --> CombinedImportedHistory["All manual portfolios · imported value on shared dates by currency"]
     CombinedImportedHistory --> ImportedHistory
+    Portfolio --> ManualStockPositions["All manual portfolios · Positions by stock"]
+    ManualStockPositions --> ManualStockTotals["Shares and complete saved costs by listing and currency"]
+    ManualStockTotals --> HoldingDetails
+    ManualStockTotals --> Hub
+    ManualStockTotals --> IncludedStock
     Portfolio --> ImportedActivity["Imported account activity · separate manual portfolio ledger"]
     ImportedHistory --> IntervalActivity["Activity between report dates · same portfolio and currency"]
     IntervalActivity --> ImportedActivity
