@@ -2,6 +2,8 @@
 
 ## November 25 development
 
+The unsigned arm64 build 24 compiled from `5052523`. It includes combined imported portfolio history, ranked revenue drivers, Apple’s filed regional sales and Products and Services margins, and the saved event in new reporting reminders. The package has 66 exact listing histories, 47 archived releases, and 18 screens with 3,479 ranked rows. The backend suite passed 1,070 tests with four optional skips. The installed iPhone release is build 23.
+
 New reporting reminders retain the original issuer notice. The iPhone simulator replayed a past event’s test notification payload without a private connection, opened the publisher address and NVIDIA research, then returned to the saved event. The 91 model checks also covered earlier reminder payloads, rejected source changes and schedule freshness after the iOS permission prompt. The simulator walkthrough used a test payload.
 
 All manual portfolios can now chart imported holdings value using shared dates in each currency. The iPhone simulator used two test portfolios, verified HKD 1,900 and a 26.7% change, scrubbed back to HKD 1,500 and opened one portfolio’s report for that same date. Back preserved the combined date. A date supplied by one portfolio stayed out of the combined chart.
