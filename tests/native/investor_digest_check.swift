@@ -382,6 +382,18 @@ import Foundation
         precondition(empty.addingListedEarnings(retained, for: [otherVenue], now: latest).entries.isEmpty)
         precondition(empty.addingListedEarnings(retained, for: [], now: latest).entries.isEmpty)
         precondition(empty.addingListedEarnings(retained, for: [exact], now: latest.addingTimeInterval(31 * 86_400)).entries.isEmpty)
+        let archiveReadAt = ISO8601DateFormatter().date(from: "2026-11-25T08:00:00Z")!
+        let historical = empty.addingEarnings([(zscaler, sourceRows), (zscaler, sourceRows), (apple, sourceRows)], after: nil, now: archiveReadAt)
+        precondition(historical.entries.count == sourceRows.count && historical.entries.allSatisfy { $0.company == zscaler })
+        precondition(historical.days == sourceRows.map(\.publishedAt).sorted(by: >))
+        precondition(historical.entries.allSatisfy { $0.earningsReceipt?.eventId == $0.id && $0.source == $0.figures?.source })
+        let otherDates = (1...7).map { day in
+            InvestorDigest.Entry(id: "day-\(day)", day: String(format: "2026-11-%02d", day), company: apple,
+                                 title: "Authored", detail: nil, priority: 0, filing: nil, source: nil)
+        }
+        let dates = InvestorDigest(entries: otherDates)
+        precondition(dates.visibleUpdateDays(selected: "2026-11-01") == ["2026-11-07", "2026-11-06", "2026-11-05", "2026-11-04", "2026-11-03", "2026-11-01"])
+        precondition(dates.visibleUpdateDays(selected: "2026-11-12").count == 5, "No chip suggests a day with no retained update")
 
         let asml = SECListing(symbol: "ASML", name: "ASML", cik: "0000937966", exchange: "Nasdaq")
         let histories = try ResearchJSON.decoder.decode([String: SECListingDetailReceipt].self,

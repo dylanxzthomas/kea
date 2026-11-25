@@ -94,7 +94,8 @@ import Foundation
 
     private static func verifyIncludedFinancials() throws {
         let root = URL(fileURLWithPath: "App/IncludedFinancials", isDirectory: true)
-        let now = ISO8601DateFormatter().date(from: "2026-11-25T08:40:00Z")!
+        let now = ISO8601DateFormatter().date(from: "2026-11-25T18:30:00Z")!
+        let beforeAcquisition = ISO8601DateFormatter().date(from: "2026-11-23T08:40:00Z")!
         let coverage = ["AAPL": (10, 27), "AMD": (10, 29), "AMZN": (10, 28), "AVGO": (9, 27),
                         "COST": (10, 27), "GOOG": (10, 26), "GOOGL": (10, 26), "META": (10, 30),
                         "MSFT": (10, 28), "NVDA": (10, 40), "TSLA": (6, 16), "TSM": (10, 0)]
@@ -133,7 +134,7 @@ import Foundation
             }
             let incorrectIssuer = ResearchCompany(symbol: symbol, name: company.name, cik: "0000000001")
             precondition(IncludedFinancialHistory.validatedHistory(for: incorrectIssuer, data: bytes, now: now) == nil)
-            precondition(IncludedFinancialHistory.validatedHistory(for: company, data: bytes, now: now.addingTimeInterval(-172_800)) == nil)
+            precondition(IncludedFinancialHistory.validatedHistory(for: company, data: bytes, now: beforeAcquisition) == nil)
         }
         let tsm = try ResearchJSON.decoder.decode(OwnerTSMQuarterReport.self,
                                                   from: Data(contentsOf: root.appendingPathComponent("TSM-quarter-report.json")))

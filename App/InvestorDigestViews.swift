@@ -154,6 +154,7 @@ struct InvestorDigest {
         /// Verified current and prior-year figures from the corresponding source.
         var figures: DigestReportedFigures? = nil
         var transactionID: String? = nil
+        var earningsReceipt: OwnerFilingWatch.Item? = nil
     }
     struct Group: Identifiable {
         let company: ResearchCompany
@@ -187,6 +188,12 @@ struct InvestorDigest {
     let entries: [Entry]
     var days: [String] { Set(entries.map(\.day)).sorted(by: >) }
     func earlier(than day: String) -> String? { days.first { $0 < day } }
+
+    func visibleUpdateDays(selected: String) -> [String] {
+        let available = days
+        let recent = Array(available.prefix(5))
+        return available.contains(selected) && !recent.contains(selected) ? recent + [selected] : recent
+    }
 
     static func included(companies: [ResearchCompany], listings: [SECListing], now: Date) -> Self {
         var seenIssuers = Set<String>()
@@ -258,24 +265,38 @@ struct InvestorDigest {
         guard let (item, revenue, filed) = newest else { return nil }
         let figures = DigestReportedFigures.release(revenue, eps: item.verifiedDilutedEPS(now: now), dilutedEPSLabel: dilutedEPSLabel)
         return .init(id: item.eventId, day: filed, company: company, title: "Reported earnings", detail: figures.period,
-                     priority: 0, filing: nil, source: figures.source, figures: figures)
+                     priority: 0, filing: nil, source: figures.source, figures: figures, earningsReceipt: item)
     }
 
     static func recentIncluded(companies: [ResearchCompany], listings: [SECListing], now: Date) -> [Entry] {
-        let existing = included(companies: companies, listings: listings, now: now)
-        let local = listings.compactMap { listing -> HeldSECFilingReceipt.Entry? in
+        let since = day(calendar.date(byAdding: .day, value: -29, to: now) ?? now)
+        let today = day(now)
+        let reports = included(companies: companies, listings: listings, now: now)
+            .addingListedFilings(includedFilingReceipts(listings), now: now)
+        return reports.entries.filter { (since...today).contains($0.day) }.sorted { left, right in
+            if left.day != right.day { return left.day > right.day }
+            if (left.figures != nil) != (right.figures != nil) { return left.figures != nil }
+            return (left.priority, left.company.symbol, left.id) < (right.priority, right.company.symbol, right.id)
+        }
+    }
+
+    private static func includedFilingReceipts(_ listings: [SECListing]) -> [HeldSECFilingReceipt.Entry] {
+        listings.compactMap { listing in
             guard let receipt = IncludedListedFinancialHistory.history(for: listing),
                   let checked = receipt.filingsRetrievedAt, !receipt.filings.isEmpty else { return nil }
             return .init(requestedSymbol: listing.symbol, exchange: listing.exchange, status: .available,
                          listing: listing, filingsRetrievedAt: checked, filings: receipt.filings)
         }
-        let since = day(calendar.date(byAdding: .day, value: -29, to: now) ?? now)
-        let today = day(now)
-        return existing.addingListedFilings(local).entries.filter { (since...today).contains($0.day) }.sorted { left, right in
-            if left.day != right.day { return left.day > right.day }
-            if (left.figures != nil) != (right.figures != nil) { return left.figures != nil }
-            return (left.priority, left.company.symbol, left.id) < (right.priority, right.company.symbol, right.id)
+    }
+
+    static func includedTimeline(companies: [ResearchCompany], listings: [SECListing], now: Date) -> Self {
+        let reports = companies.map { company in
+            (company, IncludedFinancialHistory.recent(for: company)?.earningsReleases ?? [])
+        } + listings.map { listing in
+            (ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik), IncludedListedEarnings.forListing(listing, now: now))
         }
+        let latest = included(companies: companies, listings: listings, now: now)
+        return latest.addingEarnings(reports, after: nil, now: now)
     }
 
     static func explicitlyFollowedFilings(_ watch: SECListingWatchReceipt?) -> [HeldSECFilingReceipt.Entry] {
@@ -317,13 +338,19 @@ struct InvestorDigest {
     /// from the retained release can replace bare metadata for the same SEC accession.
     func addingListedEarnings(_ archive: ListedEarningsArchiveReceipt, for listings: [SECListing], now: Date) -> Self {
         let firstDay = Self.day(Self.calendar.date(byAdding: .day, value: -29, to: now) ?? now)
+        let reports = listings.map { listing in
+            (ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik), archive.releases(for: listing, now: now))
+        }
+        return addingEarnings(reports, after: firstDay, now: now)
+    }
+
+    func addingEarnings(_ reports: [(ResearchCompany, [OwnerFilingWatch.Item])], after firstDay: String?, now: Date) -> Self {
         let knownFigures = Set(entries.filter { $0.figures != nil }.map(\.id))
         var results: [String: Entry] = [:]
-        for listing in listings {
-            let company = ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik)
-            for item in archive.releases(for: listing, now: now) where !knownFigures.contains(item.eventId) {
+        for (company, items) in reports {
+            for item in items where !knownFigures.contains(item.eventId) {
                 if let entry = Self.includedRelease([item], company: company, periodFrom: nil,
-                                                    now: now, dilutedEPSLabel: "GAAP diluted EPS"), entry.day >= firstDay {
+                                                    now: now, dilutedEPSLabel: "GAAP diluted EPS"), entry.day >= (firstDay ?? "") {
                     if results[entry.id] == nil { results[entry.id] = entry }
                 }
             }
@@ -1398,7 +1425,7 @@ struct InvestorDigestView: View {
             return .sample(briefs: briefs, watched: watched)
         }
         if !owner.isConnected {
-            let included = InvestorDigest.included(companies: watched, listings: includedListed, now: .now)
+            let included = InvestorDigest.includedTimeline(companies: watched, listings: includedListed, now: .now)
             return included.entries.isEmpty ? nil : included
         }
         if watched.isEmpty && !hasPublisher, portfolio == nil, let listedWatchSession,
@@ -1429,6 +1456,7 @@ struct InvestorDigestView: View {
                 DatePicker("Update day", selection: Binding(get: { digestDate }, set: { selectedDate = $0 }),
                            in: ...Date(), displayedComponents: .date)
                     .environment(\.timeZone, InvestorDigest.zone)
+                quickDates
                 if isSample {
                     Text("Sample digest · fictional events").font(.kea(.subheadline, weight: .semibold))
                 } else if !owner.isConnected && digest != nil {
@@ -1771,9 +1799,27 @@ struct InvestorDigestView: View {
     }
 
     private func dayButton(_ text: String, _ day: String) -> some View {
-        Button("\(text) · \(ResearchDate.display(day))") {
-            if let target = InvestorDigest.pickerDate(day) { selectedDate = min(target, .now) }
-        }.buttonStyle(SecondaryButtonStyle())
+        Button("\(text) · \(ResearchDate.display(day))") { selectDay(day) }.buttonStyle(SecondaryButtonStyle())
+    }
+
+    private func selectDay(_ day: String) {
+        if let target = InvestorDigest.pickerDate(day) { selectedDate = min(target, .now) }
+    }
+
+    @ViewBuilder private var quickDates: some View {
+        if let digest {
+            let dates = digest.visibleUpdateDays(selected: selectedDay)
+            if dates.count > 1 {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(dates, id: \.self) { day in
+                            FilterChip(title: ResearchDate.display(day), isSelected: selectedDay == day) { selectDay(day) }
+                                .accessibilityIdentifier("digest.day.\(day)")
+                        }
+                    }
+                }.scrollIndicators(.hidden)
+            }
+        }
     }
 
     @ViewBuilder private func disclosure(_ row: InvestorDigest.Entry) -> some View {
@@ -1800,6 +1846,7 @@ struct InvestorDigestView: View {
             NavigationLink("Read sample brief") { BriefReader(brief: brief, context: .preview("Fictional portfolio event")) }
         } else if !isSample, row.filing == nil, let url = row.source {
             if row.figures?.isEarningsExhibit == true {
+                if let earnings = row.earningsReceipt { quarterLink(earnings, company: row.company) }
                 CompactSECFilingLink(title: "Original SEC earnings exhibit", url: url)
                     .accessibilityIdentifier("digest.earnings.exhibit.\(row.id)")
             } else if row.id.hasPrefix("sec:") {
@@ -1820,6 +1867,22 @@ struct InvestorDigestView: View {
                     workspace = .init(route: .draft(symbol: item.symbol, versionID: version, preferSaved: saved))
                 }.font(.kea(.footnote, weight: .semibold))
             }
+        }
+    }
+
+    @ViewBuilder private func quarterLink(_ release: OwnerFilingWatch.Item, company: ResearchCompany) -> some View {
+        if let listing = scopedEarningsListings.first(where: {
+            $0.cik == company.cik && $0.symbol == company.symbol && IncludedListedEarnings.supports($0)
+        }) {
+            NavigationLink("Read this quarter") {
+                ListedEarningsHistoryReader(listing: listing, openingReleaseID: release.eventId,
+                                            retainedReleases: [release], embedded: true)
+            }.accessibilityIdentifier("digest.quarter.\(release.eventId)")
+        } else if IssuerEarningsRelease.supports(company) {
+            NavigationLink("Read this quarter") {
+                EarningsDocumentReader(company: company, openingReleaseID: release.eventId, embedded: true,
+                                       retainedIssuerReleases: [release])
+            }.accessibilityIdentifier("digest.quarter.\(release.eventId)")
         }
     }
 
