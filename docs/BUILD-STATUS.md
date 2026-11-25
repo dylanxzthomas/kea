@@ -16,6 +16,8 @@ Build 21 includes Claude Opus’s private brief first view, with the finding, fi
 
 The private listing also returned four verified Zscaler quarters. The three earlier reports retain exact stand-alone revenue, GAAP diluted EPS and original filing exhibits. The development app includes those reports for offline use and links the matching company sources. Reported revenue history in Compare now finds year-over-year pairs before applying the display limit. The backend suite ran 1,054 tests, with four optional skips. [July quarter](https://www.sec.gov/Archives/edgar/data/1713683/000171368326000156/zs-07312026_991.htm) · [April quarter](https://www.sec.gov/Archives/edgar/data/1713683/000171368326000095/zs-04302026_991.htm) · [January quarter](https://www.sec.gov/Archives/edgar/data/1713683/000171368326000047/zs-01312026_991.htm)
 
+The live private service at `68858d7` returned a watch covering seven issuers, 50 ranked quarterly revenue-growth results and 20 NVIDIA quarterly revenue points. The next iPhone snapshot includes 61 exact listing histories and 36 verified earnings releases across 10 listings. The brokerage and quote adapters passed checks with authored data. The pilot has no live brokerage or quote credentials configured. The OpenAI ledger has USD 18.85 available under the existing allowance.
+
 ## November 24 research workflows
 
 Manual Portfolio places the selected book’s reported value or cost basis and holdings before its filing feed. The simulator opened Apple from the holding, kept average cost in Position details, and returned to the same book. It also checked currency and report-date isolation in single-account, combined and imported history using authored account data.
