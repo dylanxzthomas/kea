@@ -286,7 +286,7 @@ struct EarningsCalendarDividend: Identifiable, Equatable {
 }
 
 struct EarningsCalendarEvent: Identifiable {
-    enum Kind: String {
+    enum Kind: String, Codable {
         case scheduled = "Scheduled", monthlySales = "Monthly sales release", earningsCall = "Earnings call", investorEvent = "Investor event"
         case release = "Earnings release", filing = "Results filed", monthlyResults = "Monthly revenue reported"
 
@@ -1772,6 +1772,7 @@ struct ReportingEventPage: View {
     let symbol: String
     let eventID: String
     let origin: AppTab
+    var reminder: ReportingReminder.Snapshot? = nil
 
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var store: ResearchStore
@@ -1795,9 +1796,17 @@ struct ReportingEventPage: View {
         IssuerCalendarReceipt.listedIssuers.first { $0.symbol == symbol }
     }
 
+    private var refreshedEvent: EarningsCalendarEvent? {
+        guard let schedule, schedule.request == request, let event = schedule.event,
+              reminder == nil || event.scheduleIsCurrent else { return nil }
+        return event
+    }
+
     private var event: EarningsCalendarEvent? {
         guard !request.sample else { return nil }
-        if let schedule, schedule.request == request, schedule.received { return schedule.event }
+        if let refreshedEvent { return refreshedEvent }
+        if let reminder { return reminder.event }
+        if let schedule, schedule.request == request, schedule.received { return nil }
         if let listing {
             return EarningsCalendarEvent.widerIncludedSchedule(now: .distantPast, for: [listing]).first { $0.id == eventID }
         }
@@ -1820,6 +1829,13 @@ struct ReportingEventPage: View {
                     SectionHeader(title: "\(event.symbol) · \(event.title)",
                                   detail: event.date.formatted(.dateTime.year().month(.abbreviated).day().hour().minute().timeZone(.specificName(.short))))
                     if let period = event.fiscalPeriod { Text(period).font(.kea(.subheadline)).foregroundStyle(Palette.muted) }
+                    if reminder != nil && refreshedEvent == nil {
+                        Text("Schedule saved with your reminder").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        if event.date > Date(), schedule?.request == request, schedule?.received == true {
+                            Text("This event is absent from the latest issuer schedule.")
+                                .font(.kea(.caption)).foregroundStyle(Palette.caution)
+                        }
+                    }
                     if let source = event.source {
                         SafariLinkButton(title: "Check the issuer schedule", url: source, prominent: false)
                     }
@@ -1857,14 +1873,20 @@ struct ReportingEventPage: View {
             do {
                 let receipt = try await owner.readReportingCalendar(for: companies, listed: listings)
                 guard !Task.isCancelled, expected == request else { return }
+                let now = Date()
                 let match = receipt.flatMap {
-                    EarningsCalendarEvent.refreshedSchedule($0, companies: companies, listings: listings, now: Date())
+                    EarningsCalendarEvent.refreshedSchedule($0, companies: companies, listings: listings, now: now)
                         .first(where: { $0.id == eventID })
                 }
-                schedule = (expected, match, receipt?.sources.contains { $0.symbol == symbol && $0.status != .unavailable } == true)
+                let checked = receipt?.sources.contains { source in
+                    guard source.symbol == symbol, source.status == .checked,
+                          let date = source.checkedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }) else { return false }
+                    return now.timeIntervalSince(date) < 31 * 60
+                } == true
+                schedule = (expected, match, checked)
             } catch {
                 guard !Task.isCancelled, expected == request else { return }
-                schedule = (expected, nil, listing == nil)
+                schedule = (expected, nil, false)
             }
         }
         .task(id: request) {

@@ -74,12 +74,76 @@ enum ReportingReminder {
         ["kea.route": "reporting-event.v1", "symbol": symbol, "eventId": eventID]
     }
 
+    /// A reminder carries the issuer's listing at the time it was scheduled. Once the time
+    /// passes, an upcoming-only feed may no longer include the event.
+    struct Snapshot: Codable, Hashable {
+        let symbol: String
+        let eventID: String
+        let kind: EarningsCalendarEvent.Kind
+        let date: Date
+        let source: URL
+        let name: String?
+        let periodEnd: String?
+        let fiscalPeriod: String?
+
+        init?(_ event: EarningsCalendarEvent) {
+            guard let source = event.source else { return nil }
+            symbol = event.symbol
+            eventID = event.id
+            kind = event.kind
+            date = event.date
+            self.source = source
+            name = event.name
+            periodEnd = event.periodEnd
+            fiscalPeriod = event.fiscalPeriod
+            guard valid else { return nil }
+        }
+
+        private var valid: Bool {
+            let issuer = IssuerCalendarReceipt.sourcesBySymbol[symbol].flatMap(URL.init(string:))
+            return kind.isUpcoming && !eventID.hasPrefix("sample-")
+                && ReportingReminder.identifier(symbol: symbol, eventID: eventID) != nil
+                && date.timeIntervalSince1970.isFinite
+                && source.scheme == "https" && issuer?.host != nil && source.host == issuer?.host
+                && source.user == nil && source.password == nil && source.port == nil
+                && source.absoluteString.utf8.count <= 500
+                && [name, fiscalPeriod].compactMap { $0 }.allSatisfy {
+                    !$0.isEmpty && $0.count <= 120 && !$0.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+                }
+                && (periodEnd.map { $0.count == 10 && OwnerFilingCheckValidator.timestamp($0, dateAllowed: true) != nil } ?? true)
+        }
+
+        var event: EarningsCalendarEvent? {
+            guard valid else { return nil }
+            return .init(id: eventID, symbol: symbol, date: date, kind: kind, periodEnd: periodEnd, source: source,
+                         fiscalPeriod: fiscalPeriod, name: name, scheduleIsCurrent: false)
+        }
+    }
+
+    private static func routing(_ event: EarningsCalendarEvent) -> [String: String] {
+        var info = routing(symbol: event.symbol, eventID: event.id)
+        if let snapshot = Snapshot(event), let data = try? ResearchFileStore.encoder.encode(snapshot), data.count <= 2_048 {
+            info["kea.route"] = "reporting-event.v2"
+            info["snapshot"] = String(decoding: data, as: UTF8.self)
+        }
+        return info
+    }
+
     /// Reads a routing context back from a notification response, or nil if it isn't a Kea reminder.
-    static func route(from userInfo: [AnyHashable: Any]) -> (symbol: String, eventID: String)? {
-        guard userInfo.count == 3, userInfo["kea.route"] as? String == "reporting-event.v1",
-              let symbol = userInfo["symbol"] as? String, let eventID = userInfo["eventId"] as? String,
+    static func route(from userInfo: [AnyHashable: Any]) -> (symbol: String, eventID: String, snapshot: Snapshot?)? {
+        guard let symbol = userInfo["symbol"] as? String, let eventID = userInfo["eventId"] as? String,
               identifier(symbol: symbol, eventID: eventID) != nil else { return nil }
-        return (symbol, eventID)
+        switch userInfo["kea.route"] as? String {
+        case "reporting-event.v1" where userInfo.count == 3:
+            return (symbol, eventID, nil)
+        case "reporting-event.v2" where userInfo.count == 4:
+            guard let content = userInfo["snapshot"] as? String, content.utf8.count <= 2_048,
+                  let snapshot = try? ResearchFileStore.decoder.decode(Snapshot.self, from: Data(content.utf8)),
+                  snapshot.symbol == symbol, snapshot.eventID == eventID, snapshot.event != nil else { return nil }
+            return (symbol, eventID, snapshot)
+        default:
+            return nil
+        }
     }
 
     /// Calendar trigger components pinned to UTC, so a later time-zone change still fires at the
@@ -103,7 +167,7 @@ enum ReportingReminder {
         return Request(identifier: identifier, title: "\(event.symbol) · \(event.title)",
                        body: "Listed for \(listed). The issuer can move this date; check \(host).",
                        fireDate: fireDate(for: event, lead: lead),
-                       userInfo: routing(symbol: event.symbol, eventID: event.id))
+                       userInfo: routing(event))
     }
 
     struct Request: Equatable {
@@ -202,7 +266,9 @@ final class ReportingReminderStore: ObservableObject {
         working.insert(id)
         defer { working.remove(id) }
         problems[id] = nil
-        guard !sample, let request = ReportingReminder.request(for: event, lead: lead, now: clock(), timeZone: timeZone, locale: locale) else {
+        let started = clock()
+        guard ReportingReminder.eligibility(event, sample: sample, now: started) == .eligible,
+              ReportingReminder.leads(for: event, now: started).contains(lead) else {
             problems[id] = .ineligible
             return false
         }
@@ -212,8 +278,8 @@ final class ReportingReminderStore: ObservableObject {
         }
         authorization = status
         guard status == .allowed else { problems[id] = .denied; return false }
-        // Re-check after the prompt: time passes while the user decides.
-        guard ReportingReminder.leads(for: event, now: clock()).contains(lead) else {
+        // Both the verification and the requested time can expire during permission.
+        guard let request = ReportingReminder.request(for: event, lead: lead, now: clock(), timeZone: timeZone, locale: locale) else {
             problems[id] = .ineligible
             await refresh()
             return false
@@ -389,7 +455,8 @@ struct ReportingReminderControl: View {
         case .failed:
             Text("The reminder couldn’t be set. Try again.").font(.kea(.caption)).foregroundStyle(Palette.caution)
         case .ineligible:
-            Text("That reminder time has passed.").font(.kea(.caption)).foregroundStyle(Palette.caution)
+            Text("Check the latest issuer schedule and choose a future reminder time.")
+                .font(.kea(.caption)).foregroundStyle(Palette.caution)
         case nil:
             EmptyView()
         }

@@ -150,19 +150,23 @@ final class ReportingNotificationDelegate: NSObject, UIApplicationDelegate, UNUs
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let request = response.notification.request
-        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
-        let route: Route
-        if let event = ReportingReminder.route(from: request.content.userInfo),
-           request.identifier == ReportingReminder.identifier(symbol: event.symbol, eventID: event.eventID) {
-            route = .reportingEvent(symbol: event.symbol, eventID: event.eventID)
-        } else if let event = FilingAlert.route(from: request.content.userInfo),
-                  request.identifier == FilingAlert.identifier(eventID: event.eventID) {
-            route = .filingUpdate(symbol: event.symbol, eventID: event.eventID)
-        } else if let report = FilingAlert.listedReport(from: request.content.userInfo),
-                  request.identifier == FilingAlert.identifier(eventID: report.eventID) {
-            route = .listedFilingNotice(report)
-        } else { return }
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              let route = Self.notificationRoute(identifier: request.identifier, userInfo: request.content.userInfo) else { return }
         await MainActor.run { pendingRoute = route }
+    }
+
+    nonisolated static func notificationRoute(identifier: String, userInfo: [AnyHashable: Any]) -> Route? {
+        if let event = ReportingReminder.route(from: userInfo),
+           identifier == ReportingReminder.identifier(symbol: event.symbol, eventID: event.eventID) {
+            return event.snapshot.map(Route.reportingReminder) ?? .reportingEvent(symbol: event.symbol, eventID: event.eventID)
+        }
+        if let event = FilingAlert.route(from: userInfo), identifier == FilingAlert.identifier(eventID: event.eventID) {
+            return .filingUpdate(symbol: event.symbol, eventID: event.eventID)
+        }
+        if let report = FilingAlert.listedReport(from: userInfo), identifier == FilingAlert.identifier(eventID: report.eventID) {
+            return .listedFilingNotice(report)
+        }
+        return nil
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
@@ -191,6 +195,7 @@ enum AppAppearance: String, CaseIterable, Identifiable {
 enum Route: Hashable, Codable {
     case earningsCalendar
     case reportingEvent(symbol: String, eventID: String)
+    case reportingReminder(ReportingReminder.Snapshot)
     case filingUpdate(symbol: String, eventID: String)
     case corporateTransaction(String)
     case listedFilingNotice(FilingAlert.ListedReport)
@@ -420,6 +425,8 @@ extension View {
             switch route {
             case .earningsCalendar: EarningsCalendarView()
             case .reportingEvent(let symbol, let eventID): ReportingEventPage(symbol: symbol, eventID: eventID, origin: tab)
+            case .reportingReminder(let snapshot):
+                ReportingEventPage(symbol: snapshot.symbol, eventID: snapshot.eventID, origin: tab, reminder: snapshot)
             case .filingUpdate(let symbol, let eventID): FilingUpdatePage(symbol: symbol, eventID: eventID)
             case .corporateTransaction(let id): CorporateTransactionPage(id: id)
             case .listedFilingNotice(let report): ListedFilingNotificationPage(report: report)

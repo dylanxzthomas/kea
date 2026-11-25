@@ -2,6 +2,8 @@
 
 ## November 25 development
 
+New reporting reminders retain the original issuer notice. The iPhone simulator replayed a past event’s test notification payload without a private connection, opened the publisher address and NVIDIA research, then returned to the saved event. The 91 model checks also covered earlier reminder payloads, rejected source changes and schedule freshness after the iOS permission prompt. The simulator walkthrough used a test payload.
+
 All manual portfolios can now chart imported holdings value using shared dates in each currency. The iPhone simulator used two test portfolios, verified HKD 1,900 and a 26.7% change, scrubbed back to HKD 1,500 and opened one portfolio’s report for that same date. Back preserved the combined date. A date supplied by one portfolio stayed out of the combined chart.
 
 Revenue breakdown now ranks how much each reported category added or subtracted from the company’s year-over-year change. The iPhone simulator found Apple’s Americas sales added USD 4.49 billion while Japan sales fell USD 96 million in Apple’s September quarter. Native checks also confirmed that NVIDIA’s detailed Data Center subcategories count once through their parent. [Apple September earnings exhibit](https://www.sec.gov/Archives/edgar/data/320193/000032019326000024/a8-kex991q4202609262026.htm)

@@ -107,14 +107,29 @@ final class FakeReminderCenter: ReportingReminderCenter {
         check(id == "kea.reporting.v1:TSM:tsm-sales-2026-12-10T13:30:00+08:00", "Kea-scoped identifier")
         check(R.routing(symbol: "TSM", eventID: december.id) == ["kea.route": "reporting-event.v1", "symbol": "TSM", "eventId": december.id], "routing payload")
         let routed = R.route(from: R.routing(symbol: "TSM", eventID: december.id) as [AnyHashable: Any])
-        check(routed?.symbol == "TSM" && routed?.eventID == december.id, "routing round trip")
+        check(routed?.symbol == "TSM" && routed?.eventID == december.id && routed?.snapshot == nil, "legacy routing round trip")
         var extra = R.routing(symbol: "TSM", eventID: december.id) as [AnyHashable: Any]; extra["price"] = "1"
         check(R.route(from: extra) == nil, "extra context rejected")
         check(R.route(from: ["kea.route": "other", "symbol": "TSM", "eventId": "x"]) == nil, "foreign route rejected")
 
         let chicago = TimeZone(identifier: "America/Chicago")!, us = Locale(identifier: "en_US")
         let request = R.request(for: december, lead: .oneHour, now: now, timeZone: chicago, locale: us)!
-        check(request.identifier == id && request.fireDate == fire && request.userInfo == R.routing(symbol: "TSM", eventID: december.id), "request identity and time")
+        check(request.identifier == id && request.fireDate == fire, "request identity and time")
+        let notification = R.route(from: request.userInfo as [AnyHashable: Any])
+        let replay = notification?.snapshot?.event
+        check(replay?.date == december.date && replay?.source == december.source && replay?.periodEnd == december.periodEnd, "original event source survives route payload")
+        check(replay?.scheduleIsCurrent == false, "saved schedule is not represented as a live confirmation")
+        check(R.request(for: replay!, lead: .oneHour, now: now) == nil, "saved reminder cannot schedule another notification offline")
+        var wrongID = request.userInfo
+        wrongID["eventId"] = "other-date"
+        check(R.route(from: wrongID) == nil, "reminder and snapshot must identify the same event")
+        var wrongHost = request.userInfo
+        wrongHost["snapshot"] = request.userInfo["snapshot"]?.replacingOccurrences(of: "investor.tsmc.com", with: "example.com")
+        check(R.route(from: wrongHost) == nil, "foreign source is rejected")
+        var oversized = request.userInfo
+        oversized["snapshot"] = String(repeating: "x", count: 2_049)
+        check(R.route(from: oversized) == nil, "snapshot is bounded")
+        check(R.Snapshot(event("sample-event", at: soon)) == nil, "sample snapshots can't be carried by reminders")
         check(request.title == "TSM · Monthly sales release", "original event type in title")
         check(request.body.contains("Dec 9, 2026") && request.body.contains("11:30") && request.body.contains("CST") && request.body.contains("investor.tsmc.com"),
               "body states the listed local time, zone and issuer source: \(request.body)")
@@ -187,6 +202,15 @@ final class FakeReminderCenter: ReportingReminderCenter {
         center.firedBefore = clock
         await store.refresh()
         check(store.status(of: december) == .expired, "a request without a future trigger is expired")
+
+        clock = now
+        center.status = .notDetermined
+        center.onPrompt = { clock = now.addingTimeInterval(120) }
+        var expiringSchedule = event("tsm-sales-delayed", at: soon)
+        expiringSchedule.scheduleCheckedAt = now.addingTimeInterval(-30 * 60)
+        let adds = center.adds
+        ok = await store.schedule(expiringSchedule, lead: .atEvent, sample: false)
+        check(!ok && center.adds == adds, "schedule verification must still be current after a permission prompt")
 
         print("Reporting reminder checks passed: \(passed) assertions (eligibility, reminder time, time zones, identity, routing payload, permission, relaunch, replace, move, orphans, cancel, retry, expiry).")
     }
