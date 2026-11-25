@@ -100,10 +100,22 @@ struct IssuerEarningsPeriod: Identifiable {
                 ]),
             ]
         case ("ZS", "0001713683"):
-            return [.init("Fiscal 2027 Q1", date: "2026-11-23", origin: "ir.zscaler.com", reportedEnd: "2026-10-31", paths: [
-                ("Earnings release", "news-releases/news-release-details/zscaler-announces-first-quarter-fiscal-year-2027-financial"),
-            ], filedDocuments: [.init(title: "SEC-filed earnings and transaction call transcript",
-                                      url: URL(string: "https://www.sec.gov/Archives/edgar/data/1713683/000110465926131045/tm2630454d4_425.htm")!)])]
+            return [
+                .init("Fiscal 2027 Q1", date: "2026-11-23", origin: "ir.zscaler.com", reportedEnd: "2026-10-31", paths: [
+                    ("Earnings release", "news-releases/news-release-details/zscaler-announces-first-quarter-fiscal-year-2027-financial"),
+                ], filedDocuments: [.init(title: "SEC-filed earnings and transaction call transcript",
+                                          url: URL(string: "https://www.sec.gov/Archives/edgar/data/1713683/000110465926131045/tm2630454d4_425.htm")!)]),
+                .init("Fiscal 2026 Q4", date: "2026-09-03", origin: "ir.zscaler.com", reportedEnd: "2026-07-31", paths: [
+                    ("Earnings release", "news-releases/news-release-details/zscaler-announces-strong-fourth-quarter-and-fiscal-2026"),
+                    ("Issuer-hosted call transcript", "static-files/35426053-da65-4e88-b615-d6bf9082e014"),
+                ]),
+                .init("Fiscal 2026 Q3", date: "2026-05-26", origin: "ir.zscaler.com", reportedEnd: "2026-04-30", paths: [
+                    ("Earnings release", "news-releases/news-release-details/zscaler-announces-strong-third-quarter-fiscal-2026-results"),
+                ]),
+                .init("Fiscal 2026 Q2", date: "2026-02-26", origin: "ir.zscaler.com", reportedEnd: "2026-01-31", paths: [
+                    ("Earnings release", "news-releases/news-release-details/zscaler-announces-strong-second-quarter-fiscal-2026-results"),
+                ]),
+            ]
         case ("DELL", "0001571996"):
             let origin = "investors.delltechnologies.com"
             let transcripts = "_assets/_2d115b668eb9569931e94aa91d9c5fb3/delltechnologies/db/3595"

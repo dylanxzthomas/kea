@@ -6,6 +6,8 @@ Claude’s 110 Company Overview and 111 Companies Explore are integrated as `7cf
 
 Claude Opus’s public research reader is integrated as `152c8b8`. Its simulator walkthrough verified the evidence sheet, Save and return position. The private reader is integrated as `e45bbb4` from Claude’s `8a7a7bb`. On included allowance, Claude tested the private note, source quotes, cited Ask, Save and offline reopening with authored receipts. Codex verified the 81 first-view cases in the combined branch and owns archive acquisition, Portfolio and combined delivery. [Public reader results](../tasks/CLAUDE-113-READER-FIRST-VIEW-RESULT.md) · [Private reader results](../tasks/CLAUDE-114-PRIVATE-READER-FIRST-VIEW-RESULT.md) · [Build status](BUILD-STATUS.md)
 
+Dylan confirmed sending Claude the next assignment on `claude/kea-screener-research-route-115`, covering the route from ranked results to stock comparison. Codex continued the independent earnings archive, portfolio dates and filing delivery checks.
+
 ## November 22 Kea checkpoint
 
 Root integrates on `gpt/product-focus-08`. Separate Codex worktrees delivered SEC financial history, native navigation and Updates, private brief onboarding, and the model-free filing-watch planner. Root owns the physical iPhone update, source routing and build acceptance. The existing private HTTPS route serves the five priority companies. See [BUILD-STATUS](BUILD-STATUS.md) for verified and pending work.

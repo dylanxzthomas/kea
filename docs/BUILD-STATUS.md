@@ -2,7 +2,7 @@
 
 ## November 25 development
 
-The paired iPhone received Kea build 20 from the verified app snapshot at `0c5ae31`. Xcode reported a successful in-place install and launch and read back build 20. The same bundle identifier and existing development profile carried over. The profile expires November 27, 2026.
+The paired iPhone received and launched consolidated Kea build 21 from `e45bbb4`. Xcode read back version `0.1.0 (21)` after the in-place update from build 20. It uses the existing development profile, which expires November 27, 2026.
 
 Dell’s fiscal 2027 third quarter is in the included earnings archive. Its original SEC exhibit verifies USD 54.937 billion in net revenue and USD 8.82 in GAAP diluted EPS for the October 30 quarter. The reader compares those results with Dell’s September management guidance and opens the official call replay and prepared remarks. Native checks preserve Dell’s earlier quarters and put the new release in Reported. [SEC exhibit](https://www.sec.gov/Archives/edgar/data/1571996/000157199626000050/exhibit991earnings8kq3fy27.htm) · [Dell call materials](https://investors.delltechnologies.com/news-events/events/detail/20261124-dell-technologies-fiscal-year-2027-third-quarter-results)
 
@@ -10,9 +10,11 @@ The earnings calendar groups upcoming events and reported results by day. The iP
 
 Portfolio’s What changed preview can fill gaps in a partial private check with dated bundled reports for other holdings. The preview shows one item per issuer and labels included SEC figures. The signed-out simulator added an authored Dell holding, opened its filed earnings preview, saved a price alert for DELL on NYSE and returned to the same portfolio. The price check displayed that it was waiting for a verified USD quote. Native tests used test quotes to verify that the same ticker on another exchange cannot satisfy the alert.
 
-The private HTTPS service runs `3d9799615d7e`. The existing filing monitor and authenticated Dell listing both answered through the private HTTPS route. The listing returned the retained October 30 report with the verified SEC exhibit digest. A connected simulator supplied that receipt without bundling the same report, then opened Dell’s figures, issuer call materials and earlier July results. The full backend suite ran 1,052 tests, with four optional skips.
+The private HTTPS service exposes the existing filing monitor and the exact listing’s verified quarterly archives. A connected simulator supplied Dell’s October receipt without bundling it, then opened the figures, issuer call materials and earlier July results. The same archived result also opens from Portfolio, Updates and the Reported calendar in the next development version. Each simulator path returned to its original tab and screen. The private archive endpoint accepts no account or holdings data.
 
-The paired iPhone received and launched consolidated build 21 from `e45bbb4`. Xcode read back version `0.1.0 (21)` after the in-place install. It uses the existing November 27 development profile. The update includes Claude Opus’s private brief first view, with the finding, first source and Ask together in the note. The review passed 81 local presentation tests and Claude’s simulator source, Ask, Save and offline workflows with authored data. [Claude’s walkthrough](../tasks/CLAUDE-114-PRIVATE-READER-FIRST-VIEW-RESULT.md)
+Build 21 includes Claude Opus’s private brief first view, with the finding, first source and Ask together in the note. The review passed 81 local presentation tests and Claude’s simulator source, Ask, Save and offline workflows with authored data. [Claude’s walkthrough](../tasks/CLAUDE-114-PRIVATE-READER-FIRST-VIEW-RESULT.md)
+
+The private listing also returned four verified Zscaler quarters. The three earlier reports retain exact stand-alone revenue, GAAP diluted EPS and original filing exhibits. The development app includes those reports for offline use and links the matching company sources. Reported revenue history in Compare now finds year-over-year pairs before applying the display limit. The backend suite ran 1,054 tests, with four optional skips. [July quarter](https://www.sec.gov/Archives/edgar/data/1713683/000171368326000156/zs-07312026_991.htm) · [April quarter](https://www.sec.gov/Archives/edgar/data/1713683/000171368326000095/zs-04302026_991.htm) · [January quarter](https://www.sec.gov/Archives/edgar/data/1713683/000171368326000047/zs-01312026_991.htm)
 
 ## November 24 research workflows
 
@@ -20,7 +22,7 @@ Manual Portfolio places the selected book’s reported value or cost basis and h
 
 The signed-out simulator found Astera Labs from Portfolio, added 2.25 authored shares to the selected book, opened the exact company and confirmed the same stock could not be added twice. A separate check saved shares without an average cost and edited the cost later without losing the holding.
 
-The first build 20 checkpoint compiled at `8a8545b` and verified the portfolio, search and company switcher improvements below. The installed build 20 uses the later verified revision noted above.
+The first build 20 checkpoint compiled at `8a8545b` and verified the portfolio, search and company switcher improvements below. Build 20 later installed from `0c5ae31` and was superseded by the current build 21.
 
 Portfolio history keeps the selected day’s amount and date visible after tapping or dragging the chart. The iPhone simulator tapped November 12 for an authored CAD 2,000.00 estimate, scrubbed to November 23 for CAD 2,145.67, and selected the earlier date again.
 

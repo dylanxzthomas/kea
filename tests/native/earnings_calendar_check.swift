@@ -538,11 +538,18 @@ import Foundation
 
         let zscaler = histories["0001713683:ZS:Nasdaq"]!.listing
         let raw = earnings[zscaler.id]!
-        let verified = IncludedListedEarnings.verified(raw, for: zscaler, now: now)
-        precondition(verified.count == 1 && IncludedListedEarnings.verified(raw + raw, for: zscaler, now: now).isEmpty)
-        precondition(IncludedListedEarnings.verified(raw, for: crowdStrike.listing, now: now).isEmpty)
+        let zscalerCheckTime = ResearchDate.parse("2026-11-25T08:00:00Z")!
+        let verified = IncludedListedEarnings.verified(raw, for: zscaler, now: zscalerCheckTime)
+        precondition(verified.count == 4 && IncludedListedEarnings.verified([raw[0], raw[0]], for: zscaler, now: zscalerCheckTime).isEmpty)
+        precondition(IncludedListedEarnings.verified(raw, for: crowdStrike.listing, now: zscalerCheckTime).isEmpty)
         let company = ResearchCompany(symbol: zscaler.symbol, name: zscaler.name, cik: zscaler.cik)
-        let release = EarningsCalendarEvent.releases(nil, archived: verified, companies: [company], now: now).first!
+        let history = IssuerEarningsRelease.recent(for: company, history: nil, watch: nil, now: zscalerCheckTime, listedArchive: verified)
+        precondition(history.map(\.revenue.current.periodEnd) == ["2026-10-31", "2026-07-31", "2026-04-30", "2026-01-31"])
+        precondition(history.dropFirst().map(\.revenue.current.amountMillions) == ["898.185", "850.475", "815.751"].compactMap { Decimal(string: $0) })
+        precondition(history.map { $0.eps?.current.amount } == ["-0.17", "-0.02", "-0.09", "-0.21"].map { Decimal(string: $0) })
+        let previousCall = IssuerEarningsPeriod.forCompany(company).first { $0.matches(history[1]) }
+        precondition(previousCall?.eventDate == "2026-09-03" && previousCall?.documents.count == 2)
+        let release = EarningsCalendarEvent.releases(nil, archived: verified, companies: [company], now: zscalerCheckTime).first!
         precondition(release.kind == .release && release.periodEnd == "2026-10-31")
         precondition(release.result?.revenue?.current.amountMillions == Decimal(string: "949.326"))
         precondition(release.result?.eps?.current.amount == Decimal(string: "-0.17"))
