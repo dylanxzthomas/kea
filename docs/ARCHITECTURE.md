@@ -138,6 +138,8 @@ flowchart TD
     ListedExhibits --> ListedEarningsArchive["Retained earnings archive · exact issuer and listing match"]
     ListedEarningsArchive --> ListedOverview["Connected stock Overview and Earnings documents"]
     ListedEarningsArchive --> FiledCalendar
+    ListedEarningsArchive --> HoldingsDigest
+    ListedEarningsArchive --> LastReported
     ListedExhibits --> FiledCalendar
     ListedEarnings --> Evidence
     ListedSources --> Evidence
