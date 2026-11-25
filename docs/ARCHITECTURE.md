@@ -167,7 +167,9 @@ flowchart TD
     RevenueGrowth --> Evidence
     IncludedPeer --> PeerMargins["Comparable gross, operating and net margins · same-filing inputs"]
     PeerMargins --> Evidence
-    ReportedScreen --> ComparisonPicker["Select two issuers with figures in the screened period"]
+    ReportedScreen --> ComparisonPicker["Select two issuers from the displayed SEC screen"]
+    ComparisonPicker --> ScreenedPair["Screened figures · one dated archive receipt"]
+    ScreenedPair --> Evidence
     ComparisonPicker --> IncludedPeer
     ReportedScreen --> SECCompany
     Directory --> Portfolio["Portfolio · all or one named local portfolio"]

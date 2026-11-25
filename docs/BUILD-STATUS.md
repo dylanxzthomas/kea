@@ -2,6 +2,8 @@
 
 ## November 25 development
 
+The Stock screener compares two exact results from the displayed connected ranking even when a company has no included financial history. The simulator compared an authored outside-coverage result with Dell, checked separate fiscal dates, accounting bases and currencies, opened Dell’s original filing and returned to both picks. Changing to Annual cleared the quarterly selections. A separate connected simulator run opened the included Dell and CrowdStrike history in Quarterly and showed the missing matched period for Dell. The interrupted-refresh regression and 26 native presentation checks passed, along with the SEC screen formula and source checks. This comparison is in development after the signed build 24.
+
 The Stock screener keeps its last verified results during interrupted refreshes. The connected iPhone simulator used a controlled lookup that succeeded for Dell, failed through a refresh and a return from Dell research, and later recovered with CrowdStrike. Annual used its own included results while unavailable. The quarterly screen kept its as-of date when selected again. The margin-screen regression and 24 native presentation and receipt checks also passed.
 
 Portfolio updates and Watchlist digest retain Kea’s included SEC reports during connected refreshes. With controlled responses in the iPhone simulator, Dell’s exact October-quarter report was available during a delayed holdings lookup and stayed openable after the lookup failed. NVIDIA’s included 115,844 million stayed in a single entry when the same filing’s connected notice arrived without figures. The simulator opened both exact quarter readers. The separate connected Dell archive test and native provenance checks passed.

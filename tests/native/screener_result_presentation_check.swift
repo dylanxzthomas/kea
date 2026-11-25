@@ -1,6 +1,5 @@
 
-// Screener result wording: what each date is, which archive the rows come from, and why a
-// result can't join a comparison. Labels only; no figure is computed here.
+// Screener dates, provenance, and exact listing selection across refreshed receipts.
 @main struct ScreenerResultPresentationCheck {
     static func main() {
         var passed = 0
@@ -24,10 +23,12 @@
         let scoped = ScreenResultHistory.Selection(metric: .revenueGrowth, period: .quarterly, criteria: nil, industry: "3674")
         let thresholded = ScreenResultHistory.Selection(metric: .revenueGrowth, period: .quarterly,
                                                        criteria: .init(minimumGrowth: 10, minimumMargin: 10), industry: nil)
-        func receipt(_ selection: ScreenResultHistory.Selection, checkedAt: String) -> ReportedStockScreenReceipt {
-            .init(schemaVersion: "sec-reported-screen-v4", metric: selection.metric, period: selection.period,
+        func receipt(_ selection: ScreenResultHistory.Selection, checkedAt: String,
+                     rows: [ReportedStockScreenReceipt.Result] = []) -> ReportedStockScreenReceipt {
+            .init(schemaVersion: "sec-reported-screen-v2", metric: selection.metric, period: selection.period,
                   catalogRetrievedAt: "2026-11-21T12:00:00Z", asOf: checkedAt, oldestPeriodEnd: "2025-10-01",
-                  archivedIssuers: 0, consideredIssuers: 0, evaluatedListed: 0, matched: 0, results: [],
+                  archivedIssuers: rows.count, consideredIssuers: rows.count, evaluatedListed: rows.count,
+                  matched: rows.count, results: rows,
                   criteria: selection.criteria, industryCode: selection.industry)
         }
         var history = ScreenResultHistory()
@@ -41,15 +42,42 @@
         check(history.receipt(for: growth, in: session)?.asOf == stamp, "preserve a prior selection when switching periods")
         history.selectSession(differentSession)
         check(history.receipt(for: growth, in: session) == nil, "discard the old session's receipts")
-        let mu = (id: "0000723125:MU:Nasdaq", cik: "0000723125", symbol: "MU")
-        check(P.comparisonNote(symbol: "MU", cik: mu.cik, id: mu.id, chosen: [mu], hasFigures: true, period: .annual) == nil,
-              "a chosen result needs no note")
-        check(P.comparisonNote(symbol: "CRDO", cik: "0001807794", id: "0001807794:CRDO:Nasdaq", chosen: [mu], hasFigures: true, period: .annual) == nil,
-              "a selectable result needs no note")
-        check(P.comparisonNote(symbol: "X", cik: "0000000001", id: "0000000001:X:NYSE", chosen: [], hasFigures: false, period: .quarterly)
-              == "No included quarterly figures to compare", "missing included figures are named with the period")
-        check(P.comparisonNote(symbol: "MU", cik: mu.cik, id: "0000723125:MU:NYSE", chosen: [mu], hasFigures: true, period: .annual)
-              == "Same issuer as MU", "a second listing of the chosen issuer is explained")
+        func example(_ symbol: String, issuer: String, market: String = "Nasdaq", percent: String = "25",
+                     validSource: Bool = true) -> ReportedStockScreenReceipt.Result {
+            let padded = String(repeating: "0", count: 10 - issuer.count) + issuer
+            let accession = "\(padded)-26-000010"
+            let directory = accession.replacingOccurrences(of: "-", with: "")
+            return .init(listing: .init(symbol: symbol, name: "Authored example \(symbol)", cik: padded, exchange: market),
+                         basis: "US GAAP", unit: "USD", percent: percent, revenue: "125", operatingIncome: nil,
+                         previousRevenue: "100", previousStart: "2025-07-01", previousEnd: "2025-09-30",
+                         periodStart: "2026-07-01", periodEnd: "2026-09-30", form: "10-Q", accession: accession,
+                         filedAt: "2026-11-04",
+                         sourceUrl: validSource ? "https://www.sec.gov/Archives/edgar/data/\(issuer)/\(directory)/\(accession)-index.html" : "",
+                         observedAt: "2026-11-21T12:00:00Z", operatingCashFlow: nil, capitalExpenditure: nil, freeCashFlow: nil)
+        }
+        let one = example("QAONE", issuer: "910000001")
+        let secondListing = example("QAONE", issuer: "910000001", market: "NYSE")
+        let two = example("QATWO", issuer: "910000002")
+        let unrelated = example("QATHREE", issuer: "910000003")
+        let brokenSource = example("NOSOURCE", issuer: "910000004", validSource: false)
+        let unscoped = receipt(growth, checkedAt: stamp, rows: [one, secondListing, two, brokenSource])
+        var selected = ScreenerComparison()
+        selected.toggle(one, in: unscoped)
+        selected.toggle(secondListing, in: unscoped)
+        check(selected.rows(in: unscoped).map(\.id) == [one.id], "same issuer stays ineligible under a different listing")
+        selected.toggle(unrelated, in: unscoped)
+        selected.toggle(brokenSource, in: unscoped)
+        check(selected.rows(in: unscoped).map(\.id) == [one.id], "unseen listings or unlinked figures cannot be selected")
+        selected.toggle(two, in: unscoped)
+        let refreshedOne = example("QAONE", issuer: "910000001", percent: "20")
+        let refreshed = receipt(growth, checkedAt: stamp, rows: [two, refreshedOne])
+        check(selected.rows(in: refreshed).map(\.signedRate) == [20, 25], "selection stays ordered and uses the displayed receipt")
+        check(selected.rows(in: receipt(scoped, checkedAt: stamp, rows: [secondListing])).isEmpty,
+              "a different exchange cannot stand in for the selected listing")
+        selected.retainVisible([two.id])
+        check(selected.rows(in: refreshed).map(\.id) == [two.id], "absent picks do not reappear on a subsequent refresh")
+        selected.toggle(two, in: refreshed)
+        check(selected.rows(in: refreshed).isEmpty, "tap again to remove a pick")
         check(P.chosenLine(count: 0, period: .annual) == "Choose two stocks with annual figures."
               && P.chosenLine(count: 1, period: .quarterly) == "1 of 2 chosen · quarterly figures", "selection progress")
         // Shared presets: the same figure wording as the screener, and the same saved settings.

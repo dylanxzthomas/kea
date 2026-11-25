@@ -30,15 +30,6 @@ enum ScreenResultPresentation {
         return "Reported income includes gains from changes in the value of Bitcoin holdings."
     }
 
-    /// Why a result can't join the comparison, said on the row instead of a silent disabled state.
-    static func comparisonNote(symbol: String, cik: String, id: String, chosen: [(id: String, cik: String, symbol: String)],
-                               hasFigures: Bool, period: ReportedScreenPeriod) -> String? {
-        guard !chosen.contains(where: { $0.id == id }) else { return nil }
-        if !hasFigures { return "No included \(period.label.lowercased()) figures to compare" }
-        if let same = chosen.first(where: { $0.cik == cik }) { return "Same issuer as \(same.symbol)" }
-        return nil
-    }
-
     static func chosenLine(count: Int, period: ReportedScreenPeriod) -> String {
         count == 0 ? "Choose two stocks with \(period.label.lowercased()) figures."
             : "\(count) of 2 chosen · \(period.label.lowercased()) figures"
@@ -81,6 +72,34 @@ struct ScreenResultHistory {
         results.append(receipt)
         if results.count > 6 { results.removeFirst() }
         return true
+    }
+}
+
+/// The chosen listings resolved against the one receipt currently displayed by the screener.
+struct ScreenerComparison {
+    private var listingIDs: [String] = []
+
+    func rows(in receipt: ReportedStockScreenReceipt) -> [ReportedStockScreenReceipt.Result] {
+        listingIDs.compactMap { id in receipt.results.first { $0.id == id && Self.canCompare($0) } }
+    }
+
+    static func canCompare(_ row: ReportedStockScreenReceipt.Result) -> Bool {
+        row.signedRate != nil && row.filing != nil
+    }
+
+    mutating func toggle(_ row: ReportedStockScreenReceipt.Result, in receipt: ReportedStockScreenReceipt) {
+        let chosen = rows(in: receipt)
+        listingIDs = chosen.map(\.id)
+        if let index = listingIDs.firstIndex(of: row.id) {
+            listingIDs.remove(at: index)
+        } else if chosen.count < 2, let candidate = receipt.results.first(where: { $0.id == row.id && Self.canCompare($0) }),
+                  !chosen.contains(where: { $0.listing.cik == candidate.listing.cik }) {
+            listingIDs.append(candidate.id)
+        }
+    }
+
+    mutating func retainVisible(_ ids: [String]) {
+        listingIDs.removeAll { !ids.contains($0) }
     }
 }
 
@@ -162,7 +181,8 @@ struct ReportedStockScreenView: View {
     @State private var scopedIndustry: String?
     @State private var includedFiling: ReportedStockScreenReceipt.Result?
     @State private var choosingComparison = false
-    @State private var comparisonListings: [SECListing] = []
+    @State private var comparison = ScreenerComparison()
+    @State private var comparisonSnapshot: ScreenComparisonSnapshot?
 
     init(originTab: AppTab, startingIndustry: String? = nil) {
         self.originTab = originTab
@@ -222,42 +242,8 @@ struct ReportedStockScreenView: View {
 
     var body: some View {
         let key = request
-        ScrollView {
-            // Not lazy: a connected read replaces the included rows with rows of the same
-            // listings, and a lazy stack kept drawing the earlier rows, so compare mode and
-            // selection never appeared on connected results. At most 50 rows are shown.
-            VStack(alignment: .leading, spacing: 10) {
-                screenControls
-                if !owner.isConnected {
-                    includedResults()
-                    Button("Connect for the current archive") { router.showSettings = true }.buttonStyle(SecondaryButtonStyle())
-                } else if resolvingIndustry {
-                    ProgressView("Checking industry coverage…")
-                    previousOrIncluded(key, allowEmptyMessage: false)
-                } else if !key.industryReady {
-                    previousOrIncluded(key)
-                } else {
-                    switch shown?.request == key ? shown?.phase ?? .checking : .checking {
-                    case .checking:
-                        ProgressView("Checking for newer SEC reports").font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                        previousOrIncluded(key, allowEmptyMessage: false)
-                    case .available(let receipt): results(receipt, source: .connected)
-                    case .unsupported:
-                        if previousResults.receipt(for: key.selection, in: key.session) == nil && includedScreen == nil {
-                            SectionHeader(title: "Screen unavailable", detail: "This connection does not support the selected SEC screen.")
-                            if useCriteria { Button("Clear filters") { useCriteria = false }.buttonStyle(SecondaryButtonStyle()) }
-                        }
-                        previousOrIncluded(key)
-                    case .failed:
-                        SectionHeader(title: "The SEC archive couldn’t refresh.")
-                        Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle())
-                        previousOrIncluded(key)
-                    }
-                }
-            }
-            .padding(20)
-            .readableWidth()
-        }
+        let visibleListingIDs = visibleScreen?.receipt.results.map(\.id) ?? []
+        scrollContent
         .navigationTitle("Stock screener")
         .navigationBarTitleDisplayMode(.inline)
         .canvasBackground()
@@ -274,7 +260,7 @@ struct ReportedStockScreenView: View {
                         .accessibilityIdentifier("screen.refresh")
                     }
                     Button(choosingComparison ? "Cancel" : "Compare") {
-                        if choosingComparison { comparisonListings.removeAll() }
+                        if choosingComparison { comparison = ScreenerComparison() }
                         choosingComparison.toggle()
                     }
                     .accessibilityIdentifier("screen.compare.toggle")
@@ -298,15 +284,65 @@ struct ReportedStockScreenView: View {
                 thresholdSheet
             }
         }
+        .sheet(item: $comparisonSnapshot) { snapshot in
+            ScreenComparisonSheet(snapshot: snapshot)
+        }
         .fullScreenCover(item: $includedFiling) { result in
             if let source = result.filing { SafariView(url: source).ignoresSafeArea() }
         }
         .onChange(of: owner.sessionID) { _, session in
             filterSheet = nil
             previousResults.selectSession(session)
+            comparison = ScreenerComparison()
+            comparisonSnapshot = nil
         }
-        .onChange(of: effectivePeriod) { _, newPeriod in
-            comparisonListings.removeAll { !IncludedReportedScreens.hasFigures($0, period: newPeriod) }
+        .onChange(of: key.selection) { _, _ in
+            comparison = ScreenerComparison()
+        }
+        .onChange(of: visibleListingIDs) { _, ids in
+            comparison.retainVisible(ids)
+        }
+    }
+
+    private var scrollContent: some View {
+        let key = request
+        let screen = visibleScreen
+        return ScrollView {
+            // The bounded list redraws its exact rows when the archive is refreshed.
+            VStack(alignment: .leading, spacing: 10) {
+                screenControls
+                if key.connected { connectionStatus(for: key, hasResults: screen != nil) }
+                if let screen {
+                    results(screen.receipt, source: screen.source)
+                } else if !key.connected || (!resolvingIndustry && (!key.industryReady || !isLoadingScreen)) {
+                    screenUnavailable
+                }
+                if !key.connected {
+                    Button("Connect for the current archive") { router.showSettings = true }.buttonStyle(SecondaryButtonStyle())
+                }
+            }
+            .padding(20)
+            .readableWidth()
+        }
+    }
+
+    @ViewBuilder private func connectionStatus(for key: Request, hasResults: Bool) -> some View {
+        if resolvingIndustry {
+            ProgressView("Checking industry coverage…")
+        } else if key.industryReady {
+            switch screenPhase {
+            case .checking:
+                ProgressView("Checking for newer SEC reports").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            case .available: EmptyView()
+            case .unsupported:
+                if !hasResults {
+                    SectionHeader(title: "Screen unavailable", detail: "This connection does not support the selected SEC screen.")
+                    if useCriteria { Button("Clear filters") { useCriteria = false }.buttonStyle(SecondaryButtonStyle()) }
+                }
+            case .failed:
+                SectionHeader(title: "The SEC archive couldn’t refresh.")
+                Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle())
+            }
         }
     }
 
@@ -414,16 +450,19 @@ struct ReportedStockScreenView: View {
     }
 
     private var comparisonBar: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(ScreenResultPresentation.chosenLine(count: comparisonListings.count, period: effectivePeriod))
+        let screen = visibleScreen
+        let rows = screen.map { comparison.rows(in: $0.receipt) } ?? []
+        let history = rows.map(\.listing).filter { IncludedReportedScreens.hasFigures($0, period: effectivePeriod) }
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(ScreenResultPresentation.chosenLine(count: rows.count, period: effectivePeriod))
                 .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
                 .accessibilityIdentifier("screen.compare.chosen")
-            if !comparisonListings.isEmpty {
+            if let screen, !rows.isEmpty {
                 HStack(spacing: 8) {
-                    ForEach(comparisonListings) { listing in
-                        Button { toggle(listing) } label: {
+                    ForEach(rows) { row in
+                        Button { comparison.toggle(row, in: screen.receipt) } label: {
                             HStack(spacing: 6) {
-                                Text(listing.symbol).font(.mono(.footnote, weight: .semibold))
+                                Text(row.listing.symbol).font(.mono(.footnote, weight: .semibold))
                                 Image(systemName: "xmark").font(.kea(.caption2, weight: .bold)).accessibilityHidden(true)
                             }
                             .foregroundStyle(Palette.ink)
@@ -434,45 +473,39 @@ struct ReportedStockScreenView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Remove \(listing.symbol) from comparison")
+                        .accessibilityLabel("Remove \(row.listing.symbol) from comparison")
                     }
                 }
             }
             Button("Compare \(effectivePeriod.label.lowercased()) figures") {
-                guard canCompareSelection else { return }
-                let first = comparisonListings[0], second = comparisonListings[1]
-                let route: Route = effectivePeriod == .quarterly ? .includedSECQuarterlyComparisonPair(first: first, second: second)
-                    : .includedSECComparisonPair(first: first, second: second)
-                router.push(route, in: originTab)
+                guard let screen, rows.count == 2 else { return }
+                if screen.source == .included, history.count == 2 {
+                    openIncludedComparison(first: history[0], second: history[1])
+                } else {
+                    comparisonSnapshot = .init(receipt: screen.receipt, source: screen.source, rows: rows)
+                }
             }
             .buttonStyle(PrimaryButtonStyle())
-            .disabled(!canCompareSelection)
+            .disabled(rows.count != 2)
             .accessibilityIdentifier("screen.compare.open")
+            if let screen, screen.source != .included, rows.count == 2, history.count == 2 {
+                Button("Compare included history") {
+                    openIncludedComparison(first: history[0], second: history[1])
+                }
+                .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("screen.compare.history")
+            }
         }
         .padding(.horizontal, 20).padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.canvas)
     }
 
-    private var canCompareSelection: Bool {
-        comparisonListings.count == 2 && comparisonListings.allSatisfy { IncludedReportedScreens.hasFigures($0, period: effectivePeriod) }
-    }
-
-    private func isSelected(_ listing: SECListing) -> Bool {
-        comparisonListings.contains { $0.id == listing.id }
-    }
-
-    private func canSelect(_ listing: SECListing) -> Bool {
-        isSelected(listing) || (comparisonListings.count < 2 && IncludedReportedScreens.hasFigures(listing, period: effectivePeriod)
-                                && !comparisonListings.contains { $0.cik == listing.cik })
-    }
-
-    private func toggle(_ listing: SECListing) {
-        if let index = comparisonListings.firstIndex(where: { $0.id == listing.id }) {
-            comparisonListings.remove(at: index)
-        } else if canSelect(listing), let canonical = IncludedReportedScreens.listing(id: listing.id) {
-            comparisonListings.append(canonical)
-        }
+    private func openIncludedComparison(first: SECListing, second: SECListing) {
+        let route: Route = effectivePeriod == .quarterly ? .includedSECQuarterlyComparisonPair(first: first, second: second)
+            : .includedSECComparisonPair(first: first, second: second)
+        router.push(route, in: originTab)
     }
 
     private var includedScreen: ReportedStockScreenReceipt? {
@@ -480,21 +513,33 @@ struct ReportedStockScreenView: View {
                                        industry: industryCode.isEmpty ? nil : industryCode)
     }
 
-    @ViewBuilder private func previousOrIncluded(_ key: Request, allowEmptyMessage: Bool = true) -> some View {
-        if let receipt = previousResults.receipt(for: key.selection, in: key.session) {
-            results(receipt, source: .previous)
-        } else {
-            includedResults(allowEmptyMessage: allowEmptyMessage)
-        }
+    private var screenPhase: Phase {
+        shown?.request == request ? shown?.phase ?? .checking : .checking
     }
 
-    @ViewBuilder private func includedResults(allowEmptyMessage: Bool = true) -> some View {
-        if let receipt = includedScreen {
-            results(receipt, source: .included)
-        } else if allowEmptyMessage && !industryCode.isEmpty {
+    private var isLoadingScreen: Bool {
+        if case .checking = screenPhase { return true }
+        return false
+    }
+
+    private var visibleScreen: (receipt: ReportedStockScreenReceipt, source: ScreenResultPresentation.Source)? {
+        let key = request
+        if key.connected {
+            if key.industryReady, !resolvingIndustry, case .available(let receipt) = screenPhase {
+                return (receipt, .connected)
+            }
+            if let previous = previousResults.receipt(for: key.selection, in: key.session) {
+                return (previous, .previous)
+            }
+        }
+        return includedScreen.map { ($0, .included) }
+    }
+
+    @ViewBuilder private var screenUnavailable: some View {
+        if !industryCode.isEmpty {
             SectionHeader(title: "Industry screen unavailable", detail: "The included archive has no screen for SEC industry \(industryCode).")
             Button("Show all industries") { selectIndustry(nil) }.buttonStyle(SecondaryButtonStyle())
-        } else if allowEmptyMessage {
+        } else {
             SectionHeader(title: "No included results for this screen", detail: "Connect to read the current SEC archive.")
         }
     }
@@ -533,13 +578,16 @@ struct ReportedStockScreenView: View {
                 Text("No recent filings supplied comparable figures for this screen.").font(.kea(.subheadline))
             }
         }
+        let chosen = comparison.rows(in: receipt)
         ForEach(Array(receipt.results.enumerated()), id: \.element.id) { rank, row in
             Hairline()
-            // Its own view with explicit inputs, so compare mode and selection redraw every row.
+            let selected = chosen.contains { $0.id == row.id }
+            let sameIssuer = selected ? nil : chosen.first { $0.listing.cik == row.listing.cik }
+            let selectable = selected || (chosen.count < 2 && sameIssuer == nil && ScreenerComparison.canCompare(row))
             ScreenResultRow(row: row, rank: rank + 1, metric: receipt.metric, period: receipt.period,
-                            choosing: choosingComparison, selected: isSelected(row.listing), selectable: canSelect(row.listing),
-                            note: choosingComparison ? comparisonNote(row.listing) : nil) {
-                if choosingComparison { toggle(row.listing) } else { openResult(row, source: source) }
+                            choosing: choosingComparison, selected: selected, selectable: selectable,
+                            note: choosingComparison ? sameIssuer.map { "Same issuer as \($0.listing.symbol)" } : nil) {
+                if choosingComparison { comparison.toggle(row, in: receipt) } else { openResult(row, source: source) }
             }
         }
         if receipt.results.count < receipt.matched {
@@ -560,13 +608,6 @@ struct ReportedStockScreenView: View {
         } else if row.filing != nil {
             includedFiling = row
         }
-    }
-
-    private func comparisonNote(_ listing: SECListing) -> String? {
-        ScreenResultPresentation.comparisonNote(symbol: listing.symbol, cik: listing.cik, id: listing.id,
-                                                chosen: comparisonListings.map { ($0.id, $0.cik, $0.symbol) },
-                                                hasFigures: IncludedReportedScreens.hasFigures(listing, period: effectivePeriod),
-                                                period: effectivePeriod)
     }
 
     @MainActor private func refreshScreen() async {
@@ -681,39 +722,8 @@ private struct ScreenResultRow: View {
                                                    periodEnd: row.periodEnd, basis: row.basis, unit: row.unit))
                 .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
             DisclosureGroup {
-                VStack(alignment: .leading, spacing: 6) {
-                    if metric == .liabilitiesToAssets {
-                        figure("Total liabilities", row.totalLiabilities, unit: row.unit)
-                        figure("Total assets", row.totalAssets, unit: row.unit)
-                    } else {
-                        figure(row.revenueLabel, row.reportedRevenue, unit: row.unit)
-                        figure("Operating income", row.reportedOperatingIncome, unit: row.unit)
-                        figure("Gross profit", row.grossProfit, unit: row.unit)
-                        figure("Net income", row.netIncome, unit: row.unit)
-                    }
-                    if let before = row.previousEnd {
-                        figure("\(row.revenueLabel) through \(ResearchDate.display(before))", row.priorRevenue, unit: row.unit)
-                        figure("Operating income through \(ResearchDate.display(before))", row.priorOperatingIncome, unit: row.unit)
-                    }
-                    if row.reportedOperatingCashFlow != nil {
-                        figure("Operating cash flow", row.reportedOperatingCashFlow, unit: row.unit)
-                        figure("Property and equipment purchases", row.reportedCapitalExpenditure, unit: row.unit)
-                        figure("Free cash flow proxy", row.reportedFreeCashFlow, unit: row.unit)
-                    }
-                    let statementDate = ResearchDate.display(row.periodEnd)
-                    let covered = metric == .liabilitiesToAssets ? "As of \(statementDate)"
-                        : "\(ResearchDate.display(row.periodStart)) to \(statementDate)"
-                    Text("\(covered) · Filed \(ResearchDate.display(row.filedAt))")
-                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                    if let source = row.filing {
-                        CompactSECFilingLink(title: "Original \(row.form)", url: source)
-                            .accessibilityIdentifier("screen.filing.\(row.accession)")
-                    }
-                    if let industry = row.industryAssignment, let url = URL(string: industry.sourceUrl) {
-                        CompactSECFilingLink(title: "Original SEC industry record", url: url)
-                    }
-                }
-                .padding(.top, 6)
+                ScreenResultFigures(row: row, metric: metric)
+                    .padding(.top, 6)
             } label: {
                 Text("Figures and source")
                     .accessibilityIdentifier("screen.figures.\(row.listing.id)")
@@ -735,7 +745,7 @@ private struct ScreenResultRow: View {
     private var score: some View {
         HStack(spacing: 8) {
             if let rate = row.signedRate {
-                let formatted = metric == .operatingMarginChange ? percentagePoints(rate) : rateText(rate)
+                let formatted = ReportedScreenPreset.figureText(rate, metric: metric, locale: locale)
                 Text(formatted)
                     .font(.display(.title2, weight: .regular)).foregroundStyle(Palette.ink).monospacedDigit()
                     .accessibilityLabel("\(metric.label), \(formatted)")
@@ -754,16 +764,136 @@ private struct ScreenResultRow: View {
     private func rateText(_ value: Decimal) -> String {
         (value / 100).formatted(.percent.precision(.fractionLength(1)).locale(locale))
     }
+}
 
-    private func percentagePoints(_ value: Decimal) -> String {
-        let number = value.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
-        return "\(number) pp"
+/// A single displayed receipt, frozen while the reader opens and closes its original filings.
+private struct ScreenComparisonSnapshot: Identifiable {
+    let id = UUID()
+    let metric: ReportedScreenMetric
+    let period: ReportedScreenPeriod
+    let sourceLabel: String
+    let rows: [ReportedStockScreenReceipt.Result]
+
+    init(receipt: ReportedStockScreenReceipt, source: ScreenResultPresentation.Source, rows: [ReportedStockScreenReceipt.Result]) {
+        metric = receipt.metric
+        period = receipt.period
+        sourceLabel = ScreenResultPresentation.sourceLabel(source, asOf: receipt.asOf)
+        self.rows = rows
+    }
+}
+
+private struct ScreenComparisonSheet: View {
+    let snapshot: ScreenComparisonSnapshot
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    SectionHeader(title: snapshot.metric.label, detail: snapshot.sourceLabel)
+                        .accessibilityIdentifier("screen.snapshot.source")
+                    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                        : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+                    layout {
+                        ForEach(snapshot.rows) { row in company(row) }
+                    }
+                    Text(snapshot.metric.explanation)
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                }
+                .padding(20).readableWidth()
+            }
+            .canvasBackground()
+            .navigationTitle("Compare screened figures")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func company(_ row: ReportedStockScreenReceipt.Result) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(row.listing.symbol).font(.mono(.subheadline, weight: .semibold))
+            Text(row.listing.name).font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            if let rate = row.signedRate {
+                Text(ReportedScreenPreset.figureText(rate, metric: snapshot.metric, locale: locale))
+                    .font(.display(.title2, weight: .light)).monospacedDigit()
+                    .accessibilityIdentifier("screen.snapshot.rate.\(row.id)")
+            }
+            Text(ScreenResultPresentation.dateLine(metric: snapshot.metric, period: snapshot.period,
+                                                   periodEnd: row.periodEnd, basis: row.basis, unit: row.unit))
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                .accessibilityIdentifier("screen.snapshot.period.\(row.id)")
+            Hairline().padding(.vertical, 3)
+            ScreenResultFigures(row: row, metric: snapshot.metric, narrowColumn: true)
+            if let context = ScreenResultPresentation.filingContext(row, metric: snapshot.metric) {
+                Text(context).font(.kea(.caption)).foregroundStyle(Palette.muted)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityElement(children: .contain)
+    }
+}
+
+private struct ScreenResultFigures: View {
+    let row: ReportedStockScreenReceipt.Result
+    let metric: ReportedScreenMetric
+    var narrowColumn = false
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if metric == .liabilitiesToAssets {
+                figure("Total liabilities", row.totalLiabilities, unit: row.unit)
+                figure("Total assets", row.totalAssets, unit: row.unit)
+            } else {
+                figure(row.revenueLabel, row.reportedRevenue, unit: row.unit)
+                figure("Operating income", row.reportedOperatingIncome, unit: row.unit)
+                figure("Gross profit", row.grossProfit, unit: row.unit)
+                figure("Net income", row.netIncome, unit: row.unit)
+            }
+            if let before = row.previousEnd {
+                figure("\(row.revenueLabel) through \(ResearchDate.display(before))", row.priorRevenue, unit: row.unit)
+                figure("Operating income through \(ResearchDate.display(before))", row.priorOperatingIncome, unit: row.unit)
+            }
+            if row.reportedOperatingCashFlow != nil {
+                figure("Operating cash flow", row.reportedOperatingCashFlow, unit: row.unit)
+                figure("Property and equipment purchases", row.reportedCapitalExpenditure, unit: row.unit)
+                figure("Free cash flow proxy", row.reportedFreeCashFlow, unit: row.unit)
+            }
+            let statementDate = ResearchDate.display(row.periodEnd)
+            let covered = metric == .liabilitiesToAssets ? "As of \(statementDate)"
+                : "\(ResearchDate.display(row.periodStart)) to \(statementDate)"
+            Text("\(covered) · Filed \(ResearchDate.display(row.filedAt))")
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+            if let source = row.filing {
+                CompactSECFilingLink(title: "Original \(row.form)", url: source)
+                    .accessibilityIdentifier("screen.filing.\(row.accession)")
+            }
+            if !narrowColumn, let industry = row.industryAssignment, let url = URL(string: industry.sourceUrl) {
+                CompactSECFilingLink(title: "Original SEC industry record", url: url)
+            }
+        }
     }
 
     @ViewBuilder private func figure(_ label: String, _ value: Decimal?, unit: String) -> some View {
         if let value {
-            Text("\(label) · \(unit) \(value.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale)))")
-                .font(.kea(.subheadline)).monospacedDigit()
+            let amount = "\(unit) \(value.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale)))"
+            if narrowColumn {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(label).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    Text(amount).font(.mono(.subheadline, weight: .medium))
+                }
+                .accessibilityElement(children: .combine)
+            } else {
+                Text("\(label) · \(amount)").font(.kea(.subheadline)).monospacedDigit()
+            }
         }
     }
 }
