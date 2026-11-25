@@ -84,14 +84,21 @@ struct FinancialHistorySelection: Codable, Hashable {
         case income = "Income statement", balance = "Balance sheet", cashFlow = "Cash flow"
         var id: Self { self }
 
-        static func search(_ value: String) -> (ticker: String, statement: Self)? {
-            let words = value.split(whereSeparator: \.isWhitespace)
-            guard let first = words.first, words.count > 1 else { return nil }
-            let ticker = first.uppercased()
-            guard ResearchCompanyValidator.validSymbol(ticker) else { return nil }
-            let subject = words.dropFirst().joined(separator: " ").lowercased()
-            if subject == "cash flow statement" { return (ticker, .cashFlow) }
-            return allCases.first { $0.rawValue.lowercased() == subject }.map { (ticker, $0) }
+        static func search(_ value: String, companies: [ResearchCompany]) -> (companies: [ResearchCompany], statement: Self)? {
+            let query = value.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
+            let phrases: [(String, Self)] = [
+                ("cash flow statement", .cashFlow), ("income statement", .income), ("balance sheet", .balance),
+                ("cash flows", .cashFlow), ("cash flow", .cashFlow), ("income", .income),
+            ]
+            guard let (phrase, statement) = phrases.first(where: { query.hasSuffix(" " + $0.0) }) else { return nil }
+            let name = String(query.dropLast(phrase.count + 1))
+            let directory = companies.filter { !$0.cik.isEmpty }
+            if let ticker = directory.first(where: { $0.symbol.lowercased() == name }) { return ([ticker], statement) }
+            let names = directory.filter { $0.displayName.lowercased() == name }
+            if !names.isEmpty { return (names, statement) }
+            let issuers = Set(directory.filter { $0.name.lowercased() == name }.map(\.cik))
+            guard !issuers.isEmpty else { return nil }
+            return (directory.filter { issuers.contains($0.cik) }, statement)
         }
     }
 

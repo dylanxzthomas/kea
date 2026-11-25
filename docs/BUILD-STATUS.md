@@ -2,6 +2,8 @@
 
 ## November 25 development
 
+Statement search now opens a filed statement from a company name or ticker. The simulator opened the income statement and original filing from `Apple income`. It also offered GOOG and GOOGL for `Alphabet income`, opened the chosen Class C statement, and preserved both choices on return. This was verified after the build 24 package was compiled.
+
 The unsigned arm64 build 24 compiled from `5052523`. It includes combined imported portfolio history, ranked revenue drivers, Apple’s filed regional sales and Products and Services margins, and the saved event in new reporting reminders. The package has 66 exact listing histories, 47 archived releases, and 18 screens with 3,479 ranked rows. The backend suite passed 1,070 tests with four optional skips. The installed iPhone release is build 23.
 
 New reporting reminders retain the original issuer notice. The iPhone simulator replayed a past event’s test notification payload without a private connection, opened the publisher address and NVIDIA research, then returned to the saved event. The 91 model checks also covered earlier reminder payloads, rejected source changes and schedule freshness after the iOS permission prompt. The simulator walkthrough used a test payload.

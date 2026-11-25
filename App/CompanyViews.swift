@@ -46,14 +46,10 @@ struct CompaniesView: View {
 
     var body: some View {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let statement = store.mode == .demo ? nil : FinancialHistorySelection.Statement.search(query)
-        let exactStatement = statement.flatMap { request in
-            watchlist.directory.first { $0.symbol == request.ticker && !$0.cik.isEmpty }
-                .map { (company: $0, statement: request.statement) }
-        }
+        let exactStatement = store.mode == .demo ? nil : FinancialHistorySelection.Statement.search(query, companies: watchlist.directory)
         let searchesSEC = !query.isEmpty && store.mode != .demo && exactStatement == nil
         let selected = watchlist.followedSymbols
-        let matches = exactStatement.map { [$0.company] } ?? watchlist.directory.filter { $0.matchesDirectoryQuery(search) }
+        let matches = exactStatement?.companies ?? watchlist.directory.filter { $0.matchesDirectoryQuery(search) }
         let exactMatch = matches.first { $0.symbol.caseInsensitiveCompare(query) == .orderedSame }
         let following = matches.filter { selected.contains($0.symbol) }
         let others = matches.filter { !selected.contains($0.symbol) }
@@ -85,9 +81,12 @@ struct CompaniesView: View {
                                     primary: ("Clear search", { search = "" }))
                 }
                 if let exactStatement {
-                    shortcutButton("\(exactStatement.company.symbol) \(exactStatement.statement.rawValue)",
-                                   identifier: "companies.search.statement") {
-                        openStatement(exactStatement.statement, for: exactStatement.company)
+                    ForEach(exactStatement.companies) { company in
+                        shortcutButton("\(company.symbol) \(exactStatement.statement.rawValue)",
+                                       identifier: exactStatement.companies.count == 1
+                                        ? "companies.search.statement" : "companies.search.statement.\(company.symbol)") {
+                            openStatement(exactStatement.statement, for: company)
+                        }
                     }
                 } else if let exactMatch {
                     sectionShortcuts(for: exactMatch)

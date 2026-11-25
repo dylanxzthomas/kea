@@ -7,6 +7,17 @@
         func check(_ c: Bool, _ n: String) { precondition(c, "FAIL: \(n)"); passed += 1 }
         typealias P = StatementPresentation
         let en = Locale(identifier: "en_US")
+        typealias Statement = FinancialHistorySelection.Statement
+        func lookup(_ query: String) -> (companies: [ResearchCompany], statement: Statement)? {
+            Statement.search(query, companies: ResearchCompany.initial)
+        }
+        check(lookup("AAPL income")?.statement == .income, "income shortcut")
+        check(lookup("  Apple    cash flows ")?.companies.map(\.symbol) == ["AAPL"], "company name with spacing and plural statement")
+        check(lookup("Meta Platforms income statement")?.companies.map(\.symbol) == ["META"], "full multiword company name")
+        check(lookup("Taiwan Semiconductor Manufacturing Company Limited balance sheet")?.companies.map(\.symbol) == ["TSM"], "registered company name")
+        check(lookup("Alphabet Class C balance sheet")?.companies.map(\.symbol) == ["GOOG"], "exact named share class")
+        check(lookup("Alphabet income")?.companies.map(\.symbol) == ["GOOG", "GOOGL"], "name spanning multiple share classes offers an explicit choice")
+        check(lookup("Missing company cash flow") == nil, "unmatched search retains the ordinary search path")
         // AAPL cash flow, year ended Sep 26, 2026 (included SEC figures).
         let apple: [Decimal] = [145_097_000_000, -17_280_000_000, -127_446_000_000, 9_041_000_000]
         check(P.scale(for: apple) == .billions, "billions when the largest line is in billions")

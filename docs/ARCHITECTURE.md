@@ -279,7 +279,7 @@ flowchart TD
     Financials --> Statements["Filed statements · income, balance sheet and cash flows"]
     Statements --> AppleMargins["Apple income statement · Products and Services gross profit and margin"]
     AppleMargins --> Evidence
-    Statements --> StatementSearch["Exact ticker and statement search · opens the same focused reader"]
+    StatementSearch["Company name or ticker with statement type · explicit share-class choices"] --> Statements
     Financials --> Trailing["Trailing 12 months · full-year and like interim amounts"]
     Trailing --> FilingBrowser
     Trailing --> TrailingCompare["Two-company trailing comparison · common figures and original filings"]
