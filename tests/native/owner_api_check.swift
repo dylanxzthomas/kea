@@ -344,6 +344,14 @@ private final class OwnerOfflineHTTP: URLProtocol {
         do { _ = try await api.companies(); preconditionFailure("HTML accepted") } catch OwnerResearchError.invalidResponse { count += 1 }
         OwnerOfflineHTTP.mime = "application/json"; OwnerOfflineHTTP.data = Data(repeating:120, count:2_000_001)
         do { _ = try await api.companies(); preconditionFailure("Unbounded response accepted") } catch OwnerResearchError.invalidResponse { count += 1 }
+        let emptyScreen: [String: Any] = ["schema_version": "sec-reported-screen-v2", "metric": "revenue_growth",
+            "period": "quarterly", "catalog_retrieved_at": time, "as_of": time, "oldest_period_end": "2026-07-01",
+            "archived_issuers": 0, "considered_issuers": 0, "evaluated_listed": 0, "matched": 0, "results": []]
+        OwnerOfflineHTTP.data = try JSONSerialization.data(withJSONObject: emptyScreen)
+        let screen = try await api.reportedStockScreen(metric: .revenueGrowth, period: .quarterly)
+        check(screen?.results.isEmpty == true && OwnerOfflineHTTP.captured.last?.value(forHTTPHeaderField: "Kea-Revenue-Concepts") == "2"
+                && OwnerOfflineHTTP.captured.last?.value(forHTTPHeaderField: "Kea-Stock-Screen") == "2",
+              "The current stock screener requests explicit issuer revenue definitions without changing its screen schema")
         try await checkSECListings(api, clock: clock, token: token)
         try await checkBrokerage(api, clock: clock, token: token)
         try await checkBrokerageHistory(api, clock: clock, token: token)
@@ -483,6 +491,7 @@ private final class OwnerOfflineHTTP: URLProtocol {
         precondition(req.url?.path == "/owner/v1/holdings-filings" && query?.map(\.value) == ["BRK.B@NYSE", "PLTR@Nasdaq"])
         precondition(req.value(forHTTPHeaderField:"Authorization") == "Bearer "+token)
         precondition(req.value(forHTTPHeaderField:"Kea-Listing-Notice-Kinds") == "2")
+        precondition(req.value(forHTTPHeaderField: "Kea-Revenue-Concepts") == "2")
         for rows in [[unavailable, known], [known.merging(["listing":listing.merging(["cik":"0000001235"]) { _, x in x }]) { _, x in x }, unavailable]] {
             try set(rows)
             do { _ = try await api.heldSECFilings(held); preconditionFailure("Mismatched held listing receipt accepted") }

@@ -147,7 +147,8 @@ final class OwnerResearchAPIClient {
         return receipt
     }
 
-    private static let listingNoticeHeaders = ["Kea-Listing-Notice-Kinds": "2"]
+    private static let revenueHeader = "Kea-Revenue-Concepts"
+    private static let listingNoticeHeaders = ["Kea-Listing-Notice-Kinds": "2", revenueHeader: "2"]
 
     func secListingDetail(_ listing: SECListing) async throws -> SECListingDetailReceipt? {
         guard listing.valid else { throw OwnerResearchError.invalidResponse }
@@ -180,7 +181,7 @@ final class OwnerResearchAPIClient {
         let receipt: SECListingStatementReceipt? = try await optionalOwnerRead(path: "owner/v1/listing-report", query: [
             .init(name: "symbol", value: listing.symbol), .init(name: "cik", value: listing.cik),
             .init(name: "exchange", value: listing.exchange), .init(name: "accession", value: filing.accession)
-        ], headers: ["Kea-Listing-Currency": "2"])
+        ], headers: ["Kea-Listing-Currency": "2", Self.revenueHeader: "2"])
         try receipt?.validate(listing: listing, filing: filing, now: Date())
         return receipt
     }
@@ -258,7 +259,8 @@ final class OwnerResearchAPIClient {
             }
             query.append(.init(name: "exchange", value: listing.exchange))
         }
-        let receipt: SECTrailingFinancials? = try await optionalOwnerRead(path: "owner/v1/trailing-financials", query: query)
+        let receipt: SECTrailingFinancials? = try await optionalOwnerRead(path: "owner/v1/trailing-financials", query: query,
+                                                                           headers: [Self.revenueHeader: "2"])
         try receipt?.validate(company: company, now: Date())
         return receipt
     }
@@ -301,7 +303,7 @@ final class OwnerResearchAPIClient {
         do {
             let schema = metric.screenVersion ?? (industry == nil ? (criteria == nil ? "2" : "3") : "4")
             let receipt: ReportedStockScreenReceipt? = try await optionalOwnerRead(path: "owner/v1/stock-screen", query: query,
-                                                                                   headers: ["Kea-Stock-Screen": schema])
+                                                                                   headers: ["Kea-Stock-Screen": schema, Self.revenueHeader: "2"])
             try receipt?.validate(metric: metric, period: period, now: Date(), criteria: criteria, industry: industry)
             return receipt
         } catch OwnerResearchError.serverStatus(400) where metric.annualOnly || metric.screenVersion != nil

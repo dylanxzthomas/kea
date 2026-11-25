@@ -275,6 +275,18 @@ class OwnerResearchService:
         return self.annual_report_reader.quarterly_prospectus()
 
 
+def _legacy_revenue_fields(payload, issuer=None):
+    """Keep the original filed amounts and metadata an older Kea reader can validate."""
+    if isinstance(payload, list):
+        return [_legacy_revenue_fields(row, issuer) for row in payload]
+    if not isinstance(payload, dict):
+        return payload
+    listing = payload.get("listing")
+    issuer = payload.get("cik") or (listing.get("cik") if isinstance(listing, dict) else None) or issuer
+    omit = {"revenue_concept", "revenue_net_of_interest"} if issuer in ("0000927628", "0001568651") else ()
+    return {key: _legacy_revenue_fields(value, issuer) for key, value in payload.items() if key not in omit}
+
+
 def make_handler(service, *, token, limiter=None, request_policy=None, maximum_request_body_bytes=0, extra_post_paths=()):
     if not isinstance(token, str) or not _TOKEN.fullmatch(token):
         raise ValueError("Configure a dedicated bounded owner session token.")
@@ -298,6 +310,11 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                 status, payload = 503, {"error": "Private research exceeds the bounded inspection response."}
             super().send_json(status, payload, retry_after=retry_after)
 
+        def send_financial_json(self, payload):
+            if self.headers.get_all("Kea-Revenue-Concepts", []) != ["2"]:
+                payload = _legacy_revenue_fields(payload)
+            self.send_json(200, payload)
+
         def send_listing_filings(self, payload):
             # The existing iPhone build decodes this optional enum strictly. Give it the
             # original document without the new category so the whole filing list stays readable.
@@ -310,7 +327,7 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
 
                 payload = ({**payload, "results": [legacy(entry) for entry in payload["results"]]}
                            if "results" in payload else legacy(payload))
-            self.send_json(200, payload)
+            self.send_financial_json(payload)
 
         def do_GET(self):
             if len(self.path) > 512:
@@ -471,7 +488,7 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                             company = COMPANY_BY_SYMBOL.get(symbol)
                             if company is None or company["cik"] != cik:
                                 raise ListingNotFound("This stock and issuer did not match.")
-                        self.send_json(200, service.listings.trailing_financials(company))
+                        self.send_financial_json(service.listings.trailing_financials(company))
                     except ListingNotFound:
                         self.send_json(404, {"error": "No verified financial history for this listing identity."})
                     except ResearchError:
@@ -513,7 +530,7 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     try:
                         if service.listings is None:
                             raise ResearchError("The SEC stock screen requires an archive.")
-                        self.send_json(200, service.listings.stock_screen(metric, period, expanded=expanded, criteria=criteria, **scope))
+                        self.send_financial_json(service.listings.stock_screen(metric, period, expanded=expanded, criteria=criteria, **scope))
                     except ResearchError:
                         self.send_json(503, {"error": "The reported stock screen is temporarily unavailable."})
                     return
@@ -551,7 +568,7 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                         return
                     try:
                         as_reported = self.headers.get_all("Kea-Listing-Currency", []) == ["2"]
-                        self.send_json(200, service.listings.report_changes(*(values[key][0] for key in required), as_reported=as_reported))
+                        self.send_financial_json(service.listings.report_changes(*(values[key][0] for key in required), as_reported=as_reported))
                     except ListingNotFound:
                         self.send_json(404, {"error": "The SEC did not confirm this exact financial statement filing."})
                     except ResearchError:

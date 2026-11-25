@@ -90,6 +90,8 @@ Set `Kea-Stock-Screen: 6` for `liabilities_to_assets` and either fiscal period. 
 
 Set `Kea-Stock-Screen: 7` for `gross_margin` or `net_margin`, either fiscal period, and optional `industry`. The `sec-reported-screen-v7` row includes either `reported_gross_profit` or `reported_net_income` from the same accession, currency, accounting basis and period as revenue. The numerator may be negative. The response excludes rows that lack matching operands and ranks the reported percentage highest first.
 
+The current iPhone app sends `Kea-Revenue-Concepts: 2` on screens, exact listing financials, listing filings and trailing financials. Oscar Health and Capital One preserve the issuer’s `Revenues` tag for their consolidated line. Capital One also supplies `revenue_net_of_interest: true` on its revenue rows and series. Older clients receive the same corrected amounts with the new issuer-specific metadata omitted. SoFi’s existing net-revenue evidence and the screen schema versions stay available to both readers. The current app falls back to included figures when an earlier backend cannot verify a newly bound revenue measure. [Source verification](MARKET-HISTORY.md)
+
 ## Private annual DCF reference
 
 `GET /owner/v1/valuation-reference?symbol=AAPL&cik=0000320193` reads a retained annual reference for the exact curated SEC issuer. `sec-valuation-reference-v1` binds `symbol`, `cik` and `status`. `available` contains a `report`; `not_covered` and `unavailable` contain `report: null`. A ticker with the wrong issuer returns 404. The current layouts cover Apple, NVIDIA, Microsoft and both listed Alphabet share classes.

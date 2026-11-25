@@ -78,6 +78,25 @@ class ReportedStockScreenTests(unittest.TestCase):
                                      expanded=True)["results"]
         self.assertEqual((bank["revenue"], bank["revenue_concept"], bank["revenue_net_of_interest"]), ("53434000000", "Revenues", True))
 
+    def test_stock_screen_keeps_the_earlier_reader_compatible_with_corrected_amounts(self):
+        capital_one = {"listing": {"cik": "0000927628"}, "revenue": "53434000000", "revenue_concept": "Revenues",
+                       "revenue_net_of_interest": True}
+        oscar = {"listing": {"cik": "0001568651"}, "revenue": "5139298000", "revenue_concept": "Revenues"}
+        sofi = {"listing": {"cik": "0001818874"}, "revenue": "1385099000", "revenue_concept": "RevenuesNetOfInterestExpense"}
+        self.owner.listings.stock_screen = Mock(return_value={"results": [capital_one, oscar, sofi]})
+        route = self._route("revenue_growth")
+        headers = ["Authorization: Bearer " + TOKEN, "Kea-Stock-Screen: 2"]
+        status, earlier, _ = request(self.owner, route, headers=headers)
+        self.assertEqual(status, 200)
+        self.assertEqual([row["revenue"] for row in earlier["results"]], ["53434000000", "5139298000", "1385099000"])
+        self.assertTrue(all("revenue_concept" not in row for row in earlier["results"][:2]))
+        self.assertNotIn("revenue_net_of_interest", earlier["results"][0])
+        self.assertEqual(earlier["results"][2], sofi)
+        status, current, _ = request(self.owner, route, headers=headers + ["Kea-Revenue-Concepts: 2"])
+        self.assertEqual(status, 200)
+        self.assertEqual(current["results"], [capital_one, oscar, sofi])
+        self.assertIs(current["results"][0]["revenue_net_of_interest"], True)
+
     def test_gross_and_net_margins_filter_industry_and_require_same_filing(self):
         index = SECIndustryIndex(self.archive.database)
         for cik, scope, revenue, gross, net in [(PLTR, "7372", 100, 70, -20), (BRK, "6331", 200, 90, 50),
