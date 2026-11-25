@@ -1,5 +1,5 @@
 
-/// Authored checks for Kea's type roles (CLAUDE-108): text-style sizes, Geist Sans faces and Geist Mono instances.
+/// Authored checks for Kea's type roles (CLAUDE-108): text-style sizes and Geist Sans faces. Data text (Font.mono) is Geist with tabular digits since November 25, 2026.
 @main enum KeaTypeCheck {
     static func main() {
         let sizes: [(Font.TextStyle, CGFloat)] = [(.largeTitle, 34), (.title, 28), (.title2, 22), (.title3, 20), (.headline, 17), (.body, 17),
@@ -10,8 +10,6 @@
         precondition(KeaType.textFace(.medium) == "Geist-SemiBold" && KeaType.textFace(.semibold) == "Geist-SemiBold",
                      "Medium has no static cut and keeps its emphasis")
         precondition(KeaType.textFace(.bold) == "Geist-Bold" && KeaType.textFace(.black) == "Geist-Bold")
-        precondition(KeaType.monoFace(.medium) == "GeistMono-Medium" && KeaType.monoFace(.semibold) == "GeistMono-SemiBold")
-        precondition(KeaType.monoFace(.regular) == "GeistMono-Regular" && KeaType.monoFace(.bold) == "GeistMono-Bold")
         print("Kea type checks passed.")
     }
 }

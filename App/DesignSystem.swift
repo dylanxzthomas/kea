@@ -93,11 +93,11 @@ extension Font {
     /// Retained name for the onboarding lane; now renders the sans display style (the serif
     /// direction was retired in COSMOS-02).
     static func serif(_ style: Font.TextStyle, weight: Font.Weight = .semibold) -> Font { display(style, weight: weight) }
-    /// Tickers, evidence IDs, accession numbers — data, not decoration. Geist Mono, scaled with Dynamic Type.
+    /// Tickers, figures, evidence IDs, accession numbers: data, not decoration. Geist with aligned
+    /// (tabular) digits, so columns line up and zero stays plain. The user chose this over every
+    /// monospaced face on November 25, 2026; the slashed zero of Geist Mono is not used.
     static func mono(_ style: Font.TextStyle, weight: Font.Weight = .medium) -> Font {
-        let name = KeaType.monoFace(weight)
-        guard UIFont(name: name, size: 12) != nil else { return .system(style, design: .monospaced).weight(weight) }
-        return .custom(name, size: KeaType.points(style), relativeTo: style)
+        kea(style, weight: weight).monospacedDigit()
     }
 
     /// Body, label and caption text in Geist at the iOS text style's size, scaled with Dynamic Type from that
@@ -138,16 +138,6 @@ enum KeaType {
         case .medium, .semibold: "Geist-SemiBold"
         case .bold, .heavy, .black: "Geist-Bold"
         default: "Geist-Regular"
-        }
-    }
-
-    static func monoFace(_ weight: Font.Weight) -> String {
-        switch weight {
-        case .ultraLight, .thin, .light: "GeistMono-Light"
-        case .medium: "GeistMono-Medium"
-        case .semibold: "GeistMono-SemiBold"
-        case .bold, .heavy, .black: "GeistMono-Bold"
-        default: "GeistMono-Regular"
         }
     }
 
