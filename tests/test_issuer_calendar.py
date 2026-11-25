@@ -161,6 +161,31 @@ class IssuerCalendarTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse_schedule("ADI", broken, NOW)
 
+    def test_microsoft_annual_meeting_checks_pacific_time_and_stable_year(self):
+        source = CALENDAR_SOURCES["MSFT"]
+        page = (f'<link rel="canonical" href="{source}"/>'
+                '<p>The 2026 Annual Shareholders Meeting will be held virtually on December 8, 2026, at 8:30 am PT.</p>'
+                '<a href="https://www.virtualshareholdermeeting.com/MSFT26">Virtual Shareholders Meeting</a>').encode()
+        calendar = IssuerCalendar(fetcher=Mock(return_value=page), now=lambda: NOW)
+        self.addCleanup(calendar.close)
+        service = OwnerResearchService(Mock(), owner_inspection=True, issuer_calendar=calendar)
+        path = "/owner/v1/reporting-calendar?symbols=MSFT"
+        self.assertEqual(request(service, path, headers=[])[0], 401)
+        status, receipt, _ = request(service, path)
+        self.assertEqual(status, 200)
+        self.assertEqual(receipt["sources"][0]["status"], "checked")
+        event, = receipt["events"]
+        self.assertEqual(event, dict(id="msft-annual-meeting-2026", symbol="MSFT", kind="investor_event",
+                                     name="Annual shareholders meeting", starts_at="2026-12-08T16:30:00Z",
+                                     period_end=None, fiscal_period=None, source_url=source))
+        revised, = parse_schedule("MSFT", page.replace(b"8:30 am", b"9:30 am"), NOW)
+        self.assertEqual((revised["id"], revised["starts_at"]), (event["id"], "2026-12-08T17:30:00Z"))
+        self.assertEqual(parse_schedule("MSFT", page, "2026-12-09T00:00:00Z"), [])
+        for broken in (page.replace(b"MSFT26", b"MSFT25"), page.replace(b"December 8, 2026", b"December 8, 2027"),
+                       page.replace(b"am PT", b"am ET"), page.replace(b"www.microsoft.com", b"example.com")):
+            with self.assertRaises(ValueError):
+                parse_schedule("MSFT", broken, NOW)
+
     def test_nvda_investor_event_uses_the_detail_time_and_original_link(self):
         read = Mock(side_effect={_NVDA_RSS: NVDA_FEED, NVDA_URL: NVDA_EVENT}.__getitem__)
         calendar = IssuerCalendar(fetcher=read, now=lambda: NOW)

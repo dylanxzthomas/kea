@@ -2348,11 +2348,14 @@ struct IssuerCalendarReceipt: Decodable {
         "MDB": "https://investors.mongodb.com/news-events/events",
         "ADI": "https://investor.analog.com/events",
         "ADSK": "https://investors.autodesk.com/news-events/events",
+        "MSFT": "https://www.microsoft.com/en-us/investor/annual-meeting",
     ]
-    static let issuersBySymbol = ["TSM": "0001046179", "AVGO": "0001730168", "AMD": "0000002488", "NVDA": "0001045810"]
+    static let issuersBySymbol = ["TSM": "0001046179", "AVGO": "0001730168", "AMD": "0000002488",
+                                  "NVDA": "0001045810", "MSFT": "0000789019"]
     static let mongoDB = SECListing(symbol: "MDB", name: "MongoDB, Inc.", cik: "0001441816", exchange: "Nasdaq")
     static let analog = SECListing(symbol: "ADI", name: "ANALOG DEVICES INC", cik: "0000006281", exchange: "Nasdaq")
     static let autodesk = SECListing(symbol: "ADSK", name: "Autodesk, Inc.", cik: "0000769397", exchange: "Nasdaq")
+    static let microsoft = SECListing(symbol: "MSFT", name: "Microsoft", cik: "0000789019", exchange: "Nasdaq")
     static let listedIssuers = [analog, autodesk, mongoDB]
 
     static func supports(_ listing: SECListing) -> Bool {
@@ -2397,6 +2400,13 @@ struct IssuerCalendarReceipt: Decodable {
     private static func valid(_ event: Event) -> Bool {
         let url = event.sourceUrl.absoluteString
         switch (event.symbol, event.kind) {
+        case ("MSFT", .investorEvent):
+            guard let date = OwnerFilingCheckValidator.timestamp(event.startsAt) else { return false }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+            let year = calendar.component(.year, from: date)
+            return event.id == "msft-annual-meeting-\(year)" && url == sourcesBySymbol["MSFT"]
+                && event.name == "Annual shareholders meeting" && event.periodEnd == nil && event.fiscalPeriod == nil
         case ("NVDA", .investorEvent), ("ADI", .investorEvent), ("ADSK", .investorEvent):
             guard let name = event.name, (1...120).contains(name.count),
                   name == name.split(whereSeparator: \.isWhitespace).joined(separator: " "),

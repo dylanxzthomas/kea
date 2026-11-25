@@ -1050,7 +1050,8 @@ struct UpdatesUpcomingSection: View {
 
     @ViewBuilder private func includedUpcoming(for followed: [ResearchCompany]) -> some View {
         let now = Date()
-        let schedule = (EarningsCalendarEvent.includedSchedule(companies: followed, now: now)
+        let scheduleCompanies = EarningsCalendarEvent.followedScheduleCompanies(followed, exactListings: exactListings)
+        let schedule = (EarningsCalendarEvent.includedSchedule(companies: scheduleCompanies, now: now)
                         + EarningsCalendarEvent.widerIncludedSchedule(now: now, for: exactListings)).sorted { $0.date < $1.date }
         if let next = schedule.first {
             featuredCard(next, now: now, inWeek: false)
@@ -1377,7 +1378,8 @@ struct UpdatesUpcomingSection: View {
     /// Issuer schedules for followed covered companies, and the retained filing receipt for their releases.
     @MainActor private func load(_ requested: Request?) async {
         guard let requested, requested == request else { return }
-        let covered = requested.followed.filter { IssuerCalendarReceipt.issuersBySymbol[$0.symbol] == $0.cik }
+        let covered = EarningsCalendarEvent.followedScheduleCompanies(requested.followed, exactListings: requested.exactListings)
+            .filter { IssuerCalendarReceipt.issuersBySymbol[$0.symbol] == $0.cik }
         async let watch = requested.followed.isEmpty ? nil : try? await owner.readFilingWatch()
         async let listings = try? await owner.readListingWatch()
         async let listingEarnings = try? await owner.readListedEarningsArchive()
@@ -1403,13 +1405,19 @@ struct UpdatesUpcomingSection: View {
         let coveredListings = (requested.exactListings + (listingWatch?.results ?? []).map(\.listing))
             .filter { seen.insert($0.id).inserted }
         let widerCovered = coveredListings.filter(IssuerCalendarReceipt.supports)
-        async let widerReceipt = try? await owner.readReportingCalendar(for: [], listed: widerCovered)
+        let confirmed = (listingWatch?.results ?? []).filter { $0.status != .unconfirmed }.map(\.listing)
+        let additional = Array(EarningsCalendarEvent.followedScheduleCompanies(covered, exactListings: confirmed).dropFirst(covered.count))
+        async let widerReceipt = try? await owner.readReportingCalendar(for: additional, listed: widerCovered)
         let (filingWatch, retainedEarnings, widerSchedule) = await (watch, listingEarnings, widerReceipt)
         guard !Task.isCancelled, requested == request else { return }
         let now = Date()
         let checked = Set(widerSchedule?.sources.filter { $0.status == .checked }.map(\.symbol) ?? [])
-        unchecked += widerCovered.map(\.symbol).filter { !checked.contains($0) }
-        schedule += EarningsCalendarEvent.includedSchedule(companies: covered.filter { !readSources.contains($0.symbol) }, now: now)
+        unchecked += (widerCovered.map(\.symbol) + additional.map(\.symbol)).filter { !checked.contains($0) }
+        if let widerSchedule {
+            schedule += EarningsCalendarEvent.refreshedSchedule(widerSchedule, companies: additional, now: now)
+            readSources.formUnion(widerSchedule.sources.filter { $0.status != .unavailable }.map(\.symbol))
+        }
+        schedule += EarningsCalendarEvent.includedSchedule(companies: (covered + additional).filter { !readSources.contains($0.symbol) }, now: now)
         schedule += EarningsCalendarEvent.widerSchedule(widerSchedule, now: now, for: coveredListings)
         let releases = EarningsCalendarEvent.reports(filingWatch, companies: requested.followed, now: now)
         let includedWider = EarningsCalendarEvent.widerIncludedReports(now: now, for: coveredListings, excluding: requested.followed)

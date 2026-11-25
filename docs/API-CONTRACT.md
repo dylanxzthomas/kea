@@ -92,6 +92,10 @@ Set `Kea-Stock-Screen: 7` for `gross_margin` or `net_margin`, either fiscal peri
 
 The current iPhone app sends `Kea-Revenue-Concepts: 2` on screens, exact listing financials, listing filings and trailing financials. Oscar Health and Capital One preserve the issuer’s `Revenues` tag for their consolidated line. Capital One also supplies `revenue_net_of_interest: true` on its revenue rows and series. Older clients receive the same corrected amounts with the new issuer-specific metadata omitted. SoFi’s existing net-revenue evidence and the screen schema versions stay available to both readers. The current app falls back to included figures when an earlier backend cannot verify a newly bound revenue measure. [Source verification](MARKET-HISTORY.md)
 
+## Private investor calendar
+
+`GET /owner/v1/reporting-calendar?symbols=MSFT` returns `issuer-calendar-v1` with a status and check time for each requested source and the currently scheduled events. Microsoft's source is the public annual-meeting page. Kea reads the published Pacific time and verifies the meeting's year against the original page and webcast identifier. Its `investor_event` keeps the stable ID `msft-annual-meeting-2026` if the time changes. The app requests the added issuer independently so earlier server versions can still return other issuers' schedules. The included meeting is dated and identified as an included schedule. [Microsoft annual meeting](https://www.microsoft.com/en-us/investor/annual-meeting)
+
 ## Private annual DCF reference
 
 `GET /owner/v1/valuation-reference?symbol=AAPL&cik=0000320193` reads a retained annual reference for the exact curated SEC issuer. `sec-valuation-reference-v1` binds `symbol`, `cik` and `status`. `available` contains a `report`; `not_covered` and `unavailable` contain `report: null`. A ticker with the wrong issuer returns 404. The current layouts cover Apple, NVIDIA, Microsoft and both listed Alphabet share classes.

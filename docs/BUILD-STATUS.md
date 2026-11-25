@@ -2,6 +2,8 @@
 
 ## November 25 development
 
+Microsoft’s annual shareholder meeting appears on December 8 at 8:30 AM Pacific in the development calendar. The staged private reader checked the date directly against Microsoft. The iPhone simulator followed MSFT through Companies, opened the original issuer address from Updates, then opened Microsoft from the full calendar and returned to the selected month. The meeting is labeled as an investor event. [Microsoft annual meeting](https://www.microsoft.com/en-us/investor/annual-meeting)
+
 The consolidated unsigned Kea build 23 compiled at `3878e32`. The arm64 package has four Geist faces, 66 exact listing histories, 43 verified earnings releases and 18 reported screens with 3,479 ranked rows. The iPhone still has build 22.
 
 In the subsequent development version, Workday and Autodesk show each company’s current and previous full-year outlook together. Workday’s 9.958 billion subscription forecast is 8 million above its earlier high. Autodesk’s current 8.360–8.375 billion range starts 15 million above its August range. Both Autodesk releases include MaintainX. The earlier excluded-acquisition basis stays out of that comparison. Simulator checks opened the earlier annual release and returned to the same place. [Workday August exhibit](https://www.sec.gov/Archives/edgar/data/1327811/000132781126000042/wday-07312026x991.htm) · [Autodesk August exhibit](https://www.sec.gov/Archives/edgar/data/769397/000076939726000059/q227pressrelease.htm)

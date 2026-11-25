@@ -389,7 +389,7 @@ final class OwnerResearchAPIClient {
         guard !symbols.isEmpty, symbols.isSubset(of: Set(IssuerCalendarReceipt.sourcesBySymbol.keys)) else {
             throw OwnerResearchError.invalidResponse
         }
-        let optional = symbols.intersection(["NVDA"] + IssuerCalendarReceipt.listedIssuers.map(\.symbol))
+        let optional = symbols.intersection(["NVDA", "MSFT"] + IssuerCalendarReceipt.listedIssuers.map(\.symbol))
         let reports = symbols.subtracting(optional)
         if optional.isEmpty { return try await issuerSchedule(reports) }
 

@@ -118,6 +118,7 @@ import Foundation
             try invalidAutodeskReceipt.validate(requested: ["ADSK"], now: calendarReadTime)
             preconditionFailure("An Autodesk event linked to another issuer’s event page")
         } catch OwnerResearchError.invalidResponse { }
+        try checkMicrosoftSchedule(records: records)
         let dell = expandedWider[1].exactListing!
         precondition(EarningsCalendarEvent.widerIncludedSchedule(now: now, for: [dell]).map(\.id) == [expandedWider[1].id])
         precondition(EarningsCalendarEvent.widerIncludedSchedule(now: expandedWider[1].date.addingTimeInterval(1), for: [dell]).isEmpty)
@@ -143,7 +144,7 @@ import Foundation
         let candidate = ResearchCompany(symbol: "AVGO", name: "Another issuer", cik: "0000000001")
         let base = [alphabet, company]
         let expanded = EarningsCalendarEvent.coveredCompanies(priority: base, directory: records)
-        precondition(expanded == base + [amd, broadcom])
+        precondition(expanded == base + [amd, broadcom, records.first { $0.symbol == "MSFT" }!])
         precondition(EarningsCalendarEvent.coveredCompanies(priority: expanded, directory: records) == expanded)
         precondition(EarningsCalendarEvent.coveredCompanies(priority: base, directory: [candidate]) == base)
         precondition(EarningsCalendarEvent.issuerSchedule(companies: [candidate], now: now).isEmpty)
@@ -398,6 +399,31 @@ import Foundation
         let doubled = directory + [ResearchCompany(symbol: "TSM", name: "Impostor", cik: "0000000001")]
         let ambiguous = EarningsCalendarPortfolioScope.resolve(id: "book-1", portfolios: books, directory: doubled, covered: covered, sample: false)
         precondition(!ambiguous.companies.contains(tsm) && ambiguous.unknown.contains("TSM"))
+    }
+
+    private static func checkMicrosoftSchedule(records: [ResearchCompany]) throws {
+        let microsoft = IssuerCalendarReceipt.microsoft
+        let now = ResearchDate.parse("2026-11-25T16:00:00Z")!
+        let watched = EarningsCalendarEvent.followedScheduleCompanies([], exactListings: [microsoft])
+        precondition(watched.count == 1 && watched[0].cik == microsoft.cik)
+        precondition(EarningsCalendarEvent.followedScheduleCompanies(watched, exactListings: [microsoft]) == watched)
+        let wrong = SECListing(symbol: microsoft.symbol, name: microsoft.name, cik: "0000001001", exchange: microsoft.exchange)
+        precondition(EarningsCalendarEvent.followedScheduleCompanies([], exactListings: [wrong]).isEmpty)
+        let bundled = EarningsCalendarEvent.includedSchedule(companies: watched, now: now)
+        precondition(bundled.count == 1 && bundled[0].date == ResearchDate.parse("2026-12-08T16:30:00Z"))
+        precondition(!bundled[0].scheduleIsCurrent && bundled[0].includedScheduleDay == "2026-11-25")
+        let source = IssuerCalendarReceipt.Source(symbol: "MSFT", sourceUrl: IssuerCalendarReceipt.sourcesBySymbol["MSFT"]!,
+            status: .checked, checkedAt: "2026-11-25T15:59:00Z")
+        let event = IssuerCalendarReceipt.Event(id: bundled[0].id, symbol: "MSFT", kind: .investorEvent,
+            startsAt: "2026-12-08T17:30:00Z", periodEnd: nil, fiscalPeriod: nil, sourceUrl: bundled[0].source!, name: bundled[0].name)
+        let receipt = IssuerCalendarReceipt(schemaVersion: "issuer-calendar-v1", sources: [source], events: [event])
+        try receipt.validate(requested: ["MSFT"], now: now)
+        let refreshed = EarningsCalendarEvent.refreshedSchedule(receipt, companies: watched, now: now)
+        precondition(refreshed.count == 1 && refreshed[0].id == bundled[0].id && refreshed[0].scheduleIsCurrent)
+        precondition(refreshed[0].date == ResearchDate.parse(event.startsAt))
+        let relisted = CalendarPortfolio(id: "old", name: "Other issuer", symbols: ["MSFT"], exactListings: [wrong])
+        let scope = EarningsCalendarPortfolioScope.resolve(id: "old", portfolios: [relisted], directory: records, covered: watched, sample: false)
+        precondition(scope.companies.isEmpty && scope.unknown == ["MSFT"])
     }
 
     private static func checkFiledResults() throws {

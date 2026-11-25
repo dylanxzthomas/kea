@@ -77,7 +77,8 @@ struct EarningsCalendarPortfolioScope: Equatable {
                 heldListings.append(ResearchCompany(symbol: exact.symbol, name: exact.name, cik: exact.cik))
                 continue
             }
-            let listings = directory.filter { $0.symbol == symbol }
+            let exact = book.exactListings.first { $0.symbol == symbol }
+            let listings = directory.filter { $0.symbol == symbol && (exact == nil || exact?.cik == $0.cik) }
             guard listings.count == 1, !listings[0].cik.isEmpty else { unknown.append(symbol); continue }
             let cik = listings[0].cik
             if coveredIssuers.contains(cik) { issuers.insert(cik) } else { uncovered.append(symbol) }
@@ -340,14 +341,22 @@ struct EarningsCalendarEvent: Identifiable {
     }
 
     static func coveredCompanies(priority: [ResearchCompany], directory: [ResearchCompany]) -> [ResearchCompany] {
-        let peers = [("AMD", "0000002488"), ("AVGO", broadcomCIK)]
+        let peers = [("AMD", "0000002488"), ("AVGO", broadcomCIK),
+                     (IssuerCalendarReceipt.microsoft.symbol, IssuerCalendarReceipt.microsoft.cik)]
         return priority + peers.compactMap { symbol, cik in
             guard !priority.contains(where: { $0.symbol == symbol }) else { return nil }
             return directory.first { $0.symbol == symbol && $0.cik == cik }
         }
     }
 
-    /// Issuer schedules checked November 23, 2026. Each source can publish revisions.
+    static func followedScheduleCompanies(_ companies: [ResearchCompany], exactListings: [SECListing]) -> [ResearchCompany] {
+        let microsoft = IssuerCalendarReceipt.microsoft
+        guard exactListings.contains(where: { $0.id == microsoft.id }),
+              !companies.contains(where: { $0.symbol == microsoft.symbol && $0.cik == microsoft.cik }) else { return companies }
+        return companies + [.init(symbol: microsoft.symbol, name: microsoft.name, cik: microsoft.cik)]
+    }
+
+    /// Included issuer schedules. Each source can publish revisions.
     static func issuerSchedule(companies: [ResearchCompany], now: Date) -> [Self] {
         var events: [Self] = []
         if companies.contains(where: { $0.symbol == "TSM" && $0.cik == "0001046179" }) {
@@ -366,6 +375,15 @@ struct EarningsCalendarEvent: Identifiable {
             events.append(Self(id: "avgo-fy2026-q4-call", symbol: "AVGO", date: date, kind: .earningsCall,
                                periodEnd: nil, source: source, fiscalPeriod: "Fourth quarter and fiscal year 2026"))
         }
+        let microsoft = IssuerCalendarReceipt.microsoft
+        if companies.contains(where: { $0.symbol == microsoft.symbol && $0.cik == microsoft.cik }),
+           let verified = ResearchDate.parse("2026-11-25T15:33:00Z"), now >= verified || now == .distantPast,
+           let date = ResearchDate.parse("2026-12-08T08:30:00-08:00"), date >= now {
+            let source = IssuerCalendarReceipt.sourcesBySymbol[microsoft.symbol].flatMap(URL.init(string:))
+            events.append(Self(id: "msft-annual-meeting-2026", symbol: microsoft.symbol, date: date,
+                               kind: .investorEvent, periodEnd: nil, source: source, name: "Annual shareholders meeting",
+                               includedScheduleDay: "2026-11-25"))
+        }
         return events.sorted { $0.date < $1.date }
     }
 
@@ -373,7 +391,7 @@ struct EarningsCalendarEvent: Identifiable {
         issuerSchedule(companies: companies, now: now).map { item in
             var snapshot = item
             snapshot.scheduleIsCurrent = false
-            snapshot.includedScheduleDay = "2026-11-23"
+            snapshot.includedScheduleDay = item.includedScheduleDay ?? "2026-11-23"
             return snapshot
         }
     }
@@ -982,10 +1000,14 @@ struct EarningsCalendarView: View {
     }
     private var upcoming: Bool { page.upcoming }
     private var followed: [ResearchCompany] {
-        if !sample && owner.isConnected {
-            return PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).resolved(in: owner.companies)
-        }
-        return store.companies.filter { store.isFollowing($0.symbol) }
+        let local = store.companies.filter { store.isFollowing($0.symbol) }
+        if sample { return local }
+        let companies = owner.isConnected
+            ? PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).resolved(in: owner.companies) : local
+        let listings = IncludedListingWatchlist.listings(from: includedWatchlist)
+        let monitored = owner.isConnected ? (owner.currentListingWatch?.results ?? []) : []
+        return EarningsCalendarEvent.followedScheduleCompanies(companies,
+            exactListings: listings + monitored.filter { $0.status != .unconfirmed }.map(\.listing))
     }
     private var missingCompany: Bool {
         linked == nil && page.filter != "all" && page.filter != "following" && page.portfolioID == nil

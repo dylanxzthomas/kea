@@ -25,6 +25,7 @@ CALENDAR_SOURCES = {
     "MDB": "https://investors.mongodb.com/news-events/events",
     "ADI": "https://investor.analog.com/events",
     "ADSK": "https://investors.autodesk.com/news-events/events",
+    "MSFT": "https://www.microsoft.com/en-us/investor/annual-meeting",
 }
 _NVDA_RSS = "https://investor.nvidia.com/rss/Event.aspx?LanguageId=1"
 _NVDA_EVENT_URL = re.compile(
@@ -247,6 +248,21 @@ def _adsk(html, now, fetch_detail):
                        starts_at=_utc(moment), period_end=None, fiscal_period=None, source_url=url)
 
 
+def _msft(html):
+    source = CALENDAR_SOURCES["MSFT"]
+    if set(re.findall(r'<link rel="canonical" href="([^"<>]+)"', html)) != {source}:
+        raise ValueError("Microsoft's shareholder meeting page could not be verified.")
+    year, day, clock = _one(r'<p>\s*The (20[0-9]{2}) Annual Shareholders Meeting will be held virtually on '
+                            r'([A-Za-z]+ [0-9]{1,2}, 20[0-9]{2}), at ([0-9]{1,2}:[0-9]{2} [ap]m) PT\.[\s\u00a0]*</p>', html)
+    moment = datetime.strptime(f"{day} {clock}", "%B %d, %Y %I:%M %p").replace(tzinfo=ZoneInfo("America/Los_Angeles"))
+    venue = f'https://www.virtualshareholdermeeting.com/MSFT{year[2:]}'
+    if moment.year != int(year) or f'href="{venue}"' not in html:
+        raise ValueError("Microsoft's meeting year and venue do not agree.")
+    yield dict(id=f"msft-annual-meeting-{year}", symbol="MSFT", kind="investor_event",
+               name="Annual shareholders meeting", starts_at=_utc(moment), period_end=None,
+               fiscal_period=None, source_url=source)
+
+
 def _nvda(feed, now, fetch_detail):
     if not fetch_detail or re.search(r"<!\s*(?:DOCTYPE|ENTITY)\b", feed, re.I):
         raise ValueError("Expected NVIDIA's public event feed.")
@@ -307,7 +323,7 @@ def parse_schedule(symbol, raw, retrieved_at, *, fetch_detail=None):
     elif symbol == "ADSK":
         published = _adsk(html, now, fetch_detail)
     else:
-        published = {"TSM": _tsm, "AVGO": _avgo, "AMD": _amd, "MDB": _mdb, "ADI": _adi}[symbol](html)
+        published = {"TSM": _tsm, "AVGO": _avgo, "AMD": _amd, "MDB": _mdb, "ADI": _adi, "MSFT": _msft}[symbol](html)
     for event in published:
         when = _instant(event["starts_at"])
         if now <= when <= now + timedelta(days=400):
