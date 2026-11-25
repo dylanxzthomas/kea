@@ -1,0 +1,90 @@
+{
+  "annual": {
+    "accession": "0000320193-26-000026",
+    "filed_at": "2026-11-03",
+    "kind": "apple_geographic_segments",
+    "periods": [
+      {
+        "components": {
+          "americas": "198083000000",
+          "europe": "127604000000",
+          "greater_china": "82378000000",
+          "japan": "30908000000",
+          "rest_of_asia_pacific": "39861000000"
+        },
+        "fiscal_year": 2026,
+        "period_end": "2026-09-26",
+        "period_start": "2025-09-28",
+        "total": "478834000000"
+      },
+      {
+        "components": {
+          "americas": "178353000000",
+          "europe": "111032000000",
+          "greater_china": "64377000000",
+          "japan": "28703000000",
+          "rest_of_asia_pacific": "33696000000"
+        },
+        "fiscal_year": 2025,
+        "period_end": "2025-09-27",
+        "period_start": "2024-09-29",
+        "total": "416161000000"
+      },
+      {
+        "components": {
+          "americas": "167045000000",
+          "europe": "101328000000",
+          "greater_china": "66952000000",
+          "japan": "25052000000",
+          "rest_of_asia_pacific": "30658000000"
+        },
+        "fiscal_year": 2024,
+        "period_end": "2024-09-28",
+        "period_start": "2023-10-01",
+        "total": "391035000000"
+      }
+    ],
+    "retrieved_at": "2026-11-25T19:31:11Z",
+    "source_sha256": "c9c840c5f6a74120b625aac55ab757945ceb53c10867f70f076f6783223ecda3",
+    "source_url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm",
+    "unit": "USD"
+  },
+  "quarterly": {
+    "accession": "0000320193-26-000024",
+    "filed_at": "2026-11-02",
+    "fiscal_quarter": 4,
+    "kind": "apple_geographic_segments",
+    "periods": [
+      {
+        "components": {
+          "americas": "48680000000",
+          "europe": "32008000000",
+          "greater_china": "17539000000",
+          "japan": "6540000000",
+          "rest_of_asia_pacific": "9710000000"
+        },
+        "fiscal_year": 2026,
+        "period_end": "2026-09-26",
+        "period_start": "2026-06-28",
+        "total": "114477000000"
+      },
+      {
+        "components": {
+          "americas": "44192000000",
+          "europe": "28703000000",
+          "greater_china": "14493000000",
+          "japan": "6636000000",
+          "rest_of_asia_pacific": "8442000000"
+        },
+        "fiscal_year": 2025,
+        "period_end": "2025-09-27",
+        "period_start": "2025-06-29",
+        "total": "102466000000"
+      }
+    ],
+    "retrieved_at": "2026-11-25T19:31:11Z",
+    "source_sha256": "3a6c384827aea07f478fe40c8dc850603f8a53c06259c3ac26f9388326a558bd",
+    "source_url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000024/a8-kex991q4202609262026.htm",
+    "unit": "USD"
+  }
+}

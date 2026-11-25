@@ -711,8 +711,26 @@ def _alphabet_operating_income(parser):
             ReportedOperatingIncome(operating[0], other[0], pretax[0]))
 
 
+_APPLE_CATEGORY_HEADING = "(1) Net sales by category:"
+_APPLE_REGION_HEADING = "(1) Net sales by reportable segment:"
+_APPLE_REGIONS = (("americas", "Americas"), ("europe", "Europe"), ("greater_china", "Greater China"),
+                  ("japan", "Japan"), ("rest_of_asia_pacific", "Rest of Asia Pacific"))
+
+
 def apple_earnings_revenue_categories(response, *, filename, sequence):
     """Read the category footnote against the same statement's printed column groups."""
+    fields = (("iphone", "iPhone"), ("mac", "Mac"), ("ipad", "iPad"),
+              ("wearables_home_accessories", "Wearables, Home and Accessories"), ("services", "Services"))
+    return _apple_sales_breakdown(response, filename, sequence, _APPLE_CATEGORY_HEADING, fields)
+
+
+def apple_earnings_revenue_regions(response, *, filename, sequence):
+    """Read the geographic segment footnote from the same consolidated statement."""
+    return _apple_sales_breakdown(response, filename, sequence, _APPLE_REGION_HEADING, _APPLE_REGIONS,
+                                  following=_APPLE_CATEGORY_HEADING)
+
+
+def _apple_sales_breakdown(response, filename, sequence, footnote, fields, *, following=None):
     html = _exhibit_html(response, sequence, filename)
     issuer, heading, label = _STATEMENTS[_APPLE]
     parser = _StatementParser(issuer, heading)
@@ -722,18 +740,20 @@ def apple_earnings_revenue_categories(response, *, filename, sequence):
     _, current, prior, _ = _extract_table(parser, apple=True, metric_label=label)
     rows = [row for row in parser.rows if row.cells]
     _, _, count = _quarter_headers(rows[0], rows[1], apple=True)
-    marker = {(0, 3): "(1) Net sales by category:"}
+    marker = {(0, 3): footnote}
     matches = [index for index, row in enumerate(rows) if row.cells == marker]
-    fields = (("iphone", "iPhone"), ("mac", "Mac"), ("ipad", "iPad"),
-              ("wearables_home_accessories", "Wearables, Home and Accessories"), ("services", "Services"))
-    if len(matches) != 1 or len(rows) != matches[0] + len(fields) + 2:
-        raise _UnprovedHeadline("A unique and complete Apple category footnote is required.")
+    if len(matches) != 1:
+        raise _UnprovedHeadline("A unique Apple sales footnote is required.")
+    end = matches[0] + len(fields) + 1
+    if (end >= len(rows) or (following is None and end != len(rows) - 1)
+            or (following is not None and (end + 1 >= len(rows) or rows[end + 1].cells != {(0, 3): following}))):
+        raise _UnprovedHeadline("A complete Apple sales footnote is required.")
     values = {field: _amounts(rows[matches[0] + offset], title, count, dollars=offset == 1)
               for offset, (field, title) in enumerate(fields, start=1)}
-    totals = _amounts(rows[-1], "Total net sales", count, dollars=True)
+    totals = _amounts(rows[end], "Total net sales", count, dollars=True)
     if (totals != _amounts(rows[5], label, count, dollars=False)
             or any(sum(amounts) != total for amounts, total in zip(zip(*values.values()), totals))):
-        raise _UnprovedHeadline("Apple's category footnote does not reconcile to net sales.")
+        raise _UnprovedHeadline("Apple's sales footnote does not reconcile to net sales.")
     return (current.period_end.isoformat(), prior.period_end.isoformat()), tuple(
         (totals[index] * 1_000_000, {field: amounts[index] * 1_000_000 for field, amounts in values.items()})
         for index in range(2)

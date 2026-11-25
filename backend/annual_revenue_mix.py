@@ -7,7 +7,9 @@ from hashlib import sha256
 import re
 
 from .documents import FetchResponse, MAX_DOCUMENT_BYTES, _VisibleTextParser, _decode_html, _reject_block_page
-from .earnings_headline import _check_exhibit, _exhibit_html, analog_devices_revenue_layout, apple_earnings_revenue_categories
+from .earnings_headline import (
+    _check_exhibit, _exhibit_html, analog_devices_revenue_layout, apple_earnings_revenue_categories, apple_earnings_revenue_regions,
+)
 from .inline_monetary_facts import DIMENSIONS, INSTANCE, monetary_facts
 from .nvda_annual_cash_flow import NVDA_FY2026
 from .source_documents import FilingIdentity, _stamp
@@ -42,6 +44,7 @@ class RevenueMixLayout:
     hedging: bool = False
     scale: str = "6"
     require_all_periods: bool = False
+    required_dimension: tuple[str, str] | None = None
 
     @property
     def source_url(self):
@@ -257,10 +260,33 @@ _MICROSOFT_PRODUCTS = replace(
                 ("frontier_and_support_services", "msft:FrontierAndSupportServicesMember")),
 )
 
+_APPLE_GEOGRAPHY = replace(
+    REVENUE_MIX_LAYOUTS["AAPL"], axis=_SEGMENTS, kind="apple_geographic_segments", require_all_periods=True,
+    required_dimension=("srt:ConsolidationItemsAxis", "us-gaap:OperatingSegmentsMember"),
+    components=(("americas", "aapl:AmericasSegmentMember"), ("europe", "aapl:EuropeSegmentMember"),
+                ("greater_china", "aapl:GreaterChinaSegmentMember"), ("japan", "aapl:JapanSegmentMember"),
+                ("rest_of_asia_pacific", "aapl:RestOfAsiaPacificSegmentMember")),
+)
+
 
 def extract_microsoft_product_revenue(response, *, retrieved_at):
     """Read the two like-for-like product columns in Microsoft's fiscal Q1 2027 filing."""
     return _inline_revenue_mix(_MICROSOFT_PRODUCTS, response, retrieved_at, quarter=QUARTERLY_INLINE_MIX["MSFT"][0])
+
+
+def extract_apple_geographic_revenue(response, *, retrieved_at, quarterly=False):
+    """Read the same five reported geographic segments from the 10-K or earnings exhibit."""
+    if not quarterly:
+        return _inline_revenue_mix(_APPLE_GEOGRAPHY, response, retrieved_at)
+    filing, source = QUARTERLY_REVENUE_FILES["AAPL"]
+    _check_response(response, filing, source, retrieved_at)
+    dates, amounts = apple_earnings_revenue_regions(response, filename=_APPLE_Q4_EXHIBIT, sequence=2)
+    if dates != tuple(end for _, _, end in _APPLE_Q4_PERIODS):
+        raise ValueError("Apple's reported quarters do not match the selected fiscal periods.")
+    periods = [_period(*interval, total, figures) for interval, (total, figures) in zip(_APPLE_Q4_PERIODS, amounts)]
+    report = _report(_APPLE_GEOGRAPHY.kind, filing, source, retrieved_at, periods, quarter=4)
+    report["source_sha256"] = sha256(response.body).hexdigest()
+    return report
 
 
 def extract_annual_revenue_mix(symbol, response, *, retrieved_at):
@@ -494,7 +520,8 @@ def _inline_revenue_mix(layout, response, retrieved_at, *, quarter=None):
             'xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"', 'xmlns:iso4217="http://www.xbrl.org/2003/iso4217"',
             layout.issuer_namespace))
             or not re.search(r'xmlns:us-gaap="https?://fasb\.org/us-gaap/\d{4}"', namespaces)
-            or (layout.axis == _PRODUCTS and not re.search(r'xmlns:srt="https?://fasb\.org/srt/\d{4}"', namespaces))):
+            or ((layout.axis == _PRODUCTS or layout.required_dimension)
+                and not re.search(r'xmlns:srt="https?://fasb\.org/srt/\d{4}"', namespaces))):
         raise ValueError("The original issuer taxonomy and currency could not be verified.")
     fields = {(layout.member_concept, member): name for name, member in layout.components}
     fields[layout.total_concept, None] = "total"
@@ -504,7 +531,7 @@ def _inline_revenue_mix(layout, response, retrieved_at, *, quarter=None):
     amounts = monetary_facts(html, issuer=layout.filing.cik, currency="USD",
                              periods={(start, end) for _, start, end in layout.periods}, fields=fields,
                              outlays=expected-{"hedging"}, scales={layout.scale}, plain_fields=layout.plain,
-                             dimension_axis=layout.axis)
+                             dimension_axis=layout.axis, required_dimension=layout.required_dimension)
     periods = []
     for year, start, end in layout.periods:
         observed = amounts.get((start, end), {})

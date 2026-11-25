@@ -1180,22 +1180,25 @@ private struct CompanyRevenueMixReader: View {
         let archive = included
         let annual = connected?.annual ?? archive.annual
         let quarterly = connected?.quarterly ?? archive.quarterly
-        let products = IncludedFinancialHistory.productRevenue(for: company, matching: quarterly)
-        let showingProducts = period == .quarterly && products != nil && showProducts
-        let report = period == .annual ? annual ?? quarterly : (showingProducts ? products : quarterly ?? annual)
+        let filed = period == .annual ? annual ?? quarterly : quarterly ?? annual
+        let products = period == .quarterly ? IncludedFinancialHistory.productRevenue(for: company, matching: quarterly) : nil
+        let regions = IncludedFinancialHistory.geographicRevenue(for: company, matching: filed)
+        let alternative = products != nil ? filed : regions
+        let report = showProducts ? products ?? filed : alternative ?? filed
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(company.displayName).font(.kea(.headline)).foregroundStyle(Palette.ink)
-                    if period == .quarterly, products != nil {
+                    if alternative != nil {
                         Picker("Revenue breakdown", selection: $showProducts) {
                             Text("Products").tag(true)
-                            Text("Segments").tag(false)
+                            Text(regions != nil ? "Regions" : "Segments").tag(false)
                         }.pickerStyle(.segmented)
                             .accessibilityIdentifier("company.revenueMix.dimension")
                     }
                     if let report {
-                        if showingProducts || (report.fiscalQuarter == nil ? connected?.annual : connected?.quarterly) == nil {
+                        if [.appleGeography, .microsoftProducts].contains(report.kind)
+                            || (report.fiscalQuarter == nil ? connected?.annual : connected?.quarterly) == nil {
                             IncludedSECSourceLabel(retrievedAt: report.retrievedAt)
                             if owner.isConnected && listedRevenue == nil && connected == nil {
                                 ProgressView("Checking SEC reports").font(.kea(.caption)).foregroundStyle(Palette.muted)

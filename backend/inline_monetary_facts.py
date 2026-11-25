@@ -39,21 +39,28 @@ def _child_names(node):
     return [child.tag[len(namespace):] if child.tag.startswith(namespace) else "" for child in node]
 
 
-def _dimension_member(entity, axis):
+def _dimension_member(entity, axis, required_dimension):
     names = _child_names(entity)
     if names == ["identifier"]:
         return None
-    if axis is None or names != ["identifier", "segment"] or len(entity[1]) != 1:
+    if axis is None or names != ["identifier", "segment"]:
         return False
-    member = entity[1][0]
-    if member.tag != f"{{{DIMENSIONS}}}explicitMember" or member.get("dimension") != axis or len(member):
+    segment = entity[1]
+    if len(segment) != (2 if required_dimension else 1):
         return False
-    return member.text or False
+    if any(member.tag != f"{{{DIMENSIONS}}}explicitMember" or len(member) for member in segment):
+        return False
+    members = {member.get("dimension"): member.text for member in segment}
+    if len(members) != len(segment) or (required_dimension and members.get(required_dimension[0]) != required_dimension[1]):
+        return False
+    return members.get(axis) or False
 
 
-def monetary_facts(html, *, issuer, currency, periods, fields, outlays, scales, plain_fields=(), dimension_axis=None):
+def monetary_facts(html, *, issuer, currency, periods, fields, outlays, scales, plain_fields=(), dimension_axis=None,
+                   required_dimension=None):
     return _facts(html, issuer=issuer, measure=f"iso4217:{currency}", periods=periods, fields=fields,
-                  outlays=outlays, scales=scales, plain_fields=plain_fields, dimension_axis=dimension_axis)
+                  outlays=outlays, scales=scales, plain_fields=plain_fields, dimension_axis=dimension_axis,
+                  required_dimension=required_dimension)
 
 
 def instant_facts(html, *, issuer, measure, day, fields, scales):
@@ -61,14 +68,15 @@ def instant_facts(html, *, issuer, measure, day, fields, scales):
                   outlays=(), scales=scales, plain_fields=(), instant=True).get((day, day), {})
 
 
-def _facts(html, *, issuer, measure, periods, fields, outlays, scales, plain_fields, dimension_axis=None, instant=False):
+def _facts(html, *, issuer, measure, periods, fields, outlays, scales, plain_fields, dimension_axis=None,
+           required_dimension=None, instant=False):
     contexts = {}
     period_tags = ["instant"] if instant else ["startDate", "endDate"]
     for identifier, node in _instance_elements(html, _CONTEXT, "context"):
         if _child_names(node) != ["entity", "period"]:
             continue
         entity, period = node
-        member = _dimension_member(entity, dimension_axis)
+        member = _dimension_member(entity, dimension_axis, required_dimension)
         if (member is False or entity[0].text != issuer
                 or entity[0].get("scheme") != "http://www.sec.gov/CIK"
                 or _child_names(period) != period_tags):

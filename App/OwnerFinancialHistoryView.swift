@@ -510,7 +510,8 @@ struct OwnerFinancialHistorySection: View {
     }
 
     @ViewBuilder private func revenueMix(_ history: OwnerFinancialHistory) -> some View {
-        if let mix = period == .annual ? history.annualRevenueMix : history.quarterlyRevenueMix {
+        let filed = period == .annual ? history.annualRevenueMix : history.quarterlyRevenueMix
+        if let mix = filed {
             DisclosureGroup("Revenue breakdown") {
                 RevenueMixSection(report: mix).id(mix.accession)
             }.tint(Palette.focus)
@@ -520,6 +521,12 @@ struct OwnerFinancialHistorySection: View {
             DisclosureGroup("Revenue by product and service") {
                 IncludedSECSourceLabel(retrievedAt: products.retrievedAt)
                 RevenueMixSection(report: products).id(products.accession)
+            }.tint(Palette.focus)
+        }
+        if let geography = IncludedFinancialHistory.geographicRevenue(for: company, matching: filed) {
+            DisclosureGroup("Net sales by region") {
+                IncludedSECSourceLabel(retrievedAt: geography.retrievedAt)
+                RevenueMixSection(report: geography).id(geography.accession)
             }.tint(Palette.focus)
         }
     }
@@ -1091,6 +1098,7 @@ struct RevenueMixSection: View {
                     case .hpeSegments, .spotifySegments: "segment"
                     case .asmlNetSales: "category"
                     case .microsoftProducts: "product or service"
+                    case .appleGeography: "region"
                     default: "end-market"
                     }
                     Text("\(driver.component.label) added \(format(driver.value)), the largest \(group) increase year over year.")

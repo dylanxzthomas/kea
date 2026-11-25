@@ -40,6 +40,23 @@ enum IncludedFinancialHistory {
         return report
     }
 
+    private static let appleGeography: IncludedListedRevenueMix.Reports? = decode(resource("AAPL-geography"))
+
+    static func geographicRevenue(for company: ResearchCompany, matching mix: OwnerFinancialHistory.RevenueMix?) -> OwnerFinancialHistory.RevenueMix? {
+        guard company.symbol == "AAPL", company.cik == "0000320193", let mix, mix.kind == .products else { return nil }
+        let quarterly = mix.fiscalQuarter != nil
+        guard let report = quarterly ? appleGeography?.quarterly : appleGeography?.annual else { return nil }
+        return verifiedAppleGeography(report, matching: mix, now: .now)
+    }
+
+    static func verifiedAppleGeography(_ report: OwnerFinancialHistory.RevenueMix, matching mix: OwnerFinancialHistory.RevenueMix,
+                                       now: Date) -> OwnerFinancialHistory.RevenueMix? {
+        guard mix.kind == .products, report.accession == mix.accession, report.periods.count == mix.periods.count,
+              zip(report.periods, mix.periods).allSatisfy({ $0.periodEnd == $1.periodEnd && $0.total == $1.total }),
+              (try? report.validateAppleGeography(quarterly: mix.fiscalQuarter != nil, now: now)) != nil else { return nil }
+        return report
+    }
+
     private static let valuationReferences: [String: SECValuationReference.Report] = {
         guard let receipts: [SECValuationReference] = decode(resource("Valuation-references")),
               receipts.count <= SECValuationReference.issuers.count else { return [:] }

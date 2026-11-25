@@ -163,6 +163,29 @@ final class RevenueMixStubProtocol: URLProtocol {
         precondition((try? product.validate(cik: microsoft.cik, quarterly: true, now: productReadAt)) == nil)
         precondition((try? msQ.validateMicrosoftProducts(now: productReadAt)) == nil)
 
+        let appleFile = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/AAPL.json"))
+        let apple = try ResearchJSON.decoder.decode(OwnerFinancialHistory.self, from: appleFile)
+        let regionalFile = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/AAPL-geography.json"))
+        let regions = try ResearchJSON.decoder.decode(IncludedListedRevenueMix.Reports.self, from: regionalFile)
+        let regionalReadAt = ISO8601DateFormatter().date(from: "2026-11-25T20:00:00Z")!
+        for (region, products, quarterly) in [(regions.quarterly!, apple.quarterlyRevenueMix!, true),
+                                              (regions.annual!, apple.annualRevenueMix!, false)] {
+            let verified = IncludedFinancialHistory.verifiedAppleGeography(region, matching: products, now: regionalReadAt)!
+            precondition(verified.sourceUrl == products.sourceUrl && verified.sourceTitle == products.sourceTitle)
+            precondition(verified.periods.map(\.revenue) == products.periods.map(\.revenue))
+            precondition((try? verified.validate(cik: apple.cik, quarterly: quarterly, now: regionalReadAt)) == nil)
+            precondition(IncludedFinancialHistory.verifiedAppleGeography(region, matching: msQ, now: regionalReadAt) == nil)
+            var altered = region
+            altered.sourceSha256 = String(repeating: "f", count: 64)
+            precondition(IncludedFinancialHistory.verifiedAppleGeography(altered, matching: products, now: regionalReadAt) == nil)
+        }
+        let quarterlyRegions = regions.quarterly!
+        let annualRegions = regions.annual!
+        precondition(quarterlyRegions.periods.map { $0.value(.greaterChina) } == [17_539_000_000, 14_493_000_000])
+        precondition(annualRegions.periods.map { $0.value(.greaterChina) } == [82_378_000_000, 64_377_000_000, 66_952_000_000])
+        precondition(quarterlyRegions.growth(for: .greaterChina, period: quarterlyRegions.periods[0]) == Decimal(3_046) / Decimal(14_493))
+        precondition(annualRegions.largestPlatformIncrease(for: annualRegions.periods[0])?.component == .americas)
+
         // MARK: Older periods remain readable and growth stays inside one report.
         let amazonYears = amzn.annualRevenueMix!
         precondition(amazonYears.periods.map(\.fiscalYear) == [2025, 2024, 2023] && amazonYears.periods.map(\.periodEnd) == ["2025-12-31", "2024-12-31", "2023-12-31"])

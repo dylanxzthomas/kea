@@ -2,6 +2,8 @@
 
 Kea’s personal investing assistant needs to answer two questions from the same underlying records. What changed in the companies I follow, and how does it compare with what they reported before? The company page, watchlist and portfolio digest, comparisons, screener, alerts and cited answers should use the same dated facts and original sources.
 
+Apple’s geographic breakdown uses all five operating segments from its FY2026 10-K and the two September-quarter columns from its earnings exhibit. The exporter requires the annual operating-segment context, checks every source column against consolidated net sales, retains the original document hash and matches the product report by period and accession. [FY2026 10-K](https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm) · [September earnings exhibit](https://www.sec.gov/Archives/edgar/data/320193/000032019326000024/a8-kex991q4202609262026.htm)
+
 ## How comparable products get the data
 
 | Product | Publicly documented approach | What Kea should take from it |

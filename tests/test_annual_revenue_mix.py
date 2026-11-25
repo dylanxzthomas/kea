@@ -8,8 +8,8 @@ from unittest.mock import Mock
 
 from backend.annual_revenue_mix import (
     EXPANDED_MIX_SYMBOLS, QUARTERLY_INLINE_MIX, QUARTERLY_REVENUE_FILES, REVENUE_MIX_LAYOUTS, _ALPHABET_Q3, extract_annual_revenue_mix,
-    _ADI_Q4_PERIODS, _HPE_Q4_EXHIBIT, _HPE_Q4_FILING, _MICROSOFT_PRODUCTS, _analog_devices_market_periods,
-    extract_hpe_revenue_mix, extract_microsoft_product_revenue, extract_quarterly_revenue_mix,
+    _ADI_Q4_PERIODS, _APPLE_GEOGRAPHY, _HPE_Q4_EXHIBIT, _HPE_Q4_FILING, _MICROSOFT_PRODUCTS, _analog_devices_market_periods,
+    extract_apple_geographic_revenue, extract_hpe_revenue_mix, extract_microsoft_product_revenue, extract_quarterly_revenue_mix,
 )
 from backend.documents import FetchResponse
 from backend.financial_history import FinancialHistoryUnavailable, OwnerFinancialHistory
@@ -24,10 +24,10 @@ from tests.test_tsm_quarter import BASIS as TSM_BASIS, HEADER as TSM_HEADER, tab
 NOW = "2026-11-23T16:00:00Z"
 
 
-def source(symbol, *, include_prior=False, mutation=None, layout=None):
+def source(symbol, *, include_prior=False, mutation=None, layout=None, all_periods=False):
     layout = layout or REVENUE_MIX_LAYOUTS[symbol]
     contexts, facts = [], []
-    for year, start, end in layout.periods[:2 if include_prior else 1]:
+    for year, start, end in layout.periods if all_periods else layout.periods[:2 if include_prior else 1]:
         inputs = [(name, member, layout.member_concept, 30) for name, member in layout.components]
         total = sum(entry[3] for entry in inputs)
         if layout.hedging:
@@ -36,8 +36,12 @@ def source(symbol, *, include_prior=False, mutation=None, layout=None):
         inputs.append(("total", None, layout.total_concept, total))
         for label, member, tag, value in inputs:
             identifier = f"{label}-{year}"
+            second_axis = ""
+            if layout.required_dimension:
+                axis, related = layout.required_dimension
+                second_axis = f'<xbrldi:explicitMember dimension="{axis}">{related}</xbrldi:explicitMember>'
             dimensions = (f'<xbrli:segment><xbrldi:explicitMember dimension="{layout.axis}">{member}'
-                          '</xbrldi:explicitMember></xbrli:segment>') if member else ""
+                          f'</xbrldi:explicitMember>{second_axis}</xbrli:segment>') if member else ""
             contexts.append(f'<xbrli:context id="{identifier}"><xbrli:entity>'
                             f'<xbrli:identifier scheme="http://www.sec.gov/CIK">{layout.filing.cik}</xbrli:identifier>{dimensions}'
                             f'</xbrli:entity><xbrli:period><xbrli:startDate>{start}</xbrli:startDate>'
@@ -116,6 +120,35 @@ def tsm_exhibit():
 
 
 class AnnualRevenueMixTests(unittest.TestCase):
+    def test_apple_regions_require_operating_segment_context_and_matching_quarter_columns(self):
+        annual = source("AAPL", layout=_APPLE_GEOGRAPHY, all_periods=True)
+        result = extract_apple_geographic_revenue(annual, retrieved_at=NOW)
+        self.assertEqual(len(result["periods"]), 3)
+        self.assertEqual(result["periods"][0]["components"]["greater_china"], "30000000")
+        for dimension in ("us-gaap:ConsolidatedEntitiesMember", ""):
+            wrong = replace(annual, body=annual.body.replace(b"us-gaap:OperatingSegmentsMember", dimension.encode()))
+            with self.assertRaises(ValueError):
+                extract_apple_geographic_revenue(wrong, retrieved_at=NOW)
+
+        regional_rows = _row((0, 3, "(1) Net sales by reportable segment:")) + "".join(
+            _amount_row(label, amounts, dollars=i == 0) for i, (label, amounts) in enumerate((
+                ("Americas", ("6,000", "5,000", "25,000", "24,000")),
+                ("Europe", ("1,000", "1,000", "3,000", "3,000")),
+                ("Greater China", ("1,000", "1,000", "3,000", "3,000")),
+                ("Japan", ("1,000", "800", "3,000", "3,000")),
+                ("Rest of Asia Pacific", ("3,000", "2,200", "12,000", "9,000")),
+            ))
+        ) + _amount_row("Total net sales", ("12,000", "10,000", "46,000", "42,000"), dollars=True)
+        marker = _row((0, 3, "(1) Net sales by category:"))
+        quarter = apple_exhibit(mutate=lambda html: html.replace(marker, regional_rows + marker))
+        result = extract_apple_geographic_revenue(quarter, retrieved_at=NOW, quarterly=True)
+        self.assertEqual([p["total"] for p in result["periods"]], ["12000000000", "10000000000"])
+        self.assertEqual(result["periods"][0]["components"]["americas"], "6000000000")
+        self.assertEqual(result["source_sha256"], sha256(quarter.body).hexdigest())
+        altered = replace(quarter, body=quarter.body.replace(b"Greater China", b"Other country"))
+        with self.assertRaises(ValueError):
+            extract_apple_geographic_revenue(altered, retrieved_at=NOW, quarterly=True)
+
     def test_microsoft_products_require_both_columns_on_the_product_axis(self):
         original = source("MSFT", layout=_MICROSOFT_PRODUCTS, include_prior=True)
         actual = extract_microsoft_product_revenue(original, retrieved_at=NOW)

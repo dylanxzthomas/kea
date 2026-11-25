@@ -233,6 +233,7 @@ struct OwnerFinancialHistory: Decodable {
             case dataCenter = "data_center", gaming, visualization = "professional_visualization", automotive, oem = "oem_and_other"
             case hyperscale, aiClouds = "ai_clouds_industrial_enterprise", edgeComputing = "edge_computing"
             case iphone, mac, ipad, wearables = "wearables_home_accessories", services
+            case americas, europe, greaterChina = "greater_china", japan, restOfAsiaPacific = "rest_of_asia_pacific"
             case googleServices = "google_services", googleCloud = "google_cloud", otherBets = "other_bets", hedging
             case hpc, smartphone, iot, consumerElectronics = "consumer_electronics", otherPlatforms = "other_platforms"
             case onlineStores = "online_stores", physicalStores = "physical_stores", sellerServices = "seller_services"
@@ -279,6 +280,11 @@ struct OwnerFinancialHistory: Decodable {
                 case .ipad: "iPad"
                 case .wearables: "Wearables, Home and Accessories"
                 case .services: "Services"
+                case .americas: "Americas"
+                case .europe: "Europe"
+                case .greaterChina: "Greater China"
+                case .japan: "Japan"
+                case .restOfAsiaPacific: "Rest of Asia Pacific"
                 case .googleServices: "Google Services"
                 case .googleCloud: "Google Cloud"
                 case .otherBets: "Other Bets"
@@ -349,6 +355,7 @@ struct OwnerFinancialHistory: Decodable {
         enum Kind: String, Decodable {
             case endMarkets = "end_markets", marketPlatforms = "market_platforms"
             case products = "products_and_services", businesses = "business_segments"
+            case appleGeography = "apple_geographic_segments"
             case salesPlatforms = "sales_platforms"
             case amazonCategories = "amazon_sales_categories", metaSegments = "meta_business_segments"
             /// Microsoft's two filed segment structures never share a view: FY2026 annual from its 10-K,
@@ -371,6 +378,7 @@ struct OwnerFinancialHistory: Decodable {
                 case .endMarkets, .analogDevicesMarkets, .marvellEndMarkets: "Revenue by end market"
                 case .marketPlatforms: "Revenue by market platform"
                 case .products: "Net sales by category"
+                case .appleGeography: "Net sales by region"
                 case .businesses: "Revenue by business"
                 case .salesPlatforms: "Net revenue by platform"
                 case .amazonCategories: "Net sales by category"
@@ -393,6 +401,8 @@ struct OwnerFinancialHistory: Decodable {
                     "Microsoft’s FY2027 segments as filed in its Q1 FY2027 10-Q, which restates the prior-year quarter on the same basis. They aren’t comparable with the FY2026 annual segments."
                 case .microsoftProducts:
                     "Both quarters use the product categories in the same filing. Products and segments are two views of the same consolidated revenue."
+                case .appleGeography:
+                    "Apple assigns sales mainly by customer location or the stores where purchases were made. Greater China includes Hong Kong and Taiwan."
                 case .irenQuarterly:
                     "IREN reports these quarterly figures to the nearest million and shows lease revenue separately."
                 case .hpeSegments:
@@ -416,6 +426,7 @@ struct OwnerFinancialHistory: Decodable {
                 case .endMarkets: [.dataCenter, .gaming, .visualization, .automotive, .oem]
                 case .marketPlatforms: [.dataCenter, .hyperscale, .aiClouds, .edgeComputing]
                 case .products: [.iphone, .mac, .ipad, .wearables, .services]
+                case .appleGeography: [.americas, .europe, .greaterChina, .japan, .restOfAsiaPacific]
                 case .businesses: [.googleServices, .googleCloud, .otherBets, .hedging]
                 case .salesPlatforms: [.hpc, .smartphone, .iot, .automotive, .consumerElectronics, .otherPlatforms]
                 case .amazonCategories: [.onlineStores, .physicalStores, .sellerServices, .advertisingServices, .subscriptionServices, .aws, .otherSales]
@@ -474,7 +485,7 @@ struct OwnerFinancialHistory: Decodable {
             if kind == .armRevenueSources { return fiscalQuarter == nil ? "Original Form 20-F revenue note" : "Original Form 6-K revenue note" }
             if fiscalQuarter == nil { return "Original 10-K revenue breakdown" }
             switch kind {
-            case .products: return "Original earnings exhibit"
+            case .products, .appleGeography: return "Original earnings exhibit"
             case .marketPlatforms: return "Original CFO commentary"
             case .salesPlatforms: return "Original Form 6-K financial statements"
             default: return "Original 10-Q revenue breakdown"
@@ -501,7 +512,7 @@ struct OwnerFinancialHistory: Decodable {
         func largestPlatformIncrease(for period: Period) -> (component: Component, value: Decimal)? {
             guard [.salesPlatforms, .analogDevicesMarkets, .hpeSegments, .asmlNetSales, .spotifySegments,
                    .lamResearchRevenue, .aristaRevenue, .marvellEndMarkets, .armRevenueSources, .celesticaSegments,
-                   .microsoftProducts].contains(kind),
+                   .microsoftProducts, .appleGeography].contains(kind),
                   let prior = periods.first(where: { $0.fiscalYear == period.fiscalYear - 1 }) else { return nil }
             return kind.components.compactMap { component -> (component: Component, value: Decimal)? in
                 guard let now = period.value(component), let before = prior.value(component), now > before else { return nil }
@@ -627,6 +638,20 @@ struct OwnerFinancialHistory: Decodable {
             try validate(cik: cik, proof: proof, now: now)
         }
 
+        func validateAppleGeography(quarterly: Bool, now: Date) throws {
+            let cik = "0000320193"
+            let reports = quarterly ? Self.quarterlyFilings : Self.filings
+            let digest = quarterly
+                ? "3a6c384827aea07f478fe40c8dc850603f8a53c06259c3ac26f9388326a558bd"
+                : "c9c840c5f6a74120b625aac55ab757945ceb53c10867f70f076f6783223ecda3"
+            guard let filing = reports[cik], sourceSha256 == digest, periods.count == filing.periods.count else {
+                throw OwnerResearchError.invalidResponse
+            }
+            let proof = Filing(kind: .appleGeography, accession: filing.accession, filename: filing.filename,
+                               filedAt: filing.filedAt, periods: filing.periods, fiscalQuarter: filing.fiscalQuarter)
+            try validate(cik: cik, proof: proof, now: now)
+        }
+
         private func validate(cik: String, proof: Filing, now: Date) throws {
             guard let issuer = UInt64(cik), kind == proof.kind, accession == proof.accession,
                   fiscalQuarter == proof.fiscalQuarter,
@@ -658,7 +683,7 @@ struct OwnerFinancialHistory: Decodable {
                       unsigned.allSatisfy({ $0 >= 0 }),
                       ![.salesPlatforms, .analogDevicesMarkets, .asmlNetSales, .lamResearchRevenue].contains(kind)
                         || ([period.total] + period.components.values).allSatisfy({ $0 == "0" || $0.hasSuffix("000") }),
-                      ![.hpeSegments, .spotifySegments, .armRevenueSources, .microsoftProducts].contains(kind)
+                      ![.hpeSegments, .spotifySegments, .armRevenueSources, .microsoftProducts, .appleGeography].contains(kind)
                         || ([period.total] + period.components.values).allSatisfy({ $0 == "0" || $0.hasSuffix("000000") }),
                       ![.aristaRevenue, .marvellEndMarkets, .celesticaSegments].contains(kind)
                         || ([period.total] + period.components.values).allSatisfy({ $0 == "0" || $0.hasSuffix("00000") }),
