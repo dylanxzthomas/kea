@@ -118,7 +118,7 @@ import Foundation
         precondition(release?.current.periodEnd == "2026-09-26" && release?.current.amountMillions == 14_300)
         let row = WatchlistRevenue.latest(for: issuer, filed: nil, watch: watch, now: clock())
         precondition(row?.period == .quarter && row?.end == release?.current.periodEnd && row?.change == Decimal(string: "0.43"))
-        precondition(row?.source == release?.exhibit && row?.displayAmount(locale: Locale(identifier: "en_US")) == "14,300 million (as reported)")
+        precondition(row?.source == release?.exhibit && row?.displayAmount(locale: Locale(identifier: "en_US")) == "14.3B reported")
         precondition(WatchlistRevenue.latest(for: tsm, filed: nil, watch: watch, now: clock()) == nil)
         precondition(release?.currency == nil && release?.exhibit.lastPathComponent == "release.htm")
         precondition(CompanyLatestReport.latestEarningsRevenue(in: watch, for: tsm, now: clock()) == nil)

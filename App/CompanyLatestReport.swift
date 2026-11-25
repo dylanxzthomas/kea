@@ -200,10 +200,6 @@ struct WatchlistRevenue: Equatable {
     }
 
     func displayAmount(locale: Locale) -> String {
-        guard let currency else {
-            let millions = (amount / 1_000_000).formatted(.number.locale(locale))
-            return "\(millions) million (as reported)"
-        }
         let unit: (scale: Decimal, suffix: String)
         switch amount {
         case 1_000_000_000_000...: unit = (1_000_000_000_000, "T")
@@ -212,6 +208,7 @@ struct WatchlistRevenue: Equatable {
         default: unit = (1, "")
         }
         let number = (amount / unit.scale).formatted(.number.precision(.fractionLength(0...2)).locale(locale))
-        return "\(currency) \(number)\(unit.suffix)"
+        let compact = "\(number)\(unit.suffix)"
+        return currency.map { "\($0) \(compact)" } ?? "\(compact) reported"
     }
 }

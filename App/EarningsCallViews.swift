@@ -342,7 +342,8 @@ struct IssuerEarningsRelease: Identifiable {
     }
 
     static func recent(for company: ResearchCompany, history: OwnerFinancialHistory?,
-                       watch: OwnerFilingWatch?, now: Date, listedArchive: [OwnerFilingWatch.Item] = []) -> [Self] {
+                       watch: OwnerFilingWatch?, now: Date, listedArchive: [OwnerFilingWatch.Item] = [],
+                       openingReleaseID: String? = nil) -> [Self] {
         guard supports(company) else { return [] }
         let filed = history?.symbol == company.symbol && history?.cik == company.cik ? history?.earningsReleases ?? [] : []
         var byQuarter: [String: Self] = [:]
@@ -382,13 +383,18 @@ struct IssuerEarningsRelease: Identifiable {
                                          guidance: merged, operatingIncome: income)
                     continue
                 }
-                guard later > earlier else { continue }
+                guard previous.id != openingReleaseID, item.eventId == openingReleaseID || later > earlier else { continue }
             }
             if guidanceWires[item.eventId] == nil { guidanceWires[item.eventId] = item.reportedGuidance }
             byQuarter[key] = Self(item: item, revenue: revenue, eps: eps, outlook: outlook, guidance: guidance, operatingIncome: operatingIncome)
         }
         let all = Array(byQuarter.values)
-        return byQuarter.keys.sorted(by: >).prefix(4).compactMap { key in
+        let ordered = byQuarter.keys.sorted(by: >)
+        var display = Array(ordered.prefix(4))
+        if let openingReleaseID, let selected = ordered.first(where: { byQuarter[$0]?.id == openingReleaseID }), !display.contains(selected) {
+            display.append(selected)
+        }
+        return display.compactMap { key in
             guard var release = byQuarter[key] else { return nil }
             release.priorGuidance = comparison(for: release, among: all)
             release.priorOutlook = nvidiaComparison(for: release, among: all)
@@ -906,7 +912,8 @@ struct EarningsDocumentReader: View {
         } ?? []
         let bundledIDs = Set(filedListing.map { IncludedListedEarnings.forListing($0, now: now).map(\.eventId) } ?? [])
         let included = IssuerEarningsRelease.recent(for: company, history: history, watch: nil, now: now,
-                                                   listedArchive: listingArchive + retainedIssuerReleases)
+                                                   listedArchive: listingArchive + retainedIssuerReleases,
+                                                   openingReleaseID: openingReleaseID)
         let includedTSM = TSMEarningsArchive.reports(in: history, now: now)
         let connected = owner.isConnected && releases?.session == owner.sessionID ? releases : nil
         let live = connected?.reports ?? []

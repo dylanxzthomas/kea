@@ -138,8 +138,7 @@ flowchart TD
     ListedExhibits --> ListedEarningsArchive["Retained earnings archive · exact issuer and listing match"]
     ListedEarningsArchive --> ListedOverview["Connected stock Overview and Earnings documents"]
     ListedEarningsArchive --> FiledCalendar
-    FiledCalendar --> ListedQuarterReader["Read this quarter · exact release, earnings history and issuer materials"]
-    ListedQuarterReader --> Evidence
+    FiledCalendar --> ExactQuarter
     ListedEarningsArchive --> HoldingsDigest
     ListedEarningsArchive --> LastReported
     ListedExhibits --> FiledCalendar
@@ -194,7 +193,7 @@ flowchart TD
     Portfolio --> IncludedHoldingDisclosures["Recent included reports · selected manual holdings"]
     IncludedHoldingDisclosures --> Evidence
     IncludedHoldingDisclosures --> IncludedStock
-    IncludedHoldingDisclosures --> ExactQuarter["Read this quarter · verified release and original exhibit"]
+    IncludedHoldingDisclosures --> ExactQuarter["Read this quarter · selected verified report, earnings history and original exhibit"]
     ListedExhibits --> IncludedHoldingDisclosures
     LinkedAccounts --> BrokerAdapter["SnapTrade Personal · separate server credentials"]
     BrokerAdapter --> BrokerPortal["On explicit request · read-only provider consent"]

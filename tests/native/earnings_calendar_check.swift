@@ -210,6 +210,42 @@ import Foundation
         precondition(releases[0].source?.absoluteString == url)
         precondition(EarningsCalendarEvent.releases(watch, companies: records.filter { $0 != company }, now: now).isEmpty)
 
+        func verifiedCopy(amount: String = "14300", cover: String = "report.htm", sequence: String = "000001",
+                          publication: String = timestamp, end: String = "2026-09-26", prior: String = "2025-09-27") throws -> OwnerFilingWatch.Item {
+            let accession = "0000320193-26-\(sequence)"
+            let folder = "https://www.sec.gov/Archives/edgar/data/320193/\(accession.replacingOccurrences(of: "-", with: ""))/"
+            let copy: [String: Any] = ["symbol": company.symbol, "event_id": "sec:\(company.cik):\(accession)", "form": "8-K", "published_at": publication,
+                "source_url": folder + cover, "status": "filing_available", "notice_kind": "earnings_release",
+                "reported_revenue": ["schema_version": "sec-earnings-revenue-v1", "exhibit_url": folder + "original.htm", "currency": "USD",
+                    "source_sha256": String(repeating: "a", count: 64), "retrieved_at": "2026-11-19T21:00:00Z",
+                    "current": ["period_end": end, "amount_millions": amount],
+                    "prior": ["period_end": prior, "amount_millions": "10000"]]]
+            return try ResearchJSON.decoder.decode(OwnerFilingWatch.Item.self, from: JSONSerialization.data(withJSONObject: copy))
+        }
+        let bundledRelease = try verifiedCopy()
+        let completed = EarningsCalendarEvent.releases(watch, bundled: [bundledRelease], companies: [company], now: now)
+        precondition(completed.count == 1 && completed[0].includedReport && completed[0].id == identity)
+        precondition(completed[0].result?.revenue?.current.amountMillions == 14_300 && completed[0].result?.exhibit.lastPathComponent == "original.htm")
+        let checked = EarningsCalendarEvent.releases(watch, archived: [bundledRelease], bundled: [bundledRelease], companies: [company], now: now)
+        precondition(checked.count == 1 && !checked[0].includedReport && checked[0].result == completed[0].result)
+        for conflict in [try verifiedCopy(amount: "14500"), try verifiedCopy(cover: "other.htm")] {
+            let disputed = EarningsCalendarEvent.releases(watch, archived: [conflict], bundled: [bundledRelease], companies: [company], now: now)
+            precondition(disputed.count == 1 && disputed[0].result == nil && disputed[0].resultWithheld && !disputed[0].includedReport)
+        }
+        let updatedPublication = try verifiedCopy(amount: "17200", sequence: "000022", publication: "2026-11-19T20:45:00Z")
+        let previousQuarters = try [
+            ("000031", "2026-06-27", "2025-06-28"), ("000032", "2026-03-28", "2025-03-29"),
+            ("000033", "2025-12-27", "2024-12-28"), ("000034", "2025-09-27", "2024-09-28"),
+        ].map { try verifiedCopy(sequence: $0.0, end: $0.1, prior: $0.2) }
+        let history = [bundledRelease, updatedPublication] + previousQuarters
+        let recent = IssuerEarningsRelease.recent(for: company, history: nil, watch: nil, now: now, listedArchive: history)
+        precondition(recent.count == 4 && recent.first?.id == updatedPublication.eventId && !recent.contains { $0.id == identity })
+        let original = IssuerEarningsRelease.recent(for: company, history: nil, watch: nil, now: now, listedArchive: history, openingReleaseID: identity)
+        precondition(original.first?.id == identity && original.first?.revenue.current.amountMillions == 14_300)
+        let olderID = previousQuarters[3].eventId
+        let older = IssuerEarningsRelease.recent(for: company, history: nil, watch: nil, now: now, listedArchive: history, openingReleaseID: olderID)
+        precondition(older.count == 5 && older.last?.id == olderID)
+
         let amdIdentity = "sec:\(amd.cik):0000002488-26-000002"
         let amdURL = "https://www.sec.gov/Archives/edgar/data/2488/000000248826000002/results.htm"
         let amdReceipt: [String: Any] = ["schema_version": "owner-filing-watch-v1", "status": "active", "last_checked_at": timestamp,

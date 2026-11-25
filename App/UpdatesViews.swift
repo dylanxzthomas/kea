@@ -936,7 +936,7 @@ struct UpdatesUpcomingSection: View {
             }
         }
         let reports = EarningsCalendarEvent.merge(
-            releases: EarningsCalendarEvent.includedReports(companies: followed, now: now),
+            releases: EarningsCalendarEvent.reports(companies: followed, now: now),
             filings: EarningsCalendarEvent.widerIncludedReports(now: now, for: exactListings, excluding: followed))
         var seen = Set<String>()
         let latest = reports.filter { seen.insert($0.symbol).inserted }
@@ -1176,7 +1176,7 @@ struct UpdatesUpcomingSection: View {
     }
 
     @ViewBuilder private func quarterLink(_ event: EarningsCalendarEvent) -> some View {
-        if event.kind == .release, event.result != nil {
+        if event.kind == .release, event.result?.revenue != nil {
             if let listing = event.exactListing {
                 let archived = current?.retainedEarnings?.releases(for: listing, now: .now) ?? []
                 let checked = owner.currentListingWatch?.entry(for: listing)?.verifiedEarningsRelease(now: .now)
@@ -1287,15 +1287,13 @@ struct UpdatesUpcomingSection: View {
         unchecked += widerCovered.map(\.symbol).filter { !checked.contains($0) }
         schedule += EarningsCalendarEvent.includedSchedule(companies: covered.filter { !readSources.contains($0.symbol) }, now: now)
         schedule += EarningsCalendarEvent.widerSchedule(widerSchedule, now: now, for: coveredListings)
-        let includedReports = EarningsCalendarEvent.includedReports(companies: requested.followed, now: now)
-        let releases = EarningsCalendarEvent.releases(filingWatch, companies: requested.followed, now: now)
-        let monthly = EarningsCalendarEvent.monthlyResults(filingWatch, companies: requested.followed, now: now)
+        let releases = EarningsCalendarEvent.reports(filingWatch, companies: requested.followed, now: now)
         let includedWider = EarningsCalendarEvent.widerIncludedReports(now: now, for: coveredListings, excluding: requested.followed)
         let checkedWider = EarningsCalendarEvent.watchedListedReports(listingWatch, now: now)
         let retainedWider = EarningsCalendarEvent.retainedListedReports(retainedEarnings, now: now,
                                                                          for: coveredListings, excluding: requested.followed)
         let wider = EarningsCalendarEvent.newerListedReports(checked: retainedWider + checkedWider, included: includedWider)
-        let reported = EarningsCalendarEvent.merge(releases: releases, filings: monthly + includedReports + wider)
+        let reported = EarningsCalendarEvent.merge(releases: releases, filings: wider)
         read = Read(request: requested, coveredListings: coveredListings, schedule: schedule, uncheckedSchedules: unchecked,
                     reported: reported, filingWatch: filingWatch, retainedEarnings: retainedEarnings, at: now)
     }
