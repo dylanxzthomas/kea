@@ -72,6 +72,39 @@ enum StatementPresentation {
         return [span, "Form \(form) filed \(ResearchDate.display(filed))"].compactMap { $0 }.joined(separator: " · ")
     }
 }
+/// The year-over-year change for any selected reported period, by the same rule the newest-period
+/// comparison already uses: one period of the same length ending a year earlier (within a week),
+/// a non-negative current amount and a positive baseline. No match, no change: never estimated.
+enum ReportedChange {
+    static func change(for current: OwnerFinancialHistory.Point,
+                       in points: [OwnerFinancialHistory.Point]) -> (prior: OwnerFinancialHistory.Point, percent: Decimal)? {
+        guard let value = current.decimal, value >= 0,
+              let end = OwnerFinancialHistory.calendarDay(current.periodEnd),
+              let start = OwnerFinancialHistory.calendarDay(current.periodStart) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        guard let expected = calendar.date(byAdding: .year, value: -1, to: end) else { return nil }
+        let week: TimeInterval = 7 * 86_400
+        let matches = points.filter { point in
+            guard point.periodEnd != current.periodEnd || point.periodStart != current.periodStart,
+                  let otherEnd = OwnerFinancialHistory.calendarDay(point.periodEnd),
+                  let otherStart = OwnerFinancialHistory.calendarDay(point.periodStart) else { return false }
+            return abs(otherEnd.timeIntervalSince(expected)) <= week
+                && abs(otherEnd.timeIntervalSince(otherStart) - end.timeIntervalSince(start)) <= week
+        }
+        guard matches.count == 1, let prior = matches.first, let baseline = prior.decimal, baseline > 0 else { return nil }
+        let percent = (value - baseline) / baseline * 100
+        guard !percent.isNaN else { return nil }
+        return (prior, percent)
+    }
+
+    /// "+6.4%", "-3.0%", "0.0%": one decimal, an explicit plus for a rise.
+    static func percentText(_ percent: Decimal, locale: Locale) -> String {
+        let readable = (percent / 100).formatted(.percent.precision(.fractionLength(1)).locale(locale))
+        let zero = Decimal.zero.formatted(.percent.precision(.fractionLength(1)).locale(locale))
+        return percent > 0 && readable != zero ? "+" + readable : readable
+    }
+}
 // END FOUNDATION STATEMENT PRESENTATION
 
 /// One filed statement, readable at a glance: which period and filing, its unit, the original
@@ -439,15 +472,7 @@ struct OwnerFinancialHistorySection: View {
            metrics.contains(where: { $0.status == .available }) {
             metricPicker(metrics, selected: metric.id)
             periodPicker
-            ReportedMarginTrend(series: history.profitMargins(period: period, depth: depth), quarterly: period == .quarterly)
-            if period == .annual, metric.id == .revenue, let unit = metric.unit, let basis = metric.accountingBasis {
-                ReportedRevenueGrowthView(windows: ReportedRevenueGrowth.windows(metric.annual), unit: unit, basis: basis)
-            }
-            balanceSheet(history)
-            statementSummary(history)
-            cashFlowSections(history, depth: depth)
-            if period == .annual, let reports = history.issuerFreeCashFlow { issuerCashFlowSection(reports) }
-            revenueMix(history)
+            // The chosen metric's figures sit directly under the controls that choose them.
             let original = history.filedCashFlowStatements?.first
             let showsOriginal = period == .annual && original?.documentUrl.map { url in
                 metric.annual.contains { $0.filingUrl == url }
@@ -458,6 +483,15 @@ struct OwnerFinancialHistorySection: View {
                     series(earlier, originalRetrievedAt: nil)
                 }.tint(Palette.focus)
             }
+            ReportedMarginTrend(series: history.profitMargins(period: period, depth: depth), quarterly: period == .quarterly)
+            if period == .annual, metric.id == .revenue, let unit = metric.unit, let basis = metric.accountingBasis {
+                ReportedRevenueGrowthView(windows: ReportedRevenueGrowth.windows(metric.annual), unit: unit, basis: basis)
+            }
+            balanceSheet(history)
+            statementSummary(history)
+            cashFlowSections(history, depth: depth)
+            if period == .annual, let reports = history.issuerFreeCashFlow { issuerCashFlowSection(reports) }
+            revenueMix(history)
         } else {
             if history.filedCashFlowStatements != nil || history.annualRevenueMix != nil || history.quarterlyRevenueMix != nil {
                 periodPicker
@@ -685,13 +719,12 @@ struct OwnerFinancialHistorySection: View {
                     Text("\(points.count) reported periods · \(ResearchDate.display(oldest.periodEnd)) to \(ResearchDate.display(newest.periodEnd))")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted).padding(.bottom, 8)
                 }
-                if let change = metric.yearOverYear(quarterly: period == .quarterly) {
-                    comparison(change, metric: metric, currency: currency, basis: basis)
-                }
-                if !typeSize.isAccessibilitySize {
-                    ReportedHistoryChart(points: points, metricLabel: metric.label, currency: currency, quarterly: period == .quarterly)
-                        .id("\(company.cik)|\(metric.id.rawValue)|\(period.rawValue)|\(depthRaw)")
-                }
+                // Selected amount, its verified change, period and original filing together, then the plot.
+                // A new metric, period kind or range is a new chart: no selection carries over.
+                ReportedHistoryChart(points: points, metricLabel: metric.label, currency: currency, basis: basis,
+                                     quarterly: period == .quarterly, showsPlot: !typeSize.isAccessibilitySize,
+                                     context: "\(company.cik)|\(metric.id.rawValue)|\(period.rawValue)|\(depthRaw)")
+                    .id("\(company.cik)|\(metric.id.rawValue)|\(period.rawValue)|\(depthRaw)")
                 Text("Tap a period to see the SEC filing that reported its figure.")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted).padding(.bottom, 8)
                 Hairline()
@@ -707,26 +740,6 @@ struct OwnerFinancialHistorySection: View {
                 }
             }
         }
-    }
-
-    private func comparison(_ change: (current: OwnerFinancialHistory.Point, prior: OwnerFinancialHistory.Point, percent: Decimal),
-                            metric: OwnerFinancialHistory.Metric, currency: String, basis: String) -> some View {
-        let readable = (change.percent / 100).formatted(.percent.precision(.fractionLength(1)).locale(locale))
-        let text = change.percent > 0 && readable != Decimal.zero.formatted(.percent.precision(.fractionLength(1)).locale(locale))
-            ? "+" + readable : readable
-        return VStack(alignment: .leading, spacing: 4) {
-            FinancialNumberText(text: "\(text) YoY", value: change.percent,
-                                contextID: "financials|\(company.cik)|\(metric.id)|\(period)|\(change.current.periodStart)|\(change.current.periodEnd)|\(change.prior.periodStart)|\(change.prior.periodEnd)|\(currency)|\(basis)|YoY")
-                .font(.display(.title3, weight: .semibold)).foregroundStyle(Palette.ink)
-                .accessibilityLabel(Text("\(text) year over year"))
-            Text("\(ResearchDate.display(change.current.periodEnd)) versus \(ResearchDate.display(change.prior.periodEnd))")
-                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Palette.raised, in: RoundedRectangle(cornerRadius: 12))
-        .padding(.bottom, 14)
-        .accessibilityElement(children: .combine)
     }
 
     private func pointRow(_ point: OwnerFinancialHistory.Point, metric: OwnerFinancialHistory.Metric,
@@ -1426,26 +1439,115 @@ private struct ReportedHistoryChart: View {
     let points: [OwnerFinancialHistory.Point]
     let metricLabel: String
     let currency: String
+    let basis: String
     let quarterly: Bool
+    var showsPlot = true
+    let context: String
+
+    private var selected: OwnerFinancialHistory.Point? {
+        points.first { $0.periodEnd == selectedPeriod } ?? points.first
+    }
 
     var body: some View {
+        if let selected {
+            VStack(alignment: .leading, spacing: 12) {
+                readout(selected)
+                if points.count > 1 { periodChips(selected) }
+                if showsPlot { plot(selected) }
+            }
+            .padding(.bottom, 12)
+        }
+    }
+
+    /// Robinhood-style readout: what was reported for the selected period, how it compares, and where it was filed.
+    private func readout(_ point: OwnerFinancialHistory.Point) -> some View {
+        let change = ReportedChange.change(for: point, in: points)
+        let amount = point.decimal.map { value in
+            let scale = StatementPresentation.scale(for: [value])
+            let suffix = scale == .billions ? "B" : scale == .millions ? "M" : ""
+            return "\(currency) \(StatementPresentation.amount(value, scale: scale, exact: false, locale: locale))\(suffix)"
+        } ?? "\(currency) \(point.value)"
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("\(metricLabel) · \(StatementPresentation.periodTitle(start: point.periodStart, end: point.periodEnd))")
+                .font(.kea(.footnote, weight: .medium)).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("financials.chartPeriodTitle")
+            FinancialNumberText(text: amount, value: point.decimal, contextID: "\(context)|\(point.periodStart)|\(point.periodEnd)")
+                .font(.display(size: 34, weight: .light)).foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("financials.chartAmount")
+            if let change {
+                let text = ReportedChange.percentText(change.percent, locale: locale)
+                HStack(spacing: 8) {
+                    KeaChangePill(change: change.percent, text: text)
+                    Text("vs \(StatementPresentation.periodTitle(start: change.prior.periodStart, end: change.prior.periodEnd).lowercased())")
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(text) year over year, compared with the period ended \(ResearchDate.display(change.prior.periodEnd))")
+                .accessibilityIdentifier("financials.chartChange")
+            } else {
+                Text("No verified year-over-year comparison for this period")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("financials.chartChange")
+            }
+            Text("\(basis) · Form \(point.form) filed \(ResearchDate.display(point.filedAt))")
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            if let source = URL(string: point.filingUrl) {
+                CompactSECFilingLink(title: "Original Form \(point.form)", url: source)
+                    .accessibilityIdentifier("financials.chartSource")
+            }
+        }
+    }
+
+    /// One chip per reported period, newest first: the keyboard and VoiceOver way to choose a period.
+    private func periodChips(_ current: OwnerFinancialHistory.Point) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(points) { point in
+                        let isOn = point.periodEnd == current.periodEnd
+                        Button { selectedPeriod = point.periodEnd } label: {
+                            Text(StatementPresentation.chip(point.periodEnd))
+                                .font(.mono(.footnote, weight: isOn ? .semibold : .regular))
+                                .foregroundStyle(isOn ? Palette.ink : Palette.muted)
+                                .padding(.horizontal, 12).frame(minHeight: 36)
+                                .background(isOn ? Palette.focus.opacity(0.16) : Palette.surface, in: Capsule())
+                                .overlay(Capsule().strokeBorder(isOn ? Palette.focus.opacity(0.6) : Palette.hairline, lineWidth: 1))
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .id(point.periodEnd)
+                        .accessibilityLabel(StatementPresentation.periodTitle(start: point.periodStart, end: point.periodEnd))
+                        .accessibilityAddTraits(isOn ? .isSelected : [])
+                        .accessibilityIdentifier("financials.chartPeriod.\(point.periodEnd)")
+                    }
+                }
+            }
+            .scrollClipDisabled()
+            .onChange(of: current.periodEnd) { _, end in proxy.scrollTo(end) }
+            .accessibilityIdentifier("financials.chartPeriod")
+        }
+    }
+
+    /// The existing understated bars: elapsed calendar time (gaps stay gaps), zero baseline for
+    /// negative figures, the selected period highlighted. Scrubbing selects the nearest period.
+    @ViewBuilder private func plot(_ current: OwnerFinancialHistory.Point) -> some View {
         let samples = points.reversed().compactMap(ReportedHistoryBar.init)
         if samples.count >= 2, let first = samples.first, let last = samples.last,
            samples.contains(where: { $0.amount != 0 }) {
-            // Use elapsed calendar time so missing quarters leave a gap. Zero is
-            // the baseline for both positive and negative reported figures.
             let tickCount = min(quarterly ? 3 : 4, samples.count)
             let ticks = (0..<tickCount).map { samples[$0 * (samples.count - 1) / (tickCount - 1)].date }
             let dateFormat = Date.FormatStyle(locale: locale, timeZone: TimeZone(secondsFromGMT: 0)!)
             let minimum = min(0, samples.map(\.amount).min() ?? 0)
             let maximum = max(0, samples.map(\.amount).max() ?? 0)
             let margin = last.date.timeIntervalSince(first.date) * 0.06
-            let selected = samples.first { $0.point.periodEnd == selectedPeriod } ?? last
             Chart(samples) { sample in
                 BarMark(x: .value("Fiscal period ended", sample.date),
                         y: .value("\(metricLabel) in \(currency)", sample.amount),
                         width: .fixed(samples.count > 12 ? 8 : 16))
-                    .foregroundStyle(sample.point.periodEnd == selected.point.periodEnd ? Palette.accent : Palette.focus.opacity(0.62))
+                    .foregroundStyle(sample.point.periodEnd == current.periodEnd ? Palette.accent : Palette.focus.opacity(0.62))
             }
             .chartXScale(domain: first.date.addingTimeInterval(-margin)...last.date.addingTimeInterval(margin))
             .chartYScale(domain: minimum...maximum)
@@ -1485,26 +1587,8 @@ private struct ReportedHistoryChart: View {
             }
             .frame(height: 124)
             .padding(.bottom, 25)
+            // The chips and the readout carry the same selection for VoiceOver and the keyboard.
             .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Picker("Chart period", selection: Binding(get: { selected.point.periodEnd }, set: { selectedPeriod = $0 })) {
-                    ForEach(points) { point in Text(ResearchDate.display(point.periodEnd)).tag(point.periodEnd) }
-                }
-                .pickerStyle(.menu)
-                .tint(Palette.focus)
-                .accessibilityIdentifier("financials.chartPeriod")
-
-                if let amount = selected.point.decimal {
-                    let value = amount.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale))
-                    Text("\(metricLabel) · \(currency) \(value)").font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
-                }
-                if let source = URL(string: selected.point.filingUrl) {
-                    CompactSECFilingLink(title: "Open selected SEC filing", url: source)
-                        .accessibilityIdentifier("financials.chartSource")
-                }
-            }
-            .padding(.bottom, 10)
         }
     }
 
@@ -1582,9 +1666,8 @@ private struct OwnerTSMFiledQuarterView: View {
     private func quarterHistory(_ points: [OwnerFinancialHistory.Point], latest: OwnerTSMQuarterReport.Report) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader(title: "Quarterly revenue history", detail: "TWD · Taiwan-endorsed IAS 34")
-            if !typeSize.isAccessibilitySize {
-                ReportedHistoryChart(points: points, metricLabel: "Revenue", currency: "TWD", quarterly: true)
-            }
+            ReportedHistoryChart(points: points, metricLabel: "Revenue", currency: "TWD", basis: "Taiwan-endorsed IAS 34",
+                                 quarterly: true, showsPlot: !typeSize.isAccessibilitySize, context: "tsm|quarters")
             ForEach(points.filter { $0.periodEnd != latest.current.periodEnd && $0.periodEnd != latest.prior.periodEnd }) { point in
                 if let url = URL(string: point.filingUrl), let amount = point.decimal {
                     let value = amount.formatted(.number.locale(locale))
