@@ -1,0 +1,7 @@
+# CLAUDE-115 — From screening a stock to comparing it
+
+Use Claude Opus on included allowance. This worktree starts at Kea’s consolidated build 21 snapshot. Own `App/ReportedStockScreen.swift` and any narrow test for that surface. Codex owns live filings, Earnings Calendar and device delivery. Leave those areas to Codex.
+
+Start from the existing Companies → Screen workflow. A user should be able to read a ranked result and its period, open that exact company, compare two results using the existing shared comparison route, and get back to the same screen without rebuilding the filters. Check which parts already work before changing code. Prioritize any observed blocker to comparing the first two relevant companies. Use the existing callbacks and exact listing identifiers. Keep issuer, fiscal date, units and original source legible in results, and preserve the distinction between an included archive and a connected refresh. Verify no-results and offline paths with authored fixtures. Use shared Kea typography and the financial hierarchy from the Robinhood screenshots and Cosmos board. Do not add a market data provider, new metric formula, settings surface, or named watchlist.
+
+Run the combined stock screener checks and a simulator walkthrough on your own simulator if feasible. Report the exact route tested and commit focused app and test changes, with a short result note. Leave the iPhone and private service to Codex. No paid calls.

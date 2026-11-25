@@ -1,5 +1,37 @@
 import SwiftUI
 
+// BEGIN FOUNDATION SCREEN RESULT PRESENTATION
+/// Wording for one ranked result and the screen's source. Labels only: no figure is computed.
+enum ScreenResultPresentation {
+    /// Names what the date is: a standalone quarter, a fiscal year, or a balance-sheet date.
+    static func dateLine(metric: ReportedScreenMetric, period: ReportedScreenPeriod,
+                         periodEnd: String, basis: String, unit: String) -> String {
+        let kind = metric == .liabilitiesToAssets ? "As of" : (period == .annual ? "Fiscal year ended" : "Quarter ended")
+        return "\(kind) \(ResearchDate.display(periodEnd)) · \(basis) · \(unit)"
+    }
+
+    /// The included archive and a connected read are always named apart.
+    static func sourceLabel(included: Bool, asOf: String) -> String {
+        let day = ResearchDate.display(String(asOf.prefix(10)))
+        return included ? "Included SEC screen · \(day)" : "Connected SEC archive · as of \(day)"
+    }
+
+    /// Why a result can't join the comparison, said on the row instead of a silent disabled state.
+    static func comparisonNote(symbol: String, cik: String, id: String, chosen: [(id: String, cik: String, symbol: String)],
+                               hasFigures: Bool, period: ReportedScreenPeriod) -> String? {
+        guard !chosen.contains(where: { $0.id == id }) else { return nil }
+        if !hasFigures { return "No included \(period.label.lowercased()) figures to compare" }
+        if let same = chosen.first(where: { $0.cik == cik }) { return "Same issuer as \(same.symbol)" }
+        return nil
+    }
+
+    static func chosenLine(count: Int, period: ReportedScreenPeriod) -> String {
+        count == 0 ? "Choose two stocks with \(period.label.lowercased()) figures."
+            : "\(count) of 2 chosen · \(period.label.lowercased()) figures"
+    }
+}
+// END FOUNDATION SCREEN RESULT PRESENTATION
+
 struct ReportedStockScreenView: View {
     let originTab: AppTab
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -105,7 +137,10 @@ struct ReportedStockScreenView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
+            // Not lazy: a connected read replaces the included rows with rows of the same
+            // listings, and a lazy stack kept drawing the earlier rows, so compare mode and
+            // selection never appeared on connected results. At most 50 rows are shown.
+            VStack(alignment: .leading, spacing: 10) {
                 screenControls
                 if !owner.isConnected {
                     includedResults()
@@ -289,17 +324,25 @@ struct ReportedStockScreenView: View {
 
     private var comparisonBar: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if comparisonListings.isEmpty {
-                Text("Choose two stocks with \(effectivePeriod.label.lowercased()) figures.")
-                    .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
-            } else {
-                HStack(spacing: 12) {
+            Text(ScreenResultPresentation.chosenLine(count: comparisonListings.count, period: effectivePeriod))
+                .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
+                .accessibilityIdentifier("screen.compare.chosen")
+            if !comparisonListings.isEmpty {
+                HStack(spacing: 8) {
                     ForEach(comparisonListings) { listing in
                         Button { toggle(listing) } label: {
-                            Label(listing.symbol, systemImage: "xmark").font(.mono(.footnote, weight: .medium))
-                                .frame(minHeight: 40)
+                            HStack(spacing: 6) {
+                                Text(listing.symbol).font(.mono(.footnote, weight: .semibold))
+                                Image(systemName: "xmark").font(.kea(.caption2, weight: .bold)).accessibilityHidden(true)
+                            }
+                            .foregroundStyle(Palette.ink)
+                            .padding(.horizontal, 12).frame(minHeight: 36)
+                            .background(Palette.surface, in: Capsule())
+                            .overlay(Capsule().strokeBorder(Palette.focus.opacity(0.5), lineWidth: 1))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain).foregroundStyle(Palette.focus)
+                        .buttonStyle(.plain)
                         .accessibilityLabel("Remove \(listing.symbol) from comparison")
                     }
                 }
@@ -361,11 +404,10 @@ struct ReportedStockScreenView: View {
         let coverage = included && receipt.industryCode != nil ? "with comparable figures" : "with recent facts"
         SectionHeader(title: metric.label,
                       detail: "\(receipt.matched) ranked · \(receipt.evaluatedListed) \(coverage) · \(receipt.archivedIssuers) in the archive")
-        if included {
-            Text("Included SEC screen · \(ResearchDate.display(String(receipt.asOf.prefix(10))))")
-                .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
-                .accessibilityIdentifier("screen.includedSource")
-        }
+        // Which archive these rows come from, named apart in both cases.
+        Text(ScreenResultPresentation.sourceLabel(included: included, asOf: receipt.asOf))
+            .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+            .accessibilityIdentifier(included ? "screen.includedSource" : "screen.connectedSource")
         if let selectedIndustry, receipt.industryCode == selectedIndustry.code {
             Text("SEC industry \(selectedIndustry.code) · \(selectedIndustry.displayName)").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 .accessibilityIdentifier("screen.industryScope")
@@ -392,80 +434,13 @@ struct ReportedStockScreenView: View {
                 Text("No recent filings supplied comparable figures for this screen.").font(.kea(.subheadline))
             }
         }
-        ForEach(receipt.results) { row in
+        ForEach(Array(receipt.results.enumerated()), id: \.element.id) { rank, row in
             Hairline()
-            VStack(alignment: .leading, spacing: 5) {
-                Button {
-                    if choosingComparison { toggle(row.listing) }
-                    else { openResult(row, included: included) }
-                } label: {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .firstTextBaseline, spacing: 10) { issuer(row); Spacer(minLength: 16); score(row) }
-                        VStack(alignment: .leading, spacing: 5) { issuer(row); score(row) }
-                    }
-                    .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(choosingComparison && !canSelect(row.listing))
-                .accessibilityAddTraits(choosingComparison && isSelected(row.listing) ? .isSelected : [])
-                .accessibilityIdentifier("screen.company.\(row.listing.id)")
-                if let growth = row.growthRate, let margin = row.operatingMarginRate {
-                    let context = switch receipt.metric {
-                    case .revenueGrowth: "\(rateText(margin)) operating margin"
-                    case .operatingMargin: "\(rateText(growth)) revenue growth"
-                    default: "\(rateText(growth)) revenue growth · \(rateText(margin)) operating margin"
-                    }
-                    Text(context)
-                        .font(.kea(.footnote)).foregroundStyle(Palette.ink).monospacedDigit()
-                } else if receipt.metric == .operatingMarginChange, let revenue = row.reportedRevenue,
-                          let income = row.reportedOperatingIncome, let priorRevenue = row.priorRevenue,
-                          let priorIncome = row.priorOperatingIncome {
-                    Text("\(rateText(income / revenue * 100)) operating margin · \(rateText(priorIncome / priorRevenue * 100)) a year earlier")
-                        .font(.kea(.footnote)).foregroundStyle(Palette.ink).monospacedDigit()
-                }
-                Text("\(receipt.metric == .liabilitiesToAssets ? "As of" : "Ended") \(ResearchDate.display(row.periodEnd)) · \(row.basis) · \(row.unit)")
-                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                DisclosureGroup {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if receipt.metric == .liabilitiesToAssets {
-                            figure("Total liabilities", row.totalLiabilities, unit: row.unit)
-                            figure("Total assets", row.totalAssets, unit: row.unit)
-                        } else {
-                            figure(row.revenueLabel, row.reportedRevenue, unit: row.unit)
-                            figure("Operating income", row.reportedOperatingIncome, unit: row.unit)
-                            figure("Gross profit", row.grossProfit, unit: row.unit)
-                            figure("Net income", row.netIncome, unit: row.unit)
-                        }
-                        if let before = row.previousEnd {
-                            figure("\(row.revenueLabel) through \(ResearchDate.display(before))", row.priorRevenue, unit: row.unit)
-                            figure("Operating income through \(ResearchDate.display(before))", row.priorOperatingIncome, unit: row.unit)
-                        }
-                        if row.reportedOperatingCashFlow != nil {
-                            figure("Operating cash flow", row.reportedOperatingCashFlow, unit: row.unit)
-                            figure("Property and equipment purchases", row.reportedCapitalExpenditure, unit: row.unit)
-                            figure("Free cash flow proxy", row.reportedFreeCashFlow, unit: row.unit)
-                        }
-                        let statementDate = ResearchDate.display(row.periodEnd)
-                        let covered = receipt.metric == .liabilitiesToAssets ? "As of \(statementDate)"
-                            : "\(ResearchDate.display(row.periodStart)) to \(statementDate)"
-                        Text("\(covered) · Filed \(ResearchDate.display(row.filedAt))")
-                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                        if let source = row.filing {
-                            CompactSECFilingLink(title: "Original \(row.form)", url: source)
-                                .accessibilityIdentifier("screen.filing.\(row.accession)")
-                        }
-                        if let industry = row.industryAssignment, let url = URL(string: industry.sourceUrl) {
-                            CompactSECFilingLink(title: "Original SEC industry record", url: url)
-                        }
-                    }
-                    .padding(.top, 6)
-                } label: {
-                    Text("Figures and source")
-                        .accessibilityIdentifier("screen.figures.\(row.listing.id)")
-                }
-                .font(.kea(.footnote, weight: .medium))
+            // Its own view with explicit inputs, so compare mode and selection redraw every row.
+            ScreenResultRow(row: row, rank: rank + 1, metric: receipt.metric, period: receipt.period,
+                            choosing: choosingComparison, selected: isSelected(row.listing), selectable: canSelect(row.listing),
+                            note: choosingComparison ? comparisonNote(row.listing) : nil) {
+                if choosingComparison { toggle(row.listing) } else { openResult(row, included: included) }
             }
         }
         if receipt.results.count < receipt.matched {
@@ -488,44 +463,11 @@ struct ReportedStockScreenView: View {
         }
     }
 
-    private func issuer(_ row: ReportedStockScreenReceipt.Result) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(row.listing.symbol).font(.mono(.subheadline, weight: .semibold))
-            Text(row.listing.name).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-        }.fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func score(_ row: ReportedStockScreenReceipt.Result) -> some View {
-        HStack(spacing: 8) {
-            if let rate = row.signedRate {
-                let formatted = metric == .operatingMarginChange ? percentagePoints(rate) : rateText(rate)
-                Text(formatted)
-                    .font(.display(.title3, weight: .medium)).monospacedDigit()
-                    .accessibilityLabel("\(metric.label), \(formatted)")
-            }
-            if choosingComparison {
-                Image(systemName: isSelected(row.listing) ? "checkmark.square.fill" : "square")
-                    .font(.kea(.caption)).foregroundStyle(isSelected(row.listing) ? Palette.focus : Palette.muted).accessibilityHidden(true)
-            } else {
-                Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted).accessibilityHidden(true)
-            }
-        }.fixedSize()
-    }
-
-    private func rateText(_ value: Decimal) -> String {
-        (value / 100).formatted(.percent.precision(.fractionLength(1)).locale(locale))
-    }
-
-    private func percentagePoints(_ value: Decimal) -> String {
-        let number = value.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
-        return "\(number) pp"
-    }
-
-    @ViewBuilder private func figure(_ label: String, _ value: Decimal?, unit: String) -> some View {
-        if let value {
-            Text("\(label) · \(unit) \(value.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale)))")
-                .font(.kea(.subheadline)).monospacedDigit()
-        }
+    private func comparisonNote(_ listing: SECListing) -> String? {
+        ScreenResultPresentation.comparisonNote(symbol: listing.symbol, cik: listing.cik, id: listing.id,
+                                                chosen: comparisonListings.map { ($0.id, $0.cik, $0.symbol) },
+                                                hasFigures: IncludedReportedScreens.hasFigures(listing, period: effectivePeriod),
+                                                period: effectivePeriod)
     }
 
     private func fetch(_ key: Request) async {
@@ -551,6 +493,157 @@ struct ReportedStockScreenView: View {
         } catch {
             guard !Task.isCancelled, owner.sessionID == session, industries?.session != session else { return }
             industries = (session, nil)
+        }
+    }
+}
+
+/// One ranked result: rank, issuer and figure, its period, basis and unit, then the filed
+/// figures and original source one disclosure away.
+private struct ScreenResultRow: View {
+    let row: ReportedStockScreenReceipt.Result
+    let rank: Int
+    let metric: ReportedScreenMetric
+    let period: ReportedScreenPeriod
+    let choosing: Bool
+    let selected: Bool
+    let selectable: Bool
+    let note: String?
+    let action: () -> Void
+    @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .footnote) private var rankWidth: CGFloat = 22
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Button(action: action) {
+                // Rank, issuer and figure on one line; long names wrap under the ticker so
+                // every figure stays in the same column. Stacked only at accessibility sizes.
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
+                                                          : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+                layout {
+                    Text("\(rank)").font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
+                        .frame(minWidth: rankWidth, alignment: .leading).fixedSize()
+                        .accessibilityLabel("Rank \(rank)")
+                    issuer
+                    if !typeSize.isAccessibilitySize { Spacer(minLength: 12) }
+                    score
+                }
+                .padding(.vertical, 4).padding(.horizontal, choosing ? 8 : 0)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .background(choosing && selected ? Palette.focus.opacity(0.1) : .clear,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(choosing && !selectable)
+            .accessibilityAddTraits(choosing && selected ? .isSelected : [])
+            .accessibilityIdentifier("screen.company.\(row.listing.id)")
+            if let note {
+                Label(note, systemImage: "info.circle").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    .padding(.leading, rankWidth + 10)
+                    .accessibilityIdentifier("screen.compare.note.\(row.listing.id)")
+            }
+            if let growth = row.growthRate, let margin = row.operatingMarginRate {
+                let context = switch metric {
+                case .revenueGrowth: "\(rateText(margin)) operating margin"
+                case .operatingMargin: "\(rateText(growth)) revenue growth"
+                default: "\(rateText(growth)) revenue growth · \(rateText(margin)) operating margin"
+                }
+                Text(context)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.ink).monospacedDigit()
+            } else if metric == .operatingMarginChange, let revenue = row.reportedRevenue,
+                      let income = row.reportedOperatingIncome, let priorRevenue = row.priorRevenue,
+                      let priorIncome = row.priorOperatingIncome {
+                Text("\(rateText(income / revenue * 100)) operating margin · \(rateText(priorIncome / priorRevenue * 100)) a year earlier")
+                    .font(.kea(.footnote)).foregroundStyle(Palette.ink).monospacedDigit()
+            }
+            Text(ScreenResultPresentation.dateLine(metric: metric, period: period,
+                                                   periodEnd: row.periodEnd, basis: row.basis, unit: row.unit))
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
+            DisclosureGroup {
+                VStack(alignment: .leading, spacing: 6) {
+                    if metric == .liabilitiesToAssets {
+                        figure("Total liabilities", row.totalLiabilities, unit: row.unit)
+                        figure("Total assets", row.totalAssets, unit: row.unit)
+                    } else {
+                        figure(row.revenueLabel, row.reportedRevenue, unit: row.unit)
+                        figure("Operating income", row.reportedOperatingIncome, unit: row.unit)
+                        figure("Gross profit", row.grossProfit, unit: row.unit)
+                        figure("Net income", row.netIncome, unit: row.unit)
+                    }
+                    if let before = row.previousEnd {
+                        figure("\(row.revenueLabel) through \(ResearchDate.display(before))", row.priorRevenue, unit: row.unit)
+                        figure("Operating income through \(ResearchDate.display(before))", row.priorOperatingIncome, unit: row.unit)
+                    }
+                    if row.reportedOperatingCashFlow != nil {
+                        figure("Operating cash flow", row.reportedOperatingCashFlow, unit: row.unit)
+                        figure("Property and equipment purchases", row.reportedCapitalExpenditure, unit: row.unit)
+                        figure("Free cash flow proxy", row.reportedFreeCashFlow, unit: row.unit)
+                    }
+                    let statementDate = ResearchDate.display(row.periodEnd)
+                    let covered = metric == .liabilitiesToAssets ? "As of \(statementDate)"
+                        : "\(ResearchDate.display(row.periodStart)) to \(statementDate)"
+                    Text("\(covered) · Filed \(ResearchDate.display(row.filedAt))")
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    if let source = row.filing {
+                        CompactSECFilingLink(title: "Original \(row.form)", url: source)
+                            .accessibilityIdentifier("screen.filing.\(row.accession)")
+                    }
+                    if let industry = row.industryAssignment, let url = URL(string: industry.sourceUrl) {
+                        CompactSECFilingLink(title: "Original SEC industry record", url: url)
+                    }
+                }
+                .padding(.top, 6)
+            } label: {
+                Text("Figures and source")
+                    .accessibilityIdentifier("screen.figures.\(row.listing.id)")
+            }
+            .font(.kea(.footnote, weight: .medium))
+        }
+    }
+
+    private var issuer: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(row.listing.symbol).font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+            Text(row.listing.name).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                .multilineTextAlignment(.leading)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var score: some View {
+        HStack(spacing: 8) {
+            if let rate = row.signedRate {
+                let formatted = metric == .operatingMarginChange ? percentagePoints(rate) : rateText(rate)
+                Text(formatted)
+                    .font(.display(.title2, weight: .regular)).foregroundStyle(Palette.ink).monospacedDigit()
+                    .accessibilityLabel("\(metric.label), \(formatted)")
+            }
+            if choosing {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.kea(.title3)).foregroundStyle(selected ? Palette.focus : Palette.muted)
+                    .opacity(selectable ? 1 : 0.4)
+                    .accessibilityHidden(true)
+            } else {
+                Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+            }
+        }.fixedSize()
+    }
+
+    private func rateText(_ value: Decimal) -> String {
+        (value / 100).formatted(.percent.precision(.fractionLength(1)).locale(locale))
+    }
+
+    private func percentagePoints(_ value: Decimal) -> String {
+        let number = value.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
+        return "\(number) pp"
+    }
+
+    @ViewBuilder private func figure(_ label: String, _ value: Decimal?, unit: String) -> some View {
+        if let value {
+            Text("\(label) · \(unit) \(value.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale)))")
+                .font(.kea(.subheadline)).monospacedDigit()
         }
     }
 }
