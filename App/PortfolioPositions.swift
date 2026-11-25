@@ -2408,7 +2408,8 @@ struct PortfolioHomeView: View {
                                         })
                     .id(owner.sessionID)
             case .manual:
-                PortfolioPositionsView(embedded: true, importRequested: $importRequested, openCompany: openCompany)
+                PortfolioPositionsView(embedded: true, importRequested: $importRequested, openCompany: openCompany,
+                                       openLinked: store.mode == .demo ? nil : { savedSource = Source.linked.rawValue })
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -2542,6 +2543,8 @@ struct PortfolioPositionsView: View {
     let addingCompany: ResearchCompany?
     let addingListing: SECListing?
     var openCompany: ((String) -> Void)? = nil
+    /// Portfolio home's switch to Linked accounts, offered from the empty first view.
+    var openLinked: (() -> Void)? = nil
     let embedded: Bool
     private let importRequested: Binding<Bool>?
     @EnvironmentObject private var store: ResearchStore
@@ -2602,10 +2605,11 @@ struct PortfolioPositionsView: View {
     }
 
     init(addingCompany: ResearchCompany? = nil, addingListing: SECListing? = nil, embedded: Bool = false,
-         importRequested: Binding<Bool>? = nil, openCompany: ((String) -> Void)? = nil) {
+         importRequested: Binding<Bool>? = nil, openCompany: ((String) -> Void)? = nil, openLinked: (() -> Void)? = nil) {
         self.addingCompany = addingCompany
         self.addingListing = addingListing
         self.openCompany = openCompany
+        self.openLinked = openLinked
         self.embedded = embedded
         self.importRequested = importRequested
     }
@@ -2657,15 +2661,19 @@ struct PortfolioPositionsView: View {
         isSample = false
         error = nil
         quickAddMessage = nil
-        let name = book.portfolios.first { $0.id == portfolioID }?.name ?? "Portfolio"
-        let verb = replacing == nil ? "Added" : "Updated"
-        let shares = "\(position.shares.formatted()) shares"
-        if let average = position.averageCost, let cost = position.cost {
-            transferMessage = "\(verb) \(position.symbol) in \(name): \(shares) at \(money(average, position.currency)) average cost, \(money(cost, position.currency)) cost basis."
-        } else {
-            transferMessage = "\(verb) \(position.symbol) in \(name): \(shares). Average cost is unknown."
-        }
+        transferMessage = confirmation(position, in: book.portfolios.first { $0.id == portfolioID }?.name ?? "Portfolio",
+                                       updated: replacing != nil)
         editor = nil
+    }
+
+    /// What a save just did, in the portfolio it changed: shares, average cost and cost basis when known.
+    private func confirmation(_ position: PortfolioPosition, in name: String, updated: Bool) -> String {
+        let verb = updated ? "Updated" : "Added"
+        let shares = "\(position.shares.formatted()) \(position.shares == 1 ? "share" : "shares")"
+        if let average = position.averageCost, let cost = position.cost {
+            return "\(verb) \(position.symbol) in \(name): \(shares) at \(money(average, position.currency)) average cost, \(money(cost, position.currency)) cost basis."
+        }
+        return "\(verb) \(position.symbol) in \(name): \(shares). Average cost is unknown."
     }
 
     var body: some View {
@@ -2697,6 +2705,10 @@ struct PortfolioPositionsView: View {
                 } else {
                     if !isSample { portfolioSelector }
                     if !positions.isEmpty { portfolioHeadline }
+                    // The first add or import is confirmed beside the holdings it changed, not at the page end.
+                    if let transferMessage, !isSample, !positions.isEmpty {
+                        NoticeView(text: transferMessage, symbol: "checkmark.circle").accessibilityIdentifier("portfolio.confirmation")
+                    }
                     importedHistoryEntry
                     if showsAll {
                         combinedPositions
@@ -2709,18 +2721,11 @@ struct PortfolioPositionsView: View {
                             }
                         }
                         .accessibilityIdentifier("portfolio.holdings")
-                    } else {
-                        Text("Track the shares you own").font(.kea(.title2, weight: .bold))
-                        Text("Enter a stock, share count and average cost. Your positions are stored on this device.")
-                            .foregroundStyle(Palette.muted)
+                    } else if !isSample && !showsAll && addingCompany == nil && addingListing == nil {
+                        emptyFirstView
                     }
-                    if !showsAll && (!availableCompanies.isEmpty || canSearchListings) {
+                    if !showsAll && (!availableCompanies.isEmpty || canSearchListings) && !(positions.isEmpty && !isSample && addingCompany == nil && addingListing == nil) {
                         addPositionButton.accessibilityIdentifier("portfolio.add")
-                    }
-                    if positions.isEmpty && !showsAll && !isSample {
-                        Button("Import positions from CSV", action: openCSVImport)
-                            .buttonStyle(SecondaryButtonStyle())
-                            .accessibilityIdentifier("portfolio.importEmpty")
                     }
                     if !isSample {
                         let directory = owner.isConnected ? owner.companies : store.companies
@@ -2744,6 +2749,8 @@ struct PortfolioPositionsView: View {
                                                                 listings: listed.holdings, expectedIssuers: listed.issuers),
                                                    holdings: Set(positions.map(\.quoteID)).count)
                     }
+                    // Portfolio updates reads as a route once there are holdings to report on.
+                    if !positions.isEmpty {
                     NavigationLink {
                         let listed = listedPortfolioScope(positions.compactMap(\.listing))
                         let directory = owner.isConnected ? owner.companies : store.companies
@@ -2756,6 +2763,7 @@ struct PortfolioPositionsView: View {
                     } label: {
                         Label("Portfolio updates", systemImage: "newspaper").frame(minHeight: 44)
                     }.accessibilityIdentifier("portfolio.updates")
+                    }
                     if !isSample && !showsAll && addingCompany == nil && addingListing == nil {
                         NavigationLink {
                             ImportedBrokerageActivityView(portfolioID: book.activeID, portfolioName: portfolioName)
@@ -2771,14 +2779,14 @@ struct PortfolioPositionsView: View {
                                                                securities: Set(positions.compactMap(\.fundOverlapSecurity))) {
                         FundPortfolioOverlapCard(overlap: overlap)
                     }
-                    if embedded && !isSample {
+                    if embedded && !isSample && !positions.isEmpty {
                         Button("Try sample portfolio") { isSample = true }
                             .font(.kea(.footnote, weight: .medium)).foregroundStyle(Palette.focus)
                             .frame(minHeight: 44, alignment: .leading)
                             .accessibilityIdentifier("portfolio.openSample")
                     }
                 }
-                if let transferMessage, !isSample { Text(transferMessage).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
+                if let transferMessage, !isSample, positions.isEmpty { Text(transferMessage).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
                 if let error {
                     Text(error).font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     Button("Reload portfolios") { book = PositionBook(); self.error = nil }
@@ -2808,7 +2816,10 @@ struct PortfolioPositionsView: View {
                     throw PositionBook.Failure.changed
                 }
                 let rows = positions.filter { $0.symbol != updated.symbol } + [updated]
-                if save(rows) { editor = nil }
+                if save(rows) {
+                    editor = nil
+                    transferMessage = confirmation(updated, in: portfolioName, updated: form.existing != nil)
+                }
                 else { throw CocoaError(.fileWriteUnknown) }
             }
         }
@@ -3317,6 +3328,90 @@ struct PortfolioPositionsView: View {
               let price = snapshot.price?.value, let feed = snapshot.feed, let date = snapshot.asOf else { return nil }
         return (price, snapshot.currency, feed, "\(feed) · \(date.formatted(date: .abbreviated, time: .shortened))")
     }
+
+    /// Empty manual portfolio: an immediate choice of a stock or a holdings report on the brand field,
+    /// then a linked brokerage and the labeled sample. Nothing is saved until the reader confirms.
+    private var emptyFirstView: some View {
+        let canAdd = !availableCompanies.isEmpty || canSearchListings
+        return VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Manual portfolio · \(portfolioName)")
+                    .font(.mono(.caption, weight: .semibold)).tracking(0.6).textCase(.uppercase)
+                    .foregroundStyle(KeaField.onField.opacity(0.78))
+                Text("Start with what you own").font(.display(.title2)).foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Kept on this iPhone. Kea then shows each holding’s filed results, news and changes.")
+                    .font(.kea(.subheadline)).foregroundStyle(KeaField.onField.opacity(0.78))
+                    .fixedSize(horizontal: false, vertical: true)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 10) { firstChoices(canAdd: canAdd) }
+                    VStack(alignment: .leading, spacing: 10) { firstChoices(canAdd: canAdd) }
+                }
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .keaFluidField()
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("portfolio.first")
+
+            VStack(alignment: .leading, spacing: 4) {
+                if let openLinked {
+                    Button(action: openLinked) {
+                        Label("Link a brokerage account (read-only)", systemImage: "link")
+                            .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("portfolio.first.linked")
+                    Hairline()
+                }
+                Button { isSample = true } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "flask").foregroundStyle(Palette.sample).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Try the sample portfolio").font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                            Text("Fictional holdings and prices, labeled as samples").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: 48).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("portfolio.openSample")
+            }
+        }
+    }
+
+    @ViewBuilder private func firstChoices(canAdd: Bool) -> some View {
+        if canAdd {
+            firstChoice("Add a stock", detail: "Search a ticker, then enter shares and average cost.", symbol: "plus.circle",
+                        identifier: "portfolio.add") { editor = Editor(existing: nil) }
+        }
+        firstChoice("Import a holdings report", detail: "A CSV from your broker. You review every row before anything is saved.",
+                    symbol: "doc.text", identifier: "portfolio.importEmpty", action: openCSVImport)
+    }
+
+    private func firstChoice(_ title: String, detail: String, symbol: String, identifier: String,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                Image(systemName: symbol).font(.kea(.title3)).foregroundStyle(Self.choiceInk).accessibilityHidden(true)
+                Text(title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Self.choiceInk)
+                Text(detail).font(.kea(.caption)).foregroundStyle(Self.choiceInk.opacity(0.72))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(KeaField.onField, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(identifier)
+    }
+
+    private static let choiceInk = Color(red: 0x04 / 255, green: 0x05 / 255, blue: 0x25 / 255)
 
     @ViewBuilder private var addPositionButton: some View {
         let button = Button("Add position") { editor = Editor(existing: nil) }
