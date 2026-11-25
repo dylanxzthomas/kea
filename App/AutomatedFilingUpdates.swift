@@ -48,6 +48,8 @@ struct AutomatedFilingUpdates: View {
     var issuerScope: Set<String>? = nil
     var archiveCompanies: [ResearchCompany] = []
     var archiveListings: [SECListing] = []
+    /// Why the archive companies are shown: the desk's monitored companies or the private watchlist.
+    var archiveScope: UpdatesWhy.CompanyScope = .none
     let open: (OwnerRoute) -> Void
 
     private enum Phase { case loading, loaded, unavailable, failed }
@@ -94,7 +96,7 @@ struct AutomatedFilingUpdates: View {
                     if !unmonitored.isEmpty { IncludedFilingUpdates(companies: [], listings: unmonitored) }
                 }
             } else {
-                if focus == nil { IncludedFilingUpdates(companies: archiveCompanies, listings: archiveListings) }
+                if focus == nil { IncludedFilingUpdates(companies: archiveCompanies, listings: archiveListings, companyScope: archiveScope) }
                 switch phase {
                 case .loading:
                     ProgressView("Loading automatic updates…")
