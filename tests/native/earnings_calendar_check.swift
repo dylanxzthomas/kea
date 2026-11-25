@@ -443,6 +443,17 @@ import Foundation
             let source = periods.first(where: { $0.matches(release) })?.documents.first
             precondition(source?.url.host == "www.microsoft.com" && source?.title == "Call transcript and webcast")
         }
+        let latest = releases[0]
+        let next = MicrosoftPublishedOutlook.next(for: latest)
+        precondition(next?.target.revenueMillions == 96_000...97_100 && next?.currency == "USD")
+        precondition(next?.exhibit.path.hasSuffix("earnings-fy-2027-q1") == true)
+        let earlier = MicrosoftPublishedOutlook.comparison(for: latest, history: history)
+        precondition(earlier?.comparison.forecastMillions == 89_850...90_950 && earlier?.comparison.differenceFromRange == 1_329)
+        precondition(earlier?.filing.path.contains("000119312526436133") == true)
+        precondition(earlier?.comparison.exhibit.path.hasSuffix("earnings-fy-2026-q4") == true)
+        precondition(earlier?.comparison.eps == nil && MicrosoftPublishedOutlook.comparison(for: latest, history: nil) == nil)
+        precondition(MicrosoftPublishedOutlook.comparison(for: releases[2], history: history)?.comparison.differenceFromRange == 1_136)
+        precondition(MicrosoftPublishedOutlook.comparison(for: releases[1], history: history) == nil)
     }
 
     private static func checkFiledResults() throws {

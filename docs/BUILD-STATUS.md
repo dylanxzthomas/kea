@@ -2,6 +2,8 @@
 
 ## November 25 development
 
+Microsoft’s earnings reader compares the filed quarterly result with management’s earlier range when the period and USD figures match. September revenue of USD 92.279 billion landed USD 1.329 billion above the earlier range. The simulator opened the original July call, the September SEC report and the October call behind the next USD 96.0–97.1 billion outlook, then returned to the same quarter. [July call](https://www.microsoft.com/en-us/investor/events/fy-2026/earnings-fy-2026-q4) · [September SEC report](https://www.sec.gov/Archives/edgar/data/789019/000119312526436133/msft-20260930.htm) · [October call](https://www.microsoft.com/en-us/investor/events/fy-2027/earnings-fy-2027-q1)
+
 Portfolio opens Upcoming reports for the selected manual account or All portfolios. The calendar starts in the month of the next available held-company event and keeps its month and holdings scope when returning from company research. The simulator verified both scopes, one Microsoft event in the combined view, and return to the selected named portfolio. The general Reported calendar still opened Microsoft’s archived quarter. [Calendar routes](WORKFLOWS.md)
 
 Manual Portfolio now puts Holdings allocation below the total. It shows weights using complete checked prices, a common dated CSV, or complete saved cost basis, with each currency separate. The simulator verified 75% from an authored USD holdings report, 66.7% for the same holding at cost, and a separate account with its own holdings. The dated value history still opens and keeps its earlier comparison.

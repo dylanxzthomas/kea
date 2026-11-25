@@ -674,6 +674,66 @@ enum AutodeskPublishedOutlook {
     }
 }
 
+enum MicrosoftPublishedOutlook {
+    private struct Source {
+        let accession: String
+        let reportedEnd: String
+        let targetEnd: String
+        let sha256: String
+        let outlook: PublishedManagementOutlook
+
+        init(_ accession: String, reportedEnd: String, targetEnd: String, issued: String,
+             call: String, sha256: String, target: PublishedManagementOutlook.Period) {
+            self.accession = accession
+            self.reportedEnd = reportedEnd
+            self.targetEnd = targetEnd
+            self.sha256 = sha256
+            outlook = .init(issuedAt: issued, exhibit: URL(string: "https://www.microsoft.com/en-us/investor/events/\(call)")!,
+                            target: target, annual: nil, currency: "USD")
+        }
+
+        func matches(_ release: IssuerEarningsRelease) -> Bool {
+            release.item.symbol == "MSFT" && release.id == "sec:0000789019:\(accession)"
+                && release.item.publishedAt.prefix(10) == outlook.issuedAt
+                && release.revenue.current.periodEnd == reportedEnd && release.revenue.sourceSHA256 == sha256
+        }
+    }
+
+    private static let sources = [
+        Source("0001193125-26-027198", reportedEnd: "2025-12-31", targetEnd: "2026-03-31", issued: "2026-01-28",
+               call: "fy-2026/earnings-fy-2026-q2", sha256: "00a2ac3cb1050d24c66e077fcbcb1e9afe01fe1f7262a841a7ece22b8252c551",
+               target: .init("Fiscal 2026 Q3", revenue: 80_650...81_750)),
+        Source("0001193125-26-191457", reportedEnd: "2026-03-31", targetEnd: "2026-06-30", issued: "2026-04-29",
+               call: "fy-2026/earnings-fy-2026-q3", sha256: "9154fdb30a3966e606066dad477ae6c1b8c8be3392dc518e0073d4dbf6083dcb",
+               target: .init("Fiscal 2026 Q4", revenue: 86_700...87_800)),
+        Source("0001193125-26-323632", reportedEnd: "2026-06-30", targetEnd: "2026-09-30", issued: "2026-07-29",
+               call: "fy-2026/earnings-fy-2026-q4", sha256: "e386e99cacb4ea71067d94be8b8428e8447bcab7004a8ff3377f320f21fc435c",
+               target: .init("Fiscal 2027 Q1", revenue: 89_850...90_950)),
+        Source("0001193125-26-436122", reportedEnd: "2026-09-30", targetEnd: "2026-12-31", issued: "2026-10-28",
+               call: "fy-2027/earnings-fy-2027-q1", sha256: "482f6fd2a9c97362d5c97c5efaa3365e7319be615236580eb660cdea2d87f36c",
+               target: .init("Fiscal 2027 Q2", revenue: 96_000...97_100)),
+    ]
+
+    static func next(for release: IssuerEarningsRelease) -> PublishedManagementOutlook? {
+        sources.first { $0.matches(release) }?.outlook
+    }
+
+    /// The earnings exhibit prints dollars. Require a matching quarterly SEC amount in USD for the comparison.
+    static func comparison(for release: IssuerEarningsRelease, history: OwnerFinancialHistory?)
+    -> (comparison: IssuerEarningsRelease.OutlookComparison, filing: URL)? {
+        guard let current = sources.first(where: { $0.matches(release) }),
+              let earlier = sources.first(where: { $0.targetEnd == current.reportedEnd && $0.outlook.issuedAt < current.reportedEnd }),
+              let history, history.cik == "0000789019", history.symbol == release.item.symbol,
+              let revenue = history.metrics.first(where: { $0.id == .revenue && $0.unit == "USD" && $0.accountingBasis == "US GAAP" }),
+              let report = revenue.quarterly.first(where: {
+                  $0.periodEnd == current.reportedEnd && $0.form == "10-Q" && $0.filedAt == current.outlook.issuedAt
+                    && Decimal(string: $0.value) == release.revenue.current.amountMillions * 1_000_000
+              }), let filing = URL(string: report.filingUrl) else { return nil }
+        return (.init(actualMillions: release.revenue.current.amountMillions, forecastMillions: earlier.outlook.target.revenueMillions,
+                      periodEnd: current.reportedEnd, currency: "USD", issuedAt: earlier.outlook.issuedAt, exhibit: earlier.outlook.exhibit), filing)
+    }
+}
+
 enum WorkdayPublishedOutlook {
     private static let sources = [
         PublishedManagementOutlookSource(symbol: "WDAY", cik: "0001327811", "0001327811-26-000024", filename: "wday-04302026x991.htm",
@@ -1272,7 +1332,10 @@ struct EarningsDocumentReader: View {
                     periodEnd: revenue.current.periodEnd, filedAt: String(selected.item.publishedAt.prefix(10)),
                     actualRevenueUSD: revenue.current.amountMillions * 1_000_000) : nil
             }
-            if let comparison = selected.priorOutlook ?? AMDPublishedOutlook.comparison(for: selected)
+            if let microsoft = MicrosoftPublishedOutlook.comparison(for: selected, history: IncludedFinancialHistory.recent(for: company)) {
+                RevenueOutlookComparisonSection(comparison: microsoft.comparison, exhibit: microsoft.filing,
+                                               actualLabel: "Open this quarter’s SEC report")
+            } else if let comparison = selected.priorOutlook ?? AMDPublishedOutlook.comparison(for: selected)
                 ?? HPEPublishedOutlook.comparison(for: selected) ?? DellPublishedOutlook.comparison(for: selected)
                 ?? LamResearchPublishedOutlook.comparison(for: selected) ?? AppliedMaterialsPublishedOutlook.comparison(for: selected)
                 ?? AsteraLabsPublishedOutlook.comparison(for: selected) ?? AristaAndCelesticaPublishedOutlook.comparison(for: selected)
@@ -1291,6 +1354,8 @@ struct EarningsDocumentReader: View {
                 ManagementOutlookSection(outlook: outlook, company: "Dell", accessibilityID: "company.earnings.dellOutlook")
             } else if let outlook = AutodeskPublishedOutlook.next(for: selected) ?? WorkdayPublishedOutlook.next(for: selected) {
                 ManagementOutlookSection(outlook: outlook, company: company.displayName, accessibilityID: "company.earnings.softwareOutlook")
+            } else if let outlook = MicrosoftPublishedOutlook.next(for: selected) {
+                ManagementOutlookSection(outlook: outlook, company: "Microsoft", accessibilityID: "company.earnings.microsoftOutlook")
             } else if let outlook = LamResearchPublishedOutlook.next(for: selected) {
                 ManagementOutlookSection(outlook: outlook, company: "Lam Research", accessibilityID: "company.earnings.lamOutlook")
             } else if let outlook = AppliedMaterialsPublishedOutlook.next(for: selected) {
@@ -1527,7 +1592,11 @@ private struct RevenueOutlookComparisonSection: View {
                     .accessibilityIdentifier("company.earnings.outlookEPSResult")
             }
             CompactSECFilingLink(title: actualLabel, url: exhibit)
-            CompactSECFilingLink(title: "Open the earlier release with the outlook", url: comparison.exhibit)
+            if comparison.exhibit.host == "www.microsoft.com" {
+                SafariLinkButton(title: "Earlier earnings call transcript", url: comparison.exhibit, prominent: false)
+            } else {
+                CompactSECFilingLink(title: "Open the earlier release with the outlook", url: comparison.exhibit)
+            }
         }
         .font(.kea(.subheadline))
         .accessibilityIdentifier("company.earnings.outlookComparison")
@@ -1569,7 +1638,11 @@ private struct ManagementOutlookSection: View {
                     CompactSECFilingLink(title: "Original earlier full-year outlook", url: earlier.exhibit)
                 }
             }
-            CompactSECFilingLink(title: "Open the original \(company) earnings release", url: outlook.exhibit)
+            if outlook.exhibit.host == "www.microsoft.com" {
+                SafariLinkButton(title: "Original earnings call transcript", url: outlook.exhibit, prominent: false)
+            } else {
+                CompactSECFilingLink(title: "Open the original \(company) earnings release", url: outlook.exhibit)
+            }
         }
         .font(.kea(.subheadline))
         .accessibilityIdentifier(accessibilityID)
