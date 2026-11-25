@@ -52,10 +52,10 @@ import Foundation
         precondition(wider.allSatisfy { $0.includedScheduleDay == "2026-11-24" && !$0.scheduleIsCurrent })
         precondition(EarningsCalendarEvent.widerIncludedSchedule(now: wider[1].date.addingTimeInterval(1)).isEmpty)
         let expandedWider = EarningsCalendarEvent.widerIncludedSchedule(now: now)
-        precondition(expandedWider.map(\.symbol) == ["ADI", "DELL", "MU", "MDB", "MU"])
+        precondition(expandedWider.map(\.symbol) == ["ADI", "DELL", "MU", "ADI", "MDB", "MU"])
         precondition(expandedWider[0].date == ResearchDate.parse("2026-11-24T15:00:00Z"))
         precondition(expandedWider[1].date == ResearchDate.parse("2026-11-24T21:30:00Z"))
-        precondition(expandedWider[3].date == ResearchDate.parse("2026-12-01T22:00:00Z"))
+        precondition(expandedWider[4].date == ResearchDate.parse("2026-12-01T22:00:00Z"))
         let mdb = IssuerCalendarReceipt.mongoDB
         let mdbMismatched = SECListing(symbol: mdb.symbol, name: mdb.name, cik: mdb.cik, exchange: "NYSE")
         let confirmedMDB = IssuerCalendarReceipt.Source(symbol: "MDB", sourceUrl: IssuerCalendarReceipt.sourcesBySymbol["MDB"]!,
@@ -69,7 +69,7 @@ import Foundation
         let refreshedMDB = IssuerCalendarReceipt(schemaVersion: "issuer-calendar-v1", sources: [confirmedMDB], events: [changedMDB])
         try refreshedMDB.validate(requested: ["MDB"], now: now)
         let widerMDB = EarningsCalendarEvent.widerSchedule(refreshedMDB, now: now, for: [mdb])
-        precondition(widerMDB.count == 1 && widerMDB[0].id == expandedWider[3].id)
+        precondition(widerMDB.count == 1 && widerMDB[0].id == expandedWider[4].id)
         precondition(widerMDB[0].date == ResearchDate.parse(changedDate) && widerMDB[0].exactListing?.id == mdb.id)
         precondition(widerMDB[0].scheduleIsCurrent && widerMDB[0].includedScheduleDay == nil)
         precondition(!EarningsCalendarEvent.widerSchedule(refreshedMDB, now: now, for: [mdb], refreshFailed: true)[0].scheduleIsCurrent)
@@ -78,7 +78,20 @@ import Foundation
         precondition(EarningsCalendarEvent.widerSchedule(checkedEmpty, now: now, for: [mdb]).isEmpty)
         let unavailable = IssuerCalendarReceipt(schemaVersion: "issuer-calendar-v1", sources: [unavailableMDB], events: [])
         let bundledMDB = EarningsCalendarEvent.widerSchedule(unavailable, now: now, for: [mdb])
-        precondition(bundledMDB.count == 1 && bundledMDB[0].date == expandedWider[3].date && !bundledMDB[0].scheduleIsCurrent)
+        precondition(bundledMDB.count == 1 && bundledMDB[0].date == expandedWider[4].date && !bundledMDB[0].scheduleIsCurrent)
+        let analog = IssuerCalendarReceipt.analog
+        let analogSource = IssuerCalendarReceipt.Source(symbol: "ADI", sourceUrl: IssuerCalendarReceipt.sourcesBySymbol["ADI"]!,
+                                                        status: .checked, checkedAt: "2026-11-23T14:59:00Z")
+        let analogEvent = IssuerCalendarReceipt.Event(id: "adi-event-30961", symbol: "ADI", kind: .investorEvent,
+            startsAt: "2026-12-01T20:35:00Z", periodEnd: nil, fiscalPeriod: nil,
+            sourceUrl: URL(string: "https://investor.analog.com/events/event-details/ubs-global-technology-and-ai-conference")!,
+            name: "UBS Global Technology and AI Conference")
+        let refreshedAnalog = IssuerCalendarReceipt(schemaVersion: "issuer-calendar-v1", sources: [analogSource], events: [analogEvent])
+        try refreshedAnalog.validate(requested: ["ADI"], now: now)
+        let widerAnalog = EarningsCalendarEvent.widerSchedule(refreshedAnalog, now: now, for: [analog])
+        precondition(widerAnalog.count == 1 && widerAnalog[0].id == expandedWider[3].id && widerAnalog[0].kind == .investorEvent)
+        precondition(widerAnalog[0].exactListing?.id == analog.id && widerAnalog[0].scheduleIsCurrent)
+        precondition(EarningsCalendarEvent.widerSchedule(nil, now: now, for: [analog]).count == 2)
         let dell = expandedWider[1].exactListing!
         precondition(EarningsCalendarEvent.widerIncludedSchedule(now: now, for: [dell]).map(\.id) == [expandedWider[1].id])
         precondition(EarningsCalendarEvent.widerIncludedSchedule(now: expandedWider[1].date.addingTimeInterval(1), for: [dell]).isEmpty)

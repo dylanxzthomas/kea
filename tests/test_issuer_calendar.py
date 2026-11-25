@@ -107,6 +107,25 @@ class IssuerCalendarTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse_schedule("MDB", page(broken, event), NOW)
 
+    def test_adi_keeps_a_conference_distinct_from_an_earnings_call(self):
+        widgets = b"""<div class="nir-widget--label"> Upcoming Events </div>
+        <article class="clearfix node node--nir-event--nir-widget-list node--type-nir-event node--view-mode-nir-widget-list" data-event-year="2026">
+        <div class="field-nir-event-title"><div class="field__item">UBS Global Technology and AI Conference</div></div>
+        <div class="nir-widget--field nir-widget--event--date">Dec 1, 2026 at 3:35 PM EST</div>
+        <a href="/node/30961/ics">Add to Outlook</a>
+        <a href="https://www.google.com/calendar/render?dates=ignore&amp;dates=20261201T203500Z/20261201T203500Z&amp;details=Event Details: https://investor.analog.com/events/event-details/ubs-global-technology-and-ai-conference%0A">Add</a>
+        </article><div class="nir-widget--label"> Past Events </div>"""
+        conference, = parse_schedule("ADI", widgets, NOW)
+        self.assertEqual((conference["id"], conference["kind"], conference["starts_at"], conference["name"]),
+                         ("adi-event-30961", "investor_event", "2026-12-01T20:35:00Z", "UBS Global Technology and AI Conference"))
+        call, = parse_schedule("ADI", widgets.replace(b"UBS Global Technology and AI Conference",
+                                                       b"Q1 2027 Analog Devices, Inc. Earnings Conference Call"), NOW)
+        self.assertEqual((call["id"], call["kind"]), ("adi-fy2027-q1-call", "earnings_call"))
+        for broken in (widgets.replace(b"203500Z", b"223500Z"), widgets.replace(b"/node/30961/ics", b"/node/0/ics"),
+                       widgets.replace(b"investor.analog.com", b"investor.analog.com.example.org")):
+            with self.assertRaises(ValueError):
+                parse_schedule("ADI", broken, NOW)
+
     def test_nvda_investor_event_uses_the_detail_time_and_original_link(self):
         read = Mock(side_effect={_NVDA_RSS: NVDA_FEED, NVDA_URL: NVDA_EVENT}.__getitem__)
         calendar = IssuerCalendar(fetcher=read, now=lambda: NOW)

@@ -300,18 +300,19 @@ struct EarningsCalendarEvent: Identifiable {
     private static let broadcomCIK = "0001730168"
 
     static let micron = SECListing(symbol: "MU", name: "MICRON TECHNOLOGY INC", cik: "0000723125", exchange: "Nasdaq")
-    private static let analog = SECListing(symbol: "ADI", name: "ANALOG DEVICES INC", cik: "0000006281", exchange: "Nasdaq")
     private static let dell = SECListing(symbol: "DELL", name: "Dell Technologies Inc.", cik: "0001571996", exchange: "NYSE")
 
     static func widerIncludedSchedule(now: Date, for listings: [SECListing]? = nil) -> [Self] {
         let pressReleases = "https://investors.micron.com/news/press-release/2026/"
         let rows: [(listing: SECListing, id: String, date: String, kind: Kind, period: String?, name: String?, url: String)] = [
-            (analog, "adi-fy2026-q4-call", "2026-11-24T10:00:00-05:00", .earningsCall, "Fiscal 2026 Q4", nil,
+            (IssuerCalendarReceipt.analog, "adi-fy2026-q4-call", "2026-11-24T10:00:00-05:00", .earningsCall, "Fiscal 2026 Q4", nil,
              "https://investor.analog.com/events/event-details/q4-2026-analog-devices-inc-earnings-conference-call"),
             (dell, "dell-fy2027-q3-call", "2026-11-24T15:30:00-06:00", .earningsCall, "Fiscal 2027 Q3", nil,
              "https://investors.delltechnologies.com/news-events/press-releases/detail/1661/dell-technologies-to-hold-conference-call-nov-24-to-discuss-third-quarter-fiscal-2027-financial-results"),
             (micron, "mu-ubs-conference-2026", "2026-12-01T08:15:00-07:00", .investorEvent, nil, "UBS technology conference",
              pressReleases + "Micron-Announces-Participation-in-Investor-Events/default.aspx"),
+            (IssuerCalendarReceipt.analog, "adi-event-30961", "2026-12-01T15:35:00-05:00", .investorEvent, nil, "UBS Global Technology and AI Conference",
+             "https://investor.analog.com/events/event-details/ubs-global-technology-and-ai-conference"),
             (IssuerCalendarReceipt.mongoDB, "mdb-fy2027-q3-call", "2026-12-01T17:00:00-05:00", .earningsCall, "Fiscal 2027 Q3", nil,
              "https://investors.mongodb.com/news-releases/news-release-details/mongodb-inc-announces-date-third-quarter-fiscal-2027-earnings"),
             (micron, "mu-fy2027-q1-call", "2026-12-17T14:30:00-07:00", .earningsCall, "Fiscal first quarter", nil,

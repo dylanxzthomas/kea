@@ -22,6 +22,7 @@ CALENDAR_SOURCES = {
     "AMD": "https://ir.amd.com/news-events/ir-calendar",
     "NVDA": "https://investor.nvidia.com/events-and-presentations/events-and-presentations/default.aspx",
     "MDB": "https://investors.mongodb.com/news-events/events",
+    "ADI": "https://investor.analog.com/events",
 }
 _NVDA_RSS = "https://investor.nvidia.com/rss/Event.aspx?LanguageId=1"
 _NVDA_EVENT_URL = re.compile(
@@ -46,7 +47,9 @@ _QUARTERS = ("First", "Second", "Third", "Fourth")
 _AVGO_EVENT = re.compile(r'<a href="(/events/event-details/[a-z0-9-]{1,180})"[^>]*>([^<>]+)</a>')
 _AMD_EVENT = re.compile(r'<a href="(/news-events/ir-calendar/detail/[a-z0-9-]{1,180})"[^>]*>([^<>]+)</a>')
 _MDB_TITLE = re.compile(r"MongoDB[’']s Q([1-4]) FY(20)?([0-9]{2}) Earnings Call", re.ASCII)
-_MDB_EVENT = '<article class="clearfix node node--nir-event--nir-widget-list node--type-nir-event node--view-mode-nir-widget-list">'
+_NIR_ARTICLE = r'<article class="clearfix node node--nir-event--nir-widget-list node--type-nir-event node--view-mode-nir-widget-list"[^>]*>'
+_ADI_TITLE = re.compile(r"Q([1-4]) ([0-9]{4}) Analog Devices, Inc\. Earnings Conference Call", re.ASCII)
+_ADI_INVESTOR_EVENT = re.compile(r"\b(?:conference|investor day|annual meeting)\b", re.IGNORECASE)
 _AMD_TIME = r'<time datetime="([0-9T:-]{19})"[^>]*>([^<>]+)</time>'
 _US_TIMEZONES = {"EST": -5, "EDT": -4, "CST": -6, "CDT": -5, "MST": -7, "MDT": -6, "PST": -8, "PDT": -7}
 
@@ -148,26 +151,52 @@ def _amd(html):
         yield _call("AMD", _QUARTERS.index(match[1]) + 1, match[2], moment, "https://ir.amd.com" + path)
 
 
-def _mdb(html):
+def _nir_upcoming(html):
     section = _one(r'<div class="nir-widget--label">\s*Upcoming Events\s*</div>(.*?)'
                    r'<div class="nir-widget--label">\s*Past Events\s*</div>', html)
-    entries = _entries(section, _MDB_EVENT)
-    if not entries:
-        raise ValueError("MongoDB's upcoming event list could not be verified.")
-    for event in entries:
-        article = event.split("</article>", 1)[0]
+    entries = re.split(_NIR_ARTICLE, section)[1:]
+    if not 0 < len(entries) <= _MAX_EVENTS:
+        raise ValueError("The issuer's upcoming event list could not be verified.")
+    return [article.split("</article>", 1)[0] for article in entries]
+
+
+def _nir_time(article, pattern):
+    displayed = _one(r'<div class="nir-widget--field nir-widget--event--date">([^<>]+)</div>', article)
+    moment = _us_time(displayed, pattern)
+    exported = _one(r'&amp;dates=([0-9]{8}T[0-9]{6}Z)/[0-9]{8}T[0-9]{6}Z', article)
+    if datetime.strptime(exported, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc) != moment:
+        raise ValueError("The issuer's display and calendar export times disagree.")
+    return moment
+
+
+def _mdb(html):
+    for article in _nir_upcoming(html):
         path, title = _one(
             r'<a href="(/events/event-details/[a-z0-9-]{1,180})"[^>]*>([^<>]+)</a>', article
         )
         match = _MDB_TITLE.fullmatch(_normalize(title))
         if not match:
             continue
-        displayed = _one(r'<div class="nir-widget--field nir-widget--event--date">([^<>]+)</div>', article)
-        moment = _us_time(displayed, "%m/%d/%Y at %I:%M %p")
-        exported = _one(r'&amp;dates=([0-9]{8}T[0-9]{6}Z)/[0-9]{8}T[0-9]{6}Z', article)
-        if datetime.strptime(exported, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc) != moment:
-            raise ValueError("The MongoDB display and calendar export times disagree.")
+        moment = _nir_time(article, "%m/%d/%Y at %I:%M %p")
         yield _call("MDB", match[1], "20" + match[3], moment, "https://investors.mongodb.com" + path)
+
+
+def _adi(html):
+    for article in _nir_upcoming(html):
+        title = _normalize(_one(r'<div class="field-nir-event-title">\s*<div class="field__item">([^<>]+)</div>', article))
+        fiscal = _ADI_TITLE.fullmatch(title)
+        if not fiscal and (not _ADI_INVESTOR_EVENT.search(title) or re.search(r"earnings|financial results", title, re.I)):
+            continue
+        moment = _nir_time(article, "%b %d, %Y at %I:%M %p")
+        url = _one(r'&amp;details=Event Details: (https://investor\.analog\.com/events/event-details/[a-z0-9-]{1,180})%0A', article)
+        if fiscal:
+            yield _call("ADI", fiscal[1], fiscal[2], moment, url)
+            continue
+        node = _one(r'href="/node/([1-9][0-9]{0,8})/ics"', article)
+        if not 1 <= len(title) <= 120 or any(ord(character) < 32 for character in title):
+            raise ValueError("The event name could not be read.")
+        yield dict(id=f"adi-event-{node}", symbol="ADI", kind="investor_event", name=title,
+                   starts_at=_utc(moment), period_end=None, fiscal_period=None, source_url=url)
 
 
 def _nvda(feed, now, fetch_detail):
@@ -228,7 +257,7 @@ def parse_schedule(symbol, raw, retrieved_at, *, fetch_detail=None):
     if symbol == "NVDA":
         published = _nvda(html, now, fetch_detail)
     else:
-        published = {"TSM": _tsm, "AVGO": _avgo, "AMD": _amd, "MDB": _mdb}[symbol](html)
+        published = {"TSM": _tsm, "AVGO": _avgo, "AMD": _amd, "MDB": _mdb, "ADI": _adi}[symbol](html)
     for event in published:
         when = _instant(event["starts_at"])
         if now <= when <= now + timedelta(days=400):

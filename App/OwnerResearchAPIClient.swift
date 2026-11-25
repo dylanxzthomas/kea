@@ -387,19 +387,23 @@ final class OwnerResearchAPIClient {
         guard !symbols.isEmpty, symbols.isSubset(of: Set(IssuerCalendarReceipt.sourcesBySymbol.keys)) else {
             throw OwnerResearchError.invalidResponse
         }
-        let investor = symbols.intersection(["NVDA"])
-        let listed = symbols.intersection(IssuerCalendarReceipt.listedIssuers.map(\.symbol))
-        let reports = symbols.subtracting(investor.union(listed))
-        guard investor.isEmpty, listed.isEmpty else {
-            // New source groups are optional so an older server can still return established schedules.
-            async let reportSchedule = issuerSchedule(reports)
-            async let investorSchedule = try? issuerSchedule(investor)
-            async let listedSchedule = try? issuerSchedule(listed)
-            let receipts = try await [reportSchedule, investorSchedule, listedSchedule].compactMap { $0 }
-            try Task.checkCancellation()
-            return combinedSchedule(receipts, requested: symbols)
+        let optional = symbols.intersection(["NVDA"] + IssuerCalendarReceipt.listedIssuers.map(\.symbol))
+        let reports = symbols.subtracting(optional)
+        if optional.isEmpty { return try await issuerSchedule(reports) }
+
+        // Each added source is optional so an older server can still return the schedules it supports.
+        async let reportSchedule = issuerSchedule(reports)
+        async let optionalSchedules = withTaskGroup(of: IssuerCalendarReceipt?.self) { group in
+            for symbol in optional {
+                group.addTask { try? await self.issuerSchedule([symbol]) }
+            }
+            return await group.reduce(into: [IssuerCalendarReceipt]()) { receipts, receipt in
+                if let receipt { receipts.append(receipt) }
+            }
         }
-        return try await issuerSchedule(reports)
+        let receipts = try await [reportSchedule].compactMap { $0 } + optionalSchedules
+        try Task.checkCancellation()
+        return combinedSchedule(receipts, requested: symbols)
     }
 
     private func combinedSchedule(_ receipts: [IssuerCalendarReceipt], requested symbols: Set<String>) -> IssuerCalendarReceipt? {
@@ -413,7 +417,8 @@ final class OwnerResearchAPIClient {
         let events = receipts.flatMap(\.events).sorted {
             ($0.startsAt, $0.id) < ($1.startsAt, $1.id)
         }
-        return IssuerCalendarReceipt(schemaVersion: "issuer-calendar-v1", sources: sources + missing, events: events)
+        return IssuerCalendarReceipt(schemaVersion: "issuer-calendar-v1",
+                                     sources: (sources + missing).sorted { $0.symbol < $1.symbol }, events: events)
     }
 
     private func issuerSchedule(_ symbols: Set<String>) async throws -> IssuerCalendarReceipt? {

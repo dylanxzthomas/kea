@@ -2333,10 +2333,12 @@ struct IssuerCalendarReceipt: Decodable {
         "AMD": "https://ir.amd.com/news-events/ir-calendar",
         "NVDA": "https://investor.nvidia.com/events-and-presentations/events-and-presentations/default.aspx",
         "MDB": "https://investors.mongodb.com/news-events/events",
+        "ADI": "https://investor.analog.com/events",
     ]
     static let issuersBySymbol = ["TSM": "0001046179", "AVGO": "0001730168", "AMD": "0000002488", "NVDA": "0001045810"]
     static let mongoDB = SECListing(symbol: "MDB", name: "MongoDB, Inc.", cik: "0001441816", exchange: "Nasdaq")
-    static let listedIssuers = [mongoDB]
+    static let analog = SECListing(symbol: "ADI", name: "ANALOG DEVICES INC", cik: "0000006281", exchange: "Nasdaq")
+    static let listedIssuers = [analog, mongoDB]
 
     static func supports(_ listing: SECListing) -> Bool {
         listing.valid && listedIssuers.contains { $0.id == listing.id }
@@ -2373,27 +2375,34 @@ struct IssuerCalendarReceipt: Decodable {
         }
     }
 
+    private static let analogEventURL = #"\Ahttps://investor\.analog\.com/events/event-details/[a-z0-9-]{1,180}\z"#
+
     private static func valid(_ event: Event) -> Bool {
         let url = event.sourceUrl.absoluteString
         switch (event.symbol, event.kind) {
-        case ("NVDA", .investorEvent):
+        case ("NVDA", .investorEvent), ("ADI", .investorEvent):
             guard let name = event.name, (1...120).contains(name.count),
                   name == name.split(whereSeparator: \.isWhitespace).joined(separator: " "),
                   name.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }),
-                  event.periodEnd == nil, event.fiscalPeriod == nil,
-                  event.id.range(of: #"\Anvda-event-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z"#, options: .regularExpression) != nil else { return false }
-            return url.range(of: #"\Ahttps://investor\.nvidia\.com/events-and-presentations/events-and-presentations/event-details/[0-9]{4}/[A-Za-z0-9-]{1,135}/default\.aspx\z"#, options: .regularExpression) != nil
+                  event.periodEnd == nil, event.fiscalPeriod == nil else { return false }
+            if event.symbol == "ADI" {
+                return event.id.range(of: #"\Aadi-event-[1-9][0-9]{0,8}\z"#, options: .regularExpression) != nil
+                    && url.range(of: Self.analogEventURL, options: .regularExpression) != nil
+            }
+            return event.id.range(of: #"\Anvda-event-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z"#, options: .regularExpression) != nil
+                && url.range(of: #"\Ahttps://investor\.nvidia\.com/events-and-presentations/events-and-presentations/event-details/[0-9]{4}/[A-Za-z0-9-]{1,135}/default\.aspx\z"#, options: .regularExpression) != nil
         case ("TSM", .monthlySales):
             guard let period = event.periodEnd, period.count == 10,
                   OwnerFilingCheckValidator.timestamp(period, dateAllowed: true) != nil else { return false }
             return url == sourcesBySymbol["TSM"] && event.fiscalPeriod == nil && event.id == "tsm-sales-\(period)"
-        case ("AVGO", .earningsCall), ("AMD", .earningsCall), ("MDB", .earningsCall):
+        case ("AVGO", .earningsCall), ("AMD", .earningsCall), ("MDB", .earningsCall), ("ADI", .earningsCall):
             let fields = event.id.split(separator: "-")
             guard fields.count == 4, fields[0] == event.symbol.lowercased(), fields[3] == "call",
                   fields[1].range(of: #"\Afy[0-9]{4}\z"#, options: .regularExpression) != nil,
                   fields[2].range(of: #"\Aq[1-4]\z"#, options: .regularExpression) != nil,
                   event.fiscalPeriod == "Fiscal \(fields[1].dropFirst(2)) · Q\(fields[2].dropFirst())",
                   event.periodEnd == nil else { return false }
+            if event.symbol == "ADI" { return url.range(of: Self.analogEventURL, options: .regularExpression) != nil }
             let path = switch event.symbol {
             case "AVGO": #"\Ahttps://investors\.broadcom\.com/events/event-details/"#
             case "AMD": #"\Ahttps://ir\.amd\.com/news-events/ir-calendar/detail/"#
