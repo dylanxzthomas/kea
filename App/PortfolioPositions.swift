@@ -72,13 +72,20 @@ struct PortfolioPosition: Codable, Equatable, Identifiable {
     struct ValueChange: Equatable {
         let amount: Decimal
         let fraction: Decimal?
+
+        init?(value: Decimal, savedCost: Decimal) {
+            guard !value.isNaN, value >= 0, !savedCost.isNaN, savedCost >= 0 else { return nil }
+            let difference = value - savedCost
+            guard !difference.isNaN else { return nil }
+            amount = difference
+            let ratio = savedCost > 0 ? difference / savedCost : nil
+            fraction = ratio.flatMap { $0.isNaN ? nil : $0 }
+        }
     }
 
     func changeFromSavedCost(value: Decimal, currency valueCurrency: String) -> ValueChange? {
-        guard valid, currency == valueCurrency, !value.isNaN, value >= 0, let cost else { return nil }
-        let difference = value - cost
-        guard !difference.isNaN else { return nil }
-        return .init(amount: difference, fraction: cost > 0 ? difference / cost : nil)
+        guard valid, currency == valueCurrency, let cost else { return nil }
+        return .init(value: value, savedCost: cost)
     }
 
     static func costs(_ positions: [Self]) -> [String: Decimal] {
@@ -3338,14 +3345,15 @@ struct PortfolioPositionsView: View {
                     let cost = costs[currency]
                     if let value = values[currency] {
                         PortfolioHeadlineValue(label: "Market value", text: money(value, currency), value: value,
-                                               context: "manual|\(context)|\(currency)|market|\(quotedSession ?? "")")
+                                               context: "manual|\(context)|\(currency)|market|\(quotedSession ?? "")",
+                                               change: cost.flatMap { headlineChange(value, cost: $0, currency: currency, imported: false) })
                         if let cost {
-                            Text("Unrealized gain/loss  \(money(value - cost, currency))").font(.kea(.subheadline)).monospacedDigit()
                             Text("Cost basis  \(money(cost, currency))").font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                         }
                     } else if let value = imported[currency] {
                         PortfolioHeadlineValue(label: "Imported holdings value", text: money(value.amount, currency), value: value.amount,
-                                               context: "manual|\(context)|\(currency)|imported|\(value.fileID)")
+                                               context: "manual|\(context)|\(currency)|imported|\(value.fileID)",
+                                               change: cost.flatMap { headlineChange(value.amount, cost: $0, currency: currency, imported: true) })
                         Text("From your CSV · \(ResearchDate.display(value.day))")
                             .font(.kea(.caption)).foregroundStyle(Palette.muted)
                             .accessibilityIdentifier("portfolio.importedValue.\(currency)")
@@ -3374,7 +3382,13 @@ struct PortfolioPositionsView: View {
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("portfolio.headline")
+    }
+
+    private func headlineChange(_ value: Decimal, cost: Decimal, currency: String, imported: Bool) -> HoldingRowAmount.Change? {
+        guard let change = PortfolioPosition.ValueChange(value: value, savedCost: cost) else { return nil }
+        return .formatted(change, currency: currency, imported: imported, locale: locale)
     }
 
     @ViewBuilder private var importedHistoryEntry: some View {
@@ -4465,6 +4479,11 @@ private struct HoldingRowAmount {
         static func make(for position: PortfolioPosition, value: Decimal, currency: String, imported: Bool,
                          locale: Locale = .current) -> Self? {
             guard let change = position.changeFromSavedCost(value: value, currency: currency) else { return nil }
+            return formatted(change, currency: currency, imported: imported, locale: locale)
+        }
+
+        static func formatted(_ change: PortfolioPosition.ValueChange, currency: String, imported: Bool,
+                              locale: Locale) -> Self {
             let amountFormat = Decimal.FormatStyle.number.precision(.fractionLength(2)).sign(strategy: .always(includingZero: false)).locale(locale)
             let percentFormat = Decimal.FormatStyle.Percent.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale)
             let amount = change.amount.formatted(amountFormat)
@@ -4678,12 +4697,36 @@ private struct PortfolioHeadlineValue: View {
     let text: String
     let value: Decimal
     let context: String
+    var change: HoldingRowAmount.Change? = nil
 
     var body: some View {
+        let figure = FinancialNumberText(text: text, value: value, contextID: context)
+            .monospacedDigit()
         VStack(alignment: .leading, spacing: 3) {
             Text(label).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-            FinancialNumberText(text: text, value: value, contextID: context)
-                .font(.display(.largeTitle, weight: .light)).monospacedDigit()
+            if let change {
+                let badge = KeaChangePill(change: change.amount, text: change.text)
+                    .accessibilityLabel("\(change.label) \(change.fullText)")
+                    .accessibilityIdentifier("portfolio.headline.change.\(change.currency)")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        figure.font(.display(.largeTitle, weight: .light)).fixedSize()
+                        badge.fixedSize()
+                    }
+                    HStack(spacing: 10) {
+                        figure.font(.display(.title, weight: .light)).fixedSize()
+                        badge.fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        figure.font(.display(.largeTitle, weight: .light))
+                        badge
+                    }
+                }
+                Text(change.shortLabel).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    .accessibilityHidden(true)
+            } else {
+                figure.font(.display(.largeTitle, weight: .light))
+            }
         }
     }
 }

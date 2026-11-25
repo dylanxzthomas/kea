@@ -2,6 +2,8 @@
 
 ## November 25 development
 
+Manual Portfolio now places the signed amount and percentage beside the headline value when the selected currency has a complete saved cost basis. The signed-out simulator verified USD 2,000.00 beside +1,700.00 (+566.7%) in a test portfolio, then switched to a second portfolio and confirmed the earlier change cleared.
+
 Watchlist digest and Portfolio updates now include original company announcements by publication date. The signed-out iPhone simulator followed Palantir, selected November 5, opened the AmeriLife publisher address and returned to the same date. The briefing uses the same attributed entries and avoids repeating a filed earnings release. [AmeriLife's announcement](https://amerilife.com/newsroom/technology/amerilife-and-palantir-announce-enterprise-partnership-to-bring-ai-driven-transformation-to-insurance-and-retirement-distribution)
 
 Manual holdings now show their available market or dated imported amount alongside the change from saved cost. Company Overview → Your positions shows the dated amount and weight in the matching portfolio when the same currency’s values come from one complete report. The simulator checked a test AAPL portfolio at 75%, opened the position details and returned to its holding. [Position workflow reference](https://robinhood.com/us/en/support/articles/viewing-stock-detail-pages/)
