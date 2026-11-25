@@ -431,19 +431,11 @@ struct CompanyValuationEntry: View {
 
     var body: some View {
         Button { isOpen = true } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Valuation and dividends").font(.kea(.headline))
-                    Text(isSample ? "Sample ratios, dividend history and DCF" : "Cash-flow valuation, dividend history and per-share earnings")
-                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").font(.kea(.footnote)).foregroundStyle(Palette.muted)
-            }
-            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-            .contentShape(Rectangle())
+            Text("Valuation").font(.kea(.footnote, weight: .semibold))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SecondaryButtonStyle())
+        .accessibilityLabel("Valuation and dividends")
+        .accessibilityIdentifier("financials.valuation")
         .sheet(isPresented: $isOpen) {
             CompanyValuationReader(company: company, isSample: isSample)
                 .id("\(company.symbol)-\(isSample)")

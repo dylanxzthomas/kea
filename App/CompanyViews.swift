@@ -3468,14 +3468,10 @@ struct CompanyHub: View {
 
     @ViewBuilder private var financials: some View {
         if financialSelection.statement == nil {
-            CompanyValuationEntry(company: company, isSample: isDemo)
-            Hairline()
-            companyResearchLink("Fundamentals", detail: "Growth, operating margin and cash generation") {
-                CompanyScorecardView(company: company)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { financialTools }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 8) { financialTools }
             }
-            Hairline()
-            Button("Compare \(company.symbol) with peers") { comparisonShown = true }
-                .buttonStyle(SecondaryButtonStyle())
         }
         if isDemo {
             let metrics = SampleCompanyProfile.metrics(comparison, symbol: company.symbol)
@@ -3506,6 +3502,25 @@ struct CompanyHub: View {
         } else {
             SectionStatusView(status: .unavailable, title: "No SEC issuer found",
                               message: "There is no SEC financial history route for \(company.symbol).")
+        }
+    }
+
+    private var financialTools: some View {
+        Group {
+            Button { comparisonShown = true } label: {
+                Text("Compare").font(.kea(.footnote, weight: .semibold))
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .accessibilityLabel("Compare \(company.symbol) with peers")
+            .accessibilityIdentifier("financials.compare")
+            NavigationLink {
+                CompanyScorecardView(company: company)
+            } label: {
+                Text("Fundamentals").font(.kea(.footnote, weight: .semibold))
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .accessibilityIdentifier("financials.fundamentals")
+            CompanyValuationEntry(company: company, isSample: isDemo)
         }
     }
 

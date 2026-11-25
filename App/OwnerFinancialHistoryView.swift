@@ -304,7 +304,6 @@ struct OwnerFinancialHistorySection: View {
             if let statement = selection.statement { statementSwitcher(statement) }
             if !owner.isConnected {
                 if let included {
-                    if selection.statement == nil, supportsLongTerm(included) { historyDepthPicker }
                     includedContent(included)
                     Button("Connect for updated financials") { showConnection = true }.buttonStyle(SecondaryButtonStyle())
                 } else if let includedAnthropic {
@@ -327,10 +326,6 @@ struct OwnerFinancialHistorySection: View {
                     OwnerANTQuarterlyView().id(owner.sessionID)
                     OwnerANTFiledAnnualView().id(owner.sessionID)
                 }
-                if selection.statement == nil {
-                    historyDepthPicker
-                    CompanyTrailingFinancialsLink(company: company)
-                }
                 switch phase {
                 case .loading:
                     if let included {
@@ -338,6 +333,7 @@ struct OwnerFinancialHistorySection: View {
                             .tint(Palette.accent).foregroundStyle(Palette.muted).font(.kea(.footnote))
                         includedContent(included)
                     } else {
+                        if selection.statement == nil { historyDepthPicker }
                         ProgressView("Loading SEC financials").tint(Palette.accent).foregroundStyle(Palette.muted)
                         SkeletonCard()
                         originalLink
@@ -346,6 +342,7 @@ struct OwnerFinancialHistorySection: View {
                     if let included {
                         includedContent(included)
                     } else {
+                        if selection.statement == nil { historyDepthPicker }
                         SectionStatusView(status: .unavailable, title: "Financials couldn't load",
                                           message: "Try the SEC history again or open the issuer's filing index.")
                         originalLink
@@ -362,6 +359,7 @@ struct OwnerFinancialHistorySection: View {
                         content(history, depth: recentOnly ? .recent : depth)
                     }
                 }
+                if selection.statement == nil { CompanyTrailingFinancialsLink(company: company) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -445,7 +443,21 @@ struct OwnerFinancialHistorySection: View {
             if !isIncluded || supportsLongTerm(history) { historyDepthPicker }
         } else if let metric = metrics.first(where: { $0.id == currentID }) ?? metrics.first(where: { $0.status == .available }),
            metrics.contains(where: { $0.status == .available }) {
-            metricPicker(metrics, selected: metric.id)
+            let metricControl = metricPicker(metrics, selected: metric.id)
+            if !isIncluded || supportsLongTerm(history) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .bottom, spacing: 12) {
+                        metricControl.fixedSize(horizontal: true, vertical: false)
+                        historyDepthPicker.frame(minWidth: 156)
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        metricControl
+                        historyDepthPicker
+                    }
+                }
+            } else {
+                metricControl
+            }
             periodPicker
             // The chosen metric's figures sit directly under the controls that choose them.
             let original = history.filedCashFlowStatements?.first
@@ -468,6 +480,7 @@ struct OwnerFinancialHistorySection: View {
             if period == .annual, let reports = history.issuerFreeCashFlow { issuerCashFlowSection(reports) }
             revenueMix(history)
         } else {
+            if !isIncluded || supportsLongTerm(history) { historyDepthPicker }
             if history.filedCashFlowStatements != nil || history.annualRevenueMix != nil || history.quarterlyRevenueMix != nil {
                 periodPicker
             }
@@ -683,9 +696,11 @@ struct OwnerFinancialHistorySection: View {
             originalLink
         } else if let currency = metric.unit, let basis = metric.accountingBasis {
             VStack(alignment: .leading, spacing: 0) {
-                Text("\(period.label) · \(currency) · \(basis)")
-                    .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
-                    .accessibilityAddTraits(.isHeader).padding(.bottom, 9)
+                // A new metric, period kind or range is a new chart, so no selection carries over.
+                ReportedHistoryChart(points: points, metricLabel: metric.label, currency: currency, basis: basis,
+                                     quarterly: period == .quarterly, showsPlot: !typeSize.isAccessibilitySize,
+                                     context: "\(company.cik)|\(metric.id.rawValue)|\(period.rawValue)|\(depthRaw)")
+                    .id("\(company.cik)|\(metric.id.rawValue)|\(period.rawValue)|\(depthRaw)")
                 if let originalRetrievedAt {
                     Text("Original 20-F retrieved \(ownerClock(originalRetrievedAt))")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted).padding(.bottom, 8)
@@ -694,14 +709,6 @@ struct OwnerFinancialHistorySection: View {
                     Text("\(points.count) reported periods · \(ResearchDate.display(oldest.periodEnd)) to \(ResearchDate.display(newest.periodEnd))")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted).padding(.bottom, 8)
                 }
-                // Selected amount, its verified change, period and original filing together, then the plot.
-                // A new metric, period kind or range is a new chart: no selection carries over.
-                ReportedHistoryChart(points: points, metricLabel: metric.label, currency: currency, basis: basis,
-                                     quarterly: period == .quarterly, showsPlot: !typeSize.isAccessibilitySize,
-                                     context: "\(company.cik)|\(metric.id.rawValue)|\(period.rawValue)|\(depthRaw)")
-                    .id("\(company.cik)|\(metric.id.rawValue)|\(period.rawValue)|\(depthRaw)")
-                Text("Tap a period to see the SEC filing that reported its figure.")
-                    .font(.kea(.footnote)).foregroundStyle(Palette.muted).padding(.bottom, 8)
                 Hairline()
                 ForEach(points) { point in
                     if let url = URL(string: point.filingUrl) {
