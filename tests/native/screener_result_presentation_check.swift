@@ -14,9 +14,33 @@
         check(P.dateLine(metric: .liabilitiesToAssets, period: .annual, periodEnd: "2026-05-28", basis: "US GAAP", unit: "USD")
               .hasPrefix("As of \(day)"), "balance-sheet ratios keep their as-of date")
         let stamp = "2026-11-24T08:00:00Z", shown = ResearchDate.display("2026-11-24")
-        check(P.sourceLabel(included: true, asOf: stamp) == "Included SEC screen · \(shown)", "included archive is labeled as included")
-        check(P.sourceLabel(included: false, asOf: stamp) == "Connected SEC archive · as of \(shown)", "connected read is labeled as connected")
-        check(P.sourceLabel(included: true, asOf: stamp) != P.sourceLabel(included: false, asOf: stamp), "the two sources never share a label")
+        check(P.sourceLabel(.included, asOf: stamp) == "Included SEC screen · \(shown)", "included archive is labeled as included")
+        check(P.sourceLabel(.connected, asOf: stamp) == "Connected SEC archive · as of \(shown)", "connected read is labeled as connected")
+        check(P.sourceLabel(.previous, asOf: stamp) == "Last verified SEC screen · as of \(shown)", "retained results preserve their date")
+        let session = UUID()
+        let differentSession = UUID()
+        let growth = ScreenResultHistory.Selection(metric: .revenueGrowth, period: .quarterly, criteria: nil, industry: nil)
+        let annual = ScreenResultHistory.Selection(metric: .revenueGrowth, period: .annual, criteria: nil, industry: nil)
+        let scoped = ScreenResultHistory.Selection(metric: .revenueGrowth, period: .quarterly, criteria: nil, industry: "3674")
+        let thresholded = ScreenResultHistory.Selection(metric: .revenueGrowth, period: .quarterly,
+                                                       criteria: .init(minimumGrowth: 10, minimumMargin: 10), industry: nil)
+        func receipt(_ selection: ScreenResultHistory.Selection, checkedAt: String) -> ReportedStockScreenReceipt {
+            .init(schemaVersion: "sec-reported-screen-v4", metric: selection.metric, period: selection.period,
+                  catalogRetrievedAt: "2026-11-21T12:00:00Z", asOf: checkedAt, oldestPeriodEnd: "2025-10-01",
+                  archivedIssuers: 0, consideredIssuers: 0, evaluatedListed: 0, matched: 0, results: [],
+                  criteria: selection.criteria, industryCode: selection.industry)
+        }
+        var history = ScreenResultHistory()
+        check(history.record(receipt(growth, checkedAt: stamp), for: growth, in: session), "store the successful screen")
+        check(history.receipt(for: growth, in: differentSession) == nil, "connection isolation")
+        check(history.receipt(for: annual, in: session) == nil && history.receipt(for: scoped, in: session) == nil
+              && history.receipt(for: thresholded, in: session) == nil, "period, industry and thresholds do not borrow results")
+        check(!history.record(receipt(annual, checkedAt: stamp), for: growth, in: session), "reject a response for another screen")
+        check(!history.record(receipt(growth, checkedAt: "2026-11-23T08:00:00Z"), for: growth, in: session), "older data cannot replace the last receipt")
+        check(history.record(receipt(annual, checkedAt: stamp), for: annual, in: session), "store another exact screen in the same session")
+        check(history.receipt(for: growth, in: session)?.asOf == stamp, "preserve a prior selection when switching periods")
+        history.selectSession(differentSession)
+        check(history.receipt(for: growth, in: session) == nil, "discard the old session's receipts")
         let mu = (id: "0000723125:MU:Nasdaq", cik: "0000723125", symbol: "MU")
         check(P.comparisonNote(symbol: "MU", cik: mu.cik, id: mu.id, chosen: [mu], hasFigures: true, period: .annual) == nil,
               "a chosen result needs no note")

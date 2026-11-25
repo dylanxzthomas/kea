@@ -2,6 +2,8 @@
 
 ## November 25 development
 
+The Stock screener keeps its last verified results during interrupted refreshes. The connected iPhone simulator used a controlled lookup that succeeded for Dell, failed through a refresh and a return from Dell research, and later recovered with CrowdStrike. Annual used its own included results while unavailable. The quarterly screen kept its as-of date when selected again. The margin-screen regression and 24 native presentation and receipt checks also passed.
+
 Portfolio updates and Watchlist digest retain Kea’s included SEC reports during connected refreshes. With controlled responses in the iPhone simulator, Dell’s exact October-quarter report was available during a delayed holdings lookup and stayed openable after the lookup failed. NVIDIA’s included 115,844 million stayed in a single entry when the same filing’s connected notice arrived without figures. The simulator opened both exact quarter readers. The separate connected Dell archive test and native provenance checks passed.
 
 Portfolio updates and Watchlist digest now filter by company. The signed-out iPhone simulator switched from Dell to CrowdStrike, kept CrowdStrike’s August date after switching away, and opened that quarter and its original SEC exhibit. The transcript contained only the selected company’s dated updates. The separate Palantir publisher-link walkthrough passed again. Native digest, upcoming-calendar and audio checks passed. Connected brokerage and live quote feeds were outside this walkthrough.

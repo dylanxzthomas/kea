@@ -3,6 +3,10 @@ import SwiftUI
 // BEGIN FOUNDATION SCREEN RESULT PRESENTATION
 /// Wording for one ranked result and the screen's source. Labels only: no figure is computed.
 enum ScreenResultPresentation {
+    enum Source: String {
+        case included, connected, previous
+    }
+
     /// Names what the date is: a standalone quarter, a fiscal year, or a balance-sheet date.
     static func dateLine(metric: ReportedScreenMetric, period: ReportedScreenPeriod,
                          periodEnd: String, basis: String, unit: String) -> String {
@@ -11,9 +15,13 @@ enum ScreenResultPresentation {
     }
 
     /// The included archive and a connected read are always named apart.
-    static func sourceLabel(included: Bool, asOf: String) -> String {
+    static func sourceLabel(_ source: Source, asOf: String) -> String {
         let day = ResearchDate.display(String(asOf.prefix(10)))
-        return included ? "Included SEC screen · \(day)" : "Connected SEC archive · as of \(day)"
+        switch source {
+        case .included: return "Included SEC screen · \(day)"
+        case .connected: return "Connected SEC archive · as of \(day)"
+        case .previous: return "Last verified SEC screen · as of \(day)"
+        }
     }
 
     static func filingContext(_ row: ReportedStockScreenReceipt.Result, metric: ReportedScreenMetric) -> String? {
@@ -36,6 +44,46 @@ enum ScreenResultPresentation {
             : "\(count) of 2 chosen · \(period.label.lowercased()) figures"
     }
 }
+
+/// Only validated results from the current connection, tied to the exact screen that produced them.
+struct ScreenResultHistory {
+    struct Selection: Equatable {
+        let metric: ReportedScreenMetric
+        let period: ReportedScreenPeriod
+        let criteria: ReportedScreenCriteria?
+        let industry: String?
+
+        func matches(_ receipt: ReportedStockScreenReceipt) -> Bool {
+            receipt.metric == metric && receipt.period == period && receipt.criteria == criteria && receipt.industryCode == industry
+        }
+    }
+
+    private var session: UUID?
+    private var results: [ReportedStockScreenReceipt] = []
+
+    mutating func selectSession(_ session: UUID) {
+        guard self.session != session else { return }
+        self.session = session
+        results.removeAll()
+    }
+
+    func receipt(for selection: Selection, in session: UUID) -> ReportedStockScreenReceipt? {
+        guard self.session == session else { return nil }
+        return results.last(where: selection.matches)
+    }
+
+    mutating func record(_ receipt: ReportedStockScreenReceipt, for selection: Selection, in session: UUID) -> Bool {
+        guard selection.matches(receipt), let newDate = OwnerFilingCheckValidator.timestamp(receipt.asOf) else { return false }
+        if let old = self.receipt(for: selection, in: session),
+           let oldDate = OwnerFilingCheckValidator.timestamp(old.asOf), oldDate > newDate { return false }
+        selectSession(session)
+        results.removeAll(where: selection.matches)
+        results.append(receipt)
+        if results.count > 6 { results.removeFirst() }
+        return true
+    }
+}
+
 /// The screener's named presets, shared by its Presets menu and the Companies screen cards.
 enum ReportedScreenPreset: String, CaseIterable, Identifiable {
     case profitableGrowth = "Profitable growth"
@@ -107,7 +155,8 @@ struct ReportedStockScreenView: View {
     @AppStorage("reportedStockScreen.minimumMargin") private var minimumMargin = 10
     @AppStorage("reportedStockScreen.industry") private var savedIndustry = ""
     @State private var retry = 0
-    @State private var shown: (Request, Phase)?
+    @State private var shown: (request: Request, id: UUID, phase: Phase)?
+    @State private var previousResults = ScreenResultHistory()
     @State private var industries: (session: UUID, value: ReportedScreenIndustries?)?
     @State private var filterSheet: FilterSheet?
     @State private var scopedIndustry: String?
@@ -123,15 +172,13 @@ struct ReportedStockScreenView: View {
     private struct Request: Equatable {
         let session: UUID
         let connected: Bool
-        let metric: ReportedScreenMetric
-        let period: ReportedScreenPeriod
-        let criteria: ReportedScreenCriteria?
-        let industry: String?
+        let selection: ScreenResultHistory.Selection
         let industryReady: Bool
         let retry: Int
     }
 
     private enum Phase {
+        case checking
         case available(ReportedStockScreenReceipt)
         case unsupported
         case failed
@@ -143,8 +190,8 @@ struct ReportedStockScreenView: View {
     }
 
     private var request: Request {
-        .init(session: owner.sessionID, connected: owner.isConnected, metric: metric, period: effectivePeriod,
-              criteria: criteria, industry: industryCode.isEmpty ? nil : industryCode,
+        .init(session: owner.sessionID, connected: owner.isConnected,
+              selection: .init(metric: metric, period: effectivePeriod, criteria: criteria, industry: industryCode.isEmpty ? nil : industryCode),
               industryReady: industryCode.isEmpty || connectedIndustries.contains { $0.code == industryCode }, retry: retry)
     }
 
@@ -163,12 +210,18 @@ struct ReportedStockScreenView: View {
     private var selectedIndustry: ReportedScreenIndustries.Option? { industryOptions.first { $0.code == industryCode } }
     private var resolvingIndustry: Bool { owner.isConnected && !industryCode.isEmpty && industries?.session != owner.sessionID }
     private var effectivePeriod: ReportedScreenPeriod { metric.annualOnly ? .annual : period }
+    private var checking: Bool {
+        guard let shown, shown.request == request else { return false }
+        if case .checking = shown.phase { return true }
+        return false
+    }
     private var criteria: ReportedScreenCriteria? {
         guard useCriteria, metric.supportsGrowthAndMargin else { return nil }
         return .init(minimumGrowth: minimumGrowth, minimumMargin: minimumMargin)
     }
 
     var body: some View {
+        let key = request
         ScrollView {
             // Not lazy: a connected read replaces the included rows with rows of the same
             // listings, and a lazy stack kept drawing the earlier rows, so compare mode and
@@ -180,29 +233,25 @@ struct ReportedStockScreenView: View {
                     Button("Connect for the current archive") { router.showSettings = true }.buttonStyle(SecondaryButtonStyle())
                 } else if resolvingIndustry {
                     ProgressView("Checking industry coverage…")
-                    if let receipt = includedScreen { results(receipt, included: true) }
-                } else if !request.industryReady {
-                    includedResults()
-                } else if let shown, shown.0 == request {
-                    switch shown.1 {
-                    case .available(let receipt): results(receipt)
+                    previousOrIncluded(key, allowEmptyMessage: false)
+                } else if !key.industryReady {
+                    previousOrIncluded(key)
+                } else {
+                    switch shown?.request == key ? shown?.phase ?? .checking : .checking {
+                    case .checking:
+                        ProgressView("Checking for newer SEC reports").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                        previousOrIncluded(key, allowEmptyMessage: false)
+                    case .available(let receipt): results(receipt, source: .connected)
                     case .unsupported:
-                        if let receipt = includedScreen {
-                            results(receipt, included: true)
-                        } else {
+                        if previousResults.receipt(for: key.selection, in: key.session) == nil && includedScreen == nil {
                             SectionHeader(title: "Screen unavailable", detail: "This connection does not support the selected SEC screen.")
                             if useCriteria { Button("Clear filters") { useCriteria = false }.buttonStyle(SecondaryButtonStyle()) }
-                            includedResults()
                         }
+                        previousOrIncluded(key)
                     case .failed:
-                        SectionHeader(title: "The SEC archive couldn’t be read.")
+                        SectionHeader(title: "The SEC archive couldn’t refresh.")
                         Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle())
-                        includedResults()
-                    }
-                } else {
-                    ProgressView("Checking for newer SEC reports").font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                    if let receipt = includedScreen {
-                        results(receipt, included: true)
+                        previousOrIncluded(key)
                     }
                 }
             }
@@ -214,7 +263,16 @@ struct ReportedStockScreenView: View {
         .canvasBackground()
         .toolbar {
             if store.mode != .demo {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if owner.isConnected {
+                        Button {
+                            Task { await refreshScreen() }
+                        } label: {
+                            Label("Refresh screen", systemImage: "arrow.clockwise").labelStyle(.iconOnly)
+                        }
+                        .disabled(checking)
+                        .accessibilityIdentifier("screen.refresh")
+                    }
                     Button(choosingComparison ? "Cancel" : "Compare") {
                         if choosingComparison { comparisonListings.removeAll() }
                         choosingComparison.toggle()
@@ -226,10 +284,7 @@ struct ReportedStockScreenView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if choosingComparison { comparisonBar }
         }
-        .refreshable {
-            await loadIndustries(for: owner.sessionID)
-            await fetch(request)
-        }
+        .refreshable { await refreshScreen() }
         .task(id: owner.sessionID) { await loadIndustries(for: owner.sessionID) }
         .task(id: request) { await fetch(request) }
         .sheet(item: $filterSheet) { filter in
@@ -246,7 +301,10 @@ struct ReportedStockScreenView: View {
         .fullScreenCover(item: $includedFiling) { result in
             if let source = result.filing { SafariView(url: source).ignoresSafeArea() }
         }
-        .onChange(of: owner.sessionID) { _, _ in filterSheet = nil }
+        .onChange(of: owner.sessionID) { _, session in
+            filterSheet = nil
+            previousResults.selectSession(session)
+        }
         .onChange(of: effectivePeriod) { _, newPeriod in
             comparisonListings.removeAll { !IncludedReportedScreens.hasFigures($0, period: newPeriod) }
         }
@@ -422,25 +480,33 @@ struct ReportedStockScreenView: View {
                                        industry: industryCode.isEmpty ? nil : industryCode)
     }
 
-    @ViewBuilder private func includedResults() -> some View {
+    @ViewBuilder private func previousOrIncluded(_ key: Request, allowEmptyMessage: Bool = true) -> some View {
+        if let receipt = previousResults.receipt(for: key.selection, in: key.session) {
+            results(receipt, source: .previous)
+        } else {
+            includedResults(allowEmptyMessage: allowEmptyMessage)
+        }
+    }
+
+    @ViewBuilder private func includedResults(allowEmptyMessage: Bool = true) -> some View {
         if let receipt = includedScreen {
-            results(receipt, included: true)
-        } else if !industryCode.isEmpty {
+            results(receipt, source: .included)
+        } else if allowEmptyMessage && !industryCode.isEmpty {
             SectionHeader(title: "Industry screen unavailable", detail: "The included archive has no screen for SEC industry \(industryCode).")
             Button("Show all industries") { selectIndustry(nil) }.buttonStyle(SecondaryButtonStyle())
-        } else {
+        } else if allowEmptyMessage {
             SectionHeader(title: "No included results for this screen", detail: "Connect to read the current SEC archive.")
         }
     }
 
-    @ViewBuilder private func results(_ receipt: ReportedStockScreenReceipt, included: Bool = false) -> some View {
-        let coverage = included && receipt.industryCode != nil ? "with comparable figures" : "with recent facts"
+    @ViewBuilder private func results(_ receipt: ReportedStockScreenReceipt, source: ScreenResultPresentation.Source) -> some View {
+        let coverage = source == .included && receipt.industryCode != nil ? "with comparable figures" : "with recent facts"
         SectionHeader(title: metric.label,
                       detail: "\(receipt.matched) ranked · \(receipt.evaluatedListed) \(coverage) · \(receipt.archivedIssuers) in the archive")
         // Which archive these rows come from, named apart in both cases.
-        Text(ScreenResultPresentation.sourceLabel(included: included, asOf: receipt.asOf))
+        Text(ScreenResultPresentation.sourceLabel(source, asOf: receipt.asOf))
             .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
-            .accessibilityIdentifier(included ? "screen.includedSource" : "screen.connectedSource")
+            .accessibilityIdentifier("screen.\(source.rawValue)Source")
         if let selectedIndustry, receipt.industryCode == selectedIndustry.code {
             Text("SEC industry \(selectedIndustry.code) · \(selectedIndustry.displayName)").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 .accessibilityIdentifier("screen.industryScope")
@@ -473,7 +539,7 @@ struct ReportedStockScreenView: View {
             ScreenResultRow(row: row, rank: rank + 1, metric: receipt.metric, period: receipt.period,
                             choosing: choosingComparison, selected: isSelected(row.listing), selectable: canSelect(row.listing),
                             note: choosingComparison ? comparisonNote(row.listing) : nil) {
-                if choosingComparison { toggle(row.listing) } else { openResult(row, included: included) }
+                if choosingComparison { toggle(row.listing) } else { openResult(row, source: source) }
             }
         }
         if receipt.results.count < receipt.matched {
@@ -482,14 +548,14 @@ struct ReportedStockScreenView: View {
         }
     }
 
-    private func openResult(_ row: ReportedStockScreenReceipt.Result, included: Bool) {
-        if !included {
+    private func openResult(_ row: ReportedStockScreenReceipt.Result, source: ScreenResultPresentation.Source) {
+        if source == .connected {
             router.push(.secListing(row.listing), in: originTab)
         } else if store.mode != .demo, let company = ResearchCompany.initial.first(where: {
             $0.symbol == row.listing.symbol && $0.cik == row.listing.cik && IncludedFinancialHistory.recent(for: $0) != nil
         }) {
             router.push(.companySection(symbol: company.symbol, section: .financials), in: originTab)
-        } else if store.mode != .demo {
+        } else if store.mode != .demo && (source == .included || IncludedReportedScreens.listing(id: row.listing.id) != nil) {
             router.push(.includedSECListing(row.listing), in: originTab)
         } else if row.filing != nil {
             includedFiling = row
@@ -503,17 +569,33 @@ struct ReportedStockScreenView: View {
                                                 period: effectivePeriod)
     }
 
-    private func fetch(_ key: Request) async {
+    @MainActor private func refreshScreen() async {
+        let session = owner.sessionID
+        await loadIndustries(for: session)
+        guard owner.sessionID == session else { return }
+        await fetch(request)
+    }
+
+    @MainActor private func fetch(_ key: Request) async {
         guard key.connected, key.industryReady, key == request else { return }
+        let id = UUID()
+        shown = (key, id, .checking)
+        let selection = key.selection
         do {
-            let result = try await owner.readReportedStockScreen(metric: key.metric, period: key.period, criteria: key.criteria, industry: key.industry)
-            guard !Task.isCancelled, key == request else { return }
-            shown = (key, result.map(Phase.available) ?? .unsupported)
+            let result = try await owner.readReportedStockScreen(metric: selection.metric, period: selection.period,
+                                                                 criteria: selection.criteria, industry: selection.industry)
+            guard !Task.isCancelled, key == request, shown?.id == id else { return }
+            if let result {
+                let accepted = previousResults.record(result, for: selection, in: key.session)
+                shown = (key, id, accepted ? .available(result) : .failed)
+            } else {
+                shown = (key, id, .unsupported)
+            }
         } catch is CancellationError {
             return
         } catch {
-            guard !Task.isCancelled, key == request else { return }
-            shown = (key, .failed)
+            guard !Task.isCancelled, key == request, shown?.id == id else { return }
+            shown = (key, id, .failed)
         }
     }
 
@@ -522,7 +604,7 @@ struct ReportedStockScreenView: View {
         do {
             let receipt = try await owner.readStockScreenIndustries()
             guard !Task.isCancelled, owner.sessionID == session else { return }
-            industries = (session, receipt)
+            if receipt != nil || industries?.session != session { industries = (session, receipt) }
         } catch {
             guard !Task.isCancelled, owner.sessionID == session, industries?.session != session else { return }
             industries = (session, nil)
