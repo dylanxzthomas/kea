@@ -75,6 +75,8 @@ struct CompaniesView: View {
                             .accessibilityIdentifier("companies.portfolio")
                     }
                     .padding(.top, 8)
+                    // Named screens with their criteria and top included results (Robinhood B1, A5).
+                    if store.mode != .demo { ScreenPresetsRail().padding(.top, 18) }
                 }
 
                 if following.isEmpty && others.isEmpty && !searchesSEC {
@@ -1105,6 +1107,67 @@ private struct IncludedSECListingReader: View {
             return rate.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale)) + " pp"
         }
         return (rate / 100).formatted(.percent.precision(.fractionLength(1)).locale(locale))
+    }
+}
+
+/// The screener's presets as cards: the question, its criteria and the top three ranked results from
+/// the included SEC archive. A card opens the screener with that preset applied.
+private struct ScreenPresetsRail: View {
+    @EnvironmentObject private var router: AppRouter
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "Screens", detail: "Ranked by reported figures in the included SEC archive")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(ReportedScreenPreset.allCases) { preset in card(preset) }
+                }
+            }
+            .scrollClipDisabled()
+        }
+    }
+
+    private func card(_ preset: ReportedScreenPreset) -> some View {
+        let top = ReportedScreenPreset.top(IncludedReportedScreens.screen(metric: preset.metric, period: preset.period,
+                                                                          criteria: preset.criteria), locale: locale)
+        return Button {
+            preset.apply(to: .standard)
+            router.push(.reportedStockScreen, in: .companies)
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(preset.rawValue).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                Text(preset.summary).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    .lineLimit(2, reservesSpace: true).fixedSize(horizontal: false, vertical: true)
+                VStack(spacing: 6) {
+                    ForEach(Array(top.enumerated()), id: \.offset) { index, item in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("\(index + 1)").font(.mono(.caption2, weight: .semibold)).foregroundStyle(Palette.muted)
+                            Text(item.symbol).font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
+                            Spacer(minLength: 6)
+                            Text(item.figure).font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink).monospacedDigit()
+                        }
+                    }
+                    if top.isEmpty {
+                        Text("Open to rank with the connected archive").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(.top, 2)
+            }
+            .padding(14)
+            .frame(width: 228, alignment: .topLeading)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(([preset.rawValue, preset.summary] + top.enumerated().map { "\($0.offset + 1), \($0.element.symbol) \($0.element.figure)" })
+            .joined(separator: ". "))
+        .accessibilityHint("Opens the stock screener with this screen")
+        .accessibilityIdentifier("companies.screen.\(preset.metric.rawValue)")
     }
 }
 

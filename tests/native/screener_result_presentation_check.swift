@@ -28,6 +28,23 @@
               == "Same issuer as MU", "a second listing of the chosen issuer is explained")
         check(P.chosenLine(count: 0, period: .annual) == "Choose two stocks with annual figures."
               && P.chosenLine(count: 1, period: .quarterly) == "1 of 2 chosen · quarterly figures", "selection progress")
+        // Shared presets: the same figure wording as the screener, and the same saved settings.
+        let en = Locale(identifier: "en_US")
+        check(ReportedScreenPreset.figureText(345.7, metric: .revenueGrowth, locale: en) == "345.7%", "percent figure")
+        check(ReportedScreenPreset.figureText(4.1, metric: .operatingMarginChange, locale: en) == "+4.1 pp"
+              && ReportedScreenPreset.figureText(-2, metric: .operatingMarginChange, locale: en) == "-2.0 pp", "margin change in points")
+        let defaults = UserDefaults(suiteName: "kea.preset.check.\(UUID().uuidString)")!
+        ReportedScreenPreset.profitableGrowth.apply(to: defaults)
+        check(defaults.string(forKey: "reportedStockScreen.metric") == ReportedScreenMetric.revenueGrowth.rawValue
+              && defaults.string(forKey: "reportedStockScreen.period") == ReportedScreenPeriod.quarterly.rawValue
+              && defaults.bool(forKey: "reportedStockScreen.filterGrowthAndMargin")
+              && defaults.integer(forKey: "reportedStockScreen.minimumGrowth") == 10 && defaults.integer(forKey: "reportedStockScreen.minimumMargin") == 10,
+              "profitable growth writes metric, period and both thresholds")
+        ReportedScreenPreset.cashGeneration.apply(to: defaults)
+        check(defaults.string(forKey: "reportedStockScreen.metric") == ReportedScreenMetric.freeCashFlowMargin.rawValue
+              && defaults.string(forKey: "reportedStockScreen.period") == ReportedScreenPeriod.annual.rawValue
+              && !defaults.bool(forKey: "reportedStockScreen.filterGrowthAndMargin"), "cash generation is annual and clears thresholds")
+        check(ReportedScreenPreset.top(nil, locale: en).isEmpty, "no receipt, no rows")
         print("screener result presentation: \(passed) checks passed")
     }
 }

@@ -103,8 +103,7 @@ struct DigestReportedFigures: Equatable {
     }
 
     static func revenueText(_ millions: Decimal, currency: String?, locale: Locale) -> String {
-        guard let currency else { return "\(millions.formatted(.number.precision(.fractionLength(0...1)).locale(locale))) million (reported)" }
-        return amount(millions * 1_000_000, currency: currency, locale: locale)
+        ReportedAmountText.compact(millions * 1_000_000, currency: currency, locale: locale)
     }
 
     static func amount(_ value: Decimal, currency: String, locale: Locale) -> String {
@@ -698,6 +697,12 @@ struct DigestBriefingScript: Equatable {
             let number = suffix.isEmpty ? body : String(body.dropLast())
             let scale = scales[suffix] ?? ""
             result.replaceSubrange(match, with: [number, scale, currencies[code] ?? code].filter { !$0.isEmpty }.joined(separator: " "))
+        }
+        // An amount without a proven currency: "57.01B reported" is read "57.01 billion, as reported".
+        if let match = result.range(of: #"\b(-?[0-9][0-9,]*(?:\.[0-9]+)?)([TBM]) reported\b"#, options: .regularExpression) {
+            let body = result[match].replacingOccurrences(of: " reported", with: "")
+            let suffix = String(body.last!)
+            result.replaceSubrange(match, with: "\(body.dropLast()) \(scales[suffix] ?? ""), as reported")
         }
         if let match = result.range(of: #"^[+-][0-9][0-9.,]*"#, options: .regularExpression) {
             let value = String(result[match])

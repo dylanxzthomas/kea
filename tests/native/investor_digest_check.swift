@@ -217,7 +217,7 @@ import Foundation
         let noEPS = try digest([release("0001045810-26-000202", eps: nil)])
         precondition(noEPS.entries[0].figures?.lines.map(\.label) == ["Revenue"])
         let unproven = try digest([release("0001045810-26-000203", currency: nil)])
-        precondition(unproven.entries[0].figures?.lines.first?.current == "57,006 million (reported)")
+        precondition(unproven.entries[0].figures?.lines.first?.current == "57.01B reported")
         precondition(unproven.entries[0].figures?.lines.last?.current == "1.30 per diluted share (reported dollars)")
         // Pairing rule directly: EPS from another exhibit is never shown beside the revenue.
         let receipt = try ResearchJSON.decoder.decode(OwnerFilingWatch.Item.self, from: JSONSerialization.data(withJSONObject: release("0001045810-26-000204")))
@@ -307,7 +307,8 @@ import Foundation
         precondition(monthScript.segments[1].speech.contains("Monthly revenue 330.98 billion New Taiwan dollars, compared with 314.24 billion New Taiwan dollars a year earlier, up 5.3 percent"))
         // Spoken forms.
         precondition(DigestBriefingScript.spoken("-3.1% year over year") == "down 3.1 percent year over year")
-        precondition(DigestBriefingScript.spoken("57,006 million (reported)") == "57,006 million (reported)")
+        precondition(DigestBriefingScript.spoken("57.01B reported") == "57.01 billion, as reported")
+        precondition(DigestBriefingScript.spoken("Revenue 950M reported, up") == "Revenue 950 million, as reported, up")
         precondition(DigestBriefingScript.spoken("USD 950M") == "950 million US dollars" && DigestBriefingScript.spoken("USD 12") == "12 US dollars")
 
         // Fictional samples: labelled in speech and transcript, no sources or figures.

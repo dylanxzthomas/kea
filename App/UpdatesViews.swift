@@ -190,13 +190,14 @@ struct UpdatesView: View {
                         AutomatedFilingUpdates(issuerScope: issuers,
                                                archiveCompanies: issuers == nil ? owner.priorityCompanies : connectedWatchlist,
                                                archiveListings: issuers == nil ? [] : exactWatchlist,
+                                               archiveScope: issuers == nil ? .desk : .watchlist,
                                                open: { workspace = OwnerWorkspaceStart(route: $0) })
                             .id(FilingReadScope(session: owner.sessionID, issuers: issuers))
                     }
                 case .connecting, .disconnected, .failed:
                     SectionHeader(title: "What changed")
                     CorporateTransactionEntry(issuers: transactionScope)
-                    IncludedFilingUpdates(companies: store.followedCompanies, listings: exactWatchlist)
+                    IncludedFilingUpdates(companies: store.followedCompanies, listings: exactWatchlist, companyScope: .followed)
                     UpdatesConnectionPrompt()
                     if owner.connection != .connecting {
                         ViewThatFits(in: .horizontal) {
@@ -265,6 +266,8 @@ struct UpdatesView: View {
 struct IncludedFilingUpdates: View {
     let companies: [ResearchCompany]
     let listings: [SECListing]
+    /// Why these companies are here (Robinhood B9); listings always say "You follow".
+    var companyScope: UpdatesWhy.CompanyScope = .none
     @EnvironmentObject private var router: AppRouter
     @State private var showing: Source?
 
@@ -307,11 +310,27 @@ struct IncludedFilingUpdates: View {
                     Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }.frame(minHeight: 44).contentShape(Rectangle())
             }.buttonStyle(RowPressStyle())
-            Text("Filed \(ResearchDate.display(entry.day))").font(.kea(.caption)).foregroundStyle(Palette.muted)
+            let why = UpdatesWhy.reason(symbol: entry.company.symbol, cik: entry.company.cik, scope: companyScope,
+                                        listings: listings.map { ($0.symbol, $0.cik, $0.exchange) })
+            Text(["Filed \(ResearchDate.display(entry.day))", why].compactMap { $0 }.joined(separator: " · "))
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("updates.included.why.\(entry.id)")
             if let figures = entry.figures, let line = figures.lines.first {
                 Text(line.label).font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
-                Text(line.current).font(featured ? .display(size: 38, weight: .light) : .kea(.headline)).monospacedDigit()
-                if let change = line.change { Text(change).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
+                amount(line.current, featured: featured)
+                if let change = line.change {
+                    if let pill = UpdatesWhy.pill(change) {
+                        HStack(spacing: 8) {
+                            KeaChangePill(change: Decimal(pill.sign), text: pill.text)
+                            Text("year over year").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(change)
+                    } else {
+                        Text(change).font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    }
+                }
                 Text(figures.period).font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             if let url = entry.source {
@@ -324,6 +343,21 @@ struct IncludedFilingUpdates: View {
         }
         .padding(featured ? 14 : 0)
         .background { if featured { FilingPreviewSurface(featured: true, color: Palette.raised) } }
+    }
+}
+
+extension IncludedFilingUpdates {
+    /// The lead amount large; an unlabeled amount's "reported" sits beside it in small type.
+    @ViewBuilder func amount(_ text: String, featured: Bool) -> some View {
+        if featured, text.hasSuffix(" reported") {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(String(text.dropLast(" reported".count))).font(.display(size: 38, weight: .light)).monospacedDigit()
+                Text("reported").font(.kea(.footnote, weight: .medium)).foregroundStyle(Palette.muted)
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            Text(text).font(featured ? .display(size: 38, weight: .light) : .kea(.headline)).monospacedDigit()
+        }
     }
 }
 
@@ -1298,6 +1332,38 @@ struct UpdatesUpcomingSection: View {
                     reported: reported, filingWatch: filingWatch, retainedEarnings: retainedEarnings, at: now)
     }
 }
+
+// BEGIN FOUNDATION UPDATES WHY
+/// Why an included filing appears in Updates, taken only from the scope that produced it, and the
+/// year-over-year part of a change line for the change pill. Wording only; nothing is inferred.
+enum UpdatesWhy {
+    /// The scope the companies came from. `.none` shows no reason.
+    enum CompanyScope: Equatable { case none, followed, watchlist, desk }
+
+    static func reason(symbol: String, cik: String, scope: CompanyScope,
+                       listings: [(symbol: String, cik: String, exchange: String)]) -> String? {
+        if let listing = listings.first(where: { $0.cik == cik && $0.symbol == symbol }) {
+            return "You follow \(listing.symbol) on \(listing.exchange)"
+        }
+        switch scope {
+        case .none: return nil
+        case .followed: return "You follow \(symbol)"
+        case .watchlist: return "On your watchlist"
+        case .desk: return "On your private desk"
+        }
+    }
+
+    /// "+103.2% year over year" → sign 1 and "+103.2%". Per-share or other change text → nil (kept as text).
+    static func pill(_ change: String) -> (sign: Int, text: String)? {
+        let suffix = " year over year"
+        guard change.hasSuffix(suffix) else { return nil }
+        let percent = String(change.dropLast(suffix.count))
+        guard percent.hasSuffix("%"), let first = percent.first, "+-−0123456789".contains(first) else { return nil }
+        let sign = first == "+" ? 1 : (first == "-" || first == "−") ? -1 : (percent.dropLast().allSatisfy { "0.,".contains($0) } ? 0 : 1)
+        return (sign, percent)
+    }
+}
+// END FOUNDATION UPDATES WHY
 
 // BEGIN FOUNDATION UPDATES UPCOMING
 /// What Upcoming shows for the followed companies. Pure, so it can be checked off-device.

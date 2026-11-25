@@ -1,5 +1,27 @@
 import Foundation
 
+/// One readable form for a filed amount. A currency is shown only when the filing proved it; an
+/// unlabeled amount keeps the word "reported" instead of borrowing one. Scaling only moves the
+/// decimal point for reading: "USD 115.84B" or "115.84B reported", never "115,844 million (reported)".
+enum ReportedAmountText {
+    static func compact(_ value: Decimal, currency: String?, locale: Locale) -> String {
+        let (number, suffix) = scaled(value, locale: locale)
+        guard let currency else { return "\(number)\(suffix) reported" }
+        return "\(currency) \(number)\(suffix)"
+    }
+
+    private static func scaled(_ value: Decimal, locale: Locale) -> (String, String) {
+        let unit: (scale: Decimal, suffix: String)
+        switch value < 0 ? -value : value {
+        case 1_000_000_000_000...: unit = (1_000_000_000_000, "T")
+        case 1_000_000_000...: unit = (1_000_000_000, "B")
+        case 1_000_000...: unit = (1_000_000, "M")
+        default: unit = (1, "")
+        }
+        return ((value / unit.scale).formatted(.number.precision(.fractionLength(0...2)).locale(locale)), unit.suffix)
+    }
+}
+
 /// One revenue figure and its disclosed fiscal period from a validated Financials receipt.
 struct CompanyLatestReport: Equatable {
     struct Period: Equatable {
@@ -200,15 +222,6 @@ struct WatchlistRevenue: Equatable {
     }
 
     func displayAmount(locale: Locale) -> String {
-        let unit: (scale: Decimal, suffix: String)
-        switch amount {
-        case 1_000_000_000_000...: unit = (1_000_000_000_000, "T")
-        case 1_000_000_000...: unit = (1_000_000_000, "B")
-        case 1_000_000...: unit = (1_000_000, "M")
-        default: unit = (1, "")
-        }
-        let number = (amount / unit.scale).formatted(.number.precision(.fractionLength(0...2)).locale(locale))
-        let compact = "\(number)\(unit.suffix)"
-        return currency.map { "\($0) \(compact)" } ?? "\(compact) reported"
+        ReportedAmountText.compact(amount, currency: currency, locale: locale)
     }
 }
