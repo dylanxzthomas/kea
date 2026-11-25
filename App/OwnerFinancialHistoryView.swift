@@ -1466,7 +1466,7 @@ private struct ReportedHistoryChart: View {
                         badge
                     }
                 }
-                Text("vs \(StatementPresentation.periodTitle(start: change.prior.periodStart, end: change.prior.periodEnd).lowercased())")
+                Text("Compared with \(ResearchDate.display(change.prior.periodEnd))")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     .accessibilityHidden(true)
             } else {

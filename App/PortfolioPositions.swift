@@ -2548,6 +2548,7 @@ struct PortfolioPositionsView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.companyMarketSource) private var market
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
     @State private var book = PositionBook()
     @State private var isSample = false
     @State private var samplePositions = PortfolioPosition.samples
@@ -3205,12 +3206,9 @@ struct PortfolioPositionsView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Label("Imported value history", systemImage: "chart.xyaxis.line")
                             .font(.kea(.subheadline, weight: .semibold))
-                        if let earlier {
-                            let difference = latest.amount - earlier.amount
-                            let format = Decimal.FormatStyle.number.precision(.fractionLength(2...4))
-                                .sign(strategy: .always(includingZero: false))
-                            let text = "\(latest.currency) \(difference.formatted(format))"
-                            FinancialNumberText(text: text, value: difference,
+                        if let earlier, let difference = PortfolioValueDifference(amount: latest.amount, date: latest.day,
+                                                                                    baseline: earlier.amount, baselineDate: earlier.day) {
+                            FinancialNumberText(text: difference.formatted(currency: latest.currency, locale: locale), value: difference.amount,
                                                 contextID: "\(book.activeID)|\(latest.currency)|\(earlier.day)|\(latest.day)")
                                 .font(.kea(.headline))
                             Text("Change in reported value · \(ResearchDate.display(earlier.day)) to \(ResearchDate.display(latest.day))")
@@ -4078,8 +4076,10 @@ private struct ImportedPortfolioHistory: View {
                     let earlier = entries.last { $0.day < entry.day }
                     VStack(alignment: .leading, spacing: 7) {
                         Text(name).font(.kea(.headline)).foregroundStyle(Palette.muted)
-                        PortfolioHeadlineValue(label: "Imported holdings value", text: amount(entry), value: entry.amount,
-                                               context: "history|\(name)|\(active)")
+                        Text("Imported holdings value").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                        PortfolioValueReadout(value: selected, baseline: samples.last { $0.day < selected.day }, currency: active,
+                                              formattedValue: amount(entry), context: "history|\(portfolioID)|\(active)",
+                                              firstValueLabel: "First imported value in \(active)")
                         Text("\(ResearchDate.display(entry.day)) · \(entry.holdingsCount) \(entry.holdingsCount == 1 ? "holding" : "holdings")")
                             .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                             .accessibilityIdentifier("portfolio.history.selectedDate")
@@ -4102,12 +4102,6 @@ private struct ImportedPortfolioHistory: View {
                     } else {
                         Text("Import another dated report to start comparing values across dates.")
                             .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-                    }
-                    if let earlier {
-                        LabeledContent("Change since \(ResearchDate.display(earlier.day))",
-                                       value: money(entry.amount - earlier.amount, currency: entry.currency, signed: true))
-                            .font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
-                            .accessibilityIdentifier("portfolio.history.changeFromPrevious")
                     }
                     if let rows = entry.holdings {
                         breakdown(rows, entry: entry, earlier: earlier)

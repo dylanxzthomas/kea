@@ -225,6 +225,32 @@ struct CombinedBrokerageHistory: Equatable {
     }
 }
 
+struct PortfolioValueDifference {
+    let baselineDate: String
+    let amount: Decimal
+    let fraction: Decimal?
+
+    init?(amount: Decimal, date: String, baseline: Decimal, baselineDate: String) {
+        guard baselineDate < date, !amount.isNaN, !baseline.isNaN else { return nil }
+        let difference = amount - baseline
+        guard !difference.isNaN else { return nil }
+        self.baselineDate = baselineDate
+        self.amount = difference
+        let fraction = baseline > 0 ? difference / baseline : nil
+        self.fraction = fraction.flatMap { $0.isNaN ? nil : $0 }
+    }
+
+    func formatted(currency: String, locale: Locale) -> String {
+        let style = Decimal.FormatStyle.number.precision(.fractionLength(2...4)).locale(locale)
+        let signed = amount.formatted(style.sign(strategy: .always(includingZero: false)))
+        guard let fraction else { return "\(currency) \(signed)" }
+        let percent = Decimal.FormatStyle.Percent.percent.precision(.fractionLength(1)).locale(locale)
+        let change = fraction.formatted(percent)
+        let sign = fraction > 0 && change != Decimal.zero.formatted(percent) ? "+" : ""
+        return "\(currency) \(signed) (\(sign)\(change))"
+    }
+}
+
 #if os(iOS)
 import Charts
 import SwiftUI
@@ -236,6 +262,55 @@ struct ValueHistorySample: Identifiable {
     let amount: Decimal
     let segment: Int
     var id: Date { day }
+}
+
+struct PortfolioValueReadout: View {
+    let value: ValueHistorySample
+    let baseline: ValueHistorySample?
+    let currency: String
+    let formattedValue: String
+    let context: String
+    var firstValueLabel = "First value in this range"
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        let figure = FinancialNumberText(text: formattedValue, value: value.amount, contextID: context)
+            .font(.display(.largeTitle, weight: .light)).monospacedDigit()
+            .accessibilityIdentifier("portfolio.history.amount")
+        if let baseline, let change = PortfolioValueDifference(amount: value.amount, date: value.date,
+                                                               baseline: baseline.amount, baselineDate: baseline.date) {
+            let text = change.formatted(currency: currency, locale: locale)
+            let badge = Text(text)
+                .font(.kea(.caption, weight: .semibold)).monospacedDigit()
+                .foregroundStyle(change.amount > 0 ? KeaField.onField : change.amount < 0 ? Palette.canvas : Palette.ink)
+                .padding(.horizontal, 9).padding(.vertical, 5)
+                .background(change.amount > 0 ? KeaField.ultramarine : change.amount < 0 ? Palette.caution : Palette.raised,
+                            in: RoundedRectangle(cornerRadius: 10))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("Change in value \(text) since \(ResearchDate.display(change.baselineDate))")
+                .accessibilityIdentifier("portfolio.history.changeFromPrevious")
+            VStack(alignment: .leading, spacing: 3) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        figure.fixedSize()
+                        badge.fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        figure
+                        badge
+                    }
+                }
+                Text("Value change vs \(ResearchDate.display(change.baselineDate))")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    .accessibilityHidden(true)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 3) {
+                figure
+                Text(firstValueLabel).font(.kea(.caption)).foregroundStyle(Palette.muted)
+            }
+        }
+    }
 }
 
 enum ValueHistoryRange: String, CaseIterable {
@@ -461,9 +536,9 @@ struct CombinedBrokerageHistoryView: View {
         if let latest = group.points.last?.day {
             let visible = range.samples(group.points.map { ($0.date, $0.day, $0.amount) }, latest: latest)
             if let selected = picked.flatMap({ target in visible.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) } }) ?? visible.last {
-                FinancialNumberText(text: selected.amount.formatted(.currency(code: group.currency).locale(locale)), value: selected.amount,
-                                    contextID: "combined-history|\(group.currency)|\(range.rawValue)|\(selected.date)")
-                    .font(.display(.largeTitle, weight: .light)).monospacedDigit()
+                PortfolioValueReadout(value: selected, baseline: visible.first, currency: group.currency,
+                                      formattedValue: selected.amount.formatted(.currency(code: group.currency).locale(locale)),
+                                      context: "combined-history|\(group.currency)|\(range.rawValue)|\(selected.date)")
                 Text(ResearchDate.display(selected.date)).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 ValueHistoryChart(values: visible, selected: selected, picked: $picked,
                                   accessibilityText: "Estimated combined value in \(group.currency) by date")
@@ -471,10 +546,6 @@ struct CombinedBrokerageHistoryView: View {
             Picker("Value history range", selection: $range) {
                 ForEach(ValueHistoryRange.allCases, id: \.self) { range in Text(range.rawValue).tag(range) }
             }.pickerStyle(.segmented).onChange(of: range) { _, _ in picked = nil }
-            if let first = visible.first, let last = visible.last, first.id != last.id {
-                LabeledContent("Change in estimated value", value: (last.amount - first.amount).formatted(.currency(code: group.currency).locale(locale)))
-                    .font(.kea(.subheadline)).monospacedDigit()
-            }
         } else {
             Text("These accounts reported no dates in common, so no combined value can be shown.")
                 .foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
@@ -565,9 +636,9 @@ struct BrokerageValueHistoryView: View {
             if let currency = receipt.currency, let latest = receipt.points.last?.day {
                 let visible = samples(in: receipt, latest: latest)
                 if let selected = picked.flatMap({ target in visible.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) } }) ?? visible.last {
-                    FinancialNumberText(text: selected.amount.formatted(.currency(code: currency).locale(locale)), value: selected.amount,
-                                        contextID: "account-history|\(accountID)|\(currency)|\(range.rawValue)|\(selected.date)")
-                        .font(.display(.largeTitle, weight: .light)).monospacedDigit()
+                    PortfolioValueReadout(value: selected, baseline: visible.first, currency: currency,
+                                          formattedValue: selected.amount.formatted(.currency(code: currency).locale(locale)),
+                                          context: "account-history|\(accountID)|\(currency)|\(range.rawValue)|\(selected.date)")
                     Text(ResearchDate.display(selected.date))
                         .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                     ValueHistoryChart(values: visible, selected: selected, picked: $picked,
@@ -576,10 +647,6 @@ struct BrokerageValueHistoryView: View {
                 Picker("Value history range", selection: $range) {
                     ForEach(ValueHistoryRange.allCases, id: \.self) { range in Text(range.rawValue).tag(range) }
                 }.pickerStyle(.segmented).onChange(of: range) { _, _ in picked = nil }
-                if let first = visible.first, let last = visible.last, first.id != last.id {
-                    LabeledContent("Change in account value", value: (last.amount - first.amount).formatted(.currency(code: currency).locale(locale)))
-                        .font(.kea(.subheadline)).monospacedDigit()
-                }
                 Text(isSample ? "Fictional sample balances, dated as shown. Not a linked account or its performance."
                               : "Estimated account value from SnapTrade. Includes cash and movements from account transfers.")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)

@@ -50,6 +50,10 @@ Kea's included coverage now has 63 exact financial histories and 43 earnings rel
 
 Claude Opus’s reported financial chart is integrated as `a95f22d`. The chosen metric now shows its reported figure, comparable year-over-year change, dates and original filing directly under the controls. The combined iPhone simulator checked the amount and change together, switched to a prior annual observation and then to the recent quarterly series, and found the matching Forms 10-K and 10-Q. Apple’s statement route and Workday’s same-period issuer materials also passed. Claude separately verified the first view at large type and in light mode. [Claude’s chart verification](../tasks/CLAUDE-118-REPORTED-FIGURE-CHART-RESULT.md) · [Workday’s issuer webcast](https://investor.workday.com/news-and-events/investor-relations-events/event-details/2026/Workday-Q3-FY27-Earnings-Conference-Call-2026-4Gf9087TEJ/default.aspx)
 
+An unsigned consolidated build 23 compiled from `191a007`. Its `arm64` app bundle contains 63 listed histories, 43 earnings releases, the four Geist fonts and the existing Kea app identifier. The paired iPhone remains on build 22.
+
+Portfolio history now pairs the selected value with its signed amount and percentage change when a valid baseline exists. Linked history uses the first reported date in the visible range. Imported history uses the prior report in the selected portfolio and currency. The simulator verified the combined sample and an authored CAD report, then picked the first date in each chart and confirmed that the change cleared. These figures describe changes in value, which can reflect transfers and activity. They are in development after the build 23 checkpoint.
+
 ## November 24 research workflows
 
 Manual Portfolio places the selected book’s reported value or cost basis and holdings before its filing feed. The simulator opened Apple from the holding, kept average cost in Position details, and returned to the same book. It also checked currency and report-date isolation in single-account, combined and imported history using authored account data.
