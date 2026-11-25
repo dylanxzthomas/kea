@@ -389,7 +389,17 @@ enum SECPeerComparison {
         let first: OwnerFinancialHistory.Point?
         let second: OwnerFinancialHistory.Point?
         let status: Status
+        var periodEnd: String { max(first?.periodEnd ?? "", second?.periodEnd ?? "") }
         var id: String { (first?.periodEnd ?? "-") + "|" + (second?.periodEnd ?? "-") }
+    }
+
+    static func selectedRow(in rows: [Row], near target: Date?) -> Row? {
+        guard let target else { return rows.first }
+        func distance(_ row: Row) -> TimeInterval {
+            [row.first, row.second].compactMap { $0.flatMap { day($0.periodEnd) } }
+                .map { abs($0.timeIntervalSince(target)) }.min() ?? .infinity
+        }
+        return rows.min { distance($0) < distance($1) }
     }
 
     struct RevenueGrowth: Identifiable {
@@ -552,7 +562,7 @@ enum SECPeerComparison {
             rows.append(Row(first: point, second: other, status: status))
         }
         rows += remaining.map { Row(first: nil, second: $0, status: .onlySecond) }
-        return rows.sorted { max($0.first?.periodEnd ?? "", $0.second?.periodEnd ?? "") > max($1.first?.periodEnd ?? "", $1.second?.periodEnd ?? "") }
+        return rows.sorted { $0.periodEnd > $1.periodEnd }
     }
 
     private static func day(_ text: String) -> Date? {
@@ -1718,6 +1728,7 @@ private struct SECPeerComparisonSection: View {
     let suggestedPeer: SECListing?
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// The chosen peer per first stock, kept when sources open and close and when returning here.
     @SceneStorage("kea.secPeerComparison.v1") private var stored = Data()
     @State private var query = ""
@@ -1728,6 +1739,7 @@ private struct SECPeerComparisonSection: View {
     @State private var period: ReportedScreenPeriod
     @State private var chartScale = ChartScale.reported
     @State private var selectedEnd: Date?
+    @State private var showsEarlierPeriods = false
     @State private var attempt = 0
     @State private var industry: (session: UUID, receipt: SECIndustryPeers)?
     @State private var updatedPeer = false
@@ -1777,6 +1789,7 @@ private struct SECPeerComparisonSection: View {
         metricID = nil
         chartScale = .reported
         selectedEnd = nil
+        showsEarlierPeriods = false
         peerSearchFocused = false
     }
 
@@ -1896,7 +1909,7 @@ private struct SECPeerComparisonSection: View {
             }
             if let selected = available.contains(period) ? period : available.first {
                 if available.count > 1 {
-                    Picker("Comparison period", selection: Binding(get: { selected }, set: { period = $0; selectedEnd = nil })) {
+                    Picker("Comparison period", selection: Binding(get: { selected }, set: { period = $0; selectedEnd = nil; showsEarlierPeriods = false })) {
                         ForEach(available) { choice in Text(choice.label).tag(choice) }
                     }
                     .pickerStyle(.segmented)
@@ -1921,11 +1934,10 @@ private struct SECPeerComparisonSection: View {
         let firstMetrics = SECPeerComparison.includingMargins(a)
         let peerMetrics = SECPeerComparison.includingMargins(b)
         let shared = SECPeerComparison.sharedMetrics(firstMetrics, peerMetrics)
-        coverage(a, b, shared: shared, period: period, peer: peer)
         if let id = shared.contains(metricID ?? "") ? metricID : shared.first,
            let lhs = firstMetrics.first(where: { $0.id == id }), let rhs = peerMetrics.first(where: { $0.id == id }) {
             if shared.count > 1 {
-                Picker("Metric", selection: Binding(get: { id }, set: { metricID = $0; selectedEnd = nil; chartScale = .reported })) {
+                Picker("Metric", selection: Binding(get: { id }, set: { metricID = $0; selectedEnd = nil; chartScale = .reported; showsEarlierPeriods = false })) {
                     ForEach(shared, id: \.self) { key in Text(firstMetrics.first { $0.id == key }?.displayLabel ?? key).tag(key) }
                 }
                 .pickerStyle(.menu).tint(Palette.accent).accessibilityIdentifier("sec.peer.metric")
@@ -1956,41 +1968,30 @@ private struct SECPeerComparisonSection: View {
                         .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                 }
                 growthChart(growth, lhs, rhs, peer: peer, period: period)
-            } else if canPlotAmounts {
-                chart(lhs, rhs, peer: peer)
-            }
-            if lhs.unit == "%" {
-                marginPeriods(rows, lhs, rhs, peer: peer, period: period)
-            } else {
-                ForEach(rows) { row in pair(row, lhs, rhs, peer: peer, period: period) }
-            }
-        }
-    }
-
-    @ViewBuilder private func marginPeriods(_ rows: [SECPeerComparison.Row], _ a: SECListingDetailReceipt.Metric,
-                                           _ b: SECListingDetailReceipt.Metric, peer: SECListing, period: ReportedScreenPeriod) -> some View {
-        let periods = rows.compactMap { row -> (row: SECPeerComparison.Row, date: Date)? in
-            guard let point = row.first ?? row.second,
-                  let date = OwnerFinancialHistory.calendarDay(point.periodEnd) else { return nil }
-            return (row, date)
-        }
-        let selected = selectedEnd.flatMap { target in
-            periods.min { abs($0.date.timeIntervalSince(target)) < abs($1.date.timeIntervalSince(target)) }
-        } ?? periods.first
-        if let selected {
-            if periods.count > 1 {
-                Picker("Fiscal period shown", selection: Binding(get: { selected.date }, set: { selectedEnd = $0 })) {
-                    ForEach(periods, id: \.row.id) { point in
-                        if let end = (point.row.first ?? point.row.second)?.periodEnd {
-                            Text(ResearchDate.display(end)).tag(point.date)
-                        }
+            } else if let active = SECPeerComparison.selectedRow(in: rows, near: selectedEnd) {
+                if rows.count > 1 {
+                    Picker("Fiscal period shown", selection: Binding(get: { active.id }, set: { id in
+                        selectedEnd = rows.first { $0.id == id }.flatMap { OwnerFinancialHistory.calendarDay($0.periodEnd) }
+                    })) {
+                        ForEach(rows) { row in Text(ResearchDate.display(row.periodEnd)).tag(row.id) }
                     }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier(lhs.unit == "%" ? "sec.peer.marginPeriod" : "sec.peer.reportedPeriod")
                 }
-                .pickerStyle(.menu)
-                .accessibilityIdentifier("sec.peer.marginPeriod")
+                pair(active, lhs, rhs, peer: peer, period: period)
+                if canPlotAmounts { chart(lhs, rhs, peer: peer) }
             }
-            pair(selected.row, a, b, peer: peer, period: period)
+            if rows.count > 1 {
+                DisclosureGroup("All reported periods", isExpanded: $showsEarlierPeriods) {
+                    VStack(alignment: .leading, spacing: 7) {
+                        ForEach(rows) { row in pair(row, lhs, rhs, peer: peer, period: period) }
+                    }.padding(.top, 8)
+                }
+                .font(.kea(.subheadline, weight: .medium))
+                .accessibilityIdentifier("sec.peer.allPeriods")
+            }
         }
+        coverage(a, b, shared: shared, period: period, peer: peer)
     }
 
     @ViewBuilder private func coverage(_ a: [SECListingDetailReceipt.Metric], _ b: [SECListingDetailReceipt.Metric],
@@ -2054,7 +2055,7 @@ private struct SECPeerComparisonSection: View {
         .chartLegend(position: .top, alignment: .leading)
         .chartXSelection(value: $selectedEnd)
         .frame(height: 170)
-        // Every value, date and source is in the rows below; the chart is a visual summary.
+        // The selected period provides exact values, dates and sources independently of the chart.
         .accessibilityHidden(true)
     }
 
@@ -2117,15 +2118,16 @@ private struct SECPeerComparisonSection: View {
 
     @ViewBuilder private func pair(_ row: SECPeerComparison.Row, _ a: SECListingDetailReceipt.Metric, _ b: SECListingDetailReceipt.Metric,
                                    peer: SECListing, period: ReportedScreenPeriod) -> some View {
-        let highlighted = selectedEnd.map { date in
-            let range: TimeInterval = (period == .annual ? 120 : 30) * 86_400
-            return [row.first, row.second].compactMap { $0 }.contains { point in
-                OwnerFilingCheckValidator.timestamp(point.periodEnd, dateAllowed: true).map { abs($0.timeIntervalSince(date)) < range } ?? false
+        let sides = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        VStack(alignment: .leading, spacing: 10) {
+            sides {
+                side(first, row.first, a, period: period)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                side(peer, row.second, b, period: period)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-        } ?? false
-        VStack(alignment: .leading, spacing: 6) {
-            side(first, row.first, a, period: period)
-            side(peer, row.second, b, period: period)
             if case .comparable(let difference, let higher) = row.status {
                 let magnitude = abs(difference)
                 let amount = a.unit == "%" ? magnitude.formatted(.number.precision(.fractionLength(1...2)).locale(locale)) + " pp"
@@ -2135,24 +2137,28 @@ private struct SECPeerComparisonSection: View {
                 Text(reason).font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(10)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(highlighted ? Palette.raised : Palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityIdentifier("sec.peer.reportedPair")
     }
 
     @ViewBuilder private func side(_ listing: SECListing, _ point: OwnerFinancialHistory.Point?, _ metric: SECListingDetailReceipt.Metric,
                                    period: ReportedScreenPeriod) -> some View {
         if let point {
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(listing.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+                Text(value(point, metric)).font(.display(.title3)).monospacedDigit()
+                    .accessibilityIdentifier("sec.peer.amount." + listing.symbol)
                 if metric.isNetRevenue && metric.unit != "%" { Text(metric.displayLabel).font(.kea(.caption)).foregroundStyle(Palette.muted) }
-                Text("\(listing.symbol) · \(ResearchDate.display(point.periodStart)) – \(ResearchDate.display(point.periodEnd)) · \(metric.accountingBasis)")
+                Text("\(ResearchDate.display(point.periodStart)) – \(ResearchDate.display(point.periodEnd)) · \(metric.accountingBasis)")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                Text(value(point, metric)).font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
                 if let url = listing.originalURL(point.filingUrl, accession: point.accession) {
                     CompactSECFilingLink(title: "\(point.form) · Filed \(ResearchDate.display(point.filedAt))", url: url)
+                        .accessibilityIdentifier("sec.peer.source." + listing.symbol)
                 }
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .contain)
         } else {
             let cadence = period == .annual ? "year" : "quarter"
             Text("\(listing.symbol) · no fiscal \(cadence) near this one").font(.kea(.caption)).foregroundStyle(Palette.muted)

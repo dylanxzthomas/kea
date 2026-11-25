@@ -170,6 +170,13 @@
         let distant = metric("revenue", [point("300", "2026-01-01", "2026-03-31", issuer: "2488", form: "10-Q")])
         let retained = SECPeerComparison.rows(first: sameQuarterA, second: distant, firstListing: nvda, secondListing: amd, period: .quarterly)
         precondition(retained.map(\.status) == [.onlyFirst, .onlySecond])
+        func date(_ text: String) -> Date { OwnerFinancialHistory.calendarDay(text)! }
+        precondition(SECPeerComparison.selectedRow(in: [], near: date("2026-03-31")) == nil)
+        precondition(SECPeerComparison.selectedRow(in: retained, near: nil)?.id == retained[0].id)
+        let earlier = SECPeerComparison.selectedRow(in: retained, near: date("2026-03-30"))
+        precondition(earlier?.id == retained[1].id && earlier?.first == nil && earlier?.periodEnd == "2026-03-31")
+        let selectedQuarter = SECPeerComparison.selectedRow(in: quarter, near: date("2026-09-26"))
+        precondition(selectedQuarter?.first?.periodEnd == "2026-09-30" && selectedQuarter?.second?.periodEnd == "2026-09-26")
 
         // Selected peers persist per first stock, and a stored same-issuer peer is never used.
         var selection = SECPeerSelection()
