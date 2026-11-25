@@ -124,17 +124,6 @@ struct MarketSnapshot: Equatable, Sendable {
         return price != nil || !points.isEmpty
     }
 
-    /// The previous close belongs to the same exchange day as every displayed intraday bar.
-    var chartPreviousClose: Decimal? {
-        guard availability == .available, range == .day, let asOf, let price, let change,
-              let first = points.first, let last = points.last, first.time < last.time else { return nil }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = MarketFormat.exchangeZone
-        guard calendar.isDate(first.time, inSameDayAs: asOf), calendar.isDate(last.time, inSameDayAs: asOf) else { return nil }
-        let close = price.value - change.value
-        return !close.isNaN && close > 0 ? close : nil
-    }
-
     /// Price change between the first and last received bars, in percent units.
     var chartChangePercent: Decimal? {
         guard availability == .available, let first = points.first, let last = points.last,

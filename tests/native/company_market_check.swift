@@ -55,18 +55,6 @@ struct CompanyMarketCheck {
         check(full?.hasDisplayablePrice == true, "available response is displayable")
         check(full?.chartChangePercent.map { MarketFormat.percent($0, locale: us) } == "-0.22%",
               "chart change uses displayed bars even when the latest trade rose")
-        check(full?.chartPreviousClose == nil, "a daily reference never appears on a multi-day chart")
-        let dayHead = head.replacingOccurrences(of: "1M", with: "1D")
-        let intraday = #""points":[{"time":"2026-11-20T15:00:00Z","price":100.1},{"time":"2026-11-20T20:55:00Z","price":104.25}]"#
-        let daily = decodes(payload(#"\#(dayHead),"status":"available",\#(feed),\#(snapshot),\#(intraday)"#), range: .day)
-        check(daily?.chartPreviousClose == 100, "daily reference uses the feed's price minus its previous-close change")
-        let mixed = decodes(payload(#"\#(dayHead),"status":"available",\#(feed),\#(snapshot),\#(points)"#), range: .day)
-        check(mixed?.chartPreviousClose == nil, "bars from a different exchange day withhold the reference")
-        let missing = decodes(payload(#"\#(dayHead),"status":"available",\#(feed),\#(noSnapshot),\#(intraday)"#), range: .day)
-        check(missing?.chartPreviousClose == nil, "bars alone never invent a previous close")
-        let invalidClose = snapshot.replacingOccurrences(of: "\"change\":4.5", with: "\"change\":104.5")
-        let invalid = decodes(payload(#"\#(dayHead),"status":"available",\#(feed),\#(invalidClose),\#(intraday)"#), range: .day)
-        check(invalid?.chartPreviousClose == nil, "a nonpositive implied close is withheld")
         check(full.map { MarketFormat.money($0.price!, currency: "USD", locale: us) } == "$104.50", "money shows two decimals")
         check(MarketFormat.money(try! MarketDecimal("99.875"), currency: "USD", locale: us) == "$99.875", "money keeps delivered precision")
         check(full.map { MarketFormat.money($0.change!, currency: "USD", signed: true, locale: us) } == "+$4.50", "signed positive change")

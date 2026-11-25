@@ -62,12 +62,6 @@ extension View {
 enum MarketTint {
     static let line = Color(light: 0x1D45D8, dark: 0x6FC6FF)
     static let dot = Color(light: 0x1D45D8, dark: 0xE8F6FF)
-    static let trace = LinearGradient(
-        stops: [.init(color: Color(light: 0x50669C, dark: 0x6177A8), location: 0),
-                .init(color: Color(light: 0x244CDA, dark: 0x8598FF), location: 0.45),
-                .init(color: Color(light: 0x123DAD, dark: 0xD4F5FF), location: 1)],
-        startPoint: .leading, endPoint: .trailing
-    )
 }
 
 /// The research step offered directly beneath a compact no-price state.
@@ -477,14 +471,35 @@ private struct MarketPriceChart: View {
                         .accessibilityLabel("Return to latest price")
                 }
             } else if let headline {
-                priceText(headline.amount, context: "current")
-                changeLine(lastPoint: headline.isLastPoint)
-                    .frame(minHeight: 44, alignment: .leading)
+                if !headline.isLastPoint, let change = snapshot.change ?? snapshot.changePercent {
+                    latestPrice(headline.amount, change: change)
+                    Text("vs. previous close").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                        .frame(minHeight: 44, alignment: .leading)
+                } else {
+                    priceText(headline.amount, context: "current")
+                    Text(headline.isLastPoint ? "Last chart point · no latest trade from this feed" : "Previous close comparison unavailable")
+                        .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minHeight: 44, alignment: .leading)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.updatesFrequently)
+    }
+
+    private func latestPrice(_ amount: MarketDecimal, change: MarketDecimal) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                priceText(amount, context: "current").fixedSize(horizontal: true, vertical: false)
+                changeText(change).fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                priceText(amount, context: "current")
+                changeText(change).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     private func priceText(_ amount: MarketDecimal, context: String) -> some View {
@@ -500,31 +515,23 @@ private struct MarketPriceChart: View {
             .id("market|\(snapshot.ticker)|\(snapshot.currency)|\(snapshot.range.rawValue)|\(context)")
             .transition(.identity)
             .accessibilityLabel(text)
+            .accessibilityIdentifier("company.market.headlinePrice")
     }
 
-    @ViewBuilder private func changeLine(lastPoint: Bool) -> some View {
-        if lastPoint {
-            Text("Last chart point · no latest trade from this feed").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-                .fixedSize(horizontal: false, vertical: true)
-        } else if (snapshot.change ?? snapshot.changePercent)?.value == 0 {
-            Text("Unchanged vs. previous close").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-                .fixedSize(horizontal: false, vertical: true)
-        } else if snapshot.change != nil || snapshot.changePercent != nil {
+    @ViewBuilder private func changeText(_ change: MarketDecimal) -> some View {
+        if change.value == 0 {
+            Text("Unchanged").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                .accessibilityIdentifier("company.market.dailyMove")
+        } else {
             let parts = [snapshot.change.map { MarketFormat.money($0, currency: snapshot.currency, signed: true) },
                          snapshot.changePercent.map { "(\(MarketFormat.percent($0)))" }].compactMap { $0 }
-            let down = (snapshot.change ?? snapshot.changePercent)?.value.sign == .minus
-            // Always against the previous daily close, whatever chart range is selected.
-            // One flowing text, so it wraps as a sentence at large sizes.
+            let down = change.value.sign == .minus
             (Text(Image(systemName: down ? "arrow.down.right" : "arrow.up.right")).font(.kea(.caption, weight: .semibold))
-             + Text(" " + parts.joined(separator: " ")).monospacedDigit()
-             + Text(" vs. previous close").foregroundStyle(Palette.muted))
-                .font(.kea(.subheadline, weight: .medium))
+             + Text(" " + parts.joined(separator: " ")))
+                .font(.mono(.subheadline, weight: .semibold))
                 .foregroundStyle(Palette.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel("\(down ? "Down" : "Up") \(parts.joined(separator: " ")) versus previous close")
-        } else {
-            Text("Previous close comparison unavailable").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("\(down ? "Down" : "Up") \(parts.joined(separator: " "))")
+                .accessibilityIdentifier("company.market.dailyMove")
         }
     }
 
@@ -545,23 +552,12 @@ private struct MarketPriceChart: View {
         let extremes = MarketScrub.extremes(points)
         let low = extremes?.low.price.double ?? 0, high = extremes?.high.price.double ?? 1
         let pad = max((high - low) * 0.12, high * 0.001)
-        let domain = max(0, low - pad)...(high + pad)
-        let previousClose = snapshot.chartPreviousClose.map { NSDecimalNumber(decimal: $0).doubleValue }
         let split = selectedIndex
         return Chart {
             ForEach(points) { point in
-                AreaMark(x: .value("Time", point.time), yStart: .value("Floor", domain.lowerBound), yEnd: .value("Price", point.price.double))
-                    .foregroundStyle(.linearGradient(colors: [MarketTint.line.opacity(0.10), .clear], startPoint: .top, endPoint: .bottom))
-                    .alignsMarkStylesWithPlotArea()
-            }
-            if let previousClose, domain.contains(previousClose) {
-                RuleMark(y: .value("Previous close", previousClose))
-                    .foregroundStyle(Palette.muted.opacity(0.45))
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [1, 4]))
-                    .annotation(position: .top, alignment: .leading, spacing: 4) {
-                        Text("Previous close").font(.kea(.caption2)).foregroundStyle(Palette.muted)
-                            .accessibilityHidden(true)
-                    }
+                AreaMark(x: .value("Time", point.time), yStart: .value("Floor", low - pad), yEnd: .value("Price", point.price.double))
+                    .foregroundStyle(LinearGradient(colors: [MarketTint.line.opacity(0.32), MarketTint.line.opacity(0.06), MarketTint.line.opacity(0)],
+                                                    startPoint: .top, endPoint: .bottom))
             }
             ForEach(filingMarkers) { marker in
                 RuleMark(x: .value("Filing", marker.chartTime))
@@ -572,43 +568,56 @@ private struct MarketPriceChart: View {
             // "up to here". Two series share the selected point, so the line stays continuous.
             ForEach(Array(points.enumerated()), id: \.offset) { index, point in
                 if split.map({ index <= $0 }) ?? true {
+                    // A soft halo under the line (the Cosmos board's glowing charts); decoration only.
+                    LineMark(x: .value("Time", point.time), y: .value("Price", point.price.double), series: .value("Part", "glow"))
+                        .foregroundStyle(MarketTint.line.opacity(0.16))
+                        .lineStyle(StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
                     LineMark(x: .value("Time", point.time), y: .value("Price", point.price.double), series: .value("Part", "through"))
-                        .foregroundStyle(MarketTint.trace)
-                        .alignsMarkStylesWithPlotArea()
-                        .lineStyle(StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
+                        .foregroundStyle(MarketTint.line)
+                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                 }
                 if let split, index >= split {
                     LineMark(x: .value("Time", point.time), y: .value("Price", point.price.double), series: .value("Part", "after"))
-                        .foregroundStyle(MarketTint.line.opacity(0.32))
-                        .lineStyle(StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
+                        .foregroundStyle(MarketTint.line.opacity(0.3))
+                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                 }
             }
             if let selected {
-                RuleMark(x: .value("Selected", selected.time))
-                    .foregroundStyle(Palette.muted.opacity(0.66))
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 4]))
+                RectangleMark(x: .value("Selected", selected.time), yStart: .value("Floor", low - pad),
+                              yEnd: .value("Price", selected.price.double), width: 26)
+                    .foregroundStyle(LinearGradient(colors: [MarketTint.line.opacity(0.28), MarketTint.line.opacity(0)],
+                                                    startPoint: .top, endPoint: .bottom))
                 PointMark(x: .value("Selected", selected.time), y: .value("Price", selected.price.double))
-                    .foregroundStyle(MarketTint.line.opacity(0.23))
-                    .symbolSize(122)
+                    .foregroundStyle(MarketTint.line.opacity(0.25))
+                    .symbolSize(260)
                 PointMark(x: .value("Selected", selected.time), y: .value("Price", selected.price.double))
                     .foregroundStyle(MarketTint.dot)
-                    .symbolSize(40)
+                    .symbolSize(60)
+                    .annotation(position: .top, spacing: 10,
+                                overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                        Text(MarketFormat.money(selected.price, currency: snapshot.currency))
+                            .font(.kea(.caption, weight: .semibold)).monospacedDigit()
+                            .foregroundStyle(Palette.ink)
+                            .padding(.horizontal, 9).padding(.vertical, 5)
+                            .background(Palette.raised, in: Capsule())
+                            .accessibilityHidden(true)
+                    }
             } else if let last = points.last {
                 // The newest genuine point, marked so "now" is findable on the line.
                 PointMark(x: .value("Time", last.time), y: .value("Price", last.price.double))
-                    .foregroundStyle(MarketTint.line.opacity(0.20))
-                    .symbolSize(100)
+                    .foregroundStyle(MarketTint.line.opacity(0.25))
+                    .symbolSize(180)
                 PointMark(x: .value("Time", last.time), y: .value("Price", last.price.double))
                     .foregroundStyle(MarketTint.dot)
-                    .symbolSize(24)
+                    .symbolSize(36)
             }
         }
-        .chartYScale(domain: domain)
+        .chartYScale(domain: (low - pad)...(high + pad))
+        // Room for the end-point glow and the bubble at either edge.
         .chartXScale(range: .plotDimension(padding: 10))
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
         .chartLegend(.hidden)
-        .chartPlotStyle { plot in plot.background { FinancialPlotDots() } }
         .chartXSelection(value: $scrubDate)
         .chartGesture { proxy in
             DragGesture(minimumDistance: 0)
@@ -644,26 +653,6 @@ private struct MarketPriceChart: View {
         }
         guard let first = points.first, let last = points.last, let extremes else { return "" }
         return "From \(money(first.price)), \(MarketFormat.point(first.time, range: snapshot.range)), to \(money(last.price)), \(MarketFormat.point(last.time, range: snapshot.range)). Low \(money(extremes.low.price)), high \(money(extremes.high.price))."
-    }
-}
-
-struct FinancialPlotDots: View {
-    var body: some View {
-        Canvas(rendersAsynchronously: true) { context, size in
-            var dots = Path()
-            for y in stride(from: CGFloat(4), to: size.height, by: 8) {
-                for x in stride(from: CGFloat(4), to: size.width, by: 8) {
-                    dots.addEllipse(in: CGRect(x: x, y: y, width: 1.25, height: 1.25))
-                }
-            }
-            context.fill(dots, with: .radialGradient(
-                Gradient(colors: [Palette.muted.opacity(0.38), .clear]),
-                center: CGPoint(x: size.width * 0.58, y: size.height * 0.49),
-                startRadius: 0, endRadius: max(size.width, size.height) * 0.66
-            ))
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 
@@ -777,10 +766,8 @@ struct MarketRangePicker: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        Group {
-            if typeSize.isAccessibilitySize { FlowLayout(spacing: 4) { buttons } }
-            else { HStack(spacing: 4) { buttons } }
-        }
+        // Wraps at accessibility sizes so every range, including the selected one, stays visible.
+        FlowLayout(spacing: 4) { buttons }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Chart range")
     }
@@ -790,18 +777,13 @@ struct MarketRangePicker: View {
             let selected = range == selection
             Button { selection = range } label: {
                 Text(range.rawValue)
-                    .font(.mono(.subheadline, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? Palette.ink : Palette.muted)
-                    .padding(.horizontal, 8)
-                    .frame(minWidth: 44, maxWidth: typeSize.isAccessibilitySize ? nil : .infinity, minHeight: 44)
-                    .overlay(alignment: .bottom) {
-                        if selected {
-                            Capsule().fill(MarketTint.line).frame(width: 16, height: 2)
-                                .shadow(color: MarketTint.line.opacity(0.36), radius: 3)
-                                .padding(.bottom, 3)
-                                .accessibilityHidden(true)
-                        }
-                    }
+                    .font(.kea(.subheadline, weight: selected ? .semibold : .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(selected ? MarketTint.line : Palette.muted)
+                    .padding(.horizontal, 12)
+                    .frame(minWidth: 52, minHeight: 34)
+                    .background(selected ? MarketTint.line.opacity(0.16) : .clear, in: Capsule())
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

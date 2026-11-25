@@ -42,7 +42,7 @@ Claude Opus’s statement reader and the approved Geist data typography are inte
 
 The combined iPhone simulator confirmed Apple cash flow from Companies search, the exact amounts switch, prior-year selection, the balance sheet and return to the same query. The same build passed Anthropic–TSMC comparison and the direct NVIDIA quarter from Updates. Twenty statement presentation checks also verify precise fractional amounts. The app registers four Geist faces with tabular digit support.
 
-The stock and portfolio charts now use the spectral line and subtle dots. The iPhone simulator changed the stock range, tapped an exact historical price, returned to Latest, and selected an earlier portfolio value. Both checks used labeled sample data. The market suite passed 83 cases, including when the date, range or quote cannot support a previous-close reference. Live market credentials are still unconfigured.
+The stock price and its signed currency and percentage move now sit together above the existing chart. A focused iPhone simulator run confirmed placement, range selection, a tapped historical observation and the Latest action with labeled sample data. The market check passed all 78 cases. Claude’s watchlist changes are integrated as `9191328`. Its simulator confirmed that a followed company stays reachable without a figure and that unfollow persists. The app shows each exact share class once, and the combined branch passed seven follow-row checks. [Watchlist verification](../tasks/CLAUDE-117-WATCHLIST-CONTINUITY-RESULT.md)
 
 ## November 24 research workflows
 
