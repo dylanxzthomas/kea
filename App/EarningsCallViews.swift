@@ -108,6 +108,9 @@ struct IssuerEarningsPeriod: Identifiable {
             let origin = "investors.delltechnologies.com"
             let transcripts = "_assets/_2d115b668eb9569931e94aa91d9c5fb3/delltechnologies/db/3595"
             return [
+                .init("Fiscal 2027 Q3", date: "2026-11-24", origin: origin, reportedEnd: "2026-10-30", paths: [
+                    ("Call replay and prepared remarks", "news-events/events/detail/20261124-dell-technologies-fiscal-year-2027-third-quarter-results"),
+                ]),
                 .init("Fiscal 2027 Q2", date: "2026-09-01", origin: origin, reportedEnd: "2026-07-31", paths: [
                     ("Call transcript (PDF)", "\(transcripts)/34748/webcast_transcript/Q2_FY27_Transcript.pdf"),
                 ], filedDocuments: [.init(title: "Issuer webcast replay",
@@ -580,6 +583,11 @@ enum DellPublishedOutlook {
             sha256: "9ef630c41bd4b8aeae804b7a38a161a4e7f1af546fe65869f2229b1cd9fda707",
             target: .init("Fiscal 2027 Q3", revenue: 49_000...49_000, epsCents: 610...610),
             annual: .init("Fiscal 2027 full year", revenue: 192_000...192_000, epsCents: 2_437...2_437)),
+        PublishedManagementOutlookSource(symbol: "DELL", cik: "0001571996", "0001571996-26-000050", filename: "exhibit991earnings8kq3fy27.htm",
+            issued: "2026-11-24", reportedEnd: "2026-10-30", targetEnd: nil,
+            sha256: "def965fdf29ab053ebd44a90675ca3e5d29721372b010110513e262d2693a78f",
+            target: .init("Fiscal 2027 Q4", revenue: 56_300...56_300, epsCents: 790...790),
+            annual: .init("Fiscal 2027 full year", revenue: 202_000...202_000, epsCents: 2_824...2_824)),
     ]
 
     static func next(for release: IssuerEarningsRelease) -> PublishedManagementOutlook? {

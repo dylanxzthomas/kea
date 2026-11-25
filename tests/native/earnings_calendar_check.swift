@@ -399,7 +399,25 @@ import Foundation
         let nextDell = DellPublishedOutlook.next(for: q2)!
         precondition(nextDell.target.revenueMillions == 49_000...49_000 && nextDell.annual?.revenueMillions == 192_000...192_000)
         precondition(nextDell.target.dilutedEPS == (Decimal(610) / 100)...(Decimal(610) / 100))
-        precondition(IssuerEarningsPeriod.forCompany(dellCompany).first?.documents.first?.url.lastPathComponent == "Q2_FY27_Transcript.pdf")
+        let q2Materials = IssuerEarningsPeriod.forCompany(dellCompany).first { $0.matches(q2) }
+        precondition(q2Materials?.documents.first?.url.lastPathComponent == "Q2_FY27_Transcript.pdf")
+
+        let dellCheckTime = ResearchDate.parse("2026-11-25T07:30:00Z")!
+        let updatedDellItems = IncludedListedEarnings.verified(earnings[dell.id]!, for: dell, now: dellCheckTime)
+        let updatedDellReports = IssuerEarningsRelease.recent(for: dellCompany, history: nil, watch: nil, now: dellCheckTime, listedArchive: updatedDellItems)
+        precondition(updatedDellReports.map(\.revenue.current.periodEnd) == ["2026-10-30", "2026-07-31", "2026-05-01"])
+        let dellLatest = updatedDellReports[0]
+        precondition(dellLatest.revenue.current.amountMillions == 54_937 && dellLatest.eps?.current.amount == Decimal(string: "8.82"))
+        let dellComparison = DellPublishedOutlook.comparison(for: dellLatest)!
+        precondition(dellComparison.differenceFromRange == 5_937 && dellComparison.forecastMillions == 49_000...49_000)
+        precondition(dellComparison.eps?.actual == Decimal(string: "8.82")
+                     && dellComparison.eps?.range.lowerBound == Decimal(string: "6.10"))
+        let dellOutlook = DellPublishedOutlook.next(for: dellLatest)!
+        precondition(dellOutlook.target.revenueMillions == 56_300...56_300 && dellOutlook.annual?.revenueMillions == 202_000...202_000)
+        let dellReport = EarningsCalendarEvent.releases(nil, archived: updatedDellItems, companies: [dellCompany], now: dellCheckTime).first!
+        precondition(dellReport.periodEnd == "2026-10-30" && dellReport.result?.revenue?.current.amountMillions == 54_937)
+        precondition(IssuerEarningsPeriod.forCompany(dellCompany).first?.matches(dellLatest) == true)
+        precondition(EarningsCalendarEvent.widerIncludedSchedule(now: dellCheckTime, for: [dell]).isEmpty)
 
         let lam = histories["0000707549:LRCX:Nasdaq"]!.listing
         let lamCompany = ResearchCompany(symbol: lam.symbol, name: lam.name, cik: lam.cik)

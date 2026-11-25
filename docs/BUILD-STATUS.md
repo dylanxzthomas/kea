@@ -1,5 +1,9 @@
 # Kea build status
 
+## November 25 development
+
+Dell’s fiscal 2027 third quarter is in the included earnings archive. Its original SEC exhibit verifies USD 54.937 billion in net revenue and USD 8.82 in GAAP diluted EPS for the October 30 quarter. The reader compares those results with Dell’s September management guidance and opens the official call replay and prepared remarks. Native checks preserve Dell’s earlier quarters and put the new release in Reported. [SEC exhibit](https://www.sec.gov/Archives/edgar/data/1571996/000157199626000050/exhibit991earnings8kq3fy27.htm) · [Dell call materials](https://investors.delltechnologies.com/news-events/events/detail/20261124-dell-technologies-fiscal-year-2027-third-quarter-results)
+
 ## November 24 research workflows
 
 Manual Portfolio places the selected book’s reported value or cost basis and holdings before its filing feed. The simulator opened Apple from the holding, kept average cost in Position details, and returned to the same book. It also checked currency and report-date isolation in single-account, combined and imported history using authored account data.
