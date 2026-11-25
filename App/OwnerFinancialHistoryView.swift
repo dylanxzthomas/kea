@@ -33,9 +33,13 @@ enum StatementPresentation {
     /// "145.10" in billions, "-17.28" for a negative; exact mode or unscaled values keep full grouping.
     static func amount(_ value: Decimal, scale: Scale, exact: Bool, locale: Locale) -> String {
         if exact || scale == .units {
-            return value.formatted(.number.locale(locale))
+            return exactAmount(value, locale: locale)
         }
         return (value / scale.divisor).formatted(.number.precision(.fractionLength(2)).locale(locale))
+    }
+
+    static func exactAmount(_ value: Decimal, locale: Locale) -> String {
+        value.formatted(.number.precision(.fractionLength(0...38)).locale(locale))
     }
 
     /// Names the filed interval from its own dates. Interim cash flows can cover several quarters.
@@ -195,7 +199,7 @@ private struct StatementTable: View {
     }
 
     private func line(_ row: Row, lead: Bool) -> some View {
-        let shown = row.perShare ? row.value.formatted(.number.locale(locale))
+        let shown = row.perShare ? StatementPresentation.exactAmount(row.value, locale: locale)
             : StatementPresentation.amount(row.value, scale: scale, exact: exact, locale: locale)
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
                                                   : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
@@ -210,7 +214,7 @@ private struct StatementTable: View {
         .padding(.vertical, lead ? 10 : 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(row.label), \(row.value.formatted(.number.locale(locale))) \(row.perShare ? "\(currency) per share" : currency)")
+        .accessibilityLabel("\(row.label), \(StatementPresentation.exactAmount(row.value, locale: locale)) \(row.perShare ? "\(currency) per share" : currency)")
     }
 }
 

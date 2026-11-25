@@ -2,7 +2,7 @@
 
 ## November 25 development
 
-The paired iPhone received and launched consolidated Kea build 21 from `e45bbb4`. Xcode read back version `0.1.0 (21)` after the in-place update from build 20. It uses the existing development profile, which expires November 27, 2026.
+The paired iPhone received and launched Kea build 22 from `9a88cc8`. Xcode read back version `0.1.0 (22)` after the in-place update from build 21. It includes the blue spectral design, scoped portfolio comparisons and direct links to verified reported quarters. It uses the existing development profile, which expires November 27, 2026.
 
 Dell’s fiscal 2027 third quarter is in the included earnings archive. Its original SEC exhibit verifies USD 54.937 billion in net revenue and USD 8.82 in GAAP diluted EPS for the October 30 quarter. The reader compares those results with Dell’s September management guidance and opens the official call replay and prepared remarks. Native checks preserve Dell’s earlier quarters and put the new release in Reported. [SEC exhibit](https://www.sec.gov/Archives/edgar/data/1571996/000157199626000050/exhibit991earnings8kq3fy27.htm) · [Dell call materials](https://investors.delltechnologies.com/news-events/events/detail/20261124-dell-technologies-fiscal-year-2027-third-quarter-results)
 
@@ -37,6 +37,10 @@ The next holdings comparison includes Anthropic’s seven unaudited prospectus q
 Read this quarter opens from both Portfolio’s What changed and Updates’ Last reported. Both iPhone simulator routes opened the same verified Dell release, displayed USD 54.937 billion in revenue, and returned to the original list with Back. The checks used a saved original SEC receipt and an authored holding. Featured figures use the blue spectral field and the reader keeps the original exhibit available. [Dell SEC exhibit](https://www.sec.gov/Archives/edgar/data/1571996/000157199626000050/exhibit991earnings8kq3fy27.htm)
 
 The next development version also opens NVIDIA’s exact October quarter from an authored NASDAQ holding and from followed results in Updates. The simulator verified USD 115.844 billion in revenue and the return to each tab. The position check covers mismatched issuer and exchange. A second simulator walkthrough compared Anthropic and TSMC as two holdings, confirmed the quarterly view, and read growth and amounts in each original currency. [NVIDIA SEC exhibit](https://www.sec.gov/Archives/edgar/data/1045810/000104581026000088/q3fy27pr.htm)
+
+Claude Opus’s statement reader and the approved Geist data typography are integrated on the development branch as `a107ae5` and `a0658fb`. Its four simulator tests covered Apple period switching and return from an original 10-K link, NVIDIA annual and interim results, Anthropic’s available and unavailable statements, and large text. The simulator opened the source view but displayed a blank SEC page. [Statement verification](../tasks/CLAUDE-116-FINANCIAL-STATEMENTS-RESULT.md)
+
+The combined iPhone simulator confirmed Apple cash flow from Companies search, the exact amounts switch, prior-year selection, the balance sheet and return to the same query. The same build passed Anthropic–TSMC comparison and the direct NVIDIA quarter from Updates. Twenty statement presentation checks also verify precise fractional amounts. The app registers four Geist faces with tabular digit support.
 
 ## November 24 research workflows
 

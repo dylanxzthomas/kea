@@ -12,7 +12,7 @@ Use the finance board to guide new native Kea screens. In Portfolio, carry its l
 
 The 20 Robinhood screenshots supplied by Dylan show an account figure close to the holdings it summarizes, stock rows that align identity and shares separately from values, and a row of range controls next to the chart. Kea’s manual holdings follow the account figure immediately, and a linked account’s value history is near its headline. The full holding row opens research when the security is known. Its separate details control opens shares, cost and quote attribution. Values and their basis stay together and stack at accessibility text sizes. Account history uses the chosen report date and an exact value during scrubbing. The screenshots establish placement and hierarchy. Robinhood’s public guide documents the touch-scrubbing behavior. [Robinhood stock-detail guide](https://robinhood.com/us/en/support/articles/viewing-stock-detail-pages/) · [Robinhood chart guide](https://robinhood.com/us/en/support/articles/using-candlestick-charts/)
 
-The watchlist table and Markets shots put a short set of controls above a consistent, aligned reading order. Kea’s screener uses that placement for the ranking metric, presets, period and industry. Its rows pair a Geist Mono ticker with a right-aligned figure and report date. The active threshold count stays visible, with thresholds editable in a sheet. The ranking method and original statements can open from the result list.
+The watchlist table and Markets shots put a short set of controls above a consistent, aligned reading order. Kea’s screener uses that placement for the ranking metric, presets, period and industry. Its rows pair a Geist ticker with a right-aligned figure and report date. The active threshold count stays visible, with thresholds editable in a sheet. The ranking method and original statements can open from the result list.
 
 On November 24, REA confirmed the Stocks & ETFs section in Robinhood’s public Investing tools guide. The guide places per-holding value controls under Investing. The 20 iPhone screenshots show the screen hierarchy and grouping separately. [Robinhood Investing tools](https://robinhood.com/us/en/support/articles/investing-tools/)
 
@@ -33,7 +33,7 @@ The native launch screen fills the display with the ultramarine field and center
 
 Primary actions remain monochrome. Source links use blue and caution keeps its contextual treatment. Fictional status is textual. Dark is the initial appearance, with Light and Match system available.
 
-Geist Sans is Kea’s typeface for body copy, controls, headings and navigation. Use `.font(.kea(...))` for text styles, `.display(...)` for display headings and the Light cut for large figures. Use `.mono(...)` in Geist Mono for tickers, CIKs, accessions and short labels. Text scales with Dynamic Type, and financial values retain tabular digits. Kea bundles four upright Geist Sans faces, the Geist Mono variable font and both licenses. Use `.keaFluidField()` for new featured surfaces. [Geist Sans release](https://github.com/vercel/geist-font/releases/tag/v1.9.2) · [Geist Mono font source](https://github.com/google/fonts/tree/main/ofl/geistmono)
+Geist is Kea’s typeface throughout the app. Use `.font(.kea(...))` for body text and controls, `.display(...)` for headings, and the Light cut for large figures. Data text uses Geist with tabular figures and a plain zero. Use `.mono(...)` for tickers, figures, accessions and short labels. Text scales with Dynamic Type. Kea bundles four upright Geist faces and their license. Use `.keaFluidField()` for featured surfaces. [Geist release](https://github.com/vercel/geist-font/releases/tag/v1.9.2)
 
 ## First-use and reading flow
 
@@ -45,7 +45,7 @@ Empty/failure states offer a next action such as retry, Saved, Companies or orig
 
 ## Validation state
 
-Claude Opus’s full Geist pass is integrated. The iPhone simulator registered the four Geist Sans faces and the Light, Regular, Medium, SemiBold and Bold instances of Geist Mono. The Portfolio and Company walkthrough passed in light and dark appearance, and the Updates walkthrough opened the same original TSMC filing from Now and Upcoming. The current typography is awaiting a physical iPhone check. Retention and comprehension require user testing.
+Claude Opus verified the updated Geist data text in the Apple, NVIDIA and Anthropic statement views. The simulator checked light appearance and Accessibility Large. The data text inherits the same font throughout the app. The updated typography awaits a physical iPhone check. [Statement walkthrough](../tasks/CLAUDE-116-FINANCIAL-STATEMENTS-RESULT.md)
 
 
 ## Native interaction refinement, November 18

@@ -8,6 +8,8 @@ Claude Opus’s public research reader is integrated as `152c8b8`. Its simulator
 
 Claude’s next independent task improved the path from screener rankings to stock comparison, integrated as `d48d88b` from `a0465ad`. Its four simulator tests verified included and authored connected results, selection, return and a no-results screen. Codex continued the independent earnings archive, portfolio dates and filing delivery checks. Dylan confirmed sending Task 116 to Claude Opus, covering the reported statement reader in its own worktree. [Screener results](../tasks/CLAUDE-115-SCREENER-RESEARCH-ROUTE-RESULT.md)
 
+Claude Opus delivered the statement reader and Dylan’s approved change to Geist with tabular digits. Codex integrated both commits, removed the unused font, and staged combined verification. Claude’s independent follow-up on `claude/kea-watchlist-continuity-117` is editing Today in a separate worktree to keep followed companies reachable when Kea has no included figure. Codex installed build 22 and is checking the combined earnings, comparison and statement changes in development. [Statement results](../tasks/CLAUDE-116-FINANCIAL-STATEMENTS-RESULT.md) · [Data typography](../tasks/TYPE-DATA-DIGITS-DIRECTION.md)
+
 ## November 22 Kea checkpoint
 
 Root integrates on `gpt/product-focus-08`. Separate Codex worktrees delivered SEC financial history, native navigation and Updates, private brief onboarding, and the model-free filing-watch planner. Root owns the physical iPhone update, source routing and build acceptance. The existing private HTTPS route serves the five priority companies. See [BUILD-STATUS](BUILD-STATUS.md) for verified and pending work.

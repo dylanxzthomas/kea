@@ -15,6 +15,9 @@
         check(P.amount(145_097_000_000, scale: .billions, exact: false, locale: en) == "145.10", "scaled to two decimals")
         check(P.amount(-17_280_000_000, scale: .billions, exact: false, locale: en) == "-17.28", "negative keeps its sign")
         check(P.amount(145_097_000_000, scale: .billions, exact: true, locale: en) == "145,097,000,000", "exact shows the filed value")
+        let fractional = Decimal(string: "0.0000123456789", locale: en)!
+        check(P.exactAmount(fractional, locale: en) == "0.0000123456789", "per-share and spoken amounts retain the filed precision")
+        check(P.amount(fractional, scale: .millions, exact: true, locale: en) == "0.0000123456789", "exact mode neither scales nor rounds a fractional value")
         check(P.amount(42, scale: .units, exact: false, locale: en) == "42", "unscaled values are never divided")
         check(P.unitLine(currency: "USD", basis: "US GAAP", scale: .billions, exact: false) == "USD · US GAAP · in billions", "unit names the scale")
         check(P.unitLine(currency: "TWD", basis: "IFRS", scale: .billions, exact: true) == "TWD · IFRS", "exact drops the scale word")

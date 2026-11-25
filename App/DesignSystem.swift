@@ -93,9 +93,7 @@ extension Font {
     /// Retained name for the onboarding lane; now renders the sans display style (the serif
     /// direction was retired in COSMOS-02).
     static func serif(_ style: Font.TextStyle, weight: Font.Weight = .semibold) -> Font { display(style, weight: weight) }
-    /// Tickers, figures, evidence IDs, accession numbers: data, not decoration. Geist with aligned
-    /// (tabular) digits, so columns line up and zero stays plain. The user chose this over every
-    /// monospaced face on November 25, 2026; the slashed zero of Geist Mono is not used.
+    /// Geist with aligned digits and a plain zero for figures, tickers and short identifiers.
     static func mono(_ style: Font.TextStyle, weight: Font.Weight = .medium) -> Font {
         kea(style, weight: weight).monospacedDigit()
     }
@@ -111,8 +109,7 @@ extension Font {
 }
 
 // BEGIN FOUNDATION KEA TYPE
-/// Kea's type roles. Geist Sans ships as four upright static faces; Geist Mono as one variable font whose
-/// named instances are addressed by PostScript name. Pure, so the mapping can be checked off-device.
+/// Kea ships four upright Geist faces. This mapping can be checked off-device.
 enum KeaType {
     /// The iOS default (Large) size of each text style, so Geist starts where the system font would.
     static func points(_ style: Font.TextStyle) -> CGFloat {
@@ -168,7 +165,7 @@ enum KeaChrome {
     }
 }
 
-/// Compact Geist Mono label for section context and source metadata.
+/// Compact Geist label for section context and source metadata.
 struct Kicker: View {
     let text: String
     var tint: Color = Palette.muted

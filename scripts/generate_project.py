@@ -69,7 +69,7 @@ for config in ("Debug", "Release"):
     }
     target_settings = {
         "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon", "CODE_SIGN_STYLE": "Automatic",
-        "CURRENT_PROJECT_VERSION": "21", "GENERATE_INFOPLIST_FILE": "NO", "INFOPLIST_FILE": "App/Info.plist",
+        "CURRENT_PROJECT_VERSION": "22", "GENERATE_INFOPLIST_FILE": "NO", "INFOPLIST_FILE": "App/Info.plist",
         "MARKETING_VERSION": "0.1.0", "PRODUCT_BUNDLE_IDENTIFIER": "com.dylanszeto.research",
         "PRODUCT_NAME": "Kea", "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
         "SUPPORTS_MACCATALYST": "NO", "TARGETED_DEVICE_FAMILY": "1,2",
@@ -105,7 +105,7 @@ info = {
     "CFBundleInfoDictionaryVersion": "6.0", "CFBundleName": "$(PRODUCT_NAME)", "CFBundlePackageType": "APPL",
     "CFBundleShortVersionString": "$(MARKETING_VERSION)", "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
     "LSRequiresIPhoneOS": True,
-    "UIAppFonts": [f"Fonts/Geist-{weight}.ttf" for weight in ("Light", "Regular", "SemiBold", "Bold")] + ["Fonts/GeistMono[wght].ttf"],
+    "UIAppFonts": [f"Fonts/Geist-{weight}.ttf" for weight in ("Light", "Regular", "SemiBold", "Bold")],
     "UIBackgroundModes": ["audio", "fetch"],
     "BGTaskSchedulerPermittedIdentifiers": ["com.dylanszeto.kea.filing-refresh"], "UILaunchStoryboardName": "LaunchScreen",
     "UIApplicationSceneManifest": {"UIApplicationSupportsMultipleScenes": False},

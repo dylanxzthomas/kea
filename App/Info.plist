@@ -26,7 +26,6 @@
 		<string>Fonts/Geist-Regular.ttf</string>
 		<string>Fonts/Geist-SemiBold.ttf</string>
 		<string>Fonts/Geist-Bold.ttf</string>
-		<string>Fonts/GeistMono[wght].ttf</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>
