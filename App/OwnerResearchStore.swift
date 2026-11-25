@@ -240,6 +240,8 @@ final class OwnerResearchStore: ObservableObject {
     }
     private var financialHistoryCache: [FinancialHistoryCacheKey: (history: OwnerFinancialHistory, expiresAt: Date)] = [:]
     private var financialHistoryReads: [FinancialHistoryCacheKey: Task<OwnerFinancialHistory, Error>] = [:]
+    private var listingDetailCache: [String: (receipt: SECListingDetailReceipt, expiresAt: Date)] = [:]
+    private var listingDetailReads: [String: Task<SECListingDetailReceipt?, Error>] = [:]
     private var directoryTask: Task<Void, Never>?
     private var listTasks: [String: Task<Void, Never>] = [:]
     private var listIDs: [String: UUID] = [:]
@@ -370,6 +372,9 @@ final class OwnerResearchStore: ObservableObject {
         financialHistoryCache.removeAll()
         financialHistoryReads.values.forEach { $0.cancel() }
         financialHistoryReads.removeAll()
+        listingDetailCache.removeAll()
+        listingDetailReads.values.forEach { $0.cancel() }
+        listingDetailReads.removeAll()
         listings = [:]; listErrors = [:]; loadingSymbols = []
         selectedDraft = nil; requestedDraftID = nil; requestedDraftSymbol = nil; detailPhase = .idle
         deskExpiries = []
@@ -887,12 +892,37 @@ final class OwnerResearchStore: ObservableObject {
     func readSECListing(_ listing: SECListing) async throws -> SECListingDetailReceipt? {
         try Task.checkCancellation()
         guard listing.valid, isConnected, let loader = loaders?.secListingDetail else { return nil }
+        if let cached = listingDetailCache[listing.id], cached.expiresAt > now() { return cached.receipt }
         let session = sessionID
-        let result = try await loader(listing)
+        let sharedRead = listingDetailReads[listing.id] ?? startListingDetailRead(listing, session: session, read: loader)
+        let result = await sharedRead.result
         try Task.checkCancellation()
         guard isConnected, session == sessionID else { throw CancellationError() }
-        try result?.validate(expected: listing, now: now())
-        return result
+        return try result.get()
+    }
+
+    private func startListingDetailRead(_ listing: SECListing, session: UUID,
+                                        read: @escaping (SECListing) async throws -> SECListingDetailReceipt?)
+        -> Task<SECListingDetailReceipt?, Error> {
+        let key = listing.id
+        let task = Task { [weak self] () throws -> SECListingDetailReceipt? in
+            defer { if self?.sessionID == session { self?.listingDetailReads[key] = nil } }
+            let receipt = try await read(listing)
+            try Task.checkCancellation()
+            guard let self, isConnected, sessionID == session else { throw CancellationError() }
+            let checkedAt = now()
+            try receipt?.validate(expected: listing, now: checkedAt)
+            if let receipt, receipt.filingsRetrievedAt != nil, receipt.financialsRetrievedAt != nil {
+                listingDetailCache = listingDetailCache.filter { $0.value.expiresAt > checkedAt }
+                if listingDetailCache.count >= 12, let oldest = listingDetailCache.min(by: { $0.value.expiresAt < $1.value.expiresAt }) {
+                    listingDetailCache[oldest.key] = nil
+                }
+                listingDetailCache[key] = (receipt, checkedAt.addingTimeInterval(45))
+            }
+            return receipt
+        }
+        listingDetailReads[key] = task
+        return task
     }
 
     func readListedEarningsArchive() async throws -> ListedEarningsArchiveReceipt? {

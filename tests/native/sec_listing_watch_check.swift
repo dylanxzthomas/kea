@@ -144,12 +144,27 @@ import Foundation
         var toggleResult: SECListingWatchReceipt? = try receipt([entry()])
         var readDelay: Duration = .zero
         var oldServer = false
+        var detailReads: [String: Int] = [:]
+        var detailDelay: Duration = .milliseconds(25)
+        var partialDetail = false
+        var storeNow = now
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = OwnerResearchStore(files: ResearchFileStore(directory: directory), now: { now }, factory: { _, _ in
+        let store = OwnerResearchStore(files: ResearchFileStore(directory: directory), now: { storeNow }, factory: { _, _ in
                 OwnerResearchLoaders(companies: { ResearchCompany.initial },
                                      drafts: { _ in throw OwnerResearchError.offline },
                                      draft: { _, _ in throw OwnerResearchError.offline },
+                                     secListingDetail: { listing in
+                                         detailReads[listing.id, default: 0] += 1
+                                         try await Task.sleep(for: detailDelay)
+                                         let request: [String: Any] = ["schema_version": "sec-listing-detail-v1",
+                                             "listing": ["symbol": listing.symbol, "cik": listing.cik, "name": listing.name, "exchange": listing.exchange],
+                                             "filings_retrieved_at": "2026-11-23T20:02:00Z",
+                                             "financials_retrieved_at": partialDetail ? NSNull() : "2026-11-23T20:02:00Z" as Any,
+                                             "filings": [], "annual_metrics": []]
+                                         return try ResearchJSON.decoder.decode(SECListingDetailReceipt.self,
+                                             from: JSONSerialization.data(withJSONObject: request))
+                                     },
                                      listingWatch: {
                                          let snapshot = watchReceipt
                                          try await Task.sleep(for: readDelay)
@@ -214,6 +229,37 @@ import Foundation
         try await connect()
         precondition(store.currentListingWatch == nil, "the old session's receipt isn't revealed to the new one")
 
+        async let firstDetail = store.readSECListing(pltr)
+        async let secondDetail = store.readSECListing(pltr)
+        let simultaneous = try await [firstDetail, secondDetail]
+        precondition(simultaneous.allSatisfy { $0?.listing == pltr } && detailReads[pltr.id] == 1,
+                     "parallel views share one exact listing response")
+        _ = try await store.readSECListing(pltr)
+        precondition(detailReads[pltr.id] == 1, "reopening briefly uses the validated listing")
+        let otherVenue = SECListing(symbol: pltr.symbol, name: pltr.name, cik: pltr.cik, exchange: "NYSE")
+        let separate = try await store.readSECListing(otherVenue)
+        precondition(separate?.listing == otherVenue && detailReads[otherVenue.id] == 1, "venue isolates the listing cache")
+        storeNow = now.addingTimeInterval(46)
+        partialDetail = true
+        _ = try await store.readSECListing(pltr)
+        _ = try await store.readSECListing(pltr)
+        precondition(detailReads[pltr.id] == 3, "an expired cache is reread and partial responses are not retained")
+        partialDetail = false
+        detailDelay = .seconds(1)
+        let crossingDetail = Task { try await store.readSECListing(pltr) }
+        for _ in 0..<200 where detailReads[pltr.id, default: 0] < 4 { try await Task.sleep(for: .milliseconds(5)) }
+        precondition(detailReads[pltr.id] == 4)
+        store.disconnect()
+        do {
+            _ = try await crossingDetail.value
+            preconditionFailure("a listing read cannot return after disconnect")
+        } catch is CancellationError { }
+        detailDelay = .zero
+        try await connect()
+        _ = try await store.readSECListing(otherVenue)
+        precondition(detailReads[otherVenue.id] == 2, "a new session starts with an empty listing cache")
+
         print("SEC listing watch: good receipt, pending/failed/stale states dated, 17 invalid receipts (issuer URL, duplicate listing, identity, time order, forms, caps), earnings exhibit success plus 20 rejections (absent, malformed, wrong CIK/accession, non-HTML, primary, index, unrelated forms), comparison equality, exact route binding, old server, exact follow/unfollow identity, stale reads and session isolation passed.")
+        print("Company listing reads: shared in-flight request, exact exchange isolation, cache expiry, partial receipts and disconnect cancellation passed.")
     }
 }
