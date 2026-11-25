@@ -18,6 +18,8 @@ The private listing also returned four verified Zscaler quarters. The three earl
 
 The live private service at `68858d7` returned a watch covering seven issuers, 50 ranked quarterly revenue-growth results and 20 NVIDIA quarterly revenue points. The next iPhone snapshot includes 61 exact listing histories and 36 verified earnings releases across 10 listings. The brokerage and quote adapters passed checks with authored data. The pilot has no live brokerage or quote credentials configured. The OpenAI ledger has USD 18.85 available under the existing allowance.
 
+The next Reported calendar keeps earlier quarters on their original filing dates. The simulator moved back to September, used Read this quarter on Dell’s release, verified that the July quarter and its USD 46.971 billion of revenue opened with the matched documents, and returned to the same calendar. The new action leaves the company link and original SEC documents available on the report row. [Dell July quarter SEC exhibit](https://www.sec.gov/Archives/edgar/data/1571996/000157199626000039/exhibit991earnings8kq2fy27.htm)
+
 ## November 24 research workflows
 
 Manual Portfolio places the selected book’s reported value or cost basis and holdings before its filing feed. The simulator opened Apple from the holding, kept average cost in Position details, and returned to the same book. It also checked currency and report-date isolation in single-account, combined and imported history using authored account data.

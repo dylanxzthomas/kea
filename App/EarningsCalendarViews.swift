@@ -526,13 +526,27 @@ struct EarningsCalendarEvent: Identifiable {
     static func retainedListedReports(_ archive: ListedEarningsArchiveReceipt?, now: Date,
                                       for listings: [SECListing], excluding companies: [ResearchCompany]) -> [Self] {
         guard let archive else { return [] }
+        return listedReleases(for: listings, excluding: companies, now: now, included: false) {
+            archive.releases(for: $0, now: now)
+        }
+    }
+
+    static func includedListedReleaseHistory(now: Date, excluding companies: [ResearchCompany]) -> [Self] {
+        listedReleases(for: IncludedListedFinancialHistory.listings, excluding: companies, now: now, included: true) {
+            IncludedListedEarnings.forListing($0, now: now)
+        }
+    }
+
+    private static func listedReleases(for listings: [SECListing], excluding companies: [ResearchCompany], now: Date,
+                                       included: Bool, archive: (SECListing) -> [OwnerFilingWatch.Item]) -> [Self] {
         let covered = Set(companies.map { "\($0.cik):\($0.symbol)" })
         return listings.flatMap { listing -> [Self] in
             guard !covered.contains("\(listing.cik):\(listing.symbol)") else { return [] }
             let company = ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik)
-            return releases(nil, archived: archive.releases(for: listing, now: now), companies: [company], now: now).map { event in
+            return releases(nil, archived: archive(listing), companies: [company], now: now).map { event in
                 var exact = event
                 exact.exactListing = listing
+                exact.includedReport = included
                 return exact
             }
         }
@@ -581,6 +595,25 @@ struct EarningsCalendarEvent: Identifiable {
             latest[listing.id] = candidate
         }
         return merge(releases: [], filings: Array(latest.values))
+    }
+
+    /// Keep earlier quarters on the months in which they were filed. On a repeated quarter, prefer
+    /// the original earnings exhibit over a statement preview, while keeping the full fiscal year distinct.
+    static func listedCalendarHistory(checked: [Self], included: [Self]) -> [Self] {
+        var reports: [String: Self] = [:]
+        for candidate in included + checked {
+            guard let listing = candidate.exactListing, !candidate.kind.isUpcoming else { continue }
+            let interval = candidate.fiscalPeriod == "Fiscal year" ? "annual" : "quarterly"
+            let key = "\(listing.id)|\(interval)|\(candidate.periodEnd ?? candidate.id)"
+            if let previous = reports[key] {
+                let previousExhibit = previous.result != nil && previous.kind == .release
+                let candidateExhibit = candidate.result != nil && candidate.kind == .release
+                if previousExhibit && !candidateExhibit { continue }
+                if previousExhibit == candidateExhibit && previous.date > candidate.date { continue }
+            }
+            reports[key] = candidate
+        }
+        return merge(releases: [], filings: Array(reports.values))
     }
 
     private static func exchangeDay(_ date: Date) -> String {
@@ -826,6 +859,7 @@ struct EarningsCalendarView: View {
     @State private var schedule: Schedule?
     @State private var listedArchive: (session: UUID, receipt: ListedEarningsArchiveReceipt)?
     @State private var selectedSource: SourceLink?
+    @State private var selectedQuarter: EarningsCalendarEvent?
     @State private var expandedResults: Set<String> = []
     @Environment(\.locale) private var locale
     private enum PortfolioRead { case loading, loaded([CalendarPortfolio]), unreadable }
@@ -953,15 +987,19 @@ struct EarningsCalendarView: View {
         guard !sample else { return [] }
         if upcoming { return EarningsCalendarEvent.widerIncludedSchedule(now: today) }
         let archive = EarningsCalendarEvent.widerIncludedReports(now: today, excluding: companies)
+        let history = EarningsCalendarEvent.includedListedReleaseHistory(now: today, excluding: companies)
         let watched = EarningsCalendarEvent.watchedListedReports(owner.currentListingWatch, now: today)
         let retained = EarningsCalendarEvent.retainedListedReports(
-            listedArchiveSession == listedArchive?.session ? listedArchive?.receipt : nil, now: today,
+            activeListedArchive, now: today,
             for: IncludedListedFinancialHistory.listings, excluding: companies
         )
-        return EarningsCalendarEvent.newerListedReports(checked: retained + watched, included: archive)
+        return EarningsCalendarEvent.listedCalendarHistory(checked: retained + watched, included: archive + history)
     }
     private var listedArchiveSession: UUID? {
         owner.isConnected && !sample ? owner.sessionID : nil
+    }
+    private var activeListedArchive: ListedEarningsArchiveReceipt? {
+        listedArchiveSession == listedArchive?.session ? listedArchive?.receipt : nil
     }
     private var widerCompanies: [SECListing] {
         var seen = Set<String>()
@@ -1067,8 +1105,14 @@ struct EarningsCalendarView: View {
         .fullScreenCover(item: $selectedSource) { source in
             SafariView(url: source.url).ignoresSafeArea()
         }
-        .onChange(of: sample) { _, _ in selectedSource = nil }
-        .onChange(of: owner.sessionID) { _, _ in selectedSource = nil; dividendRead = nil }
+        .sheet(item: $selectedQuarter) { report in
+            if let listing = report.exactListing {
+                ListedEarningsHistoryReader(listing: listing, openingReleaseID: report.id,
+                                           retainedReleases: activeListedArchive?.releases(for: listing, now: .now) ?? [])
+            }
+        }
+        .onChange(of: sample) { _, _ in selectedSource = nil; selectedQuarter = nil }
+        .onChange(of: owner.sessionID) { _, _ in selectedSource = nil; selectedQuarter = nil; dividendRead = nil }
         .onChange(of: owner.sessionID) { _, _ in if linked != nil { dismiss() } }
         .task(id: request) { await load(request) }
         .task(id: request) { await loadSchedule(request) }
@@ -1392,7 +1436,14 @@ struct EarningsCalendarView: View {
                     .accessibilityHint("Opens the original SEC document")
                 }
             }
-            if let result = event.result { resultDetail(event, result) }
+            if let result = event.result {
+                if !sample, event.kind == .release, event.exactListing != nil {
+                    Button("Read this quarter") { selectedQuarter = event }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityIdentifier("calendar.openQuarter.\(event.id)")
+                }
+                resultDetail(event, result)
+            }
             if let company = event.exactListing, let filing = event.statementFiling, !sample {
                 NavigationLink("Read what changed") { SECListingStatementView(listing: company, filing: filing) }
                     .font(.kea(.footnote, weight: .semibold))

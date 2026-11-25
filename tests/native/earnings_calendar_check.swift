@@ -436,6 +436,29 @@ import Foundation
         let mergedReports = EarningsCalendarEvent.newerListedReports(checked: receivedCalendar, included: [])
         precondition(mergedReports.count == 1 && mergedReports.first?.id == dellReport.id)
         precondition(mergedReports.first?.result?.revenue?.current.amountMillions == 54_937)
+        var bundledDell = receivedCalendar.map { event in
+            var bundled = event
+            bundled.includedReport = true
+            return bundled
+        }
+        let olderQuarter = receivedCalendar.first { $0.periodEnd == "2026-07-31" }!
+        let laterStatement = EarningsCalendarEvent(id: "dell-quarterly-statement", symbol: dell.symbol,
+            date: olderQuarter.date.addingTimeInterval(86_400), kind: .filing, periodEnd: olderQuarter.periodEnd,
+            source: olderQuarter.source, fiscalPeriod: "Fiscal quarter", exactListing: dell)
+        var annualStatement = EarningsCalendarEvent(id: "dell-annual-statement", symbol: dell.symbol,
+            date: olderQuarter.date.addingTimeInterval(86_400), kind: .filing, periodEnd: olderQuarter.periodEnd,
+            source: olderQuarter.source, fiscalPeriod: "Fiscal year", exactListing: dell)
+        annualStatement.includedReport = true
+        bundledDell += [laterStatement, annualStatement]
+        let earlierMonths = EarningsCalendarEvent.listedCalendarHistory(checked: receivedCalendar, included: bundledDell)
+        precondition(earlierMonths.count == 4 && !earlierMonths.contains { $0.id == laterStatement.id })
+        precondition(earlierMonths.contains { $0.id == annualStatement.id && $0.includedReport })
+        precondition(earlierMonths.filter { $0.kind == .release }.allSatisfy { !$0.includedReport })
+        var releaseCalendar = Calendar(identifier: .gregorian)
+        releaseCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let septemberMonth = ResearchDate.parse("2026-09-15T12:00:00Z")!
+        precondition(EarningsCalendarEvent.inMonth(earlierMonths, month: septemberMonth, symbol: dell.symbol,
+            upcoming: false, calendar: releaseCalendar).contains { $0.id == olderQuarter.id })
         var detailPayload: [String: Any] = ["schema_version": "sec-listing-detail-v1",
             "listing": ["symbol": dell.symbol, "name": dell.name, "cik": dell.cik, "exchange": dell.exchange],
             "filings": [], "annual_metrics": [], "earnings_releases": archivePayload[dell.id]!]

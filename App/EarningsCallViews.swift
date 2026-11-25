@@ -860,10 +860,23 @@ struct EarningsCallEntry: View {
     }
 }
 
+struct ListedEarningsHistoryReader: View {
+    let listing: SECListing
+    let openingReleaseID: String
+    let retainedReleases: [OwnerFilingWatch.Item]
+
+    var body: some View {
+        EarningsDocumentReader(company: .init(symbol: listing.symbol, name: listing.name, cik: listing.cik),
+                               filedListing: listing, retainedListedReleases: retainedReleases,
+                               openingReleaseID: openingReleaseID)
+    }
+}
+
 private struct EarningsDocumentReader: View {
     let company: ResearchCompany
     var filedListing: SECListing? = nil
     var retainedListedReleases: [OwnerFilingWatch.Item] = []
+    var openingReleaseID: String? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
@@ -891,12 +904,15 @@ private struct EarningsDocumentReader: View {
         let liveTSM = connected?.tsm ?? []
         let useIncluded = prefersIncluded(included, over: live)
         let displayed = useIncluded ? included : live
-        let selected = displayed.first(where: { $0.id == selectedRelease }) ?? displayed.first
+        let selectedID = selectedRelease ?? openingReleaseID
+        let selected = displayed.first(where: { $0.id == selectedID }) ?? (openingReleaseID == nil ? displayed.first : nil)
         let scheduled = filedListing.map { EarningsCalendarEvent.widerIncludedSchedule(now: now, for: [$0]) }
             ?? EarningsCalendarEvent.issuerSchedule(companies: [company], now: now)
         let nextCall = scheduled.first { $0.kind == .earningsCall }
         let investorPeriod: IssuerEarningsPeriod? = if let selected {
             periods.first { $0.matches(selected) }
+        } else if openingReleaseID != nil {
+            nil
         } else {
             periods.first(where: { $0.id == selection }) ?? periods.first
         }
@@ -923,6 +939,8 @@ private struct EarningsDocumentReader: View {
                         Hairline()
                     } else if loading {
                         ProgressView("Checking SEC releases")
+                    } else if openingReleaseID != nil {
+                        SectionHeader(title: "This earnings release is unavailable", detail: "The calendar still links to the original SEC document.")
                     }
                     if let period = investorPeriod {
                         SectionHeader(title: period.isFiling ? period.name : "Investor relations",
