@@ -257,6 +257,8 @@ flowchart TD
     Hub --> Financials
     Financials --> Prospectus["Anthropic · original standalone quarters and separate audited annual revenue"]
     Hub --> RevenueMix["Overview · revenue breakdown by company business or category"]
+    RevenueMix --> TSMOperatingMix["TSMC · platform and geography share of net revenue, process share of wafer revenue"]
+    TSMOperatingMix --> Evidence
     Hub --> MonthlyHistory["TSMC monthly sales · select a month, compare and open its filing"]
     Financials --> RevenueMix
     Financials --> IncludedSEC["Included SEC history · dated filing figures available without a connection"]
@@ -297,7 +299,7 @@ flowchart TD
     Hub --> Research["Company Research · briefs and follow-up"]
     Research --> Calls["Earnings documents · issuer archive, exact SEC exhibit and sample calls"]
     Calls --> ReleaseArchive["Reported quarterly results · retained SEC exhibits and year-over-year inputs"]
-    Calls --> IncludedEarnings["Included earnings · NVIDIA, Apple, Alphabet and TSMC"]
+    Calls --> IncludedEarnings["Included earnings · NVIDIA, Apple, Alphabet, Microsoft, TSMC and selected listed stocks"]
     IncludedEarnings --> ReleaseArchive
     IncludedEarnings --> Calendar
     IncludedEarnings --> LastReported

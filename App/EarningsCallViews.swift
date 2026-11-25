@@ -196,6 +196,22 @@ struct IssuerEarningsPeriod: Identifiable {
                     ("Earnings release", "investor/news/news-details/2026/Alphabet-Announces-Second-Quarter-2026-Results-2026-Y3uQ6H4ZJa/default.aspx"),
                 ]),
             ]
+        case ("MSFT", "0000789019"):
+            return [
+                .init("Fiscal 2027 Q1", date: "2026-10-28", origin: "www.microsoft.com", reportedEnd: "2026-09-30", paths: [
+                    ("Call transcript and webcast", "en-us/investor/events/fy-2027/earnings-fy-2027-q1"),
+                    ("Issuer earnings release", "en-us/investor/earnings/fy-2027-q1/press-release-webcast/"),
+                ]),
+                .init("Fiscal 2026 Q4", date: "2026-07-29", origin: "www.microsoft.com", reportedEnd: "2026-06-30", paths: [
+                    ("Call transcript and webcast", "en-us/investor/events/fy-2026/earnings-fy-2026-q4"),
+                ]),
+                .init("Fiscal 2026 Q3", date: "2026-04-29", origin: "www.microsoft.com", reportedEnd: "2026-03-31", paths: [
+                    ("Call transcript and webcast", "en-us/investor/events/fy-2026/earnings-fy-2026-q3"),
+                ]),
+                .init("Fiscal 2026 Q2", date: "2026-01-28", origin: "www.microsoft.com", reportedEnd: "2025-12-31", paths: [
+                    ("Call transcript and webcast", "en-us/investor/events/fy-2026/earnings-fy-2026-q2"),
+                ]),
+            ]
         case ("AAPL", "0000320193"):
             return [
                 .init("Fiscal 2026 Q4", date: "2026-11-02", origin: "www.apple.com", paths: [
@@ -1214,12 +1230,10 @@ struct EarningsDocumentReader: View {
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Revenue · \(unit)").font(.kea(.caption)).foregroundStyle(Palette.muted)
-                    FinancialNumberText(text: revenue.current.amountMillions.formatted(revenueFormat),
-                                        value: revenue.current.amountMillions, contextID: selected.id)
-                        .font(.display(size: figureSize, weight: .light)).foregroundStyle(Palette.ink)
-                        .minimumScaleFactor(0.64).lineLimit(1)
-                    Text("\(EarningsCalendarResult.percentText(revenue.changePercent, locale: locale)) year over year")
-                        .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) { revenueHeadline(revenue, id: selected.id) }
+                        VStack(alignment: .leading, spacing: 3) { revenueHeadline(revenue, id: selected.id) }
+                    }
                     Text("\(revenue.prior.amountMillions.formatted(revenueFormat)) · prior-year quarter ended \(ResearchDate.display(revenue.prior.periodEnd))")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
@@ -1292,6 +1306,16 @@ struct EarningsDocumentReader: View {
                 crowdStrikeOutlook(for: filedListing, published: String(selected.item.publishedAt.prefix(10)))
             }
         }
+    }
+
+    @ViewBuilder private func revenueHeadline(_ revenue: OwnerFilingWatch.VerifiedRevenue, id: String) -> some View {
+        let change = EarningsCalendarResult.percentText(revenue.changePercent, locale: locale)
+        FinancialNumberText(text: revenue.current.amountMillions.formatted(revenueFormat),
+                            value: revenue.current.amountMillions, contextID: id)
+            .font(.display(size: figureSize, weight: .light)).foregroundStyle(Palette.ink)
+            .minimumScaleFactor(0.64).lineLimit(1)
+        Text("\(change) YoY").font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
+            .fixedSize().accessibilityLabel("\(change) year over year")
     }
 
     private var revenueFormat: Decimal.FormatStyle {

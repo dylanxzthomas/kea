@@ -26,8 +26,9 @@ _ARISTA = "0001596532"
 _CELESTICA = "0001030894"
 _AUTODESK = "0000769397"
 _WORKDAY = "0001327811"
+_MICROSOFT = "0000789019"
 PEER_EARNINGS_SYMBOLS = ("AMD", "AVGO")
-EARNINGS_ARCHIVE_SYMBOLS = ("AAPL", "GOOG", "NVDA", *PEER_EARNINGS_SYMBOLS)
+EARNINGS_ARCHIVE_SYMBOLS = ("AAPL", "GOOG", "NVDA", "MSFT", *PEER_EARNINGS_SYMBOLS)
 LISTED_EARNINGS_ISSUERS = {
     "ADI": (_ANALOG_DEVICES, "Nasdaq"), "ADSK": (_AUTODESK, "Nasdaq"), "ALAB": (_ASTERA_LABS, "Nasdaq"),
     "AMAT": (_APPLIED_MATERIALS, "Nasdaq"), "ANET": (_ARISTA, "NYSE"),
@@ -60,6 +61,7 @@ _CELESTICA_HEADING = "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS"
 _CELESTICA_UNITS = "(in millions of U.S. dollars, except per share amounts)"
 _AUTODESK_UNITS = "(In millions, except per share data)"
 _WORKDAY_UNITS = "(in millions, except number of shares which are reflected in thousands and per share data)"
+_MICROSOFT_UNITS = "(In millions, except per share amounts) (Unaudited)"
 _SOFTWARE_STATEMENT = "Condensed Consolidated Statements of Operations"
 _SOFTWARE_UNITS = {_AUTODESK: _AUTODESK_UNITS, _WORKDAY: _WORKDAY_UNITS}
 _STATEMENTS = {
@@ -80,6 +82,7 @@ _STATEMENTS = {
     _CELESTICA: (_CELESTICA_COMPANY, _CELESTICA_HEADING, "Revenue"),
     _AUTODESK: ("Autodesk, Inc.", _SOFTWARE_STATEMENT, "Total net revenue"),
     _WORKDAY: ("Workday, Inc.", _SOFTWARE_STATEMENT, "Total revenues"),
+    _MICROSOFT: ("MICROSOFT CORPORATION", "INCOME STATEMENTS", "Total revenue"),
 }
 _MAX_EXHIBIT_BYTES = 2_000_000
 _TABLE_WIDTH = 24
@@ -1633,6 +1636,66 @@ def _software_headline(visible, cik):
     return f"Three months ended {month_end.rstrip(',')}", current, prior, None, eps
 
 
+def _microsoft_headline(visible):
+    # This filing stacks statement cells vertically in the order used by the column headings.
+    lines = visible.splitlines()
+    issuer, heading, metric = _STATEMENTS[_MICROSOFT]
+    signature = [issuer, heading, _MICROSOFT_UNITS]
+    try:
+        (start,) = (i + len(signature) for i in range(len(lines)) if lines[i:i + len(signature)] == signature)
+        rows = lines[start:lines.index("COMPREHENSIVE INCOME STATEMENTS", start)]
+        revenue_start, cost_start = (rows.index(label) for label in ("Revenue:", "Cost of revenue:"))
+        eps_start, shares_start = (rows.index(label) for label in ("Earnings per share:", "Weighted average shares outstanding:"))
+    except ValueError:
+        raise _UnprovedHeadline("One original Microsoft income statement is required.") from None
+    periods = {"September 30,": None, "December 31,": "Six Months Ended",
+               "March 31,": "Nine Months Ended", "June 30,": "Twelve Months Ended"}
+    month = rows[1] if len(rows) > 1 else None
+    if month not in periods:
+        raise _UnprovedHeadline("Microsoft's report must specify its fiscal quarter end.")
+    columns = ["Three Months Ended", month]
+    if periods[month]:
+        columns.extend((periods[month], month))
+    count = len(columns)
+    years = rows[count:revenue_start]
+    if rows[:count] != columns or len(years) != count or (count == 4 and years[:2] != years[2:]):
+        raise _UnprovedHeadline("Microsoft's standalone quarter and cumulative columns do not agree.")
+    if not revenue_start < cost_start < eps_start < shares_start:
+        raise _UnprovedHeadline("Microsoft's original statement sections are out of order.")
+    ends = _two_year_ends(month, *years[:2])
+
+    def amounts(section, label, *, dollars=False, pattern=_AMOUNT, signed=False):
+        positions = [i for i, field in enumerate(section) if field == label]
+        if len(positions) != 1:
+            raise _UnprovedHeadline("Microsoft's original statement must contain one matching line.")
+        values = section[positions[0] + 1:positions[0] + 1 + count]
+        if dollars:
+            if any(not value.startswith("$") for value in values):
+                raise _UnprovedHeadline("Microsoft's original values must retain the printed dollar signs.")
+            values = [cell for value in values for cell in ("$", value[1:])]
+        return _printed_statement_amounts([(label, *values)], label, count, dollars=dollars,
+                                          pattern=pattern, signed=signed)
+
+    sales = rows[revenue_start + 1:cost_start]
+    product = amounts(sales, "Product", dollars=True)
+    services = amounts(sales, "Service and other")
+    revenue = amounts(sales, metric)
+    costs = amounts(rows[cost_start:eps_start], "Total cost of revenue")
+    gross = amounts(rows[cost_start:eps_start], "Gross margin")
+    if any(p + s != r or r - c != g for p, s, r, c, g in zip(product, services, revenue, costs, gross, strict=True)):
+        raise _UnprovedHeadline("Microsoft's reported revenue components, costs and gross margin do not reconcile.")
+    current, prior = _quarter_pair(ends, revenue[:2], current_index=0)
+    eps = None
+    try:
+        net = amounts(rows[cost_start:eps_start], "Net income", dollars=True, signed=True)
+        per_share = amounts(rows[eps_start:shares_start], "Diluted", dollars=True, pattern=_PER_SHARE_AMOUNT, signed=True)
+        shares = amounts(rows[shares_start:], "Diluted")
+        eps = _confirmed_eps(ends, per_share[:2], net[:2], shares[:2], None, current_index=0)
+    except _UnprovedHeadline:
+        pass
+    return f"Three months ended {month.rstrip(',')}", current, prior, None, eps
+
+
 def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, *, retrieved_at: str) -> EarningsHeadline | None:
     """Read immutable captured SEC bytes. Return None when any proof is absent."""
     try:
@@ -1641,7 +1704,7 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         cik = source.filing.cik
         width = {_NVIDIA: _NVIDIA_TABLE_WIDTH, _AMD: _PEER_TABLE_WIDTH, _BROADCOM: _PEER_TABLE_WIDTH}.get(cik, _TABLE_WIDTH)
         audit_label_offset = {_NVIDIA: 1, _CROWDSTRIKE: 1, _ZSCALER: 1, _ANALOG_DEVICES: 2}.get(cik, 0)
-        parser = (_VisibleTextParser() if cik in {_HPE, _DELL, _LAM_RESEARCH, _APPLIED_MATERIALS, _ASTERA_LABS, _ARISTA, _CELESTICA, *_SOFTWARE_UNITS} else
+        parser = (_VisibleTextParser() if cik in {_HPE, _DELL, _LAM_RESEARCH, _APPLIED_MATERIALS, _ASTERA_LABS, _ARISTA, _CELESTICA, _MICROSOFT, *_SOFTWARE_UNITS} else
                   _StatementParser(issuer, heading, width=width, audit_label_offset=audit_label_offset,
                                    ignore_hidden_padding=cik == _ANALOG_DEVICES))
         parser.feed(html)
@@ -1662,6 +1725,8 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
             label, current, prior, currency, eps = _calendar_peer_headline(visible, arista=cik == _ARISTA)
         elif cik in _SOFTWARE_UNITS:
             label, current, prior, currency, eps = _software_headline(visible, cik)
+        elif cik == _MICROSOFT:
+            label, current, prior, currency, eps = _microsoft_headline(visible)
         elif cik in {_AMD, _BROADCOM}:
             label, current, prior, currency, eps = _extract_peer_table(parser, amd=cik == _AMD)
         elif cik == _NVIDIA:
@@ -1689,7 +1754,8 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
                                 label, current, prior, 1_000_000, currency,
                                 {_HPE: _HPE_UNITS, _DELL: _DELL_UNITS, _LAM_RESEARCH: _LAM_UNITS,
                                  _APPLIED_MATERIALS: _APPLIED_UNITS, _ASTERA_LABS: _ASTERA_UNITS,
-                                 _ARISTA: _ARISTA_UNITS, _CELESTICA: _CELESTICA_UNITS, **_SOFTWARE_UNITS}.get(cik) or parser.unit_label,
+                                 _ARISTA: _ARISTA_UNITS, _CELESTICA: _CELESTICA_UNITS, _MICROSOFT: _MICROSOFT_UNITS,
+                                 **_SOFTWARE_UNITS}.get(cik) or parser.unit_label,
                                 eps, outlook, distribution, guidance, income)
     except ValueError:
         return None

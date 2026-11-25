@@ -174,12 +174,13 @@ class OwnerResearchService:
             raise FilingCheckUnavailable()
         return self.filing_checker.check(symbols)
 
-    def financials(self, symbol, *, extended=False, peer_earnings=False, revenue_mix=False, expanded_revenue_mix=False, deep=False):
+    def financials(self, symbol, *, extended=False, peer_earnings=False, microsoft_earnings=False,
+                   revenue_mix=False, expanded_revenue_mix=False, deep=False):
         if self.financial_history is None:
             raise FinancialHistoryUnavailable()
         result = self.financial_history.history(symbol, extended=extended, deep=deep)
         hidden = set()
-        if not peer_earnings and symbol in PEER_EARNINGS_SYMBOLS:
+        if (not peer_earnings and symbol in PEER_EARNINGS_SYMBOLS) or (symbol == "MSFT" and not microsoft_earnings):
             # Older iPhone builds reject unfamiliar issuers in the optional archive.
             hidden.add("earnings_releases")
         if not revenue_mix and symbol == "TSM":
@@ -652,11 +653,12 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                         raise ValueError()
                     try:
                         peer_earnings = self.headers.get_all("Kea-Earnings-Archive", []) == ["2"]
+                        microsoft_earnings = self.headers.get_all("Kea-Microsoft-Earnings", []) == ["1"]
                         revenue_mix = self.headers.get_all("Kea-Revenue-Breakdown", []) == ["2"]
                         expanded_revenue_mix = self.headers.get_all("Kea-Company-Revenue-Mix", []) == ["3"]
                         deep = self.headers.get_all("Kea-Financial-History", []) == ["2"]
                         self.send_json(200, service.financials(values["symbol"][0], extended="history" in values,
-                                                               peer_earnings=peer_earnings, revenue_mix=revenue_mix,
+                                                               peer_earnings=peer_earnings, microsoft_earnings=microsoft_earnings, revenue_mix=revenue_mix,
                                                                expanded_revenue_mix=expanded_revenue_mix, deep=deep))
                     except FinancialHistoryBusy:
                         self.send_json(503, {"error": "Financial history is busy. Try again shortly."}, retry_after=1)

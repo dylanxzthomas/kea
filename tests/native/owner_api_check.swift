@@ -171,6 +171,7 @@ private final class OwnerOfflineHTTP: URLProtocol {
         let oldFinancials = try await api.financialHistory(company: calendarIssuer, depth: .extended)
         let financialRequest = OwnerOfflineHTTP.captured.last!
         check(oldFinancials.earningsReleases == nil && financialRequest.value(forHTTPHeaderField: "Kea-Earnings-Archive") == "2"
+              && financialRequest.value(forHTTPHeaderField: "Kea-Microsoft-Earnings") == "1"
               && financialRequest.value(forHTTPHeaderField: "Kea-Financial-History") == "2"
               && financialRequest.url?.query == "symbol=NVDA&history=extended", "Financials capabilities preserve the existing route and accept older responses")
 

@@ -424,6 +424,18 @@ import Foundation
         let relisted = CalendarPortfolio(id: "old", name: "Other issuer", symbols: ["MSFT"], exactListings: [wrong])
         let scope = EarningsCalendarPortfolioScope.resolve(id: "old", portfolios: [relisted], directory: records, covered: watched, sample: false)
         precondition(scope.companies.isEmpty && scope.unknown == ["MSFT"])
+        let data = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/MSFT.json"))
+        let archiveNow = ResearchDate.parse("2026-11-26T00:00:00Z")!
+        let history = IncludedFinancialHistory.validatedHistory(for: watched[0], data: data, now: archiveNow)
+        let releases = IssuerEarningsRelease.recent(for: watched[0], history: history, watch: nil, now: archiveNow)
+        precondition(releases.count == 4 && releases.first?.revenue.current.amountMillions == 92_279)
+        precondition(releases.first?.revenue.prior.amountMillions == 77_673 && releases.first?.eps?.current.amount == Decimal(string: "4.92"))
+        precondition(releases[1].revenue.current.amountMillions == 90_007 && releases[1].revenue.current.periodEnd == "2026-06-30")
+        let periods = IssuerEarningsPeriod.forCompany(watched[0])
+        for release in releases {
+            let source = periods.first(where: { $0.matches(release) })?.documents.first
+            precondition(source?.url.host == "www.microsoft.com" && source?.title == "Call transcript and webcast")
+        }
     }
 
     private static func checkFiledResults() throws {

@@ -64,6 +64,22 @@ class OwnerEarningsArchiveTests(unittest.TestCase):
         self.assertIn("earnings_releases", request(service, nvidia)[1])
         self.assertEqual(request(service, nvidia, headers=[auth, accept])[:2], request(service, nvidia)[:2])
 
+    def test_microsoft_earnings_require_an_independent_reader_capability(self):
+        sec = Mock(spec=SECClient)
+        sec.monotonic = lambda: 10
+        sec.company_facts.side_effect = lambda cik, **_: payload(cik)
+        history = OwnerFinancialHistory(sec, receipt_dir=self.directory(), now=lambda: NOW)
+        history.earnings_archive.releases = Mock(return_value=[{"symbol": "MSFT"}])
+        service = OwnerResearchService(Mock(), owner_inspection=True, financial_history=history)
+        auth = "Authorization: Bearer " + TOKEN
+        target = "/owner/v1/financials?symbol=MSFT&history=extended"
+        old_status, old, _ = request(service, target, headers=[auth, "Kea-Earnings-Archive: 2"])
+        new_status, new, _ = request(service, target, headers=[auth, "Kea-Earnings-Archive: 2", "Kea-Microsoft-Earnings: 1"])
+        self.assertEqual((old_status, new_status), (200, 200))
+        self.assertEqual(new.pop("earnings_releases"), [{"symbol": "MSFT"}])
+        self.assertEqual(old, new)
+        self.assertEqual(request(service, target, headers=[auth, "Kea-Microsoft-Earnings: 1", "Kea-Microsoft-Earnings: 1"])[:2], (200, old))
+
     def test_store_survives_restart_retains_distinct_last_four_and_preserves_clock(self):
         root = self.directory()
         archive = OwnerEarningsArchive(root, now=lambda: NOW)

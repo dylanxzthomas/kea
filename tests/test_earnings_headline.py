@@ -9,7 +9,7 @@ import unittest
 
 from backend.documents import FetchResponse
 from backend.earnings_headline import (
-    _calendar_peer_headline, _zscaler_historical_headline, earnings_figures, extract_earnings_headline, verified_broadcom_guidance,
+    _calendar_peer_headline, _microsoft_headline, _zscaler_historical_headline, earnings_figures, extract_earnings_headline, verified_broadcom_guidance,
     verified_cash_distribution, verified_operating_income, verified_outlook,
 )
 from backend.planned_source_acquisition import _unique_exhibit
@@ -166,6 +166,35 @@ def _response(source, statement):
 
 
 class EarningsHeadlineTests(unittest.TestCase):
+    def test_microsoft_reads_quarter_columns_before_the_fiscal_year_and_checks_the_figures(self):
+        cells = [
+            "MICROSOFT CORPORATION", "INCOME STATEMENTS", "(In millions, except per share amounts) (Unaudited)",
+            "Three Months Ended", "June 30,", "Twelve Months Ended", "June 30,", "2026", "2025", "2026", "2025",
+            "Revenue:", "Product", "$17,234", "$17,136", "$64,696", "$63,946",
+            "Service and other", "72,773", "59,305", "267,143", "217,778",
+            "Total revenue", "90,007", "76,441", "331,839", "281,724",
+            "Cost of revenue:", "Total cost of revenue", "30,000", "20,000", "110,000", "90,000",
+            "Gross margin", "60,007", "56,441", "221,839", "191,724",
+            "Net income", "$35,800", "$27,200", "$133,781", "$101,010",
+            "Earnings per share:", "Diluted", "$4.81", "$3.65", "$17.95", "$13.64",
+            "Weighted average shares outstanding:", "Diluted", "7,443", "7,461", "7,453", "7,465",
+            "COMPREHENSIVE INCOME STATEMENTS",
+        ]
+        captured = _source("0000789019", published_at="2026-07-29T20:04:53Z")
+        release = extract_earnings_headline(captured, _response(captured, "".join(f"<p>{line}</p>" for line in cells)),
+                                           retrieved_at=_ACQUIRED)
+        self.assertIsNotNone(release)
+        self.assertEqual((release.current.period_end, release.current.amount, release.prior.amount),
+                         (date(2026, 6, 30), Decimal("90007"), Decimal("76441")))
+        self.assertEqual((release.diluted_eps.current.amount, release.diluted_eps.prior.amount), (Decimal("4.81"), Decimal("3.65")))
+        self.assertIsNone(release.currency)
+        visible = "\n".join(cells)
+        for broken in (visible.replace("Twelve Months Ended", "Six Months Ended"),
+                       visible.replace("331,839", "331,838"), visible.replace("56,441", "56,440")):
+            with self.assertRaises(ValueError):
+                _microsoft_headline(broken)
+        self.assertIsNone(_microsoft_headline(visible.replace("$4.81", "$4.89"))[-1])
+
     def test_zscaler_historical_statement_pairs_quarters_and_rejects_cumulative_substitution(self):
         statement = "\n".join((
             "ZSCALER, INC.", "Condensed Consolidated Statements of Operations",
