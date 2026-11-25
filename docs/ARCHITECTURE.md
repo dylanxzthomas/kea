@@ -259,6 +259,7 @@ flowchart TD
     ListedExhibits --> HoldingsDigest
     HoldingsDigest --> Audio["Listen · dated briefing and original-source transcript"]
     HoldingsDigest --> DigestCompany["Company filter · separate selected date per issuer"]
+    HoldingsDigest --> DigestSourceMerge["Included reports plus connected updates · original filing identity and attribution"]
     DigestCompany --> Audio
     Audio --> MiniPlayer["Bottom playback controls · same script across tabs"]
     MiniPlayer --> Evidence
@@ -374,6 +375,7 @@ flowchart TD
     ListedFilingNotice --> ReportedChanges
     UpdatesNow --> Digest["Watchlist digest · followed companies, filing changes and issuer headlines by day"]
     Digest --> DigestCompany
+    Digest --> DigestSourceMerge
     UpdatesNow --> News
     UpdatesNow --> PriceAlerts
     Events --> Desk["Private desk · versioned brief"]

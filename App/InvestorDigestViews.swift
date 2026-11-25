@@ -155,6 +155,7 @@ struct InvestorDigest {
         var figures: DigestReportedFigures? = nil
         var transactionID: String? = nil
         var earningsReceipt: OwnerFilingWatch.Item? = nil
+        var isIncludedReport = false
     }
     struct Group: Identifiable {
         let company: ResearchCompany
@@ -307,7 +308,31 @@ struct InvestorDigest {
             (ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik), IncludedListedEarnings.forListing(listing, now: now))
         }
         let latest = included(companies: companies, listings: listings, now: now)
-        return latest.addingEarnings(reports, after: nil, now: now)
+        let entries = latest.addingEarnings(reports, after: nil, now: now).entries.map { entry in
+            var included = entry
+            included.isIncludedReport = true
+            return included
+        }
+        return Self(entries: entries)
+    }
+
+    /// An included report can enrich a notice about the same original filing. Keep the
+    /// connected briefing link and prefer the connected figures when it has its own proof.
+    func addingIncludedTimeline(_ included: Self) -> Self {
+        let connectedIDs = Set(entries.map(\.id))
+        let archived = Dictionary(included.entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let merged = entries.map { live -> Entry in
+            guard live.figures == nil, let copy = archived[live.id], copy.isIncludedReport,
+                  copy.company.cik == live.company.cik, copy.company.symbol == live.company.symbol,
+                  copy.day == live.day, let figures = copy.figures,
+                  let source = live.source,
+                  source == figures.source || source.absoluteString == copy.earningsReceipt?.sourceUrl else { return live }
+            return .init(id: live.id, day: live.day, company: live.company, title: copy.title,
+                         detail: figures.period, priority: min(live.priority, copy.priority),
+                         filing: live.filing, source: figures.source, figures: figures,
+                         earningsReceipt: copy.earningsReceipt, isIncludedReport: true)
+        }
+        return .init(entries: merged + included.entries.filter { !connectedIDs.contains($0.id) })
     }
 
     static func explicitlyFollowedFilings(_ watch: SECListingWatchReceipt?) -> [HeldSECFilingReceipt.Entry] {
@@ -451,7 +476,8 @@ struct InvestorDigest {
                 if item.form.hasSuffix("/A") { detail = "Amended filing" }
             }
             return Entry(id: item.id, day: day, company: company, title: title, detail: detail,
-                         priority: rank, filing: item, source: source, figures: figures)
+                         priority: rank, filing: item, source: source, figures: figures,
+                         earningsReceipt: figures?.isEarningsExhibit == true ? item : nil)
         }
         return Self(entries: entries)
     }
@@ -1470,25 +1496,26 @@ struct InvestorDigestView: View {
             let briefs = portfolio.map { ResearchSamples.feed(symbols: $0.symbols, companies: watched) } ?? store.items
             return .sample(briefs: briefs, watched: watched)
         }
-        if !owner.isConnected {
-            let included = InvestorDigest.includedTimeline(companies: watched, listings: includedListed, now: .now)
-            return included.entries.isEmpty ? nil : included
-        }
+        let now = Date()
+        let included = InvestorDigest.includedTimeline(companies: watched, listings: scopedEarningsListings, now: now)
+        let available = included.entries.isEmpty ? nil : included
+        guard owner.isConnected else { return available }
         if watched.isEmpty && !hasPublisher, portfolio == nil, let listedWatchSession,
-           listedWatchSession != listedWatchChecked, owner.currentListingWatch == nil { return nil }
-        let filings = current.flatMap { try? InvestorDigest.from(receipt: $0, directory: owner.companies, watched: watched, now: Date()) }
+           listedWatchSession != listedWatchChecked, owner.currentListingWatch == nil { return available }
+        let filings = current.flatMap { try? InvestorDigest.from(receipt: $0, directory: owner.companies, watched: watched, now: now) }
         var merged = filings
         if headlines?.session == owner.sessionID, let newsroom = headlines?.receipt {
             merged = (merged ?? .init(entries: [])).addingHeadlines(newsroom, watched: headlineAudience, directory: owner.companies)
         }
         if let checked { merged = checked.combined(with: merged ?? .init(entries: []), held: watched) }
         if let connectedListings {
-            merged = (merged ?? .init(entries: [])).addingListedFilings(connectedListings, listingWatch: owner.currentListingWatch)
+            merged = (merged ?? .init(entries: [])).addingListedFilings(connectedListings, listingWatch: owner.currentListingWatch, now: now)
         }
         if let listedEarningsSession, let listedEarnings, listedEarnings.session == listedEarningsSession {
-            merged = (merged ?? .init(entries: [])).addingListedEarnings(listedEarnings.archive, for: scopedEarningsListings, now: .now)
+            merged = (merged ?? .init(entries: [])).addingListedEarnings(listedEarnings.archive, for: scopedEarningsListings, now: now)
         }
-        return watched.isEmpty ? merged ?? .init(entries: []) : merged
+        if let merged { return merged.addingIncludedTimeline(included) }
+        return available ?? (watched.isEmpty ? .init(entries: []) : nil)
     }
 
     var body: some View {
@@ -1516,6 +1543,9 @@ struct InvestorDigestView: View {
                 } else if let checked = current?.lastCheckedAt {
                     Text("SEC monitor last checked \(ownerClock(checked))")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                } else if owner.isConnected, !watched.isEmpty, load?.session != owner.sessionID,
+                          shown?.entries.contains(where: \.isIncludedReport) == true {
+                    ProgressView("Checking for newer filings").font(.kea(.caption))
                 }
                 if !isSample, let current, failed || current.status != .active || current.checkIsOverdue(at: Date()) {
                     Text("Showing earlier filings. Monitoring coverage may be out of date.")
@@ -1597,8 +1627,7 @@ struct InvestorDigestView: View {
                 if let portfolio, portfolio.symbols.isEmpty && portfolio.extraListings.isEmpty {
                     Text("Add a holding to see this portfolio’s updates.")
                     managePositions
-                } else if let digest = shown, listedScope == nil || listed != nil || !watched.isEmpty
-                            || digest.entries.contains(where: { $0.transactionID != nil }) {
+                } else if let digest = shown, listedScope == nil || listed != nil || !watched.isEmpty || !digest.entries.isEmpty {
                     let groups = onDay
                     if groups.isEmpty {
                         Text(emptyDayMessage).font(.kea(.headline))
@@ -1918,6 +1947,10 @@ struct InvestorDigestView: View {
     @ViewBuilder private func disclosure(_ row: InvestorDigest.Entry) -> some View {
         Text(row.title).font(.kea(.subheadline, weight: .semibold))
         if let detail = row.detail { Text(detail).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
+        if owner.isConnected && row.isIncludedReport {
+            Text("Included SEC report").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                .accessibilityIdentifier("digest.included.\(row.id)")
+        }
         if !isSample, let figures = row.figures {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(figures.lines, id: \.label) { line in
@@ -1937,11 +1970,13 @@ struct InvestorDigestView: View {
             Button("Open transaction") { router.push(.corporateTransaction(id)) }.font(.kea(.footnote, weight: .semibold))
         } else if portfolio != nil, isSample, let brief = ResearchSamples.briefs(for: row.company).first(where: { $0.id == row.id }) {
             NavigationLink("Read sample brief") { BriefReader(brief: brief, context: .preview("Fictional portfolio event")) }
-        } else if !isSample, row.filing == nil, let url = row.source {
+        } else if !isSample, let url = row.source {
             if row.figures?.isEarningsExhibit == true {
                 if let earnings = row.earningsReceipt { quarterLink(earnings, company: row.company) }
                 CompactSECFilingLink(title: "Original SEC earnings exhibit", url: url)
                     .accessibilityIdentifier("digest.earnings.exhibit.\(row.id)")
+            } else if let item = row.filing {
+                CompactSECFilingLink(title: "Original filing · \(item.form)", url: url)
             } else if row.id.hasPrefix("sec:") {
                 CompactSECFilingLink(title: "Original SEC filing", url: url)
                     .accessibilityIdentifier("digest.original.\(row.id)")
@@ -1951,16 +1986,14 @@ struct InvestorDigestView: View {
             }
         } else if isSample, row.filing == nil {
             Button("Read sample brief") { router.push(.brief(row.id), in: .updates) }.font(.kea(.footnote, weight: .semibold))
-        } else if let item = row.filing {
-            if let source = row.source { CompactSECFilingLink(title: "Original filing · \(item.form)", url: source) }
-            if item.status == .ready, let version = item.versionId {
-                Button("Open Kea brief") {
-                    guard current?.items.contains(where: { $0.id == item.id && $0.versionId == version && $0.status == .ready }) == true
-                          || current?.retainedMonthlyItem(now: Date()) == item else { return }
-                    let saved = owner.availableSavedDraft(version).map { item.matches($0, issuer: row.company) } ?? false
-                    workspace = .init(route: .draft(symbol: item.symbol, versionID: version, preferSaved: saved))
-                }.font(.kea(.footnote, weight: .semibold))
-            }
+        }
+        if !isSample, let item = row.filing, item.status == .ready, let version = item.versionId {
+            Button("Open Kea brief") {
+                guard current?.items.contains(where: { $0.id == item.id && $0.versionId == version && $0.status == .ready }) == true
+                      || current?.retainedMonthlyItem(now: Date()) == item else { return }
+                let saved = owner.availableSavedDraft(version).map { item.matches($0, issuer: row.company) } ?? false
+                workspace = .init(route: .draft(symbol: item.symbol, versionID: version, preferSaved: saved))
+            }.font(.kea(.footnote, weight: .semibold))
         }
     }
 

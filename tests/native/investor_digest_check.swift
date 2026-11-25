@@ -388,6 +388,26 @@ import Foundation
         try retained.validate()
         let listedMetadata = empty.addingListedFilings([own], now: latest)
         precondition(listedMetadata.entries.count == 1 && listedMetadata.entries[0].figures == nil)
+        var archiveCopy = release
+        archiveCopy.isIncludedReport = true
+        let included = InvestorDigest(entries: [archiveCopy])
+        let notices = InvestorDigest(entries: [.init(id: release.id, day: release.day, company: zscaler,
+                                                      title: "Earnings notice", detail: nil, priority: 1,
+                                                      filing: item, source: URL(string: item.sourceUrl))])
+        let supplemented = notices.addingIncludedTimeline(included).entries
+        precondition(supplemented.count == 1 && supplemented[0].figures == release.figures)
+        precondition(supplemented[0].source == release.source && supplemented[0].isIncludedReport)
+        precondition(supplemented[0].filing?.id == item.id && supplemented[0].earningsReceipt?.id == item.id)
+        precondition(empty.addingIncludedTimeline(included).entries.first?.isIncludedReport == true)
+        let alreadyVerified = empty.addingListedFilings([own], listingWatch: listingWatch, now: latest)
+            .addingIncludedTimeline(included).entries
+        precondition(alreadyVerified.count == 1 && !alreadyVerified[0].isIncludedReport)
+        for (day, url) in [("2026-11-22", URL(string: item.sourceUrl)), (release.day, zscaler.edgarURL)] {
+            let mismatch = InvestorDigest(entries: [.init(id: release.id, day: day, company: zscaler, title: "Notice",
+                                                           detail: nil, priority: 1, filing: nil, source: url)])
+            let unmatched = mismatch.addingIncludedTimeline(included).entries
+            precondition(unmatched.count == 1 && unmatched[0].figures == nil && unmatched[0].source == url)
+        }
         let enriched = listedMetadata.addingListedEarnings(retained, for: [exact, exact], now: latest)
         precondition(enriched.entries.count == 1 && enriched.entries[0].figures == release.figures
                      && enriched.entries[0].source == release.source)
