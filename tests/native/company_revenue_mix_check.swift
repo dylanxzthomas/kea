@@ -185,6 +185,16 @@ final class RevenueMixStubProtocol: URLProtocol {
         precondition(annualRegions.periods.map { $0.value(.greaterChina) } == [82_378_000_000, 64_377_000_000, 66_952_000_000])
         precondition(quarterlyRegions.growth(for: .greaterChina, period: quarterlyRegions.periods[0]) == Decimal(3_046) / Decimal(14_493))
         precondition(annualRegions.largestPlatformIncrease(for: annualRegions.periods[0])?.component == .americas)
+        let regionsByGrowth = quarterlyRegions.growthContributions(for: quarterlyRegions.periods[0])
+        precondition(regionsByGrowth.first?.component == .americas && regionsByGrowth.first?.difference == 4_488_000_000)
+        precondition(regionsByGrowth.last?.component == .japan && regionsByGrowth.last?.difference == -96_000_000)
+        precondition(regionsByGrowth.reduce(0) { $0 + $1.difference } == 12_011_000_000)
+        precondition(quarterlyRegions.growthContributions(for: quarterlyRegions.periods[1]).isEmpty)
+        let nvidiaData = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/NVDA.json"))
+        let nvidia = try ResearchJSON.decoder.decode(OwnerFinancialHistory.self, from: nvidiaData).quarterlyRevenueMix!
+        let nvidiaDrivers = nvidia.growthContributions(for: nvidia.periods[0])
+        precondition(Set(nvidiaDrivers.map(\.component)) == [.dataCenter, .edgeComputing])
+        precondition(nvidiaDrivers.reduce(0) { $0 + $1.difference } == nvidia.periods[0].revenue! - nvidia.periods[1].revenue!)
         let profitFile = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/AAPL-profitability.json"))
         let profits = try ResearchJSON.decoder.decode([String: AppleProfitability].self, from: profitFile)
         let annualProfit = profits["annual"]!.verified(productMix: apple.annualRevenueMix!, sourceReport: annualRegions)!

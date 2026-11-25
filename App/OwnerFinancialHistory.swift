@@ -567,6 +567,30 @@ struct OwnerFinancialHistory: Decodable {
             return (reported - previous) / previous
         }
 
+        struct GrowthContribution: Identifiable {
+            let component: Component
+            let difference: Decimal
+            var id: Component { component }
+        }
+
+        /// Adds up to the change in consolidated revenue for the same two filed periods.
+        func growthContributions(for period: Period) -> [GrowthContribution] {
+            guard kind != .irenQuarterly,
+                  let prior = periods.first(where: { $0.fiscalYear == period.fiscalYear - 1 }),
+                  let total = period.revenue, let previousTotal = prior.revenue else { return [] }
+            let categories = kind == .marketPlatforms ? [.dataCenter, .edgeComputing] : kind.components
+            let figures = categories.compactMap { component -> GrowthContribution? in
+                guard let current = period.value(component), let previous = prior.value(component) else { return nil }
+                return .init(component: component, difference: current - previous)
+            }
+            guard figures.count == categories.count,
+                  figures.reduce(0, { $0 + $1.difference }) == total - previousTotal else { return [] }
+            return figures.filter { $0.difference != 0 }.sorted {
+                let lhs = abs($0.difference), rhs = abs($1.difference)
+                return lhs == rhs ? $0.component.label < $1.component.label : lhs > rhs
+            }
+        }
+
         func largestPlatformIncrease(for period: Period) -> (component: Component, value: Decimal)? {
             guard [.salesPlatforms, .analogDevicesMarkets, .hpeSegments, .asmlNetSales, .spotifySegments,
                    .lamResearchRevenue, .aristaRevenue, .marvellEndMarkets, .armRevenueSources, .celesticaSegments,

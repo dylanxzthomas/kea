@@ -1192,6 +1192,7 @@ struct RevenueMixSection: View {
                 if let source = URL(string: report.sourceUrl) {
                     CompactSECFilingLink(title: report.sourceTitle, url: source)
                 }
+                growthDrivers(period)
                 ForEach(report.kind.components) { component in
                     if let value = period.value(component) {
                         Hairline()
@@ -1206,6 +1207,48 @@ struct RevenueMixSection: View {
     private func periodLabel(_ fiscalYear: Int) -> String {
         if let quarter = report.fiscalQuarter { return "Q\(quarter) FY\(String(fiscalYear))" }
         return "FY\(String(fiscalYear))"
+    }
+
+    @ViewBuilder private func growthDrivers(_ period: OwnerFinancialHistory.RevenueMix.Period) -> some View {
+        let changes = report.growthContributions(for: period)
+        if let largest = changes.first {
+            let net = changes.reduce(Decimal.zero) { $0 + $1.difference }
+            DisclosureGroup("What drove the change") {
+                VStack(alignment: .leading, spacing: 10) {
+                    LabeledContent("Consolidated change", value: signedAmount(net))
+                        .font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
+                    Text("Compared with the same period last year")
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    ForEach(changes) { row in
+                        VStack(alignment: .leading, spacing: 4) {
+                            LabeledContent(row.component.label, value: signedAmount(row.difference))
+                                .font(.kea(.footnote)).monospacedDigit()
+                            GeometryReader { geometry in
+                                let fraction = NSDecimalNumber(decimal: abs(row.difference) / abs(largest.difference)).doubleValue
+                                let width = geometry.size.width * fraction / 2
+                                Capsule().fill(Palette.raised)
+                                    .overlay {
+                                        Capsule().fill(row.difference > 0 ? Palette.focus : Palette.caution)
+                                            .frame(width: width)
+                                            .offset(x: row.difference > 0 ? width / 2 : -width / 2)
+                                    }
+                            }
+                            .frame(height: 3)
+                            .accessibilityHidden(true)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("financials.revenueContribution.\(row.id.rawValue)")
+                    }
+                }
+                .padding(.vertical, 8)
+            }
+            .tint(Palette.focus)
+        }
+    }
+
+    private func signedAmount(_ value: Decimal) -> String {
+        let amount = format(value)
+        return value > 0 ? "+" + amount : amount
     }
 
     private func row(_ component: OwnerFinancialHistory.RevenueMix.Component, value: Decimal, total: Decimal,
