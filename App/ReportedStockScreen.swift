@@ -16,6 +16,12 @@ enum ScreenResultPresentation {
         return included ? "Included SEC screen · \(day)" : "Connected SEC archive · as of \(day)"
     }
 
+    static func filingContext(_ row: ReportedStockScreenReceipt.Result, metric: ReportedScreenMetric) -> String? {
+        guard row.listing.cik == "0001050446", row.accession == "0001050446-26-000060",
+              metric == .operatingMargin || metric == .operatingMarginChange || metric == .netMargin else { return nil }
+        return "Reported income includes gains from changes in the value of Bitcoin holdings."
+    }
+
     /// Why a result can't join the comparison, said on the row instead of a silent disabled state.
     static func comparisonNote(symbol: String, cik: String, id: String, chosen: [(id: String, cik: String, symbol: String)],
                                hasFigures: Bool, period: ReportedScreenPeriod) -> String? {
@@ -583,6 +589,11 @@ private struct ScreenResultRow: View {
                       let priorIncome = row.priorOperatingIncome {
                 Text("\(rateText(income / revenue * 100)) operating margin · \(rateText(priorIncome / priorRevenue * 100)) a year earlier")
                     .font(.kea(.footnote)).foregroundStyle(Palette.ink).monospacedDigit()
+            }
+            if let filingContext = ScreenResultPresentation.filingContext(row, metric: metric) {
+                Text(filingContext).font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("screen.filingContext.\(row.listing.id)")
             }
             Text(ScreenResultPresentation.dateLine(metric: metric, period: period,
                                                    periodEnd: row.periodEnd, basis: row.basis, unit: row.unit))

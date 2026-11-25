@@ -76,7 +76,7 @@ enum IncludedListedFinancialHistory {
         // Match the listed-history exporter’s caps before decoding the bundled receipts.
         guard data.count <= 4_000_000,
               let entries = try? ResearchJSON.decoder.decode([String: SECListingDetailReceipt].self, from: data),
-              entries.count <= 64 else { return [:] }
+              entries.count <= 72 else { return [:] }
         return entries.filter { $0.key == $0.value.listing.id }
     }
 
@@ -213,6 +213,7 @@ enum IncludedReportedScreens {
         func sameRevenue(as other: Self) -> Bool {
             result.listing.id == other.result.listing.id && filingPeriod == other.filingPeriod
                 && result.revenueConcept == other.result.revenueConcept
+                && result.revenueNetOfInterest == other.result.revenueNetOfInterest
                 && result.reportedRevenue == other.result.reportedRevenue
         }
     }
@@ -427,7 +428,8 @@ enum IncludedReportedScreens {
             let point = OwnerFinancialHistory.Point(value: amount, periodStart: row.periodStart, periodEnd: row.periodEnd,
                                                     form: row.form, filedAt: row.filedAt, accession: row.accession, filingUrl: row.sourceUrl)
             return .init(id: metric.rawValue, label: metric.label, unit: row.unit, accountingBasis: row.basis,
-                         points: [point], revenueConcept: metric == .revenue ? row.revenueConcept : nil)
+                         points: [point], revenueConcept: metric == .revenue ? row.revenueConcept : nil,
+                         revenueNetOfInterest: metric == .revenue ? row.revenueNetOfInterest : nil)
         }
     }
 }

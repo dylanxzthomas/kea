@@ -146,7 +146,7 @@ import Foundation
 
         let listed = IncludedListedFinancialHistory.decode(try Data(contentsOf: root.appendingPathComponent("Listed-histories.json")))
         let historyCheckTime = ISO8601DateFormatter().date(from: "2026-11-26T18:00:00Z")!
-        precondition(listed.count >= 63)
+        precondition(listed.count >= 66)
         for id in ["0001811074:TPL:NYSE", "0002104882:EROK:NYSE", "0001121404:SNY:Nasdaq", "0001104506:INSM:Nasdaq",
                    "0000006951:AMAT:Nasdaq", "0000319201:KLAC:Nasdaq"] {
             precondition(listed[id] != nil, id)
@@ -157,6 +157,16 @@ import Foundation
             precondition(!receipt.validatedCashFlows(now: historyCheckTime).isEmpty, receipt.listing.id)
             precondition(receipt.validatedProfile(now: historyCheckTime)?.industry != nil && !receipt.filings.isEmpty, receipt.listing.id)
         }
+        let capitalOne = listed["0000927628:COF:NYSE"]!
+        let bankRevenue = capitalOne.annualMetrics.first { $0.id == "revenue" }!
+        precondition(bankRevenue.displayLabel == "Net revenue" && bankRevenue.isNetRevenue
+                     && bankRevenue.points.first?.decimal == 53_434_000_000)
+        let oscar = listed["0001568651:OSCR:NYSE"]!
+        let oscarRevenue = oscar.validatedQuarterlyMetrics(now: historyCheckTime).first { $0.id == "revenue" }!
+        precondition(oscarRevenue.displayLabel == "Revenue" && !oscarRevenue.isNetRevenue
+                     && oscarRevenue.points.first?.decimal == 5_139_298_000)
+        precondition(listed["0001050446:MSTR:Nasdaq"]?.validatedQuarterlyMetrics(now: historyCheckTime)
+            .first { $0.id == "operating_income" }?.points.first?.decimal == 20_909_792_000)
         let workday = listed["0001327811:WDAY:Nasdaq"]!
         let workdayRevenue = workday.validatedQuarterlyMetrics(now: historyCheckTime).first { $0.id == "revenue" }!
         precondition(workdayRevenue.unit == "USD" && workdayRevenue.points.first?.decimal == 2_705_000_000

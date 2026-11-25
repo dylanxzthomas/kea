@@ -465,7 +465,7 @@ enum SECPeerComparison {
             }
             let label = kind.rawValue + (revenue.isNetRevenue ? " on net revenue" : "")
             return .init(id: id, label: label, unit: "%", accountingBasis: revenue.accountingBasis, points: points,
-                         revenueConcept: revenue.revenueConcept)
+                         revenueConcept: revenue.revenueConcept, revenueNetOfInterest: revenue.revenueNetOfInterest)
         }
         return metrics + ratios
     }
@@ -700,7 +700,7 @@ enum SECListingSeries {
             let restated = metric.points.filter { $0.filedAt >= klaSplitDate }
             guard !restated.isEmpty else { return nil }
             return .init(id: metric.id, label: metric.label, unit: metric.unit, accountingBasis: metric.accountingBasis,
-                         points: restated, revenueConcept: metric.revenueConcept)
+                         points: restated, revenueConcept: metric.revenueConcept, revenueNetOfInterest: metric.revenueNetOfInterest)
         }
     }
 
@@ -1077,7 +1077,7 @@ private struct IncludedSECListingReader: View {
         return VStack(alignment: .leading, spacing: 6) {
             Text("Included SEC figures · \(ResearchDate.display(String(fact.checkedAt.prefix(10))))")
                 .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
-            Text(row.revenueConcept == .netOfInterest ? "Reported net revenue" : "Reported revenue")
+            Text("Reported \(row.revenueLabel.lowercased())")
                 .font(.kea(.subheadline, weight: .semibold))
             if let amount = row.reportedRevenue {
                 let compact = amount.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale))

@@ -156,6 +156,20 @@ import Foundation
         let checkedAt = OwnerFilingCheckValidator.timestamp(quarter.asOf)!
         precondition(!old.validate(metric: quarter.metric, period: quarter.period, minimumDay: from, asOf: checkedAt, criteria: nil))
 
+        let insurerMargins = included.first { $0.metric == .operatingMarginChange && $0.period == .quarterly }!
+        let oscar = insurerMargins.results.first { $0.listing.symbol == "OSCR" }!
+        precondition(oscar.revenueConcept == .consolidatedTotal && oscar.reportedRevenue == 5_139_298_000
+                     && oscar.priorRevenue == 2_985_984_000 && oscar.signedRate == Decimal(string: "7.792415"))
+        let bankCash = included.first { $0.metric == .freeCashFlowMargin && $0.period == .annual }!
+        let capitalOne = bankCash.results.first { $0.listing.symbol == "COF" }!
+        precondition(capitalOne.revenueLabel == "Net revenue" && capitalOne.reportedRevenue == 53_434_000_000
+                     && capitalOne.signedRate == Decimal(string: "48.920163"))
+        var mislabeled = capitalOne
+        mislabeled.revenueNetOfInterest = nil
+        let cashAsOf = OwnerFilingCheckValidator.timestamp(bankCash.asOf)!
+        let cashFrom = OwnerFilingCheckValidator.timestamp(bankCash.oldestPeriodEnd, dateAllowed: true)!
+        precondition(!mislabeled.validate(metric: bankCash.metric, period: bankCash.period, minimumDay: cashFrom, asOf: cashAsOf, criteria: nil))
+
         let gross = included.first { $0.metric == .grossMargin && $0.period == .quarterly }!
         let astera = gross.results.first { $0.listing.symbol == "ALAB" }!
         precondition(gross.schemaVersion == "sec-reported-screen-v7" && astera.grossProfit == 422_752_000

@@ -7,7 +7,7 @@ import json
 
 from .financial_history import (
     METRICS, SUPPLEMENTAL_METRICS, _BASIS, _PRESENTATION_CURRENCY,
-    _concept_rows, _exact_number, _filing_key, _point, metric_concepts,
+    _concept_rows, _exact_number, _filing_key, _point, issuer_revenue_evidence, metric_concepts,
 )
 from .market_history import SEC_FACTS_BASE
 from .research_api import MAX_COMPANY_FACTS_BYTES
@@ -101,8 +101,10 @@ def _metrics(concepts, taxonomy, unit, annual, interim, cik):
                 amounts = [Decimal(value) for value in (annual_value, current_value, prior_value, trailing) if value is not None]
                 if any(value < 0 for value in amounts) or (metric.identifier == "revenue" and min(amounts) <= 0):
                     continue
+            evidence = issuer_revenue_evidence(cik, metric.identifier)
+            evidence.pop("revenue_concept", None)  # This receipt already retains the source concept.
             result.append({"id": metric.identifier, "concept": tag, "annual": annual_value,
-                           "current_ytd": current_value, "prior_ytd": prior_value, "trailing": trailing})
+                           "current_ytd": current_value, "prior_ytd": prior_value, "trailing": trailing, **evidence})
             break
     return result
 

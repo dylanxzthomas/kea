@@ -16,7 +16,7 @@ from .spotify_interim import SPOTIFY_LISTING, load_spotify_metrics
 
 
 # Match IncludedListedFinancialHistory's bounds in the iPhone app.
-_HISTORY_LIMIT = 64
+_HISTORY_LIMIT = 72
 _MAX_INCLUDED_BYTES = 4_000_000
 
 

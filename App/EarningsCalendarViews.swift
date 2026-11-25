@@ -688,7 +688,8 @@ struct EarningsCalendarEvent: Identifiable {
                       candidate.filedAt == point.filedAt, candidate.form == point.form,
                       candidate.periodStart == point.periodStart, candidate.periodEnd == point.periodEnd,
                       candidate.unit == revenue.unit, candidate.basis == revenue.accountingBasis,
-                      candidate.revenueConcept == revenue.revenueConcept, candidate.reportedRevenue == amount else { return nil }
+                      candidate.revenueConcept == revenue.revenueConcept, candidate.revenueNetOfInterest == revenue.revenueNetOfInterest,
+                      candidate.reportedRevenue == amount else { return nil }
                 return candidate.signedRate
             }
             // The foreign interim receipt already bound each column to the same original 6-K.

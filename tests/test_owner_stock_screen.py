@@ -55,6 +55,29 @@ class ReportedStockScreenTests(unittest.TestCase):
     def _route(self, metric, period="quarterly"):
         return STOCK_SCREEN_ROUTE + f"?metric={metric}&period={period}"
 
+    def test_uses_consolidated_revenue_for_insurer_and_bank_instead_of_component(self):
+        oscar, capital_one = "0001568651", "0000927628"
+        catalog = {symbol: {"symbol": symbol, "exchange": "NYSE", "name": name, "cik": cik}
+                   for symbol, name, cik in [("OSCR", "Oscar Health", oscar), ("COF", "Capital One", capital_one)]}
+        self._retain(oscar, us_gaap={
+            REVENUE: {"units": {"USD": [observation(oscar, 6_295_000)]}},
+            "Revenues": {"units": {"USD": [observation(oscar, 5_139_298_000)]}},
+            OPERATING_INCOME: {"units": {"USD": [observation(oscar, 178_018_000)]}},
+        })
+        annual = dict(start="2025-01-01", end="2025-12-31", form="10-K", filed="2026-02-19")
+        self._retain(capital_one, us_gaap={
+            REVENUE: {"units": {"USD": [observation(capital_one, 8_062_000_000, **annual)]}},
+            "Revenues": {"units": {"USD": [observation(capital_one, 53_434_000_000, **annual)]}},
+            "NetCashProvidedByUsedInOperatingActivities": {"units": {"USD": [observation(capital_one, 26_500_000_000, **annual)]}},
+            "PaymentsToAcquirePropertyPlantAndEquipment": {"units": {"USD": [observation(capital_one, 359_000_000, **annual)]}},
+        })
+        insurer, = read_reported_screen(self.archive, (NOW, catalog), metric="operating_margin", period="quarterly", now=NOW)["results"]
+        self.assertEqual((insurer["revenue"], insurer["revenue_concept"], insurer["percent"]), ("5139298000", "Revenues", "3.463858"))
+        self.assertNotIn("revenue_net_of_interest", insurer)
+        bank, = read_reported_screen(self.archive, (NOW, catalog), metric="free_cash_flow_margin", period="annual", now=NOW,
+                                     expanded=True)["results"]
+        self.assertEqual((bank["revenue"], bank["revenue_concept"], bank["revenue_net_of_interest"]), ("53434000000", "Revenues", True))
+
     def test_gross_and_net_margins_filter_industry_and_require_same_filing(self):
         index = SECIndustryIndex(self.archive.database)
         for cik, scope, revenue, gross, net in [(PLTR, "7372", 100, 70, -20), (BRK, "6331", 200, 90, 50),

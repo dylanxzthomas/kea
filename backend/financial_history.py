@@ -102,6 +102,8 @@ US_GAAP_ISSUER_REVENUE = {
     "0001535527": "RevenueFromContractWithCustomerIncludingAssessedTax",
     "0001818874": "RevenuesNetOfInterestExpense",
     "0001878848": "Revenues",
+    "0001568651": "Revenues",  # Oscar Health: the separate contract-revenue tag covers Other revenues.
+    "0000927628": "Revenues",  # Capital One: this tag is total net interest and non-interest revenue.
 }
 
 # KLA's Form 10-Q for the quarter ended September 30, 2026 confirms that the
@@ -116,9 +118,12 @@ def metric_concepts(metric, taxonomy, cik):
 
 
 def issuer_revenue_evidence(cik, metric):
-    if metric == "revenue" and (concept := US_GAAP_ISSUER_REVENUE.get(cik)):
-        return {"revenue_concept": concept}
-    return {}
+    if metric != "revenue" or not (concept := US_GAAP_ISSUER_REVENUE.get(cik)):
+        return {}
+    evidence = {"revenue_concept": concept}
+    if cik == "0000927628":
+        evidence["revenue_net_of_interest"] = True
+    return evidence
 
 
 SUPPLEMENTAL_METRICS = (
