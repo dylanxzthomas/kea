@@ -422,6 +422,26 @@ import Foundation
         precondition(IssuerEarningsPeriod.forCompany(dellCompany).first?.matches(dellLatest) == true)
         precondition(EarningsCalendarEvent.widerIncludedSchedule(now: dellCheckTime, for: [dell]).isEmpty)
 
+        let archivePayload = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("Listed-earnings.json"))) as! [String: Any]
+        var detailPayload: [String: Any] = ["schema_version": "sec-listing-detail-v1",
+            "listing": ["symbol": dell.symbol, "name": dell.name, "cik": dell.cik, "exchange": dell.exchange],
+            "filings": [], "annual_metrics": [], "earnings_releases": archivePayload[dell.id]!]
+        func detailReceipt() throws -> SECListingDetailReceipt {
+            try ResearchJSON.decoder.decode(SECListingDetailReceipt.self, from: JSONSerialization.data(withJSONObject: detailPayload))
+        }
+        let withArchive = try detailReceipt()
+        try withArchive.validate(expected: dell, now: dellCheckTime)
+        let retained = withArchive.validatedEarningsReleases(now: dellCheckTime)
+        precondition(retained.count == 3)
+        precondition(IncludedListedEarnings.newest(for: dell, after: nil, retained: retained, now: dellCheckTime)?.item.eventId == dellLatest.id)
+        detailPayload["earnings_releases"] = archivePayload["0001596532:ANET:NYSE"]
+        let unrelated = try detailReceipt()
+        precondition(unrelated.validatedEarningsReleases(now: dellCheckTime).isEmpty)
+        detailPayload["earnings_releases"] = "unreadable"
+        let malformedArchive = try detailReceipt()
+        try malformedArchive.validate(expected: dell, now: dellCheckTime)
+        precondition(malformedArchive.validatedEarningsReleases(now: dellCheckTime).isEmpty)
+
         let lam = histories["0000707549:LRCX:Nasdaq"]!.listing
         let lamCompany = ResearchCompany(symbol: lam.symbol, name: lam.name, cik: lam.cik)
         let lamCheckTime = ResearchDate.parse("2026-11-24T19:00:00Z")!

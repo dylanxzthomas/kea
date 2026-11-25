@@ -2268,6 +2268,11 @@ private struct SECListingReader: View {
 
     private enum Anchor: Hashable { case financials, compare, analysts, filings }
 
+    private func retainedEarnings(now: Date) -> [OwnerFilingWatch.Item] {
+        guard case .loaded(let receipt) = state else { return [] }
+        return receipt.validatedEarningsReleases(now: now)
+    }
+
     /// Third-party projections on their own screen, read only when opened, so SEC figures and filings
     /// here never wait for them and the two are never mixed.
     @ViewBuilder private var analystEntry: some View {
@@ -2344,7 +2349,7 @@ private struct SECListingReader: View {
                     .id(listing.id)
                 SECListingFollowControl(listing: listing)
                 ListingPriceAlertsLink(listing: listing)
-                ListedEarningsDocumentsLink(listing: listing)
+                ListedEarningsDocumentsLink(listing: listing, retainedReleases: retainedEarnings(now: .now))
                 CompanyIssuerHeadlinesSection(company: .init(symbol: listing.symbol, name: listing.name, cik: listing.cik))
                 switch state {
                 case .loading:
@@ -2416,7 +2421,8 @@ private struct SECListingReader: View {
     @ViewBuilder private var listedEarningsSummary: some View {
         let now = Date()
         let watched = owner.currentListingWatch?.entry(for: listing)?.verifiedEarningsRelease(now: now)
-        if let report = IncludedListedEarnings.newest(for: listing, after: nil, checked: watched, now: now)?.item,
+        if let report = IncludedListedEarnings.newest(for: listing, after: nil, checked: watched,
+                                                     retained: retainedEarnings(now: now), now: now)?.item,
            let figures = EarningsCalendarResult.from(report, now: now) {
             VStack(alignment: .leading, spacing: 5) {
                 SectionHeader(title: "Reported earnings", detail: "Filed \(ResearchDate.display(report.publishedAt))")

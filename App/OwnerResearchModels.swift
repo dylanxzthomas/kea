@@ -785,6 +785,11 @@ struct SECListingDetailReceipt: Decodable {
     var balanceSheets: LossyStatements<OwnerFinancialHistory.BalanceSheets>? = nil
     var cashFlowStatements: LossyStatements<OwnerFinancialHistory.CashFlowStatements>? = nil
     var reportedChanges: LossyStatements<ReportedChanges>? = nil
+    var earningsReleases: LossyStatements<[OwnerFilingWatch.Item]>? = nil
+
+    func validatedEarningsReleases(now: Date) -> [OwnerFilingWatch.Item] {
+        IncludedListedEarnings.verified(earningsReleases?.value ?? [], for: listing, now: now)
+    }
 
     func profitMargins(quarterly: Bool, now: Date) -> [ReportedMarginSeries] {
         let metrics = quarterly ? validatedQuarterlyMetrics(now: now) : annualMetrics

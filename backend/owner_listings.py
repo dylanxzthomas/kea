@@ -11,6 +11,7 @@ import sqlite3
 import tempfile
 import threading
 
+from .earnings_headline import LISTED_EARNINGS_ISSUERS
 from .financial_history import (DEEP_QUARTERLY_LIMIT, EXTENDED_ANNUAL_LIMIT, METRICS, SUPPLEMENTAL_METRICS,
                                 _PRESENTATION_CURRENCY, _balance_sheets, _cash_flow_statements, _filed_comparison,
                                 _metric_history, _point, issuer_revenue_evidence, metric_concepts)
@@ -328,10 +329,11 @@ def _empty_financial_fields(retrieved_at=None):
 
 
 class OwnerSECListings:
-    def __init__(self, sec_client, *, now=utc_now, history_archive=None):
+    def __init__(self, sec_client, *, now=utc_now, history_archive=None, earnings_archive=None):
         self._sec = sec_client
         self._now = now
         self._history_archive = history_archive
+        self._earnings_archive = earnings_archive
         self._industry_index = None if history_archive is None else SECIndustryIndex(history_archive.database)
         self._catalog_path = Path(sec_client.cache_dir) / "sec-listings.json"
         self._business = ListedBusinessSources(sec_client.cache_dir)
@@ -560,6 +562,10 @@ class OwnerSECListings:
         listing = self._confirmed(symbol, cik, exchange, deadline)
         record = {"schema_version": "sec-listing-detail-v1", "listing": listing, "filings_retrieved_at": None,
                   "filings": [], "company_profile": None, **_empty_financial_fields()}
+        if self._earnings_archive is not None and LISTED_EARNINGS_ISSUERS.get(symbol) == (cik, exchange):
+            releases = self._earnings_archive.releases(cik)
+            if releases:
+                record["earnings_releases"] = releases
         if extended:
             record["financials_depth"] = "extended"
         try:

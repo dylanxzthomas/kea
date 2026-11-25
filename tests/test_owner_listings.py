@@ -63,9 +63,10 @@ class SECListingTests(unittest.TestCase):
             raise response
         return json.dumps(response).encode()
 
-    def new_service(self, *, history_archive=None):
+    def new_service(self, *, history_archive=None, earnings_archive=None):
         return OwnerSECListings(SECClient("Authored Fixture contact@invalid.invalid", cache_dir=self.directory,
-                                          fetcher=self.fetch), now=lambda: self.now, history_archive=history_archive)
+                                          fetcher=self.fetch), now=lambda: self.now, history_archive=history_archive,
+                                earnings_archive=earnings_archive)
 
     def test_search_alias_limit_order_and_one_retained_acquisition(self):
         endpoint = SEARCH_ROUTE + "?q="
@@ -101,6 +102,27 @@ class SECListingTests(unittest.TestCase):
         quarter = payload["quarterly_metrics"][0]["points"][0]
         self.assertEqual((quarter["form"], quarter["period_end"], quarter["value"]), ("10-Q", "2026-03-31", "222"))
         self.assertEqual(self.fetch.call_args.kwargs["maximum_bytes"], MAX_COMPANY_FACTS_BYTES)
+
+    def test_verified_listing_reads_its_retained_earnings_during_submissions_outage(self):
+        cik = "0001571996"
+        self.responses[LISTINGS_SOURCE] = {**CATALOG, "data": CATALOG["data"] + [
+            ["DELL", "NYSE", "Dell Technologies Inc.", int(cik)],
+            ["DELL", "Nasdaq", "Dell Technologies Inc.", int(cik)],
+        ]}
+        submissions = f"https://data.sec.gov/submissions/CIK{cik}.json"
+        self.responses[submissions] = ResearchError("fixture outage")
+        retained = [{"event_id": "sec:0001571996:0001571996-26-000050"}]
+        archive = Mock()
+        archive.releases.return_value = retained
+        service = OwnerResearchService(Mock(), listings=self.new_service(earnings_archive=archive), owner_inspection=True)
+        endpoint = f"{DETAIL_ROUTE}?symbol=DELL&cik={cik}&exchange="
+        status, payload, _ = request(service, endpoint + "NYSE")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["earnings_releases"], retained)
+        self.assertIsNone(payload["filings_retrieved_at"])
+        self.assertEqual({call.args[0] for call in self.fetch.call_args_list}, {LISTINGS_SOURCE, submissions})
+        self.assertNotIn("earnings_releases", request(service, endpoint + "Nasdaq")[1])
+        archive.releases.assert_called_once_with(cik)
 
     def test_incorrect_listing_never_selects_other_sources(self):
         self.assertEqual(request(self.owner, DETAIL, headers=[])[0], 401)

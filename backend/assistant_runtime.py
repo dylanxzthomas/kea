@@ -37,6 +37,8 @@ from .owner_api import DatabaseOwnerReader, OwnerResearchService
 from .owner_brokerage import OwnerBrokerage, SnapTradePersonalReader
 from .owner_listing_watch import OwnerListingWatch
 from .owner_listings import OwnerSECListings
+from .export_listed_earnings import refresh_listed_earnings
+from .earnings_headline import LISTED_EARNINGS_ISSUERS
 from .owner_filing_watch import OwnerFilingWatch, PEER_WATCH_SYMBOLS, WATCH_SYMBOLS
 from .owner_filings import OwnerFilingChecker
 from .owner_generation import (PreparedResearchPlan, PreparedMetadataService,
@@ -48,7 +50,7 @@ from .owner_auto_generation import AutoIssuerPolicy, OwnerAutoGenerationService
 from .source_planner import PassageRule, SelectionRule
 from .question_provider import OpenAIEvidenceQuestionProvider
 from .research import ExecutionLimits
-from .research_api import COMPANY_BY_SYMBOL, SECClient, utc_now, validate_user_agent
+from .research_api import COMPANY_BY_SYMBOL, ResearchError, SECClient, utc_now, validate_user_agent
 from .storage import PilotStore
 
 SCHEMA = "private-assistant-runtime-v1"
@@ -491,6 +493,14 @@ class AssistantRuntime:
                         pass
                     owner.financial_history.prewarm_tsm_earnings(self._background_documents)
             if self._background_documents is not None and not self._financial_stop.is_set():
+                for symbol in LISTED_EARNINGS_ISSUERS:
+                    if self._financial_stop.is_set():
+                        return
+                    try:
+                        refresh_listed_earnings(owner.financial_history.earnings_archive, owner.financial_history.client,
+                                                self._background_documents, symbol)
+                    except (OSError, ResearchError, ValueError):
+                        pass
                 try:
                     owner.quarter_report_reader.prewarm_history(document_client=self._background_documents)
                 except (QuarterReportUnavailable, QuarterReportBusy):
@@ -626,7 +636,7 @@ def build_runtime(config, *, api_key, token, market_environment=None):
     issuer_news = IssuerNewsProvider()
     issuer_calendar = IssuerCalendar()
     issuer_dividends = IssuerDividends()
-    listings = OwnerSECListings(sec, history_archive=market_history)
+    listings = OwnerSECListings(sec, history_archive=market_history, earnings_archive=financials.earnings_archive)
     listing_watch = None
     if watch is not None:
         listing_documents = DocumentClient(config.user_agent, throttle=sec.throttle, stream_budget_seconds=8.0)

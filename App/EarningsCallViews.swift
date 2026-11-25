@@ -748,6 +748,7 @@ import SwiftUI
 
 struct ListedEarningsDocumentsLink: View {
     let listing: SECListing
+    var retainedReleases: [OwnerFilingWatch.Item] = []
     @State private var reading = false
 
     var body: some View {
@@ -758,7 +759,8 @@ struct ListedEarningsDocumentsLink: View {
             .buttonStyle(SecondaryButtonStyle())
             .accessibilityIdentifier("company.listing.earningsDocuments")
             .sheet(isPresented: $reading) {
-                EarningsDocumentReader(company: .init(symbol: listing.symbol, name: listing.name, cik: listing.cik), filedListing: listing)
+                EarningsDocumentReader(company: .init(symbol: listing.symbol, name: listing.name, cik: listing.cik),
+                                       filedListing: listing, retainedListedReleases: retainedReleases)
             }
         }
     }
@@ -849,6 +851,7 @@ struct EarningsCallEntry: View {
 private struct EarningsDocumentReader: View {
     let company: ResearchCompany
     var filedListing: SECListing? = nil
+    var retainedListedReleases: [OwnerFilingWatch.Item] = []
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
@@ -865,7 +868,10 @@ private struct EarningsDocumentReader: View {
         let now = Date.now
         let history = IncludedFinancialHistory.recent(for: company)
         let watchedRelease = filedListing.flatMap { owner.currentListingWatch?.entry(for: $0)?.verifiedEarningsRelease(now: now) }
-        let listingArchive = filedListing.map { IncludedListedEarnings.forListing($0, checked: watchedRelease, now: now) } ?? []
+        let listingArchive = filedListing.map {
+            IncludedListedEarnings.forListing($0, checked: watchedRelease, retained: retainedListedReleases, now: now)
+        } ?? []
+        let bundledIDs = Set(filedListing.map { IncludedListedEarnings.forListing($0, now: now).map(\.eventId) } ?? [])
         let included = IssuerEarningsRelease.recent(for: company, history: history, watch: nil, now: now, listedArchive: listingArchive)
         let includedTSM = TSMEarningsArchive.reports(in: history, now: now)
         let connected = owner.isConnected && releases?.session == owner.sessionID ? releases : nil
@@ -900,7 +906,7 @@ private struct EarningsDocumentReader: View {
                         Hairline()
                     }
                     if let selected {
-                        let isIncluded = filedListing == nil ? useIncluded : selected.id != watchedRelease?.eventId
+                        let isIncluded = filedListing == nil ? useIncluded : selected.id != watchedRelease?.eventId && bundledIDs.contains(selected.id)
                         reportedQuarter(selected, reports: displayed, included: isIncluded)
                         Hairline()
                     } else if loading {
