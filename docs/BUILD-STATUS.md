@@ -2,6 +2,8 @@
 
 ## November 25 development
 
+Kea 0.1.0 build 23 installed in place over build 22 on the confirmed iPhone from `52d0143`. Xcode reported success before the phone disconnected. First launch on the physical iPhone remains unverified. Build 23 includes the Portfolio cost comparison, dated Updates with original company announcements, four verified Palantir earnings quarters and Microsoft’s product breakdown. The existing development profile expires November 27 at 10:05 AM Pacific.
+
 Manual Portfolio now places the signed amount and percentage beside the headline value when the selected currency has a complete saved cost basis. The signed-out simulator verified USD 2,000.00 beside +1,700.00 (+566.7%) in a test portfolio, then switched to a second portfolio and confirmed the earlier change cleared.
 
 Watchlist digest and Portfolio updates now include original company announcements by publication date. The signed-out iPhone simulator followed Palantir, selected November 5, opened the AmeriLife publisher address and returned to the same date. The briefing uses the same attributed entries and avoids repeating a filed earnings release. [AmeriLife's announcement](https://amerilife.com/newsroom/technology/amerilife-and-palantir-announce-enterprise-partnership-to-bring-ai-driven-transformation-to-insurance-and-retirement-distribution)
@@ -28,7 +30,7 @@ TSMC’s company page offers a signed-out revenue breakdown by platform, chip te
 
 Microsoft’s annual shareholder meeting appears on December 8 at 8:30 AM Pacific in the development calendar. The staged private reader checked the date directly against Microsoft. The iPhone simulator followed MSFT through Companies, opened the original issuer address from Updates, then opened Microsoft from the full calendar and returned to the selected month. The meeting is labeled as an investor event. [Microsoft annual meeting](https://www.microsoft.com/en-us/investor/annual-meeting)
 
-The consolidated unsigned Kea build 23 compiled at `88d72dc`, including the Palantir archive and dated Portfolio timeline. The arm64 package has four Geist faces, 66 exact listing histories, 47 verified earnings releases for wider listings, four Microsoft quarters and 18 reported screens with 3,479 ranked rows. The iPhone still has build 22.
+An earlier unsigned build 23 checkpoint compiled at `88d72dc`, including the Palantir archive and dated Portfolio timeline. It verified four Geist faces, 66 exact listing histories, 47 verified earnings releases for wider listings, four Microsoft quarters and 18 reported screens with 3,479 ranked rows. The subsequent signed build above supersedes that checkpoint.
 
 In the subsequent development version, Workday and Autodesk show each company’s current and previous full-year outlook together. Workday’s 9.958 billion subscription forecast is 8 million above its earlier high. Autodesk’s current 8.360–8.375 billion range starts 15 million above its August range. Both Autodesk releases include MaintainX. The earlier excluded-acquisition basis stays out of that comparison. Simulator checks opened the earlier annual release and returned to the same place. [Workday August exhibit](https://www.sec.gov/Archives/edgar/data/1327811/000132781126000042/wday-07312026x991.htm) · [Autodesk August exhibit](https://www.sec.gov/Archives/edgar/data/769397/000076939726000059/q227pressrelease.htm)
 
