@@ -27,6 +27,7 @@ _CELESTICA = "0001030894"
 _AUTODESK = "0000769397"
 _WORKDAY = "0001327811"
 _MICROSOFT = "0000789019"
+_PALANTIR = "0001321655"
 PEER_EARNINGS_SYMBOLS = ("AMD", "AVGO")
 EARNINGS_ARCHIVE_SYMBOLS = ("AAPL", "GOOG", "NVDA", "MSFT", *PEER_EARNINGS_SYMBOLS)
 LISTED_EARNINGS_ISSUERS = {
@@ -34,7 +35,7 @@ LISTED_EARNINGS_ISSUERS = {
     "AMAT": (_APPLIED_MATERIALS, "Nasdaq"), "ANET": (_ARISTA, "NYSE"),
     "CLS": (_CELESTICA, "NYSE"), "CRWD": (_CROWDSTRIKE, "Nasdaq"),
     "DELL": (_DELL, "NYSE"), "HPE": (_HPE, "NYSE"), "LRCX": (_LAM_RESEARCH, "Nasdaq"),
-    "WDAY": (_WORKDAY, "Nasdaq"), "ZS": (_ZSCALER, "Nasdaq"),
+    "PLTR": (_PALANTIR, "Nasdaq"), "WDAY": (_WORKDAY, "Nasdaq"), "ZS": (_ZSCALER, "Nasdaq"),
 }
 _HPE_COMPANY = "HEWLETT PACKARD ENTERPRISE COMPANY AND SUBSIDIARIES"
 _HPE_HEADING = "Condensed Consolidated Statements of Earnings"
@@ -62,6 +63,7 @@ _CELESTICA_UNITS = "(in millions of U.S. dollars, except per share amounts)"
 _AUTODESK_UNITS = "(In millions, except per share data)"
 _WORKDAY_UNITS = "(in millions, except number of shares which are reflected in thousands and per share data)"
 _MICROSOFT_UNITS = "(In millions, except per share amounts) (Unaudited)"
+_PALANTIR_UNITS = "(in thousands, except per share amounts)"
 _SOFTWARE_STATEMENT = "Condensed Consolidated Statements of Operations"
 _SOFTWARE_UNITS = {_AUTODESK: _AUTODESK_UNITS, _WORKDAY: _WORKDAY_UNITS}
 _STATEMENTS = {
@@ -83,6 +85,7 @@ _STATEMENTS = {
     _AUTODESK: ("Autodesk, Inc.", _SOFTWARE_STATEMENT, "Total net revenue"),
     _WORKDAY: ("Workday, Inc.", _SOFTWARE_STATEMENT, "Total revenues"),
     _MICROSOFT: ("MICROSOFT CORPORATION", "INCOME STATEMENTS", "Total revenue"),
+    _PALANTIR: ("Palantir Technologies Inc.", _SOFTWARE_STATEMENT, "Revenue"),
 }
 _MAX_EXHIBIT_BYTES = 2_000_000
 _TABLE_WIDTH = 24
@@ -1636,6 +1639,66 @@ def _software_headline(visible, cik):
     return f"Three months ended {month_end.rstrip(',')}", current, prior, None, eps
 
 
+def _palantir_headline(visible):
+    rows = [tuple(cell.strip() for cell in row.split("\t") if cell.strip()) for row in visible.splitlines()]
+    rows = [row for row in rows if row]
+    issuer, heading, metric = _STATEMENTS[_PALANTIR]
+    signature = [(issuer,), (heading,), (_PALANTIR_UNITS,), ("(unaudited)",)]
+    starts = [i + len(signature) for i in range(len(rows)) if rows[i:i + len(signature)] == signature]
+    if len(starts) != 1:
+        raise _UnprovedHeadline("One original Palantir operations statement is required.")
+    start = starts[0]
+    try:
+        statement = rows[start:rows.index((issuer,), start)]
+    except ValueError:
+        raise _UnprovedHeadline("Palantir's original operations statement is incomplete.") from None
+
+    for month, cumulative in (("March 31,", None), ("June 30,", "Six Months Ended"),
+                              ("September 30,", "Nine Months Ended"), ("December 31,", "Years Ended")):
+        header = [(f"Three Months Ended {month}",) + ((f"{cumulative} {month}",) if cumulative else ())]
+        split_header = [("Three Months Ended",), (month, cumulative), (month,)] if cumulative else []
+        if statement[:1] == header:
+            header_rows = 1
+            break
+        if split_header and statement[:3] == split_header:
+            header_rows = 3
+            break
+    else:
+        raise _UnprovedHeadline("Palantir's original quarter and any cumulative columns are required.")
+    years = statement[header_rows] if len(statement) > header_rows else ()
+    count = 4 if cumulative else 2
+    if len(years) != count or (count == 4 and years[:2] != years[2:]):
+        raise _UnprovedHeadline("Palantir's quarterly years must match the original columns.")
+    ends = _two_year_ends(month, *years[:2])
+
+    cost_label = "Cost of revenue (1)"
+    net_label = "Net income attributable to common stockholders"
+    eps_label = "Earnings per share attributable to common stockholders, diluted"
+    shares_label = "Weighted-average shares of common stock outstanding used in computing earnings per share attributable to common stockholders, diluted"
+    detail = statement[header_rows + 1:]
+    # Some release cells wrap the amounts to their own text line. Bind that line only to its immediately preceding label.
+    names = {cost_label, net_label, eps_label, shares_label}
+    amounts = [row + detail[i + 1] if len(row) == 1 and row[0] in names and i + 1 < len(detail) else row
+               for i, row in enumerate(detail)]
+    revenue = _printed_statement_amounts(amounts, metric, count, dollars=True)
+    cost = _printed_statement_amounts(amounts, cost_label, count)
+    gross = _printed_statement_amounts(amounts, "Gross profit", count)
+    if any(total - expense != profit for total, expense, profit in zip(revenue, cost, gross, strict=True)):
+        raise _UnprovedHeadline("Palantir's consolidated revenue and cost do not reconcile to gross profit.")
+    current, prior = _quarter_pair(ends, tuple(value / 1000 for value in revenue[:2]), current_index=0)
+
+    # The exhibit uses dollar symbols only. Income and weighted-average shares both use thousands.
+    eps = None
+    try:
+        net = _printed_statement_amounts(amounts, net_label, count, dollars=True, signed=True)
+        diluted = _printed_statement_amounts(amounts, eps_label, count, dollars=True, pattern=_PER_SHARE_AMOUNT, signed=True)
+        shares = _printed_statement_amounts(amounts, shares_label, count)
+        eps = _confirmed_eps(ends, diluted[:2], net[:2], shares[:2], None, current_index=0)
+    except _UnprovedHeadline:
+        pass  # The original revenue and margin can still be read when EPS is unproved.
+    return f"Three months ended {month.rstrip(',')}", current, prior, None, eps
+
+
 def _microsoft_headline(visible):
     # This filing stacks statement cells vertically in the order used by the column headings.
     lines = visible.splitlines()
@@ -1704,7 +1767,7 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         cik = source.filing.cik
         width = {_NVIDIA: _NVIDIA_TABLE_WIDTH, _AMD: _PEER_TABLE_WIDTH, _BROADCOM: _PEER_TABLE_WIDTH}.get(cik, _TABLE_WIDTH)
         audit_label_offset = {_NVIDIA: 1, _CROWDSTRIKE: 1, _ZSCALER: 1, _ANALOG_DEVICES: 2}.get(cik, 0)
-        parser = (_VisibleTextParser() if cik in {_HPE, _DELL, _LAM_RESEARCH, _APPLIED_MATERIALS, _ASTERA_LABS, _ARISTA, _CELESTICA, _MICROSOFT, *_SOFTWARE_UNITS} else
+        parser = (_VisibleTextParser() if cik in {_HPE, _DELL, _LAM_RESEARCH, _APPLIED_MATERIALS, _ASTERA_LABS, _ARISTA, _CELESTICA, _MICROSOFT, _PALANTIR, *_SOFTWARE_UNITS} else
                   _StatementParser(issuer, heading, width=width, audit_label_offset=audit_label_offset,
                                    ignore_hidden_padding=cik == _ANALOG_DEVICES))
         parser.feed(html)
@@ -1727,6 +1790,8 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
             label, current, prior, currency, eps = _software_headline(visible, cik)
         elif cik == _MICROSOFT:
             label, current, prior, currency, eps = _microsoft_headline(visible)
+        elif cik == _PALANTIR:
+            label, current, prior, currency, eps = _palantir_headline(visible)
         elif cik in {_AMD, _BROADCOM}:
             label, current, prior, currency, eps = _extract_peer_table(parser, amd=cik == _AMD)
         elif cik == _NVIDIA:
@@ -1755,6 +1820,7 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
                                 {_HPE: _HPE_UNITS, _DELL: _DELL_UNITS, _LAM_RESEARCH: _LAM_UNITS,
                                  _APPLIED_MATERIALS: _APPLIED_UNITS, _ASTERA_LABS: _ASTERA_UNITS,
                                  _ARISTA: _ARISTA_UNITS, _CELESTICA: _CELESTICA_UNITS, _MICROSOFT: _MICROSOFT_UNITS,
+                                 _PALANTIR: _PALANTIR_UNITS,
                                  **_SOFTWARE_UNITS}.get(cik) or parser.unit_label,
                                 eps, outlook, distribution, guidance, income)
     except ValueError:

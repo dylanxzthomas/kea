@@ -9,7 +9,8 @@ import unittest
 
 from backend.documents import FetchResponse
 from backend.earnings_headline import (
-    _calendar_peer_headline, _microsoft_headline, _zscaler_historical_headline, earnings_figures, extract_earnings_headline, verified_broadcom_guidance,
+    _calendar_peer_headline, _microsoft_headline, _palantir_headline, _zscaler_historical_headline,
+    earnings_figures, extract_earnings_headline, verified_broadcom_guidance,
     verified_cash_distribution, verified_operating_income, verified_outlook,
 )
 from backend.planned_source_acquisition import _unique_exhibit
@@ -166,6 +167,29 @@ def _response(source, statement):
 
 
 class EarningsHeadlineTests(unittest.TestCase):
+    def test_palantir_wraps_rows_and_keeps_cumulative_periods_out_of_earnings(self):
+        visible = "\n".join((
+            "Palantir Technologies Inc.", "Condensed Consolidated Statements of Operations",
+            "(in thousands, except per share amounts)", "(unaudited)",
+            "Three Months Ended", "September 30,\tNine Months Ended", "September 30,", "2026\t2025\t2026\t2025",
+            "Revenue\t$\t2,313,411\t$\t1,181,092\t$\t5,881,458\t$\t3,068,644",
+            "Cost of revenue (1)", "383,286\t207,307\t895,954\t573,211",
+            "Gross profit\t1,930,125\t973,785\t4,985,504\t2,495,433",
+            "Net income attributable to common stockholders", "$\t1,128,012\t$\t475,599\t$\t3,060,429\t$\t1,016,357",
+            "Earnings per share attributable to common stockholders, diluted\t$\t0.44\t$\t0.18\t$\t1.19\t$\t0.40",
+            "Weighted-average shares of common stock outstanding used in computing earnings per share attributable to common stockholders, diluted"
+            "\t2,573,926\t2,571,057\t2,571,225\t2,562,367", "Palantir Technologies Inc.",
+        ))
+        _, current, prior, currency, eps = _palantir_headline(visible)
+        self.assertEqual((current.period_end, current.amount, prior.amount),
+                         (date(2026, 9, 30), Decimal("2313.411"), Decimal("1181.092")))
+        self.assertEqual((eps.current.amount, eps.prior.amount), (Decimal("0.44"), Decimal("0.18")))
+        self.assertIsNone(currency)
+        for broken in (visible.replace("Nine Months", "Six Months"), visible.replace("4,985,504", "4,985,505")):
+            with self.assertRaises(ValueError):
+                _palantir_headline(broken)
+        self.assertIsNone(_palantir_headline(visible.replace("0.44", "0.45"))[-1])
+
     def test_microsoft_reads_quarter_columns_before_the_fiscal_year_and_checks_the_figures(self):
         cells = [
             "MICROSOFT CORPORATION", "INCOME STATEMENTS", "(In millions, except per share amounts) (Unaudited)",

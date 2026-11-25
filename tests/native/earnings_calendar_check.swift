@@ -559,6 +559,23 @@ import Foundation
             precondition(AutodeskPublishedOutlook.comparison(for: modified) == nil && AutodeskPublishedOutlook.next(for: modified) == nil)
             precondition(WorkdayPublishedOutlook.next(for: modified) == nil)
         }
+        let palantirID = "0001321655:PLTR:Nasdaq"
+        let palantir = histories[palantirID]!.listing
+        let palantirItems = IncludedListedEarnings.verified(earnings[palantirID]!, for: palantir, now: softwareCheckTime)
+        let palantirIssuer = ResearchCompany(symbol: palantir.symbol, name: palantir.name, cik: palantir.cik)
+        let palantirReports = IssuerEarningsRelease.recent(for: palantirIssuer, history: nil, watch: nil,
+                                                         now: softwareCheckTime, listedArchive: palantirItems)
+        precondition(palantirReports.map { $0.revenue.current.periodEnd } == ["2026-09-30", "2026-06-30", "2026-03-31", "2025-12-31"])
+        let recentPalantir = palantirReports[0]
+        precondition(recentPalantir.revenue.current.amountMillions == Decimal(string: "2313.411") && recentPalantir.revenue.currency == nil)
+        precondition(recentPalantir.eps?.current.amount == Decimal(string: "0.44"))
+        precondition(PalantirPublishedOutlook.comparison(for: recentPalantir)?.differenceFromRange == Decimal(string: "149.411"))
+        precondition(PalantirPublishedOutlook.comparison(for: recentPalantir)?.eps == nil)
+        precondition(PalantirPublishedOutlook.next(for: recentPalantir)?.target.revenueMillions == 2_649...2_653)
+        precondition(PalantirPublishedOutlook.next(for: recentPalantir)?.distanceFromPriorAnnual == 372)
+        let palantirMaterials = IssuerEarningsPeriod.forCompany(palantirIssuer)
+        precondition(palantirReports.allSatisfy { report in palantirMaterials.filter { $0.matches(report) }.count == 1 })
+        precondition(palantirMaterials.first?.documents.first?.url.query == "v=LUjkWDaubhg")
         let hpe = histories["0001645590:HPE:NYSE"]!.listing
         let hpeItems = IncludedListedEarnings.verified(earnings[hpe.id]!, for: hpe, now: now)
         let hpeReports = IssuerEarningsRelease.recent(for: .init(symbol: hpe.symbol, name: hpe.name, cik: hpe.cik),

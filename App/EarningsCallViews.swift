@@ -162,6 +162,21 @@ struct IssuerEarningsPeriod: Identifiable {
                     ("Earnings release", "us/en/newsroom/press-release/2026/09/hpe-reports-fiscal-2026-third-quarter-results.html"),
                 ]),
             ]
+        case ("PLTR", "0001321655"):
+            return [
+                .init("Fiscal 2026 Q3", date: "2026-11-02", origin: "www.youtube.com", reportedEnd: "2026-09-30", paths: [
+                    ("Company earnings webcast", "watch?v=LUjkWDaubhg"),
+                ]),
+                .init("Fiscal 2026 Q2", date: "2026-08-03", origin: "www.youtube.com", reportedEnd: "2026-06-30", paths: [
+                    ("Company earnings webcast", "watch?v=yTHNjVWnoWo"),
+                ]),
+                .init("Fiscal 2026 Q1", date: "2026-05-04", origin: "www.youtube.com", reportedEnd: "2026-03-31", paths: [
+                    ("Company earnings webcast", "watch?v=1Aghjshi3U8"),
+                ]),
+                .init("Fiscal 2025 Q4", date: "2026-02-02", origin: "www.youtube.com", reportedEnd: "2025-12-31", paths: [
+                    ("Company earnings webcast", "watch?v=qQYAHS0oaiY"),
+                ]),
+            ]
         case ("WDAY", "0001327811"):
             let origin = "investor.workday.com"
             let releases = "news-and-events/press-releases/news-details/2026"
@@ -664,6 +679,39 @@ enum AutodeskPublishedOutlook {
             annual: .init("Fiscal 2027 full year", revenue: 8_360...8_375, epsCents: 998...1_035), currency: nil,
             annualComparisonBasis: "Includes MaintainX"),
     ]
+
+    static func next(for release: IssuerEarningsRelease) -> PublishedManagementOutlook? {
+        PublishedManagementOutlookSource.latest(for: release, sources: sources)
+    }
+
+    static func comparison(for release: IssuerEarningsRelease) -> IssuerEarningsRelease.OutlookComparison? {
+        PublishedManagementOutlookSource.comparison(for: release, sources: sources)
+    }
+}
+
+enum PalantirPublishedOutlook {
+    private static let sources = [
+        source("0001321655-26-000004", filename: "a2025q4ex991earningsrelease.htm", issued: "2026-02-02",
+               reportedEnd: "2025-12-31", targetEnd: "2026-03-31", sha256: "6a66cae1f57d00f9757f6aeb642c1ab43a21a9c3211cf3411a164e17cf622d0a",
+               quarter: "Q1", revenue: 1_532...1_536, annual: 7_182...7_198),
+        source("0001321655-26-000026", filename: "a2026q1ex991pressrelease.htm", issued: "2026-05-04",
+               reportedEnd: "2026-03-31", targetEnd: "2026-06-30", sha256: "c7b592b664caa328d95563e85695a1983878e0e6a3693a3226b76eb3f17fb8c5",
+               quarter: "Q2", revenue: 1_797...1_801, annual: 7_650...7_662),
+        source("0001321655-26-000039", filename: "a2026q2ex991pressrelease.htm", issued: "2026-08-03",
+               reportedEnd: "2026-06-30", targetEnd: "2026-09-30", sha256: "8c53586c796fd6c04d3a4ceb769b6f38f502dc15133d9012a55c03ff5d99be38",
+               quarter: "Q3", revenue: 2_160...2_164, annual: 8_150...8_158),
+        source("0001321655-26-000045", filename: "a2026q3ex991pressrelease.htm", issued: "2026-11-02",
+               reportedEnd: "2026-09-30", targetEnd: "2026-12-31", sha256: "2dcad0349692a60cec32ddc1ec12700544c85ae4691472b641f0d9c377137ca5",
+               quarter: "Q4", revenue: 2_649...2_653, annual: 8_530...8_534),
+    ]
+
+    private static func source(_ accession: String, filename: String, issued: String, reportedEnd: String,
+                               targetEnd: String, sha256: String, quarter: String, revenue: ClosedRange<Decimal>,
+                               annual: ClosedRange<Decimal>) -> PublishedManagementOutlookSource {
+        .init(symbol: "PLTR", cik: "0001321655", accession, filename: filename, issued: issued, reportedEnd: reportedEnd,
+              targetEnd: targetEnd, sha256: sha256, target: .init("Fiscal 2026 \(quarter)", revenue: revenue),
+              annual: .init("Fiscal 2026 full year", revenue: annual), currency: nil, annualComparisonBasis: "2026 total revenue")
+    }
 
     static func next(for release: IssuerEarningsRelease) -> PublishedManagementOutlook? {
         PublishedManagementOutlookSource.latest(for: release, sources: sources)
@@ -1335,11 +1383,7 @@ struct EarningsDocumentReader: View {
             if let microsoft = MicrosoftPublishedOutlook.comparison(for: selected, history: IncludedFinancialHistory.recent(for: company)) {
                 RevenueOutlookComparisonSection(comparison: microsoft.comparison, exhibit: microsoft.filing,
                                                actualLabel: "Open this quarter’s SEC report")
-            } else if let comparison = selected.priorOutlook ?? AMDPublishedOutlook.comparison(for: selected)
-                ?? HPEPublishedOutlook.comparison(for: selected) ?? DellPublishedOutlook.comparison(for: selected)
-                ?? LamResearchPublishedOutlook.comparison(for: selected) ?? AppliedMaterialsPublishedOutlook.comparison(for: selected)
-                ?? AsteraLabsPublishedOutlook.comparison(for: selected) ?? AristaAndCelesticaPublishedOutlook.comparison(for: selected)
-                ?? AutodeskPublishedOutlook.comparison(for: selected) ?? listedComparison {
+            } else if let comparison = recordedRevenueComparison(for: selected) ?? listedComparison {
                 RevenueOutlookComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
             }
             if let outlook = selected.outlook {
@@ -1352,7 +1396,8 @@ struct EarningsDocumentReader: View {
                 ManagementOutlookSection(outlook: outlook, company: "HPE", accessibilityID: "company.earnings.hpeOutlook")
             } else if let outlook = DellPublishedOutlook.next(for: selected) {
                 ManagementOutlookSection(outlook: outlook, company: "Dell", accessibilityID: "company.earnings.dellOutlook")
-            } else if let outlook = AutodeskPublishedOutlook.next(for: selected) ?? WorkdayPublishedOutlook.next(for: selected) {
+            } else if let outlook = AutodeskPublishedOutlook.next(for: selected) ?? WorkdayPublishedOutlook.next(for: selected)
+                ?? PalantirPublishedOutlook.next(for: selected) {
                 ManagementOutlookSection(outlook: outlook, company: company.displayName, accessibilityID: "company.earnings.softwareOutlook")
             } else if let outlook = MicrosoftPublishedOutlook.next(for: selected) {
                 ManagementOutlookSection(outlook: outlook, company: "Microsoft", accessibilityID: "company.earnings.microsoftOutlook")
@@ -1370,6 +1415,22 @@ struct EarningsDocumentReader: View {
             if let filedListing {
                 crowdStrikeOutlook(for: filedListing, published: String(selected.item.publishedAt.prefix(10)))
             }
+        }
+    }
+
+    private func recordedRevenueComparison(for release: IssuerEarningsRelease) -> IssuerEarningsRelease.OutlookComparison? {
+        if let recorded = release.priorOutlook { return recorded }
+        switch release.item.symbol {
+        case "AMD": return AMDPublishedOutlook.comparison(for: release)
+        case "HPE": return HPEPublishedOutlook.comparison(for: release)
+        case "DELL": return DellPublishedOutlook.comparison(for: release)
+        case "LRCX": return LamResearchPublishedOutlook.comparison(for: release)
+        case "AMAT": return AppliedMaterialsPublishedOutlook.comparison(for: release)
+        case "ALAB": return AsteraLabsPublishedOutlook.comparison(for: release)
+        case "ANET", "CLS": return AristaAndCelesticaPublishedOutlook.comparison(for: release)
+        case "ADSK": return AutodeskPublishedOutlook.comparison(for: release)
+        case "PLTR": return PalantirPublishedOutlook.comparison(for: release)
+        default: return nil
         }
     }
 
