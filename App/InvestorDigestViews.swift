@@ -189,6 +189,17 @@ struct InvestorDigest {
     var days: [String] { Set(entries.map(\.day)).sorted(by: >) }
     func earlier(than day: String) -> String? { days.first { $0 < day } }
 
+    func focused(on issuer: String?) -> Self {
+        guard let issuer else { return self }
+        return .init(entries: entries.filter { $0.company.cik == issuer })
+    }
+
+    static func companyChoices(_ companies: [ResearchCompany]) -> [ResearchCompany] {
+        var seen = Set<String>()
+        return companies.filter { seen.insert($0.cik).inserted }
+            .sorted { ($0.symbol, $0.cik) < ($1.symbol, $1.cik) }
+    }
+
     func visibleUpdateDays(selected: String) -> [String] {
         let available = days
         let recent = Array(available.prefix(5))
@@ -533,6 +544,7 @@ struct DigestBriefingScript: Equatable {
     struct MarketMove: Equatable {
         let name: String
         let ticker: String
+        let issuer: String
         let day: String
         let change: Decimal
         let feed: String
@@ -544,6 +556,7 @@ struct DigestBriefingScript: Equatable {
                   let day = WatchlistMarketRanking.marketDay(asOf), let traded = quote.asOfText, let source = quote.feed else { return nil }
             self.name = company.displayName
             self.ticker = company.symbol
+            self.issuer = company.cik
             self.day = day
             self.change = change
             self.feed = source
@@ -1246,7 +1259,8 @@ struct InvestorDigestView: View {
     @EnvironmentObject private var router: AppRouter
     @AppStorage(PrivateWatchlistSelection.storageKey) private var watchlist = Data()
     @AppStorage(IncludedListingWatchlist.storageKey) private var includedListings = Data()
-    @State private var selectedDate: Date?
+    @State private var focusedIssuer: String?
+    @State private var selectedDates: [String?: Date] = [:]
     @State private var load: (session: UUID, watch: OwnerFilingWatch?)?
     @State private var requestID = UUID()
     @State private var failed = false
@@ -1309,12 +1323,14 @@ struct InvestorDigestView: View {
     }
     private var marketBriefingMoves: [DigestBriefingScript.MarketMove] {
         guard let marketReadScope, marketRead?.scope == marketReadScope else { return [] }
-        return marketRead?.moves.filter { $0.day == selectedDay } ?? []
+        return marketRead?.moves.filter { $0.day == selectedDay && includesIssuer($0.issuer) } ?? []
     }
     /// Today's live briefing only, for the scope's companies with an issuer calendar. Past and sample briefings never read it.
     private var calendarScope: CalendarScope? {
         guard includeUpcoming, !isSample, owner.isConnected, selectedDay == InvestorDigest.day(Date()) else { return nil }
-        let supported = watched.filter { company in IssuerCalendarReceipt.issuersBySymbol.values.contains(company.cik) }
+        let supported = watched.filter { company in
+            includesIssuer(company.cik) && IssuerCalendarReceipt.issuersBySymbol.values.contains(company.cik)
+        }
         return .init(session: owner.sessionID, companies: supported, day: selectedDay, selectionID: portfolio?.selectionID)
     }
     private var upcomingBlock: DigestBriefingScript.UpcomingReport.Block? {
@@ -1332,7 +1348,7 @@ struct InvestorDigestView: View {
     }
 
     private var screenSession: UUID? {
-        !isSample && owner.isConnected && includeScreenIdeas ? owner.sessionID : nil
+        !isSample && owner.isConnected && focusedIssuer == nil && includeScreenIdeas ? owner.sessionID : nil
     }
     private var briefingIdeas: [DigestBriefingScript.StockIdea] {
         guard let screenSession, screenRead?.session == screenSession, let screen = screenRead?.screen else { return [] }
@@ -1356,7 +1372,7 @@ struct InvestorDigestView: View {
     private var digestDate: Date {
         let now = Date()
         let latest = digest?.days.first.flatMap(InvestorDigest.pickerDate)
-        return selectedDate ?? min(latest ?? now, now)
+        return selectedDates[focusedIssuer] ?? min(latest ?? now, now)
     }
     private var selectedDay: String { InvestorDigest.day(digestDate) }
     private var current: OwnerFilingWatch? {
@@ -1428,15 +1444,22 @@ struct InvestorDigestView: View {
         let symbols = directory.filter { issuers.contains($0.cik) }.map(\.symbol)
         return portfolio.symbols.subtracting(symbols).sorted()
     }
-    private var digest: InvestorDigest? {
-        let base = sourceDigest
-        guard !isSample else { return base }
+    private var audience: [ResearchCompany] {
         let listings = locallyMatchedListings + (connectedListings?.compactMap(\.listing) ?? [])
-        let companies = watched + listings.map { ResearchCompany(symbol: $0.symbol, name: $0.name, cik: $0.cik) }
-        let withNews = (base ?? .init(entries: [])).addingIncludedNews(for: companies, now: .now)
-        var issuers = Set(companies.map(\.cik))
+        return watched + listings.map { ResearchCompany(symbol: $0.symbol, name: $0.name, cik: $0.cik) }
+    }
+
+    private func includesIssuer(_ cik: String) -> Bool { focusedIssuer == nil || focusedIssuer == cik }
+
+    private var digest: InvestorDigest? {
+        let base = sourceDigest?.focused(on: focusedIssuer)
+        guard !isSample else { return base }
+        let selected = audience.filter { includesIssuer($0.cik) }
+        let withNews = (base ?? .init(entries: [])).addingIncludedNews(for: selected, now: .now)
+        var issuers = Set(selected.map(\.cik))
         if let portfolio { issuers.formUnion(portfolio.expectedListedIssuers.values) }
         else { issuers.formUnion(IncludedListingWatchlist.listings(from: includedListings).map(\.cik)) }
+        if let focusedIssuer { issuers.formIntersection([focusedIssuer]) }
         let transactions = CorporateTransaction.included.filter { $0.matches(issuers) }
         if withNews.entries.isEmpty && transactions.isEmpty && base == nil { return nil }
         return transactions.reduce(withNews) { $0.addingTransaction($1, issuers: issuers) }
@@ -1469,21 +1492,26 @@ struct InvestorDigestView: View {
     }
 
     var body: some View {
+        let shown = digest
+        let companies = filterCompanies
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let portfolio {
                     Text(portfolio.name).font(.kea(.headline))
                     let symbols = portfolio.symbols.union(portfolio.extraListings.map(\.symbol))
-                    Text(symbols.sorted().joined(separator: " · ")).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    if companies.count <= 1, !symbols.isEmpty {
+                        Text(symbols.sorted().joined(separator: " · ")).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    }
                 }
-                DatePicker("Update day", selection: Binding(get: { digestDate }, set: { selectedDate = $0 }),
+                companyFilter(companies)
+                DatePicker("Update day", selection: Binding(get: { digestDate }, set: { selectedDates[focusedIssuer] = $0 }),
                            in: ...Date(), displayedComponents: .date)
                     .environment(\.timeZone, InvestorDigest.zone)
-                quickDates
+                quickDates(shown)
                 if isSample {
                     Text("Sample digest · fictional events").font(.kea(.subheadline, weight: .semibold))
-                } else if !owner.isConnected && digest != nil {
-                    Text("Included filings and company news · by date")
+                } else if !owner.isConnected && shown != nil {
+                    Text("Included filings and company news")
                         .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                 } else if let checked = current?.lastCheckedAt {
                     Text("SEC monitor last checked \(ownerClock(checked))")
@@ -1493,7 +1521,7 @@ struct InvestorDigestView: View {
                     Text("Showing earlier filings. Monitoring coverage may be out of date.")
                         .font(.kea(.footnote)).foregroundStyle(Palette.caution)
                 }
-                if !isSample, owner.isConnected, failed, current == nil, digest != nil {
+                if !isSample, owner.isConnected, failed, current == nil, shown != nil {
                     Text("SEC filing updates are unavailable.").font(.kea(.footnote)).foregroundStyle(Palette.caution)
                 }
                 if let headlineNotice {
@@ -1531,8 +1559,8 @@ struct InvestorDigestView: View {
                     }
                 }
                 let playing = speech.isCurrent(speechKey)
-                let onDay = digest?.groups(on: selectedDay) ?? []
-                if !isSample, owner.isConnected {
+                let onDay = shown?.groups(on: selectedDay) ?? []
+                if !isSample, owner.isConnected, focusedIssuer == nil {
                     Toggle("Include stock screen ideas", isOn: $includeScreenIdeas).font(.kea(.subheadline, weight: .medium))
                     if let screenSession {
                         if screenRead?.session != screenSession {
@@ -1569,11 +1597,11 @@ struct InvestorDigestView: View {
                 if let portfolio, portfolio.symbols.isEmpty && portfolio.extraListings.isEmpty {
                     Text("Add a holding to see this portfolio’s updates.")
                     managePositions
-                } else if let digest, listedScope == nil || listed != nil || !watched.isEmpty
+                } else if let digest = shown, listedScope == nil || listed != nil || !watched.isEmpty
                             || digest.entries.contains(where: { $0.transactionID != nil }) {
-                    let groups = digest.groups(on: selectedDay)
+                    let groups = onDay
                     if groups.isEmpty {
-                        Text(portfolio != nil ? "No retained updates for these holdings on this date." : !hasSelectedCompanies ? "Your watchlist is empty" : "No retained updates for your watchlist on this date.").font(.kea(.headline))
+                        Text(emptyDayMessage).font(.kea(.headline))
                         if let earlier = digest.earlier(than: selectedDay) {
                             dayButton("Previous update day", earlier)
                         } else if let newest = digest.days.first, newest != selectedDay {
@@ -1588,7 +1616,9 @@ struct InvestorDigestView: View {
                                 .buttonStyle(SecondaryButtonStyle())
                         }
                     } else {
-                        Text("\(groups.reduce(0) { $0 + $1.entries.count }) events · \(groups.count) \(groups.count == 1 ? "company" : "companies")")
+                        let count = groups.reduce(0) { $0 + $1.entries.count }
+                        let updates = "\(count) \(count == 1 ? "update" : "updates")"
+                        Text(focusedIssuer == nil ? "\(updates) · \(groups.count) \(groups.count == 1 ? "company" : "companies")" : updates)
                             .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         ForEach(groups) { group in
                             VStack(alignment: .leading, spacing: 9) {
@@ -1663,10 +1693,44 @@ struct InvestorDigestView: View {
             else { calendarRead = nil }
         }
         .onChange(of: checkScope) { _, _ in requested = nil; lookup = nil }
+        .onChange(of: portfolio?.selectionID) { _, _ in
+            focusedIssuer = nil
+            selectedDates = [:]
+        }
         .onChange(of: speechKey) { previous, _ in
             if speech.isCurrent(previous) { speech.stop() }
         }
         .fullScreenCover(item: $workspace) { OwnerWorkspaceView(start: $0) }
+    }
+
+    private var filterCompanies: [ResearchCompany] {
+        InvestorDigest.companyChoices(audience)
+    }
+
+    @ViewBuilder private func companyFilter(_ options: [ResearchCompany]) -> some View {
+        if options.count > 1 || focusedIssuer != nil {
+            Picker("Company", selection: $focusedIssuer) {
+                Text("All companies").tag(nil as String?)
+                ForEach(options, id: \.cik) { company in
+                    Text("\(company.symbol) · \(company.displayName)").tag(Optional(company.cik))
+                }
+                if let focusedIssuer, !options.contains(where: { $0.cik == focusedIssuer }) {
+                    Text("Selected company").tag(Optional(focusedIssuer))
+                }
+            }
+            .pickerStyle(.menu)
+            .font(.kea(.subheadline, weight: .medium))
+            .tint(Palette.focus)
+            .accessibilityIdentifier("digest.companyFilter")
+        }
+    }
+
+    private var emptyDayMessage: String {
+        if let company = filterCompanies.first(where: { $0.cik == focusedIssuer }) {
+            return "No retained \(company.symbol) updates on this date."
+        }
+        if portfolio != nil { return "No retained updates for these holdings on this date." }
+        return hasSelectedCompanies ? "No retained updates for your watchlist on this date." : "Your watchlist is empty"
     }
 
     @ViewBuilder private func companyLink(_ company: ResearchCompany) -> some View {
@@ -1727,8 +1791,9 @@ struct InvestorDigestView: View {
             }
             lookup = (scope, result)
         }
-        if let newest = result.combined(with: .init(entries: []), held: held).days.first,
-           let day = InvestorDigest.pickerDate(newest) { selectedDate = min(day, .now) }
+        if let newest = result.combined(with: .init(entries: []), held: held).focused(on: focusedIssuer).days.first {
+            selectDay(newest)
+        }
         requested = nil
     }
 
@@ -1762,7 +1827,7 @@ struct InvestorDigestView: View {
         let listed = listedScope?.listings.map { listing in
             listing.id + ":" + (listedScope?.expectedIssuers[listing.id] ?? "")
         }.joined(separator: ",") ?? ""
-        return "\(owner.sessionID)|\(isSample)|\(portfolio?.selectionID ?? portfolio?.name ?? "watchlist")|\(watched.map(\.symbol).sorted().joined(separator: ","))|\(listed)|\(includedListed.map(\.id).joined(separator: ","))|\(selectedDay)|\(includeScreenIdeas)|\(includeUpcoming)"
+        return "\(owner.sessionID)|\(isSample)|\(portfolio?.selectionID ?? portfolio?.name ?? "watchlist")|\(watched.map(\.symbol).sorted().joined(separator: ","))|\(listed)|\(includedListed.map(\.id).joined(separator: ","))|\(focusedIssuer ?? "all")|\(selectedDay)|\(includeScreenIdeas)|\(includeUpcoming)"
     }
 
     private func readBriefingIdeas(_ session: UUID) async {
@@ -1772,6 +1837,9 @@ struct InvestorDigestView: View {
     }
 
     private var scopeName: String {
+        if let focusedIssuer, let company = filterCompanies.first(where: { $0.cik == focusedIssuer }) {
+            return company.displayName
+        }
         if let portfolio { return isSample ? "the fictional sample portfolio \(portfolio.name)" : "your portfolio \(portfolio.name)" }
         return isSample ? "the fictional sample watchlist" : "your watchlist"
     }
@@ -1826,10 +1894,10 @@ struct InvestorDigestView: View {
     }
 
     private func selectDay(_ day: String) {
-        if let target = InvestorDigest.pickerDate(day) { selectedDate = min(target, .now) }
+        if let target = InvestorDigest.pickerDate(day) { selectedDates[focusedIssuer] = min(target, .now) }
     }
 
-    @ViewBuilder private var quickDates: some View {
+    @ViewBuilder private func quickDates(_ digest: InvestorDigest?) -> some View {
         if let digest {
             let dates = digest.visibleUpdateDays(selected: selectedDay)
             if dates.count > 1 {

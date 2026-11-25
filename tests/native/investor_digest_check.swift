@@ -30,6 +30,17 @@ import Foundation
         let groups = result.groups(on: "2026-11-19")
         precondition(groups.count == 2 && groups.first?.company == nvidia && groups[0].entries.map(\.title) == ["Earnings release", "Director or officer notice"])
         precondition(result.earlier(than: today) == "2026-11-19" && result.earlier(than: "2026-11-19") == nil)
+        let separateDate = InvestorDigest.Entry(id: "earlier-aapl", day: "2026-10-30", company: apple,
+                                                title: "Earlier release", detail: nil, priority: 0, filing: nil, source: result.entries.last?.source)
+        let timeline = InvestorDigest(entries: result.entries + [separateDate])
+        let appleOnly = timeline.focused(on: apple.cik)
+        precondition(appleOnly.days == ["2026-11-19", "2026-10-30"] && appleOnly.earlier(than: "2026-11-19") == "2026-10-30")
+        precondition(timeline.focused(on: nvidia.cik).days == ["2026-11-19"])
+        precondition(timeline.focused(on: nil).entries.map(\.id) == timeline.entries.map(\.id))
+        precondition(timeline.focused(on: "0000000999").groups(on: "2026-11-19").isEmpty)
+        let appleBriefing = DigestBriefingScript.make(groups: appleOnly.groups(on: "2026-11-19"), day: "2026-11-19",
+                                                     scope: apple.displayName, isSample: false)!
+        precondition(!appleBriefing.segments.contains { $0.speech.contains("NVIDIA") })
         let scope = PortfolioDigestScope(name: "Long-term", symbols: ["AAPL", "UNSUPPORTED"], isSample: false)
         precondition(scope.companies(in: directory) == [apple])
         precondition(PortfolioDigestScope(name: "Empty", symbols: [], isSample: false).companies(in: directory).isEmpty)
@@ -53,6 +64,9 @@ import Foundation
         precondition(batch.allSatisfy { $0.count <= 5 } && batch.flatMap { $0 }.count == Set(ResearchCompany.initial.map(\.cik)).count)
         let otherClass = ResearchCompany(symbol: "APPL.B", name: "Example class", cik: apple.cik)
         precondition(PortfolioFilingLookup.batches([otherClass, apple]).flatMap { $0 }.count == 1)
+        precondition(InvestorDigest.companyChoices([nvidia, apple, otherClass]) == [apple, nvidia])
+        let otherIssuer = ResearchCompany(symbol: apple.symbol, name: "Alternate issuer", cik: "0000000999")
+        precondition(InvestorDigest.companyChoices([otherIssuer, apple]).count == 2)
         // Watchlist digest uses the same projection as holdings while preserving the actual selected listing.
         let withAlias = directory + [otherClass]
         let selectedAlias = InvestorDigest(entries: []).addingHeadlines(receipt, watched: [otherClass], directory: withAlias)
@@ -136,8 +150,10 @@ import Foundation
         let locale = Locale(identifier: "en_US_POSIX")
         let both = base.addingTransaction(transaction, issuers: [transaction.buyer.cik, transaction.target.cik], locale: locale)
         precondition(both.entries.count == 1 && both.entries.first?.id == transaction.id)
-        let target = base.addingTransaction(transaction, issuers: [transaction.target.cik], locale: locale)
+        let target = base.focused(on: transaction.target.cik)
+            .addingTransaction(transaction, issuers: [transaction.target.cik], locale: locale)
         precondition(target.entries.count == 1 && target.entries.first?.company.symbol == "ZS")
+        precondition(target.entries.first?.source == transaction.target.formUrl)
         precondition(base.addingTransaction(transaction, issuers: ["0000320193"]).entries.map(\.id) == entries.map(\.id))
         let script = DigestBriefingScript.make(groups: both.groups(on: transaction.announcedOn),
                                                day: transaction.announcedOn, scope: "Watchlist", isSample: false, locale: locale)!

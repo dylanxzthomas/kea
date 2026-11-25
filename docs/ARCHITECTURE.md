@@ -258,6 +258,8 @@ flowchart TD
     Portfolio --> HoldingsDigest["Portfolio updates · filings and company news for held tickers"]
     ListedExhibits --> HoldingsDigest
     HoldingsDigest --> Audio["Listen · dated briefing and original-source transcript"]
+    HoldingsDigest --> DigestCompany["Company filter · separate selected date per issuer"]
+    DigestCompany --> Audio
     Audio --> MiniPlayer["Bottom playback controls · same script across tabs"]
     MiniPlayer --> Evidence
     Audio --> AudioCalendar["Optional upcoming reports · selected holdings and original calendars"]
@@ -371,6 +373,7 @@ flowchart TD
     FilingAlert --> ListedFilingNotice["Exact followed listing and SEC accession · original filing"]
     ListedFilingNotice --> ReportedChanges
     UpdatesNow --> Digest["Watchlist digest · followed companies, filing changes and issuer headlines by day"]
+    Digest --> DigestCompany
     UpdatesNow --> News
     UpdatesNow --> PriceAlerts
     Events --> Desk["Private desk · versioned brief"]
