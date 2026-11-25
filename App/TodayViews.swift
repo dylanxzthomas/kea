@@ -17,6 +17,59 @@ enum FollowedRows {
         var seen = Set<String>()
         return listings.filter { !primary.contains("\($0.cik):\($0.symbol)") && seen.insert($0.id).inserted }
     }
+
+    /// Table order. Revenue is not a sort key: followed companies report in different currencies.
+    enum Sort: String, CaseIterable, Identifiable {
+        case followed, company, period, change
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .followed: "Followed order"
+            case .company: "Company A–Z"
+            case .period: "Latest period"
+            case .change: "Year-over-year change"
+            }
+        }
+    }
+
+    struct Figure: Equatable {
+        let symbol: String
+        let name: String
+        let periodEnd: String?
+        let change: Decimal?
+    }
+
+    /// Indices into `rows` in display order. Rows without the sorted value go last, in followed order.
+    static func order(_ rows: [Figure], by sort: Sort) -> [Int] {
+        let indices = Array(rows.indices)
+        switch sort {
+        case .followed:
+            return indices
+        case .company:
+            return indices.sorted {
+                let left = rows[$0].name.lowercased(), right = rows[$1].name.lowercased()
+                return left != right ? left < right : rows[$0].symbol < rows[$1].symbol
+            }
+        case .period:
+            return indices.sorted { a, b in
+                switch (rows[a].periodEnd, rows[b].periodEnd) {
+                case let (x?, y?): return x != y ? x > y : a < b
+                case (_?, nil): return true
+                case (nil, _?): return false
+                case (nil, nil): return a < b
+                }
+            }
+        case .change:
+            return indices.sorted { a, b in
+                switch (rows[a].change, rows[b].change) {
+                case let (x?, y?): return x != y ? x > y : a < b
+                case (_?, nil): return true
+                case (nil, _?): return false
+                case (nil, nil): return a < b
+                }
+            }
+        }
+    }
 }
 // END FOUNDATION FOLLOWED ROWS
 
@@ -52,6 +105,9 @@ struct TodayView: View {
     @State private var filingRefresh = 0
     @State private var portfolioShown = false
     @State private var portfolioCompany: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @AppStorage("kea.today.followed.layout") private var followedLayout = "rows"
+    @AppStorage("kea.today.followed.sort") private var followedSortRaw = FollowedRows.Sort.followed.rawValue
 
     /// Changes only when Today's kind of content changes (setup, loading, failure, empty, items),
     /// so loading-to-content fades in while routine updates such as read state don't move content.
@@ -314,26 +370,78 @@ struct TodayView: View {
         let rows = includedWatchlistRows
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                SectionHeader(title: "Followed companies")
+                HStack(alignment: .firstTextBaseline) {
+                    SectionHeader(title: "Followed companies")
+                    Spacer(minLength: 8)
+                    if !typeSize.isAccessibilitySize && rows.count > 1 { followedControls }
+                }
                 if rows.contains(where: { $0.1 != nil }) { IncludedSECSourceLabel() }
-                ForEach(rows, id: \.0.id) { company, revenue in
-                    HStack(alignment: .top, spacing: 0) {
-                        WatchlistRevenueRow(company: company, revenue: revenue, finished: true,
-                                            missing: "No included filed figure · research and filings")
-                        Menu {
-                            Button("Unfollow \(company.symbol)", role: .destructive) { store.toggleCompany(company) }
-                        } label: {
-                            Image(systemName: "ellipsis").foregroundStyle(Palette.muted)
-                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                if followedLayout == "table" && !typeSize.isAccessibilitySize && rows.count > 1 {
+                    FollowedTable(rows: rows, sort: followedSort)
+                } else {
+                    ForEach(rows, id: \.0.id) { company, revenue in
+                        HStack(alignment: .top, spacing: 0) {
+                            WatchlistRevenueRow(company: company, revenue: revenue, finished: true,
+                                                missing: "No included filed figure · research and filings")
+                            Menu {
+                                Button("Unfollow \(company.symbol)", role: .destructive) { store.toggleCompany(company) }
+                            } label: {
+                                Image(systemName: "ellipsis").foregroundStyle(Palette.muted)
+                                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                            }
+                            .padding(.top, 8)
+                            .accessibilityLabel("Manage \(company.symbol)")
+                            .accessibilityIdentifier("today.watch.manage.\(company.symbol)")
                         }
-                        .padding(.top, 8)
-                        .accessibilityLabel("Manage \(company.symbol)")
-                        .accessibilityIdentifier("today.watch.manage.\(company.symbol)")
+                        if company.id != rows.last?.0.id { Hairline() }
                     }
-                    if company.id != rows.last?.0.id { Hairline() }
                 }
             }
             .padding(.top, 12)
+        }
+    }
+
+    private var followedSort: FollowedRows.Sort { FollowedRows.Sort(rawValue: followedSortRaw) ?? .followed }
+
+    /// Rows or a compact table (Robinhood's watchlist table), and the table's order.
+    private var followedControls: some View {
+        HStack(spacing: 6) {
+            if followedLayout == "table" {
+                Menu {
+                    Picker("Sort", selection: $followedSortRaw) {
+                        ForEach(FollowedRows.Sort.allCases) { Text($0.title).tag($0.rawValue) }
+                    }
+                } label: {
+                    Label("Sort", systemImage: "arrow.up.arrow.down")
+                        .labelStyle(.iconOnly)
+                        .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
+                        .frame(width: 36, height: 32)
+                        .background(Palette.surface, in: Capsule())
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel("Sort followed companies")
+                .accessibilityValue(followedSort.title)
+                .accessibilityIdentifier("today.followed.sort")
+            }
+            HStack(spacing: 0) {
+                ForEach([("rows", "list.bullet", "Rows"), ("table", "tablecells", "Table")], id: \.0) { key, symbol, title in
+                    let on = followedLayout == key
+                    Button { followedLayout = key } label: {
+                        Image(systemName: symbol).font(.kea(.footnote, weight: .semibold))
+                            .foregroundStyle(on ? Palette.canvas : Palette.muted)
+                            .frame(width: 36, height: 30)
+                            .background(on ? Palette.ink : Color.clear, in: Capsule())
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(title)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                    .accessibilityIdentifier("today.followed.layout.\(key)")
+                }
+            }
+            .padding(2)
+            .background(Palette.surface, in: Capsule())
         }
     }
 
@@ -353,6 +461,82 @@ struct TodayView: View {
                 .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 20)
+        }
+    }
+}
+
+/// Followed companies as a compact table: ticker and filed period, the readable amount, and the
+/// verified change. Every row opens the same company route as the full rows.
+private struct FollowedTable: View {
+    @EnvironmentObject private var router: AppRouter
+    @Environment(\.locale) private var locale
+    let rows: [(ResearchCompany, WatchlistRevenue?)]
+    let sort: FollowedRows.Sort
+
+    var body: some View {
+        let figures = rows.map { FollowedRows.Figure(symbol: $0.0.symbol, name: $0.0.displayName, periodEnd: $0.1?.end, change: $0.1?.change) }
+        let order = FollowedRows.order(figures, by: sort)
+        VStack(spacing: 0) {
+            HStack {
+                Text("Company").frame(maxWidth: .infinity, alignment: .leading)
+                Text("Revenue").frame(width: 104, alignment: .trailing)
+                Text("YoY").frame(width: 76, alignment: .trailing)
+            }
+            .font(.mono(.caption2, weight: .semibold)).textCase(.uppercase).tracking(0.5).foregroundStyle(Palette.muted)
+            .padding(.vertical, 6)
+            .accessibilityHidden(true)
+            Hairline()
+            ForEach(order, id: \.self) { index in
+                let (company, revenue) = rows[index]
+                row(company, revenue)
+                Hairline()
+            }
+        }
+        // A group, so each row keeps its own identifier.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("today.followed.table")
+    }
+
+    private func row(_ company: ResearchCompany, _ revenue: WatchlistRevenue?) -> some View {
+        let amount = revenue?.displayAmount(locale: locale)
+        let change = revenue?.change.map { $0.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale)) }
+        let period = revenue.map { "\(short($0.period)) ended \(ResearchDate.display($0.end))" } ?? "No included figure"
+        return Button { router.push(.company(company.symbol)) } label: {
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(company.symbol).font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                        Text(company.displayName).font(.kea(.caption)).foregroundStyle(Palette.muted).lineLimit(1)
+                    }
+                    Text(period).font(.kea(.caption2)).foregroundStyle(Palette.muted).monospacedDigit().lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(amount ?? "—").font(.kea(.subheadline, weight: .semibold)).foregroundStyle(amount == nil ? Palette.muted : Palette.ink)
+                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+                    .frame(width: 104, alignment: .trailing)
+                Group {
+                    if let change, let value = revenue?.change { KeaChangePill(change: value, text: change) }
+                    else { Text("—").font(.kea(.subheadline)).foregroundStyle(Palette.muted) }
+                }
+                .frame(width: 76, alignment: .trailing)
+            }
+            .padding(.vertical, 9)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([company.displayName, company.symbol, period, amount.map { "revenue \($0)" },
+                             change.map { "\($0) year over year" }].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityHint("Opens company research")
+        .accessibilityIdentifier("today.followed.row.\(company.symbol)")
+    }
+
+    private func short(_ period: WatchlistRevenue.Period) -> String {
+        switch period {
+        case .month: "Month"
+        case .quarter: "Qtr"
+        case .year: "FY"
         }
     }
 }

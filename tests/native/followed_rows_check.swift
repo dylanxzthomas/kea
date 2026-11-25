@@ -25,6 +25,19 @@
         let extra = FollowedRows.extraListings([nvda, googl, mu, mu], shown: goog)
         check(extra.map(\.symbol) == ["GOOGL", "MU"], "NVDA followed both ways appears once; GOOGL kept beside GOOG; MU once")
         check(FollowedRows.extraListings([nvda], shown: []).map(\.id) == [nvda.id], "nothing shown above, the exact listing stays")
+        // Table order: revenue is never a key; rows without the sorted value go last in followed order.
+        typealias F = FollowedRows.Figure
+        let figures = [F(symbol: "NVDA", name: "NVIDIA", periodEnd: "2026-10-25", change: 1.032),
+                       F(symbol: "PLTR", name: "Palantir Technologies", periodEnd: nil, change: nil),
+                       F(symbol: "AAPL", name: "Apple", periodEnd: "2026-09-26", change: 0.151),
+                       F(symbol: "TSM", name: "TSMC", periodEnd: "2026-09-30", change: nil),
+                       F(symbol: "GOOG", name: "Alphabet Class C", periodEnd: "2026-09-30", change: 0.247)]
+        func symbols(_ sort: FollowedRows.Sort) -> [String] { FollowedRows.order(figures, by: sort).map { figures[$0].symbol } }
+        check(symbols(.followed) == ["NVDA", "PLTR", "AAPL", "TSM", "GOOG"], "followed order unchanged")
+        check(symbols(.company) == ["GOOG", "AAPL", "NVDA", "PLTR", "TSM"], "A to Z by name")
+        check(symbols(.change) == ["NVDA", "GOOG", "AAPL", "PLTR", "TSM"], "highest change first; no change last in followed order")
+        check(symbols(.period) == ["NVDA", "TSM", "GOOG", "AAPL", "PLTR"], "latest period first; equal dates keep followed order; missing last")
+        check(!FollowedRows.Sort.allCases.map(\.title).contains { $0.lowercased().contains("revenue") }, "revenue is not offered as a cross-currency sort")
         print("followed rows: \(passed) checks passed")
     }
 }
