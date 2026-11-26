@@ -391,6 +391,22 @@ import Foundation
         var archiveCopy = release
         archiveCopy.isIncludedReport = true
         let included = InvestorDigest(entries: [archiveCopy])
+        let agreementAccession = "0001193125-26-470943"
+        let newerURL = "https://www.sec.gov/Archives/edgar/data/1713683/000119312526470943/agreement.htm"
+        var agreement = SECListingDetailReceipt.Filing(form: "8-K", accession: agreementAccession,
+                                                        filedAt: "2026-11-24", documentUrl: newerURL)
+        let unclassified = HeldSECFilingReceipt.Entry(requestedSymbol: exact.symbol, exchange: exact.exchange,
+            status: .available, listing: exact, filingsRetrievedAt: watched.filingsRetrievedAt, filings: [agreement])
+        precondition(InvestorDigest.holdingFilingPreview(included: included, followed: [unclassified], watch: listingWatch,
+                                                         now: latest)?.id == release.id)
+        agreement.noticeKind = .materialAgreement
+        let newer = HeldSECFilingReceipt.Entry(requestedSymbol: exact.symbol, exchange: exact.exchange,
+            status: .available, listing: exact, filingsRetrievedAt: watched.filingsRetrievedAt, filings: [agreement])
+        let preview = InvestorDigest.holdingFilingPreview(included: included, followed: [newer], watch: listingWatch, now: latest)
+        precondition(preview?.title == "Material agreement" && preview?.day == "2026-11-24" && preview?.source?.absoluteString == newerURL)
+        precondition(preview?.isIncludedReport == false && preview?.figures == nil)
+        let checkedPreview = InvestorDigest.holdingFilingPreview(included: included, followed: [own], watch: listingWatch, now: latest)
+        precondition(checkedPreview?.figures == release.figures && checkedPreview?.isIncludedReport == false)
         let notices = InvestorDigest(entries: [.init(id: release.id, day: release.day, company: zscaler,
                                                       title: "Earnings notice", detail: nil, priority: 1,
                                                       filing: item, source: URL(string: item.sourceUrl))])

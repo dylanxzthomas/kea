@@ -195,7 +195,8 @@ flowchart TD
     PositionSearch --> LocalBooks
     PositionSearch --> IncludedStock
     ManualHoldings --> HoldingDetails["Position details · cost, quote timestamp and attribution"]
-    HoldingDetails --> PositionUpdates["Company updates · one held issuer, included SEC figures and published dates"]
+    HoldingDetails --> PositionUpdates["Company updates · one held issuer, previewed filing day and account position"]
+    PositionUpdates --> FilingWatch["Reuse the current session's checked filings for the exact listing"]
     PositionUpdates --> HoldingsDigest
     ManualHoldings --> Hub
     ManualHoldings --> IncludedStock

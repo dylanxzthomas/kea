@@ -1899,7 +1899,7 @@ private struct CompanyPositionsSheet: View {
     }
 }
 
-private struct LinkedHoldingWeight: View {
+struct LinkedHoldingWeight: View {
     let weight: Decimal
     let currency: String
     @Environment(\.locale) private var locale
@@ -3243,6 +3243,7 @@ private struct HoldingUpdatesEntry: View {
     var company: ResearchCompany? = nil
     var holding: HeldSECListing? = nil
     var issuer: String? = nil
+    var linkedPosition: PortfolioDigestScope.LinkedPosition? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
 
     var body: some View {
@@ -3254,13 +3255,20 @@ private struct HoldingUpdatesEntry: View {
 
     private func updates(listing: SECListing?) -> some View {
         let issuers: [String: String] = if let holding, let resolved = issuer ?? listing?.cik { [holding.id: resolved] } else { [:] }
+        let companies = company.map { [$0] } ?? []
+        let listings = listing.map { [$0] } ?? []
+        let watch = owner.currentListingWatch
+        let now = Date.now
+        let holdings = PortfolioChangesScope(companies: companies, listings: holding.map { [$0] } ?? [], expectedIssuers: issuers)
+        let followed = InvestorDigest.explicitlyFollowedFilings(watch, holdings: companies, now: now)
+            + PortfolioChanges.resolvedListings(holdings, listed: [], listingWatch: watch, now: now).map(\.entry)
+        let report = InvestorDigest.holdingFilingPreview(included: InvestorDigest.includedTimeline(companies: companies, listings: listings, now: now),
+                                                         followed: followed, watch: watch, now: now)
         let scope = PortfolioDigestScope(name: company?.displayName ?? listing?.name ?? symbol,
                                          symbols: company.map { [$0.symbol] } ?? [], isSample: false,
                                          extraListings: holding.map { [$0] } ?? [], expectedListedIssuers: issuers,
                                          selectionID: "holding:\(listing?.id ?? holding?.id ?? company?.cik ?? symbol)",
-                                         positionSymbol: symbol)
-        let report = InvestorDigest.included(companies: company.map { [$0] } ?? [],
-                                            listings: listing.map { [$0] } ?? [], now: .now).entries.first
+                                         positionSymbol: symbol, openingFilingDay: report?.day, linkedPosition: linkedPosition)
 
         return Section("Company updates") {
             NavigationLink {
@@ -3268,12 +3276,15 @@ private struct HoldingUpdatesEntry: View {
             } label: {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("\(symbol) updates").font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
-                    if let report, let figures = report.figures, let figure = figures.lines.first {
-                        Text("\(figure.label) · \(figure.current)").font(.kea(.footnote)).foregroundStyle(Palette.ink)
-                        if let change = figure.change {
-                            Text(change).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    if let report {
+                        Text(report.title).font(.kea(.footnote)).foregroundStyle(Palette.ink)
+                        if let figure = report.figures?.lines.first {
+                            Text("\(figure.label) · \(figure.current)").font(.kea(.footnote)).foregroundStyle(Palette.ink)
+                            if let change = figure.change {
+                                Text(change).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                            }
                         }
-                        Text("SEC · Filed \(ResearchDate.display(report.day))")
+                        Text("\(report.isIncludedReport ? "Included SEC report" : "SEC") · Filed \(ResearchDate.display(report.day))")
                             .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
                 }
@@ -7027,16 +7038,19 @@ private struct LinkedBrokerageAccounts: View {
                             holdingExposure(exposure.holding, in: exposure.group, allocation: allocation, account: account)
                         }
                         if sample == nil {
+                            let positionContext = PortfolioDigestScope.LinkedPosition(
+                                session: session, accountName: account.name, shares: position.quantity, syncedAt: account.positionsAsOf,
+                                weight: exposure.map { .init(fraction: $0.holding.weight, currency: $0.group.currency) })
                             LinkedTickerActivityLink(account: account, ticker: position.ticker)
                             if let company = position.researchCompany(in: owner.companies) {
-                                HoldingUpdatesEntry(symbol: company.symbol, company: company)
+                                HoldingUpdatesEntry(symbol: company.symbol, company: company, linkedPosition: positionContext)
                                 NavigationLink {
                                     CompanyHub(company: company, originTab: .portfolio, startingSection: .financials, startingFinancials: .init())
                                 } label: { holdingFinancialsLabel(company.symbol) }
                                 .accessibilityIdentifier("portfolio.holding.financials.\(company.symbol)")
                                 HoldingComparisonEntry(listing: PortfolioComparisonListing.company(company), company: company)
                             } else if let held = position.heldSECListing(outside: owner.companies) {
-                                HoldingUpdatesEntry(symbol: held.symbol, holding: held)
+                                HoldingUpdatesEntry(symbol: held.symbol, holding: held, linkedPosition: positionContext)
                                 let listed = PortfolioComparisonListing.held(held)
                                 NavigationLink {
                                     if let listed {

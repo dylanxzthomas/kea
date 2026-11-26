@@ -1,6 +1,19 @@
 import Foundation
 
 struct PortfolioDigestScope {
+    struct LinkedPosition {
+        struct Weight {
+            let fraction: Decimal
+            let currency: String
+        }
+
+        let session: UUID
+        let accountName: String
+        let shares: String
+        let syncedAt: String?
+        let weight: Weight?
+    }
+
     let name: String
     let symbols: Set<String>
     let isSample: Bool
@@ -9,6 +22,8 @@ struct PortfolioDigestScope {
     /// An in-memory scope identifier. Two accounts may have the same name and holdings.
     var selectionID: String? = nil
     var positionSymbol: String? = nil
+    var openingFilingDay: String? = nil
+    var linkedPosition: LinkedPosition? = nil
     func companies(in directory: [ResearchCompany]) -> [ResearchCompany] {
         directory.filter { symbols.contains($0.symbol) }
     }
@@ -300,6 +315,15 @@ struct InvestorDigest {
             ($0.figures != nil || $0.priority <= 2) && !excluding.contains($0.id)
         }
         return recent(reports, now: now)
+    }
+
+    static func holdingFilingPreview(included: Self, followed: [HeldSECFilingReceipt.Entry],
+                                     watch: SECListingWatchReceipt?, now: Date) -> Entry? {
+        let checked = Self(entries: []).addingListedFilings(followed, listingWatch: watch, now: now)
+        let material = checked.addingIncludedTimeline(included).entries.filter { entry in
+            entry.source != nil && (entry.figures != nil || entry.managementNote != nil || entry.priority <= 2)
+        }
+        return recent(material, now: now).first ?? included.entries.max { $0.day < $1.day }
     }
 
     private static func recent(_ entries: [Entry], now: Date) -> [Entry] {
@@ -1356,6 +1380,7 @@ struct PlayingBriefingView: View {
 struct InvestorDigestView: View {
     var portfolio: PortfolioDigestScope?
     var openHolding: ((String) -> Void)?
+    @State private var openingFilingDate: Date?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var store: ResearchStore
@@ -1413,6 +1438,13 @@ struct InvestorDigestView: View {
     @State private var listedRequestID = UUID()
     @State private var listedWatchChecked: UUID?
     @State private var listedEarnings: (session: UUID, archive: ListedEarningsArchiveReceipt)?
+
+    init(portfolio: PortfolioDigestScope? = nil, openHolding: ((String) -> Void)? = nil) {
+        self.portfolio = portfolio
+        self.openHolding = openHolding
+        _openingFilingDate = State(initialValue: portfolio?.openingFilingDay.flatMap(InvestorDigest.pickerDate))
+    }
+
     private var listedScope: ListedScope? {
         guard !isSample, owner.isConnected, let listings = portfolio?.extraListings, !listings.isEmpty else { return nil }
         return .init(session: owner.sessionID, listings: listings, expectedIssuers: portfolio?.expectedListedIssuers ?? [:])
@@ -1508,7 +1540,7 @@ struct InvestorDigestView: View {
     private var digestDate: Date {
         let now = Date()
         let latest = digest?.days.first.flatMap(InvestorDigest.pickerDate)
-        return selectedDates[focusedIssuer] ?? min(latest ?? now, now)
+        return selectedDates[focusedIssuer] ?? min(openingFilingDate ?? latest ?? now, now)
     }
     private var selectedDay: String { InvestorDigest.day(digestDate) }
     private var current: OwnerFilingWatch? {
@@ -1650,6 +1682,9 @@ struct InvestorDigestView: View {
                     let symbols = portfolio.symbols.union(portfolio.extraListings.map(\.symbol))
                     if companies.count <= 1, !symbols.isEmpty {
                         Text(symbols.sorted().joined(separator: " · ")).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    }
+                    if let position = portfolio.linkedPosition, owner.isConnected, position.session == owner.sessionID {
+                        linkedPositionSummary(position)
                     }
                 }
                 companyFilter(companies)
@@ -1865,6 +1900,24 @@ struct InvestorDigestView: View {
 
     private var filterCompanies: [ResearchCompany] {
         InvestorDigest.companyChoices(audience)
+    }
+
+    private func linkedPositionSummary(_ position: PortfolioDigestScope.LinkedPosition) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(position.accountName).font(.kea(.subheadline, weight: .semibold))
+            LabeledContent("Shares", value: position.shares).font(.kea(.footnote)).monospacedDigit()
+            if let weight = position.weight {
+                LinkedHoldingWeight(weight: weight.fraction, currency: weight.currency)
+            }
+            if let stamp = position.syncedAt {
+                Text("SnapTrade · Positions synced \(ResearchDate.displayWithTimeZone(stamp))")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+            }
+        }
+        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("digest.linkedPosition")
     }
 
     @ViewBuilder private func companyFilter(_ options: [ResearchCompany]) -> some View {
