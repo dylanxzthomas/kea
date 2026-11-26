@@ -4,6 +4,8 @@
 
 The requested overnight development window extends through Saturday, November 28, 2026 at 8:48 AM Pacific. The current goal tracker still lists 1:35 AM Pacific on November 28 and declined to replace the unfinished goal.
 
+Combined iPhone build 38 compiled from `63db072` for arm64 with the existing Kea bundle ID. The unsigned package is staged at `.cache/kea-device-build-38-ready/derived/Build/Products/Release-iphoneos/Kea.app`. It includes the per-holding filing status, preserved Activity refresh, and exact peer CSV export. Native digest and Today filing tests passed from this source. Physical signing and installation are still pending.
+
 Combined iPhone build 37 compiled from `44271dd` and is staged unsigned at `.cache/kea-device-build-37-ready/derived/Build/Products/Release-iphoneos/Kea.app`. It includes linked-position weights and account allocation, balance movement with reported funding, and the expanded portfolio briefing calendar. The device signature and install for build 36 remain pending. Native exact filing-follow and combined brokerage history checks passed on the build 37 source.
 
 Follow portfolio filings now shows the check status and last completed check for each exact followed holding. The iPhone simulator followed only Apple from linked Updates, saw it awaiting its first check, refreshed the monitor, saw the successful check and timestamp, and returned to the same Updates tab. The existing explicit selection and exact filing receipt simulator regressions and native filing selection and portfolio coverage tests passed. This change follows build 37.
