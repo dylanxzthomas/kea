@@ -2,6 +2,12 @@
 
 ## November 26 development
 
+Combined iPhone build 33 compiled from `b5e37e5`. The unsigned arm64 package is staged at `.cache/kea-device-build-33-ready/derived/Build/Products/Release-iphoneos/Kea.app`. It includes statement histories, the chart gesture repair, cash and dividend subtotals, and filing watch coverage. Build 25 remains the latest confirmed physical installation.
+
+Portfolio and Updates show whether held listings are followed, awaiting the first check, or in need of a new verified check. The simulator confirmed that one explicitly selected holding and a separate two-holding selection both reach the existing watch. The bulk flow allowed clearing the selection before submitting, then showed both pending listings across tabs.
+
+The exact monitor now supplies filing updates for held directory companies. A newer classified filing for the same issuer can replace an older earnings card. The simulator showed Apple’s exact filing reach Portfolio without a broad-watch highlight. A separate timed case showed a newer Rocket Lab material agreement lead ahead of its archived earnings release and refresh automatically to the next filing while Portfolio stayed open. The issuer, holding scope and source were tested using authored receipts. The live linked portfolio still had zero opted-in listings at the last check.
+
 Portfolio activity now shows signed cash and dividend subtotals for the displayed page, by transaction category and original currency. The simulator verified both filters, the exact amounts and return to the same account. The earlier-page and ticker-scope walkthrough still passes. The native contract checks also covered incomplete amounts, multiple currencies, negative adjustments and option fees.
 
 The private brokerage service now preserves fills and fees that share a provider reference. It serves `cb0a13d-commercial-shared-activity`. The private iPhone connection verified current and earlier Robinhood activity. The deployed filing watcher responded, and the OpenAI ledger reported $18.852268 remaining under its $20 cap. Backend tests ran 1,082 cases with four skips. [SnapTrade account transactions](https://docs.snaptrade.com/reference/Account%20Information/AccountInformation_getAccountTransactions)

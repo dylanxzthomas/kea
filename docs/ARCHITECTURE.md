@@ -277,7 +277,9 @@ flowchart TD
     LinkedAccounts --> HoldingsDigest
     LinkedAccounts --> HeldFilingEnrollment["Follow portfolio filings · exact holding coverage and explicit selection"]
     Updates --> HeldFilingEnrollment
-    HeldFilingEnrollment --> HeldListingFilings
+    HeldFilingEnrollment --> ExactHoldingWatch["Private exact listing watch · SEC checks while the service runs"]
+    ExactHoldingWatch --> HeldListingFilings
+    ExactHoldingWatch --> ListedFilingFeed
     LinkedAccounts --> ConsolidatedPositions["All accounts · positions by exact stock and account breakdown"]
     LinkedAccounts --> StockExposure["Stock exposure · market value and weights within selected accounts"]
     LinkedAccounts --> AccountCalendar["Upcoming reports · selected linked accounts"]
