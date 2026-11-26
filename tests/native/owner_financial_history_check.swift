@@ -77,13 +77,15 @@ import Foundation
     }
 
     private static func verifyStatementSelection() throws {
-        let allowed = FinancialHistorySelection.Statement.self
-        precondition(allowed.search("  aapl   CASH FLOW statement  ")?.ticker == "AAPL")
-        precondition(allowed.search("  aapl   CASH FLOW statement  ")?.statement == .cashFlow)
-        precondition(allowed.search("GOOGL balance sheet")?.statement == .balance)
-        precondition(allowed.search("NVDA income statement")?.statement == .income)
-        precondition(allowed.search("invalid/ticker income statement") == nil)
-        precondition(allowed.search("Apple Inc") == nil)
+        func search(_ query: String) -> (companies: [ResearchCompany], statement: FinancialHistorySelection.Statement)? {
+            FinancialHistorySelection.Statement.search(query, companies: ResearchCompany.initial)
+        }
+        let apple = search("  aapl   CASH FLOW statement  ")
+        precondition(apple?.companies.map(\.symbol) == ["AAPL"] && apple?.statement == .cashFlow)
+        precondition(search("GOOGL balance sheet")?.statement == .balance)
+        precondition(search("NVDA income statement")?.statement == .income)
+        precondition(search("invalid/ticker income statement") == nil)
+        precondition(search("Apple Inc") == nil)
         let selection = FinancialHistorySelection(period: .quarterly, statement: .balance)
         let saved = try JSONEncoder().encode(selection)
         let reopened = try JSONDecoder().decode(FinancialHistorySelection.self, from: saved)
