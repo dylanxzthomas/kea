@@ -2,6 +2,8 @@
 
 ## November 25 work in progress
 
+The user sent Claude the separate signed-out listing Overview assignment in the evening. The worktree still contained the assignment commit `52b046b` at the 11:43 PM Pacific checkpoint. Codex verified and staged build 26 from its separate Portfolio, brokerage, issuer-source and release lane.
+
 Claude Opus’s five overnight watchlist, Updates and screener improvements are integrated as `3aa4f3d`. Its signed-out Updates work is integrated as `78fcbd7`, including the correct followed-company attribution. Codex tested the combined exact Workday follow and Autodesk conference path. The next Claude task is scoped to the signed-out Overview in `kea-claude-listing-overview-122` at `52b046b`. Codex owns the consolidated simulator and phone build. [Overnight handoff](../tasks/CLAUDE-OVERNIGHT-2026-11-25-HANDOFF.md) · [Updates result](../tasks/CLAUDE-121-UPDATES-FIRST-VIEW-RESULT.md)
 
 The Claude CLI reported it was signed out at 8:52 AM Pacific. The Task 122 worktree still contained only the task brief at the morning checkpoint, so its implementation was unconfirmed. Codex continued the independent TSMC revenue reader, Microsoft earnings and calendar, and manual Portfolio allocation and calendar. [Build status](BUILD-STATUS.md)

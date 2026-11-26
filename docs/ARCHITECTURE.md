@@ -563,7 +563,11 @@ SEC is the first adapter family, not a universal data license. The current clien
 
 ## Durable entities and identity
 
-PostgreSQL stores the following logical entities. Exact SQL migrations belong to the backend ticket, not to this document. Source content that cannot be stored under its permitted basis is not silently persisted elsewhere.
+The private pilot uses separate SQLite archives for normalized SEC financial facts and Form 4 ownership records, with retrieval receipts that point to the original documents. The iPhone bundles checked extracts for offline statements, comparisons and screening. The private server uses SQLite for its job and cost ledgers and keeps SnapTrade account responses in memory. The linked account chart reads SnapTrade's dated balance estimates on request. [Historical data and receipt formats](MARKET-HISTORY.md)
+
+The November 25 local archive check counted 590,320 normalized financial observations across 264 issuers and 116,956 archived Form 4 transactions across four quarterly downloads. The retained archive has broader coverage than the iPhone's included extracts. [Current build and verification](BUILD-STATUS.md)
+
+The following logical entities define the target PostgreSQL schema for a future shared service. Each stored source version carries the applicable storage and display permissions.
 
 | Entity | Identity and important fields | Behavior |
 |---|---|---|
