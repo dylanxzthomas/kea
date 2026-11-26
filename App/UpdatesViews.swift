@@ -436,21 +436,12 @@ struct IncludedFilingUpdates: View {
     private func row(_ entry: InvestorDigest.Entry, featured: Bool) -> some View {
         let followedListings = (watch?.results.map(\.listing) ?? []) + listings
         let watched = watchedReport(entry)
+        let listing = watched?.0.listing ?? followedListings.first {
+            $0.cik == entry.company.cik && $0.symbol == entry.company.symbol
+        }
         return VStack(alignment: .leading, spacing: 6) {
-            Button {
-                if let listing = watched?.0.listing ?? followedListings.first(where: { $0.cik == entry.company.cik && $0.symbol == entry.company.symbol }) {
-                    router.push(.secListing(listing), in: .updates)
-                } else {
-                    router.push(.companySection(symbol: entry.company.symbol, section: .financials), in: .updates)
-                }
-            } label: {
-                HStack {
-                    Text("\(entry.company.symbol) · \(entry.title)")
-                        .font(.kea(.headline)).foregroundStyle(Palette.ink)
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted)
-                }.frame(minHeight: 44).contentShape(Rectangle())
-            }.buttonStyle(RowPressStyle())
+            reportHeadline(entry, listing: listing)
+                .buttonStyle(RowPressStyle())
                 .accessibilityIdentifier("updates.recentReport.\(entry.id)")
             let why = UpdatesWhy.reason(symbol: entry.company.symbol, cik: entry.company.cik, scope: companyScope,
                                         listings: followedListings.map { ($0.symbol, $0.cik, $0.exchange) })
@@ -482,14 +473,7 @@ struct IncludedFilingUpdates: View {
                 if checked.status == .unavailable, let lastCheck = checked.filingsRetrievedAt {
                     Text("Last verified check \(ownerClock(lastCheck))").font(.kea(.caption)).foregroundStyle(Palette.caution)
                 }
-                if let release = entry.earningsReceipt, IncludedListedEarnings.supports(listing) {
-                    NavigationLink("Read this quarter") {
-                        ListedEarningsHistoryReader(listing: listing, openingReleaseID: release.eventId,
-                                                   retainedReleases: [release], embedded: true)
-                    }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .accessibilityIdentifier("updates.monitored.quarter.\(entry.id)")
-                } else if SECListingStatementReceipt.comparisonPeriod(filing.form) != nil {
+                if SECListingStatementReceipt.comparisonPeriod(filing.form) != nil {
                     NavigationLink("Read what changed") {
                         SECListingStatementView(listing: listing, filing: filing)
                     }
@@ -507,6 +491,41 @@ struct IncludedFilingUpdates: View {
         }
         .padding(featured ? 14 : 0)
         .background { if featured { FilingPreviewSurface(featured: true, color: Palette.raised) } }
+    }
+
+    @ViewBuilder private func reportHeadline(_ entry: InvestorDigest.Entry, listing: SECListing?) -> some View {
+        if let release = entry.earningsReceipt, let listing, IncludedListedEarnings.supports(listing) {
+            NavigationLink {
+                ListedEarningsHistoryReader(listing: listing, openingReleaseID: release.eventId,
+                                           retainedReleases: [release], embedded: true)
+            } label: { headlineLabel(entry) }
+                .accessibilityHint("Opens this fiscal quarter")
+        } else if let release = entry.earningsReceipt, IssuerEarningsRelease.supports(entry.company) {
+            NavigationLink {
+                EarningsDocumentReader(company: entry.company, openingReleaseID: release.eventId,
+                                       embedded: true, retainedIssuerReleases: [release])
+            } label: { headlineLabel(entry) }
+                .accessibilityHint("Opens this fiscal quarter")
+        } else {
+            Button {
+                if let listing {
+                    router.push(.secListing(listing), in: .updates)
+                } else {
+                    router.push(.companySection(symbol: entry.company.symbol, section: .financials), in: .updates)
+                }
+            } label: { headlineLabel(entry) }
+        }
+    }
+
+    private func headlineLabel(_ entry: InvestorDigest.Entry) -> some View {
+        HStack {
+            Text("\(entry.company.symbol) · \(entry.title)")
+                .font(.kea(.headline)).foregroundStyle(Palette.ink)
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                .accessibilityHidden(true)
+        }
+        .frame(minHeight: 44).contentShape(Rectangle())
     }
 }
 

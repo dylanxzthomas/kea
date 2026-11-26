@@ -2,6 +2,8 @@
 
 ## November 25 development
 
+A reported earnings headline in Updates → Now opens its exact fiscal quarter. The signed-out iPhone simulator tapped Dell’s headline, found the October quarter’s reported USD 54.937B and returned to the same list. The original SEC exhibit also opened from the row. A connected simulator fixture passed the same headline path and kept the result merged with its monitored filing notice. Other filing headlines still lead to the company or original filing.
+
 Linked Portfolio keeps the last successful holdings and chart for the current private connection when a refresh fails. The iPhone simulator chose the Individual account, saw the same chart and account selection with a last-read notice after a controlled outage, then refreshed successfully and saw the notice clear. The first-use screen distinguishes an unconfigured server from a configured service with no linked accounts. Empty provider results now expire after 15 seconds so a dashboard connection can appear on refresh. All 14 focused backend tests passed. No live brokerage account was used.
 
 The price target editor and brokerage chooser now use Kea’s trailing-edge panel. The iPhone simulator saved an at-or-below USD 145 target for the exact NYSE Dell listing, opened Dell research, and returned to the same target and selected account. An unverified holding stayed outside the editor. In the brokerage panel, the privacy explanation appeared before broker selection. Cancel returned without making a request, and selecting the allowed Robinhood row reached the controlled provider response after the panel closed. The chooser’s Foundation checks and 1,071 backend tests passed, with four optional skips. The walkthrough used authored account and provider data.

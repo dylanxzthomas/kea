@@ -392,6 +392,7 @@ flowchart TD
     UpdatesNow --> Events["Automatic SEC filing changes"]
     UpdatesNow --> PriceAlerts
     UpdatesNow --> IncludedRecentFilings["Recent included filings · exact followed issuers · original SEC documents"]
+    IncludedRecentFilings --> ExactQuarter
     IncludedRecentFilings --> Evidence
     UpdatesNow --> ListedFilingFeed["Followed stock filings · checked receipts plus included reports by exact SEC accession"]
     ListedFollow --> ListedFilingFeed
