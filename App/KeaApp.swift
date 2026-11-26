@@ -313,6 +313,8 @@ final class AppRouter: ObservableObject {
         }
     }
 
+    func currentRoute(in tab: AppTab) -> Route? { self[keyPath: path(for: tab)].last }
+
     private func path(for tab: AppTab) -> ReferenceWritableKeyPath<AppRouter, [Route]> {
         switch tab {
         case .portfolio: \.portfolio
@@ -478,7 +480,7 @@ extension View {
             case .reportingEvent(let symbol, let eventID): ReportingEventPage(symbol: symbol, eventID: eventID, origin: tab)
             case .reportingReminder(let snapshot):
                 ReportingEventPage(symbol: snapshot.symbol, eventID: snapshot.eventID, origin: tab, reminder: snapshot)
-            case .filingUpdate(let symbol, let eventID): FilingUpdatePage(symbol: symbol, eventID: eventID)
+            case .filingUpdate(let symbol, let eventID): FilingUpdatePage(symbol: symbol, eventID: eventID, origin: tab)
             case .corporateTransaction(let id): CorporateTransactionPage(id: id)
             case .listedFilingNotice(let report): ListedFilingNotificationPage(report: report)
             case .filingNotifications: FilingNotificationsView()

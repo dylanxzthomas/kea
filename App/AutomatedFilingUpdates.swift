@@ -3,6 +3,7 @@ import SwiftUI
 struct FilingUpdatePage: View {
     let symbol: String
     let eventID: String
+    let origin: AppTab
     @EnvironmentObject private var owner: OwnerResearchStore
     @State private var workspace: OwnerWorkspaceStart?
 
@@ -10,7 +11,7 @@ struct FilingUpdatePage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if owner.isConnected {
-                    AutomatedFilingUpdates(focus: .init(symbol: symbol, eventID: eventID)) {
+                    AutomatedFilingUpdates(focus: .init(symbol: symbol, eventID: eventID, origin: origin)) {
                         workspace = .init(route: $0)
                     }.id(owner.sessionID)
                 } else {
@@ -30,10 +31,12 @@ struct AutomatedFilingUpdates: View {
     struct Focus {
         let symbol: String
         let eventID: String
+        let origin: AppTab
     }
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     @State private var phase = Phase.loading
     @State private var receipt: OwnerFilingWatch?
@@ -55,9 +58,10 @@ struct AutomatedFilingUpdates: View {
 
     private enum Phase { case loading, loaded, unavailable, failed }
     private var isVisible: Bool {
-        guard router.tab == .updates, scenePhase == .active else { return false }
-        if let focus { return router.updates.last == .filingUpdate(symbol: focus.symbol, eventID: focus.eventID) }
-        return router.updates.isEmpty
+        let tab = focus?.origin ?? .updates
+        guard router.tab == tab, scenePhase == .active else { return false }
+        if let focus { return router.currentRoute(in: tab) == .filingUpdate(symbol: focus.symbol, eventID: focus.eventID) }
+        return router.currentRoute(in: tab) == nil
     }
 
     private var figureRequest: AutomatedFilingFigure.Request? {
@@ -81,7 +85,7 @@ struct AutomatedFilingUpdates: View {
                     featuredBrief(selected, figureRequest: request)
                 } else if focus != nil {
                     note("This filing has left the recent Updates list.")
-                    Button("Browse recent filings") { router.updates = [] }
+                    Button("Back to recent filings") { dismiss() }
                         .buttonStyle(SecondaryButtonStyle())
                 }
                 if focus == nil {
