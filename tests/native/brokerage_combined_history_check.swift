@@ -181,6 +181,33 @@ import Foundation
         precondition(combinedStatements.isTotal(combinedStatements.groups[0]))
         precondition(combinedStatements.groups[0].points.map(\.date) == [secondMarch.day])
         precondition(combinedStatements.groups[0].points.map(\.amount) == [1100])
+        func linkedBalance(_ member: Combined.Account, value: String, currency: String = "USD",
+                           at: String? = "2026-11-26T09:00:00Z",
+                           connection: BrokeragePortfolioReceipt.Account.ConnectionStatus = .active) -> BrokeragePortfolioReceipt.Account {
+            .init(id: member.id, name: member.name, positionsAsOf: nil, cashAsOf: nil, positions: [], cash: nil, unsupportedPositions: 0,
+                  reportedNetValue: .init(amount: value, currency: currency, asOf: at), connectionStatus: connection)
+        }
+        let statementGroup = combinedStatements.groups[0]
+        let firstLatest = linkedBalance(a, value: "1585.25")
+        let secondLatest = linkedBalance(b, value: "-20", at: "2026-11-26T07:00:00Z")
+        let sameMembers = statementGroup.includingLatestBalances([firstLatest, secondLatest, linkedBalance(c, value: "999")], now: today)
+        precondition(sameMembers.accounts == [a, b] && sameMembers.points.map(\.date) == ["2026-03-31", "2026-11-26"])
+        precondition(sameMembers.points.map(\.isBrokerageSnapshot) == [false, true])
+        precondition(sameMembers.includesBrokerageSnapshot(on: "2026-11-26") && !sameMembers.includesBrokerageSnapshot(on: "2026-03-31"))
+        precondition(sameMembers.points.last?.amount == Decimal(string: "1565.25"))
+        precondition(statementGroup.includingLatestBalances([firstLatest], now: today) == statementGroup)
+        precondition(statementGroup.includingLatestBalances([firstLatest, firstLatest, secondLatest], now: today) == statementGroup)
+        for incompatible in [linkedBalance(b, value: "-20", currency: "CAD"), linkedBalance(b, value: "-20", at: nil),
+                             linkedBalance(b, value: "-20", at: "2026-11-25T09:00:00Z"),
+                             linkedBalance(b, value: "-20", at: "2026-11-27T09:00:00Z"),
+                             linkedBalance(b, value: "-20", connection: .needsReconnect)] {
+            precondition(statementGroup.includingLatestBalances([firstLatest, incompatible], now: today) == statementGroup)
+        }
+        let sameDaySnapshot = linkedBalance(a, value: "1800", at: "2026-04-30T19:00:00Z")
+        let singleStatementGroup = partialStatements.groups[0]
+        precondition(singleStatementGroup.includingLatestBalances([sameDaySnapshot], now: today) == singleStatementGroup)
+        let stillOnlyStatements = try statements.read(scope)
+        precondition(stillOnlyStatements == imported, "the displayed brokerage point never overwrites or adds to the statements file")
         let otherStatementDesk = statements.combined([a, b], origin: "https://other.invalid", now: today, usesStatements: true)!
         precondition(otherStatementDesk.groups.isEmpty)
 

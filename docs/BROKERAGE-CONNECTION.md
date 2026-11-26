@@ -62,7 +62,11 @@ Open **Statement balances** for a linked account to chart earlier closing accoun
 
 Portfolio’s **Value over time** shows those balances for the selected account and in **All accounts**. Statement totals use dates every included account shares within each currency. Kea labels partial coverage and needs two comparable dates for a chart. If several sources have balances, choose **SnapTrade**, **On this iPhone**, or **Statements** to see each available series. The default favors a series with at least two points, with SnapTrade first when several qualify. The amounts show the account value on the selected date and can reflect deposits and withdrawals.
 
+When SnapTrade reports a newer dated balance, **Statements** can include it beside the saved statement closes. Kea includes the brokerage point by default when there is one statement date in that series and offers a switch to view statements alone. The point has a separate marker and source label. For a combined chart, every account in the series must report a balance on the same newer UTC date in the matching currency. Kea displays the balance in memory and saves only the statement closes you reviewed. Brokerage snapshots can arrive during the day.
+
 For one linked account with two dated balances, **Activity between balances** carries the opening and closing values and their change into the account’s transaction view. The opening date is excluded and the closing date is included, in UTC. Longer intervals can link to earlier 90-day windows and additional pages while the filters keep the list inside those dates. Net deposits and withdrawals use the amounts and currencies reported on the currently loaded page. Transfers, market moves and other activity can also affect the balance. Kea shows the provider’s transaction sync coverage.
+
+If the selected end point is a brokerage snapshot, Activity labels it by source. The transaction list includes the whole selected UTC date, so it can contain activity that occurred after that snapshot.
 
 Use Refresh activity to reread the same account, window and page. Kea preserves the active filter and keeps the last validated page through a temporary refresh error. When the requested closing date is after the brokerage’s last successful sync, Kea flags that newer activity may still be syncing.
 

@@ -16,6 +16,7 @@ struct BrokerageActivityView: View {
         let opening: Decimal
         let closing: Decimal
         let currency: String
+        var closingIsBrokerageSnapshot = false
     }
 
     private struct Request: Hashable {
@@ -161,6 +162,7 @@ struct BrokerageActivityView: View {
         let change = PortfolioValueDifference(amount: context.closing, date: interval.through,
                                               baseline: context.opening, baselineDate: interval.after)
         let format = Decimal.FormatStyle.Currency.currency(code: context.currency).locale(locale)
+        let closingLabel = context.closingIsBrokerageSnapshot ? "Brokerage snapshot" : "Closing"
         return VStack(alignment: .leading, spacing: 6) {
             Text("\(ResearchDate.display(interval.firstIncludedDay)) through \(ResearchDate.display(interval.through)) UTC")
                 .font(.kea(.subheadline, weight: .semibold))
@@ -173,10 +175,14 @@ struct BrokerageActivityView: View {
             }
             LabeledContent("Opening · \(ResearchDate.display(interval.after))", value: context.opening.formatted(format))
                 .accessibilityIdentifier("brokerage.activity.openingBalance")
-            LabeledContent("Closing · \(ResearchDate.display(interval.through))", value: context.closing.formatted(format))
+            LabeledContent("\(closingLabel) · \(ResearchDate.display(interval.through))", value: context.closing.formatted(format))
                 .accessibilityIdentifier("brokerage.activity.closingBalance")
             Text("Balance change includes cash flows, transfers and market moves.")
                 .foregroundStyle(Palette.muted)
+            if context.closingIsBrokerageSnapshot {
+                Text("Activity from the last date may include transactions after the balance snapshot.")
+                    .foregroundStyle(Palette.muted)
+            }
         }
         .font(.kea(.footnote))
     }

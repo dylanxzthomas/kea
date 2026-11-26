@@ -100,6 +100,7 @@ struct CombinedBrokerageHistory: Equatable {
         let date: String
         let day: Date
         let amount: Decimal
+        var isBrokerageSnapshot = false
         var id: String { date }
     }
 
@@ -111,6 +112,33 @@ struct CombinedBrokerageHistory: Equatable {
         let earliestRetrievedAt: String
         let latestRetrievedAt: String
         var id: String { currency }
+
+        func includesBrokerageSnapshot(on date: String) -> Bool {
+            points.last?.date == date && points.last?.isBrokerageSnapshot == true
+        }
+
+        /// Add a dated balance to statement history only when it covers the same accounts and currency.
+        func includingLatestBalances(_ linked: [BrokeragePortfolioReceipt.Account], now: Date) -> Self {
+            guard let last = points.last, !accounts.isEmpty else { return self }
+            let byID = Dictionary(grouping: linked, by: \.id)
+            let balances = accounts.compactMap { member -> RecordedBrokerageBalances.Snapshot? in
+                guard let matches = byID[member.id], matches.count == 1, let account = matches.first,
+                      account.connectionStatus != .disconnected, account.connectionStatus != .needsReconnect,
+                      let value = account.reportedNetValue, value.currency == currency,
+                      let stamped = value.asOf.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
+                      stamped <= now.addingTimeInterval(60) else { return nil }
+                let snapshot = RecordedBrokerageBalances.Snapshot(asOf: stamped, currency: currency, amount: value.amount)
+                return snapshot.isValid && snapshot.day > last.date ? snapshot : nil
+            }
+            guard balances.count == accounts.count, let first = balances.first, let day = first.point.day,
+                  day <= now, balances.allSatisfy({ $0.day == first.day }) else { return self }
+            let amounts = balances.compactMap { $0.point.amount }
+            let total = amounts.reduce(0, +)
+            guard amounts.count == accounts.count, !total.isNaN else { return self }
+            let latest = Point(date: first.day, day: day, amount: total, isBrokerageSnapshot: true)
+            return .init(currency: currency, accounts: accounts, points: points + [latest],
+                         earliestRetrievedAt: earliestRetrievedAt, latestRetrievedAt: latestRetrievedAt)
+        }
     }
 
     enum Outcome {
@@ -595,6 +623,7 @@ struct ValueHistoryChart: View {
     var accessibilityText = "Estimated account value by date"
     var amountLabel = "Estimated value"
     var pointsOnly = false
+    var brokeragePoint: Date? = nil
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -615,10 +644,12 @@ struct ValueHistoryChart: View {
                 }
                 if pointsOnly || values.count <= 12 {
                     PointMark(x: .value("Date", value.day), y: .value(amountLabel, NSDecimalNumber(decimal: value.amount).doubleValue))
-                        .foregroundStyle(MarketTint.line)
+                        .symbol(value.day == brokeragePoint ? .diamond : .circle)
+                        .foregroundStyle(value.day == brokeragePoint ? Palette.focus : MarketTint.line)
                 }
             }
             PointMark(x: .value("Date", selected.day), y: .value(amountLabel, NSDecimalNumber(decimal: selected.amount).doubleValue))
+                .symbol(selected.day == brokeragePoint ? .diamond : .circle)
                 .foregroundStyle(MarketTint.dot)
         }
         .keaChartDateSelection($picked)
@@ -684,6 +715,7 @@ struct CombinedBrokerageHistoryView: View {
     @State private var result: (request: Request, state: LoadState)?
     @State private var localHistories: LocalHistories?
     @State private var preferredSource: Source?
+    @State private var showLatestBrokerageBalance: Bool?
 
     private enum Source: String, CaseIterable, Identifiable {
         case snapTrade = "SnapTrade"
@@ -782,9 +814,18 @@ struct CombinedBrokerageHistoryView: View {
     private var selectedSource: Source? {
         let available = availableSources
         if let preferredSource, available.contains(preferredSource) { return preferredSource }
-        return available.first { history(for: $0)?.groups.contains { $0.points.count > 1 } == true }
+        return available.first { source in
+            history(for: source)?.groups.contains { group in
+                group.points.count > 1 || displayedBalances(group, source: source).points.count > 1
+            } == true
+        }
             ?? available.first { history(for: $0)?.groups.contains { !$0.points.isEmpty } == true }
             ?? available.first
+    }
+
+    private func displayedBalances(_ group: CombinedBrokerageHistory.Group, source: Source) -> CombinedBrokerageHistory.Group {
+        guard source == .statements, showLatestBrokerageBalance ?? (group.points.count == 1) else { return group }
+        return group.includingLatestBalances(recordedAccounts, now: .now)
     }
 
     var body: some View {
@@ -886,6 +927,11 @@ struct CombinedBrokerageHistoryView: View {
             }
             if owner.isConnected, sampleRead == nil, recordedAccounts.count == 1, let recordedAccount = recordedAccounts.first,
                let scope = RecordedBrokerageBalances.Scope(origin: owner.returnOrigin, account: recordedAccount.id) {
+                if state != nil, selectedSource == nil, recordedAccount.reportedNetValue?.asOf != nil,
+                   recordedAccount.connectionStatus != .disconnected, recordedAccount.connectionStatus != .needsReconnect {
+                    Text("Add an earlier statement balance to chart it alongside your latest dated brokerage balance.")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                }
                 RecordedBrokerageBalancesView(scope: scope, account: recordedAccount, balance: recordedAccount.reportedNetValue,
                                               refreshed: portfolioRefresh, showChart: selectedSource == .recorded || selectedSource == nil,
                                               showSetup: state != nil && state?.chartableHistory == nil,
@@ -928,13 +974,25 @@ struct CombinedBrokerageHistoryView: View {
             }
             if !inline { coverage(combined, group: nil) }
         } else {
-            let group = combined.groups.first { $0.currency == currency }
+            let statementsOrProvider = combined.groups.first { $0.currency == currency }
                 ?? combined.groups.first { !$0.points.isEmpty } ?? combined.groups[0]
+            let extended = source == .statements ? statementsOrProvider.includingLatestBalances(recordedAccounts, now: .now) : statementsOrProvider
+            let canShowLatest = extended.points.last?.isBrokerageSnapshot == true
+            let group = displayedBalances(statementsOrProvider, source: source)
+            let showsLatest = group.points.last?.isBrokerageSnapshot == true
             if combined.groups.count > 1 {
                 // Each reported currency stays its own series; there is no conversion between them.
                 Picker("Reported currency", selection: Binding(get: { group.currency }, set: { currency = $0; picked = nil })) {
                     ForEach(combined.groups) { Text($0.currency).tag($0.currency) }
                 }.pickerStyle(.segmented)
+            }
+            if canShowLatest {
+                FilterChip(title: "Include latest brokerage balance", isSelected: showsLatest) {
+                    preferredSource = .statements
+                    showLatestBrokerageBalance = !showsLatest
+                    picked = nil
+                }
+                    .accessibilityIdentifier("brokerage.statements.includeSnapshot")
             }
             if inline, !group.points.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
@@ -967,7 +1025,7 @@ struct CombinedBrokerageHistoryView: View {
             inline ? (sampleRead == nil ? "SnapTrade estimates · includes cash and transfers" : "Fictional sample balances")
                 : "Estimated balances. Includes cash and transfers. Combined only within one reported currency, on dates every included account reported."
         case .recorded: "Recorded on this iPhone · matching report dates and currency · includes cash and transfers"
-        case .statements: "Statement closing balances saved on this iPhone. Totals use matching statement dates and currency."
+        case .statements: "Statement closes are saved on this iPhone. Each series uses the same accounts and currency."
         }
     }
 
@@ -979,15 +1037,29 @@ struct CombinedBrokerageHistoryView: View {
                 PortfolioValueReadout(value: selected, baseline: visible.first, currency: group.currency,
                                       formattedValue: selected.amount.formatted(.currency(code: group.currency).locale(locale)),
                                       context: "combined-history|\(source.rawValue)|\(group.currency)|\(range.rawValue)|\(selected.date)")
-                Text(ResearchDate.display(selected.date)).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-                if source == .snapTrade || group.points.count > 1 {
-                    ValueHistoryChart(values: visible, selected: selected, picked: $picked,
-                                      accessibilityText: "\(source.chartLabel) in \(group.currency) by date",
-                                      amountLabel: source.amountLabel,
-                                      pointsOnly: source != .snapTrade)
+                if source == .statements {
+                    let fromBroker = group.includesBrokerageSnapshot(on: selected.date)
+                    Text("\(fromBroker ? "SnapTrade balance" : "Statement close") · \(ResearchDate.display(selected.date))")
+                        .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                        .accessibilityIdentifier("brokerage.statements.pointSource")
+                    if group.points.last?.isBrokerageSnapshot == true {
+                        Text("Brokerage balances may be recorded during the day. Values include cash and transfers.")
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    }
                 } else {
-                    Text(group.accounts.count > 1
-                         ? "One shared reporting date. The chart appears after another shared date."
+                    Text(ResearchDate.display(selected.date)).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                }
+                if source == .snapTrade || visible.count > 1 {
+                    ValueHistoryChart(values: visible, selected: selected, picked: $picked,
+                                      accessibilityText: group.points.last?.isBrokerageSnapshot == true
+                                        ? "Statement and brokerage balances in \(group.currency) by date"
+                                        : "\(source.chartLabel) in \(group.currency) by date",
+                                      amountLabel: source.amountLabel,
+                                      pointsOnly: source != .snapTrade,
+                                      brokeragePoint: group.points.last.flatMap { $0.isBrokerageSnapshot ? $0.day : nil })
+                } else {
+                    Text(group.points.count > 1 ? "Choose a longer range to see earlier balances."
+                         : group.accounts.count > 1 ? "One shared reporting date. The chart appears after another shared date."
                          : "The chart needs two dates in this currency.")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
@@ -997,7 +1069,8 @@ struct CombinedBrokerageHistoryView: View {
             }.pickerStyle(.segmented).onChange(of: range) { _, _ in picked = nil }
             if let selected, sampleRead == nil, accounts.count == 1, let account = recordedAccounts.first,
                group.accounts.first?.id == account.id {
-                BalanceActivityLink(account: account, baseline: visible.first, selected: selected, currency: group.currency)
+                BalanceActivityLink(account: account, baseline: visible.first, selected: selected, currency: group.currency,
+                                    closingIsBrokerageSnapshot: group.includesBrokerageSnapshot(on: selected.date))
             }
         } else {
             Text("These accounts reported no dates in common, so no combined value can be shown.")
@@ -1033,6 +1106,7 @@ private struct BalanceActivityLink: View {
     let baseline: ValueHistorySample?
     let selected: ValueHistorySample
     let currency: String
+    var closingIsBrokerageSnapshot = false
     @EnvironmentObject private var owner: OwnerResearchStore
 
     var body: some View {
@@ -1041,7 +1115,8 @@ private struct BalanceActivityLink: View {
             NavigationLink {
                 BrokerageActivityView(accountName: account.name, accountID: account.id, isSample: false,
                                       balance: .init(session: owner.sessionID, interval: interval, opening: baseline.amount,
-                                                     closing: selected.amount, currency: currency))
+                                                     closing: selected.amount, currency: currency,
+                                                     closingIsBrokerageSnapshot: closingIsBrokerageSnapshot))
             } label: {
                 Label("Activity between balances", systemImage: "list.bullet.rectangle")
                     .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
