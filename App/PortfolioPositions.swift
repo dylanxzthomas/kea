@@ -5586,7 +5586,8 @@ private struct LinkedBrokerageAccounts: View {
             reportedAccountValues(selected)
             if embedded, !selected.isEmpty {
                 CombinedBrokerageHistoryView(accounts: selected.map { .init(id: $0.id, name: $0.name) },
-                                             sampleRead: sample.map { sample in { sample.history($0) } }, inline: true)
+                                             sampleRead: sample.map { sample in { sample.history($0) } }, inline: true,
+                                             portfolioRefresh: pass)
                     .id(scope)
             }
             marketSummary(selected)

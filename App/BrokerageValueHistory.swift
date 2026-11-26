@@ -435,6 +435,7 @@ struct CombinedBrokerageHistoryView: View {
     /// Fictional sample histories, read locally instead of the private server; the view is labeled as such.
     var sampleRead: ((String) async throws -> BrokerageValueHistory?)? = nil
     var inline = false
+    var portfolioRefresh = 0
 
     @Environment(\.locale) private var locale
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -449,12 +450,38 @@ struct CombinedBrokerageHistoryView: View {
         let connected: Bool
         let ids: [String]
         let attempt: Int
+        let portfolioRefresh: Int
+
+        func hasSameScope(as other: Self) -> Bool {
+            connected && other.connected && session == other.session && ids == other.ids
+        }
     }
 
-    private enum LoadState { case unsupported, failed, loaded(CombinedBrokerageHistory) }
+    private enum LoadState {
+        case unsupported, failed, loaded(CombinedBrokerageHistory), retained(CombinedBrokerageHistory)
 
-    private var request: Request { .init(session: owner.sessionID, connected: owner.isConnected || sampleRead != nil, ids: accounts.map(\.id), attempt: attempt) }
-    private var state: LoadState? { result.flatMap { $0.request == request ? $0.state : nil } }
+        var chartableHistory: CombinedBrokerageHistory? {
+            switch self {
+            case .loaded(let history), .retained(let history):
+                return history.groups.contains { !$0.points.isEmpty } ? history : nil
+            case .unsupported, .failed:
+                return nil
+            }
+        }
+    }
+
+    private var request: Request {
+        .init(session: owner.sessionID, connected: owner.isConnected || sampleRead != nil,
+              ids: accounts.map(\.id), attempt: attempt, portfolioRefresh: portfolioRefresh)
+    }
+    private var state: LoadState? {
+        guard let result else { return nil }
+        if result.request == request { return result.state }
+        if result.request.hasSameScope(as: request), let history = result.state.chartableHistory {
+            return .loaded(history)
+        }
+        return nil
+    }
 
     var body: some View {
         Group {
@@ -470,7 +497,8 @@ struct CombinedBrokerageHistoryView: View {
         }
         .task(id: request) {
             let key = request
-            picked = nil
+            let previous = state?.chartableHistory
+            if previous == nil { picked = nil }
             guard key.connected else { return }
             do {
                 let store = owner
@@ -481,13 +509,18 @@ struct CombinedBrokerageHistoryView: View {
                 }
                 guard !Task.isCancelled, key == request else { return }
                 let combined = CombinedBrokerageHistory.combine(accounts, outcomes: outcomes, now: Date())
+                if let previous, let combined, combined.groups.isEmpty,
+                   combined.omitted.allSatisfy({ $0.reason == .failed || $0.reason == .unavailable }) {
+                    result = (key, .retained(previous))
+                    return
+                }
                 if let combined, !combined.groups.contains(where: { $0.currency == currency }) { currency = combined.groups.first?.currency }
                 result = (key, combined.map(LoadState.loaded) ?? .unsupported)
             } catch is CancellationError {
                 return
             } catch {
                 guard !Task.isCancelled, key == request else { return }
-                result = (key, .failed)
+                result = (key, previous.map(LoadState.retained) ?? .failed)
             }
         }
     }
@@ -512,6 +545,11 @@ struct CombinedBrokerageHistoryView: View {
                     Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
                 case .loaded(let combined)?:
                     content(combined)
+                case .retained(let combined)?:
+                    Text("Showing the last available history. The refresh didn’t return an update.")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                        .accessibilityIdentifier("portfolio.history.lastRead")
+                    content(combined)
                 }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -521,6 +559,9 @@ struct CombinedBrokerageHistoryView: View {
         if combined.groups.isEmpty {
             if combined.omitted.allSatisfy({ $0.reason == .notConfigured }) {
                 Text("Connect a brokerage to see account value history.").foregroundStyle(Palette.muted)
+            } else if combined.omitted.allSatisfy({ $0.reason == .noHistory }) {
+                Text("SnapTrade hasn’t reported any historical balances yet.").foregroundStyle(Palette.muted)
+                Button("Check again") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
             } else {
                 Text("No account reported a usable value history.").foregroundStyle(Palette.muted)
                 Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())

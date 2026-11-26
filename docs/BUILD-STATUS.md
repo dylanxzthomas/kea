@@ -2,6 +2,8 @@
 
 ## November 25 development
 
+Account Value History was enabled for the linked Robinhood pilot. Twice over private HTTPS, the configured endpoint succeeded with an empty history. The account value, cash and holdings continued to load. Portfolio’s Refresh now also rereads history. The simulator kept the same chart during a controlled source outage, showed its last-read state, then recovered on refresh. The existing selected-account chart and account-refresh recovery checks also passed.
+
 Linked Portfolio shows the brokerage-reported account value and estimated holding values when the independent market feed is unavailable. Account and holdings values identify their separate SnapTrade sync times. The existing private HTTPS endpoint returned both optional values for the linked Robinhood account. On the iPhone simulator, a controlled account displayed both values, opened holding details without a live quote, and kept the existing selected-account history chart working. All 1,075 backend tests passed with four optional skips. The new screens are in development after the installed build 25.
 
 Linked Portfolio places holdings directly after its account summary and value chart. Holding details use Kea’s typography and section layout. The company’s Your positions reader shows an available brokerage value alongside its exact shares and account sync date. Three connected simulator paths passed with authored accounts, covering Apple’s value and company position, Dell’s selected-stock price alert, and Dell’s sourced update with return to the same account. Holding details retain the existing sheet transition that supports routes to a stock’s alerts and updates.
