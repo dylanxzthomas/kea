@@ -20,7 +20,11 @@ import Foundation
         precondition(rule.evaluate(snap, at: t.addingTimeInterval(-1)) == .awaiting)
         precondition(rule.evaluate(nil, at: t) == .awaiting)
         precondition(rule.evaluate(SampleMarketSeries.snapshot(symbol: "TSM", range: .day), at: t) == .awaiting)
-        precondition(rule.evaluate(SampleMarketSeries.snapshot(symbol: "AAPL", range: .week), at: t) == .awaiting)
+        precondition(rule.evaluate(SampleMarketSeries.snapshot(symbol: "AAPL", range: .week), at: t) == .outside)
+        let barsOnly = MarketSnapshot(ticker: "AAPL", currency: "USD", range: .week, feed: "Test", asOf: nil,
+                                      asOfText: nil, session: nil, price: nil, change: nil, changePercent: nil,
+                                      points: snap.points, availability: .available)
+        precondition(rule.evaluate(barsOnly, at: t) == .awaiting, "a historical chart point is not a current trade")
         func snapshot(currency: String, feed: String?, availability: MarketSnapshot.Availability = .available) -> MarketSnapshot {
             .init(ticker: snap.ticker, currency: currency, range: .day, feed: feed, asOf: t, asOfText: snap.asOfText,
                   session: nil, price: snap.price, change: nil, changePercent: nil, points: [], availability: availability)
@@ -72,6 +76,18 @@ import Foundation
         precondition(summary.active == 3 && summary.matches == 1 && summary.lastChecked == t)
         let stale = PriceAlertCheckResult.summarize(scopes.rules, checks: checked, now: t.addingTimeInterval(901))
         precondition(stale.matches == 0 && stale.lastChecked == t, "an aged quote remains a checked time, with no current match")
+        let observation = PriceAlertCheckResult.fromAppQuote(snap, listing: listing, rules: scopes, at: t)!
+        precondition(observation.key == venueRule.quoteKey && observation.result.origin == .appQuote)
+        let observed = PriceAlertCheckResult.summarize(scopes.rules, checks: [observation.key: observation.result], now: t)
+        precondition(observed.matches == 1 && observed.lastSeen == t && observed.lastChecked == nil)
+        precondition(PriceAlertCheckResult.fromAppQuote(snap, listing: wrongIssuer, rules: scopes, at: t) == nil)
+        precondition(PriceAlertCheckResult.fromAppQuote(snap, listing: listing, rules: scopes, at: t.addingTimeInterval(901)) == nil)
+        precondition(PriceAlertCheckResult.fromAppQuote(snap, listing: nil, rules: .init(rules: [otherCompany]), at: t) == nil)
+        precondition(!observation.result.shouldReplace(checked[venueRule.quoteKey]!, at: t), "a repeat read preserves the explicit check")
+        precondition(checked[venueRule.quoteKey]!.shouldReplace(observation.result, at: t))
+        let unavailable = PriceAlertCheckResult(checkedAt: t.addingTimeInterval(10), quote: nil)
+        precondition(!unavailable.shouldReplace(observation.result, at: t.addingTimeInterval(10)), "a temporary failure preserves the fresh trade")
+        precondition(unavailable.shouldReplace(observation.result, at: t.addingTimeInterval(901)), "an expired quote can yield to an unavailable outcome")
         precondition(request.exactListing(in: [otherVenue, listing]) == listing)
         precondition(request.exactListing(in: [otherVenue]) == nil)
         precondition(request.exactListing(in: [wrongIssuer, listing]) == nil, "two candidates on the held venue are ambiguous")

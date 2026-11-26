@@ -32,7 +32,8 @@ struct PriceAlertRule: Codable, Equatable, Identifiable {
     static let freshness: TimeInterval = 15 * 60
     func evaluate(_ snapshot: MarketSnapshot?, at now: Date, listing pricedListing: SECListing? = nil) -> Outcome {
         guard enabled else { return .paused }
-        guard listing?.id == pricedListing?.id, let snapshot, snapshot.ticker == symbol, snapshot.range == .day, snapshot.availability == .available,
+        // The trade is independent of the selected chart range. Never use a historical bar as a quote.
+        guard listing?.id == pricedListing?.id, let snapshot, snapshot.ticker == symbol, snapshot.availability == .available,
               snapshot.currency == "USD", let price = snapshot.price?.value, price > 0, !price.isNaN,
               let time = snapshot.asOf, let feed = snapshot.feed, !feed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               time <= now else { return .awaiting }
@@ -44,6 +45,7 @@ struct PriceAlertRule: Codable, Equatable, Identifiable {
 
 struct StoredPriceAlerts: Codable {
     static let limit = 100
+    static let liveStorageKey = "kea.price-alerts.live.v1"
     var rules: [PriceAlertRule]
 
     func visible(symbol: String?, listing: SECListing?) -> [PriceAlertRule] {
@@ -70,13 +72,17 @@ struct StoredPriceAlerts: Codable {
 
 /// A check is separate from a saved target. Only completed reads belong in the current session.
 struct PriceAlertCheckResult {
+    enum Origin { case requested, appQuote }
+
     let checkedAt: Date
     let quote: MarketSnapshot?
+    var origin: Origin = .requested
 
     struct Summary {
         let active: Int
         let matches: Int
         let lastChecked: Date?
+        let lastSeen: Date?
     }
 
     static func summarize(_ rules: [PriceAlertRule], checks: [String: Self], now: Date) -> Summary {
@@ -84,7 +90,29 @@ struct PriceAlertCheckResult {
         let matches = active.filter { rule in
             rule.evaluate(checks[rule.quoteKey]?.quote, at: now, listing: rule.listing) == .matched
         }.count
-        return .init(active: active.count, matches: matches, lastChecked: active.compactMap { checks[$0.quoteKey]?.checkedAt }.max())
+        let observed = active.compactMap { checks[$0.quoteKey] }
+        return .init(active: active.count, matches: matches,
+                     lastChecked: observed.filter { $0.origin == .requested }.map(\.checkedAt).max(),
+                     lastSeen: observed.filter { $0.origin == .appQuote }.map(\.checkedAt).max())
+    }
+
+    /// Accept only a fresh trade for an active identity. An unrelated or unavailable quote
+    /// cannot supersede an explicitly checked result.
+    static func fromAppQuote(_ quote: MarketSnapshot, listing: SECListing?, rules: StoredPriceAlerts,
+                             at now: Date) -> (key: String, result: Self)? {
+        let key = listing?.id ?? quote.ticker
+        guard let rule = rules.rules.first(where: { $0.enabled && $0.quoteKey == key }),
+              [.matched, .outside].contains(rule.evaluate(quote, at: now, listing: listing)) else { return nil }
+        return (key, .init(checkedAt: now, quote: quote, origin: .appQuote))
+    }
+
+    func shouldReplace(_ previous: Self, at now: Date) -> Bool {
+        if let previousTrade = previous.quote?.asOf,
+           now.timeIntervalSince(previousTrade) <= PriceAlertRule.freshness {
+            guard let trade = quote?.asOf, trade >= previousTrade else { return false }
+            if trade == previousTrade && origin == .appQuote { return false }
+        }
+        return checkedAt >= previous.checkedAt
     }
 }
 
@@ -143,6 +171,7 @@ import SwiftUI
             self.scope = scope
             results = [:]
         }
+        if let previous = results[key], !check.shouldReplace(previous, at: check.checkedAt) { return }
         results[key] = check
     }
 
@@ -182,7 +211,7 @@ private struct PriceAlertDesk: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var checks: PriceAlertChecks
     @AppStorage("kea.price-alerts.sample.v1") private var demoData = Data()
-    @AppStorage("kea.price-alerts.live.v1") private var liveData = Data()
+    @AppStorage(StoredPriceAlerts.liveStorageKey) private var liveData = Data()
     @State private var editing: PriceAlertRule?
     @State private var checking = Set<String>()
     @State private var activeCheck: Task<Void, Never>?
@@ -208,7 +237,8 @@ private struct PriceAlertDesk: View {
             VStack(alignment: .leading, spacing: 15) {
                 if sample { SampleBanner(text: "Fictional USD prices and sample rules.") }
                 if let scopeLabel { Text(scopeLabel).font(.display(.title2)) }
-                Text("Kea checks targets when you tap. A match requires a verified USD trade from the last 15 minutes.")
+                Text(sample ? "Tap to check a target against fictional prices."
+                     : "Kea checks targets as you view current prices in the app. You can also check here. A match uses a verified USD trade from the last 15 minutes.")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 if let list {
                     let visible = list.visible(symbol: initialSymbol, listing: initialListing)
@@ -346,7 +376,7 @@ private struct PriceAlertDesk: View {
                [.matched, .outside, .oldQuote].contains(rule.evaluate(quote, at: sample ? SampleMarketSeries.end : .now, listing: rule.listing)) {
                 Text("\(MarketFormat.money(price, currency: quote.currency)) · \(MarketFormat.instant(time, range: .day)) · \(feed)")
             }
-            Text("Checked \(MarketFormat.instant(result.checkedAt, range: .day))")
+            Text("\(result.origin == .appQuote ? "Quote seen" : "Checked") \(MarketFormat.instant(result.checkedAt, range: .day))")
                 .accessibilityIdentifier("priceAlerts.checked.\(rule.quoteKey)")
         }
         .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()

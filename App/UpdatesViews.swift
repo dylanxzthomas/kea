@@ -8,7 +8,7 @@ struct UpdatesView: View {
     @Environment(\.companyMarketSource) private var marketSource
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("kea.price-alerts.sample.v1") private var samplePriceRules = Data()
-    @AppStorage("kea.price-alerts.live.v1") private var priceRules = Data()
+    @AppStorage(StoredPriceAlerts.liveStorageKey) private var priceRules = Data()
     @State private var workspace: OwnerWorkspaceStart?
     @State private var listingReadFailed = false
     /// Now or Upcoming, kept for this window so returning to Updates reopens the same view.
@@ -191,7 +191,10 @@ struct UpdatesView: View {
     }
 
     private func priceAlertDetail(_ summary: PriceAlertCheckResult.Summary) -> String {
-        if summary.matches > 0 { return "\(summary.matches) of \(summary.active) targets met in recent checks" }
+        if summary.matches > 0 { return "\(summary.matches) of \(summary.active) targets met at recent prices" }
+        if let seen = summary.lastSeen, summary.lastChecked.map({ $0 < seen }) ?? true {
+            return "\(summary.active) active · Quote seen \(MarketFormat.instant(seen, range: .day))"
+        }
         if let date = summary.lastChecked { return "\(summary.active) active · Checked \(MarketFormat.instant(date, range: .day))" }
         if summary.active > 0 { return "\(summary.active) active · Ready to check" }
         return "Set and check share-price thresholds"

@@ -348,7 +348,10 @@ flowchart TD
     Hub --> PriceAlerts["Price alerts · saved USD targets and manual checks"]
     ManualHoldings --> PriceAlerts
     PriceAlerts --> AlertQuoteReview["Check active alerts · batches grouped by exact quote identity"]
-    AlertQuoteReview --> AlertCheckCache["Latest trade and check time · current connection only"]
+    AlertQuoteReview --> AlertCheckCache["Latest trade, source and time seen · current connection only"]
+    Quotes --> SeenTrades["Fresh trades already read in the foreground"]
+    Portfolio --> SeenTrades
+    SeenTrades --> AlertCheckCache
     AlertCheckCache --> AlertSummary["Updates Now · fresh threshold matches"]
     Hub --> Research["Company Research · briefs and follow-up"]
     Research --> Calls["Earnings documents · issuer archive, exact SEC exhibit and sample calls"]

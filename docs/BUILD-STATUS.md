@@ -2,6 +2,8 @@
 
 ## November 25 development
 
+Saved price targets now use current trades that Kea already reads while the app is open. The iPhone simulator opened Apple’s company chart with the private connection and no public feed, then showed the quote time and one matched target in Updates without a manual check. The same-ticker exact listing stayed separate. A second simulator check passed for manual batch checks and returning from research. Foundation price and owner-market checks and 10 backend market tests passed. The walkthrough used authored quotes. The app still needs a connected market feed for current prices, and price alerts have no background delivery.
+
 Portfolio home now shows a scrub-able value history for the selected manual portfolio or linked account. The iPhone simulator verified shared dated imports, switching between linked account scopes, and the removal of the Today shortcut. Linked data used fixtures. The private server still needs a SnapTrade Personal key and brokerage consent for a live check. The brokerage chooser explains read-only scope and links to SnapTrade's security details.
 
 Screen & compare now slides in from the trailing edge. The iPhone simulator opened it from Companies, checked that the covered Portfolio tab stayed inactive, created a screen, then returned to Companies. The Settings entrance and return passed the same interaction check. The direct screener comparison opened its SEC filing and kept both selections on return. App-owned tab titles use Geist, and the spectral field emphasizes the lead dated figure or research finding. These changes are in development after installed build 25.

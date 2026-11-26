@@ -227,6 +227,7 @@ final class OwnerResearchStore: ObservableObject {
     /// Receives validated monitor reads for the active private session.
     var didReadFilingWatch: ((OwnerFilingWatch, UUID) -> Void)?
     var didReadListingWatch: ((SECListingWatchReceipt, UUID, Int) -> Void)?
+    var didReadMarketQuote: ((MarketSnapshot, SECListing?, UUID) -> Void)?
 
     private let files: ResearchFileStore
     private let connectionVault: OwnerConnectionVault
@@ -782,6 +783,7 @@ final class OwnerResearchStore: ObservableObject {
         try Task.checkCancellation()
         guard isConnected, session == sessionID else { throw CancellationError() }
         if let values, values.map(\.ticker) != symbols { throw OwnerResearchError.invalidResponse }
+        for quote in values ?? [] { didReadMarketQuote?(quote, nil, session) }
         return values
     }
 
@@ -1206,6 +1208,7 @@ final class OwnerResearchStore: ObservableObject {
         try Task.checkCancellation()
         guard isConnected, sessionID == session else { throw CancellationError() }
         guard response.ticker == symbol, response.range == range else { throw OwnerResearchError.invalidResponse }
+        didReadMarketQuote?(response, nil, session)
         return response
     }
 
@@ -1249,7 +1252,9 @@ final class OwnerResearchStore: ObservableObject {
         try Task.checkCancellation()
         guard isConnected, sessionID == session else { throw CancellationError() }
         guard let receipt else { throw MarketPathUnavailable() }
-        return try receipt.snapshot(expected: listing, range: range, now: now())
+        let snapshot = try receipt.snapshot(expected: listing, range: range, now: now())
+        didReadMarketQuote?(snapshot, listing, session)
+        return snapshot
     }
 
     /// Latest trades for held listings outside the directory, for the current session only. Nil when the
@@ -1268,7 +1273,9 @@ final class OwnerResearchStore: ObservableObject {
             listingQuotesAbsent = session
             return nil
         }
-        return try receipt.quotes(expected: listings, now: now())
+        let quotes = try receipt.quotes(expected: listings, now: now())
+        for quote in quotes.values { didReadMarketQuote?(quote.snapshot, quote.listing, session) }
+        return quotes
     }
 
     func isSaved(_ versionID: String) -> Bool { saved.contains { $0.id == versionID } }

@@ -32,6 +32,7 @@ struct KeaApp: App {
                 .preferredColorScheme(AppAppearance(rawValue: appearance)?.colorScheme)
                 .task {
                     observeFilingReads()
+                    observeMarketReads()
                     store.bootstrap()
                 }
                 .onChange(of: ownerStore.sessionID) { _, _ in priceAlertChecks.reset() }
@@ -131,6 +132,19 @@ struct KeaApp: App {
                     return Self.alertScope(owner: ownerStore, reader: store)?.origin == scope.origin
                 }
             }
+        }
+    }
+
+    private func observeMarketReads() {
+        ownerStore.didReadMarketQuote = { [weak ownerStore, weak store, weak priceAlertChecks] quote, listing, session in
+            guard let ownerStore, let store, let priceAlertChecks, ownerStore.sessionID == session,
+                  store.mode != .demo, store.onboardingComplete, UIApplication.shared.applicationState == .active,
+                  let data = UserDefaults.standard.data(forKey: StoredPriceAlerts.liveStorageKey),
+                  let rules = StoredPriceAlerts.read(data),
+                  let observation = PriceAlertCheckResult.fromAppQuote(quote, listing: listing, rules: rules, at: .now)
+            else { return }
+            let scope = PriceAlertChecks.Scope(session: session, source: ownerStore.canReadMarket ? session.uuidString : nil, sample: false)
+            priceAlertChecks.store(observation.result, for: observation.key, in: scope)
         }
     }
 
