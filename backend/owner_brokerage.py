@@ -2,7 +2,7 @@
 from base64 import b64encode
 from collections import OrderedDict
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 import hashlib
 import hmac
 from http.client import HTTPException
@@ -335,9 +335,19 @@ def _position(row):
             or ticker is None or quantity is None or row.get("cash_equivalent") is True):
         return None
     currency = _code(row.get("currency"), _CURRENCY)
+    broker_value = None
+    price = _number(row.get("price"), nonnegative=True) if currency else None
+    if price is not None and Decimal(price) > 0:
+        with localcontext() as context:
+            context.prec = 70
+            value = Decimal(quantity) * Decimal(price)
+            if value.as_tuple().exponent < -12:
+                value = value.quantize(Decimal("0.000000000001"))
+            broker_value = _number(value)
     return {"id": instrument_id, "kind": kind, "ticker": ticker, "name": _text(instrument.get("description")) or ticker,
             "exchange": _code(instrument.get("exchange"), _EXCHANGE), "quantity": quantity,
-            "average_cost": _number(row.get("cost_basis"), nonnegative=True) if currency else None, "currency": currency}
+            "average_cost": _number(row.get("cost_basis"), nonnegative=True) if currency else None, "currency": currency,
+            "reported_market_value": broker_value}
 
 
 def _cash(rows):
@@ -598,6 +608,11 @@ class OwnerBrokerage:
     def _account(self, raw_id, sync_stamp, item, now, deadline):
         positions, cash = None, None
         position_clock, cash_clock = None, None
+        balance_clock = _provider_time(_object(item.get("sync_status")).get("balances"), now)
+        provider_value = _object(item.get("net_value"))
+        amount = _number(provider_value.get("amount"))
+        currency = _code(provider_value.get("currency"), _CURRENCY)
+        reported_value = {"amount": amount, "currency": currency, "as_of": balance_clock} if amount is not None and currency else None
         unsupported = 0
         try:
             rows, actual = self._reader.positions(raw_id, deadline=deadline)
@@ -612,9 +627,9 @@ class OwnerBrokerage:
             pass
         try:
             cash = _cash(self._reader.cash(raw_id, deadline=deadline))
-            cash_clock = _provider_time(_object(item.get("sync_status")).get("balances"), now)
+            cash_clock = balance_clock
         except (ValueError, InvalidOperation, OverflowError):
             pass
         return {"id": self._reader.account_id(raw_id), "name": _text(item.get("display_name")) or "Investment account",
                 "positions_as_of": position_clock, "cash_as_of": cash_clock, "positions": positions,
-                "cash": cash, "unsupported_positions": unsupported}
+                "cash": cash, "unsupported_positions": unsupported, "reported_net_value": reported_value}

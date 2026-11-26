@@ -228,6 +228,7 @@ flowchart TD
     IncludedHoldingDisclosures --> ExactQuarter["Read this quarter · selected verified report, earnings history and original exhibit"]
     ListedExhibits --> IncludedHoldingDisclosures
     LinkedAccounts --> BrokerAdapter["SnapTrade Personal or Commercial · one private user"]
+    LinkedAccounts --> BrokerSnapshotValue["Reported account value and estimated position values · broker sync time"]
     LinkedAccounts --> BrokerChooser["Brokerage panel · available brokers and privacy scope"]
     BrokerChooser --> BrokerAdapter
     BrokerAdapter --> BrokerPortal["After selection and panel exit · read-only provider consent"]

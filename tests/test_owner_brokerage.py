@@ -236,14 +236,15 @@ class BrokerReadChecks(unittest.TestCase):
         reader.accounts.return_value = [
             account(ACCOUNT, "Main", sync_status={"positions": "2026-11-20 18:32:00+00:00"}, **same_account),
             account(DUPLICATE, "Brokerage", sync_status={"positions": "2026-11-23T18:00:00Z",
-                                                         "balances": "2026-11-22T18:00:00Z"}, **same_account),
-            account(RETIREMENT, "Retirement"),
+                                                         "balances": "2026-11-22T18:00:00Z"},
+                    net_value={"amount": Decimal("5024.650"), "currency": "USD"}, **same_account),
+            account(RETIREMENT, "Retirement", net_value={"amount": "20.00", "currency": None}),
             {**account(ACCOUNT, "Paper simulator"), "is_paper": True},
             {**account(ACCOUNT, "Bank account"), "kind": "deposit"},
         ]
         unsupported = position(cash_equivalent=True)
         adr = {"instrument": {"id": ACCOUNT, "kind": "adr", "symbol": "TSM", "exchange": "XNYS"},
-               "units": "-1.25", "currency": "USD", "cost_basis": None}
+               "units": "-1.25", "currency": "USD", "cost_basis": None, "price": "24.25"}
         reader.positions.side_effect = [([position(), adr, unsupported], "2026-11-23T18:30:00Z"), ValueError()]
         reader.cash.side_effect = [[{"currency": {"code": "USD"}, "cash": Decimal("-100.05")},
                                    {"currency": {"code": "CAD"}, "cash": None}], []]
@@ -259,8 +260,13 @@ class BrokerReadChecks(unittest.TestCase):
         self.assertEqual(main["unsupported_positions"], 1)
         self.assertEqual(main["positions"][0]["average_cost"], "112.405")
         self.assertEqual(main["positions"][0]["quantity"], "2.5001")
+        self.assertEqual(main["positions"][0]["reported_market_value"], "2467.90721234")
         self.assertEqual(main["positions"][1]["quantity"], "-1.25")
+        self.assertEqual(main["positions"][1]["reported_market_value"], "-30.3125")
         self.assertIsNone(main["positions"][1]["average_cost"])
+        self.assertEqual(main["reported_net_value"], {"amount": "5024.650", "currency": "USD",
+                                                     "as_of": "2026-11-22T18:00:00Z"})
+        self.assertIsNone(retirement["reported_net_value"])
         self.assertEqual(main["cash"], [{"currency": "CAD", "amount": None}, {"currency": "USD", "amount": "-100.05"}])
         self.assertIsNone(retirement["positions"])
         self.assertEqual(retirement["cash"], [])

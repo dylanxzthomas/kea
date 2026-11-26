@@ -5577,6 +5577,7 @@ private struct LinkedBrokerageAccounts: View {
                 Text("The selected account is no longer in this response.")
                 Button("Show all accounts") { scope = "all" }
             }
+            reportedAccountValues(selected)
             if embedded, !selected.isEmpty {
                 CombinedBrokerageHistoryView(accounts: selected.map { .init(id: $0.id, name: $0.name) },
                                              sampleRead: sample.map { sample in { sample.history($0) } }, inline: true)
@@ -5771,8 +5772,12 @@ private struct LinkedBrokerageAccounts: View {
         if !holdings.isEmpty || unsupported > 0 {
             if let summary = LinkedAccountPricing.summary(positions: holdings, unsupported: unsupported, mark: mark) {
                 if !summary.total.isNaN {
-                    PortfolioHeadlineValue(label: "Net market value", text: markAmount(summary.total), value: summary.total,
-                                           context: "linked|\(scope)|\(owner.sessionID)|\(sample != nil)|USD|market")
+                    if accounts.contains(where: { $0.reportedNetValue != nil }) {
+                        LabeledContent("Value of priced holdings", value: markAmount(summary.total)).monospacedDigit()
+                    } else {
+                        PortfolioHeadlineValue(label: "Value of priced holdings", text: markAmount(summary.total), value: summary.total,
+                                               context: "linked|\(scope)|\(owner.sessionID)|\(sample != nil)|USD|market")
+                    }
                     Text("\(summary.priced) of \(summary.reported) reported positions priced\(unreadableAccounts > 0 ? " · Some accounts unavailable" : "")")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
@@ -5791,7 +5796,7 @@ private struct LinkedBrokerageAccounts: View {
                                                   unreadableAccounts: unreadableAccounts)
                 }
             } else {
-                Text("Market prices unavailable").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                Text("Live market quotes unavailable").font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
         }
     }
@@ -5941,8 +5946,42 @@ private struct LinkedBrokerageAccounts: View {
         }
     }
 
-    private func markAmount(_ value: Decimal) -> String {
-        "USD " + value.formatted(.number.precision(.fractionLength(2)))
+    private func markAmount(_ value: Decimal, currency: String = "USD") -> String {
+        value.formatted(.currency(code: currency).presentation(.isoCode))
+    }
+
+    @ViewBuilder private func reportedAccountValues(_ accounts: [BrokeragePortfolioReceipt.Account]) -> some View {
+        if accounts.count == 1, let account = accounts.first, let reported = account.reportedNetValue,
+           let value = Decimal(string: reported.amount, locale: Locale(identifier: "en_US_POSIX")) {
+            VStack(alignment: .leading, spacing: 5) {
+                PortfolioHeadlineValue(label: "Account value", text: markAmount(value, currency: reported.currency), value: value,
+                                       context: "linked|\(account.id)|\(owner.sessionID)|\(reported.currency)|account-snapshot")
+                Text(balanceSource(reported.asOf)).font(.kea(.caption)).foregroundStyle(Palette.muted)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("brokerage.accountValue")
+        } else if accounts.contains(where: { $0.reportedNetValue != nil }) {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeader(title: "Reported account values")
+                ForEach(accounts) { account in
+                    if let reported = account.reportedNetValue,
+                       let value = Decimal(string: reported.amount, locale: Locale(identifier: "en_US_POSIX")) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            LabeledContent(account.name, value: markAmount(value, currency: reported.currency))
+                                .monospacedDigit()
+                            Text(balanceSource(reported.asOf)).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        }
+                    } else {
+                        LabeledContent(account.name, value: "Value unavailable")
+                    }
+                }
+            }
+            .accessibilityIdentifier("brokerage.accountValues")
+        }
+    }
+
+    private func balanceSource(_ stamp: String?) -> String {
+        stamp.map { "SnapTrade · Balance synced \(displayTime($0))" } ?? "SnapTrade · Balance sync time unavailable"
     }
 
     private func accountHoldings(_ account: BrokeragePortfolioReceipt.Account) -> some View {
@@ -6023,6 +6062,11 @@ private struct LinkedBrokerageAccounts: View {
             return .init(basis: "Market value", text: markAmount(mark.value), value: mark.value,
                          context: "\(context)|USD|\(mark.feed)")
         }
+        if let value = position.reportedMarketValue, let currency = position.currency,
+           let amount = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")) {
+            return .init(basis: "Est. brokerage value", text: markAmount(amount, currency: currency), value: amount,
+                         context: "\(context)|\(currency)|brokerage-snapshot")
+        }
         if let cost = position.averageCost, let currency = position.currency,
            let amount = Decimal(string: cost, locale: Locale(identifier: "en_US_POSIX")) {
             return .init(basis: "Average cost / share", text: "\(currency) \(cost)", value: amount,
@@ -6058,6 +6102,14 @@ private struct LinkedBrokerageAccounts: View {
                             }
                         } footer: {
                             Text("\(mark.feed) · \(mark.trade.formatted(.dateTime.month().day().year().hour().minute().timeZone()))")
+                        }
+                    } else if let value = position.reportedMarketValue, let currency = position.currency,
+                              let amount = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")) {
+                        Section {
+                            LabeledContent("Estimated brokerage value", value: markAmount(amount, currency: currency))
+                        } footer: {
+                            Text(account.positionsAsOf.map { "SnapTrade · Positions synced \(displayTime($0))" }
+                                 ?? "SnapTrade · Positions sync time unavailable")
                         }
                     } else {
                         Section("Market value") { Text("Price unavailable").foregroundStyle(Palette.muted) }

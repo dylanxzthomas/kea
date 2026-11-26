@@ -1506,6 +1506,12 @@ struct BrokeragePortfolioReceipt: Decodable {
         let positions: [Position]?
         let cash: [Cash]?
         let unsupportedPositions: Int
+        var reportedNetValue: ReportedNetValue? = nil
+    }
+    struct ReportedNetValue: Decodable {
+        let amount: String
+        let currency: String
+        let asOf: String?
     }
     struct Position: Decodable, Identifiable {
         enum Kind: String, Decodable { case stock, adr, etf }
@@ -1517,6 +1523,8 @@ struct BrokeragePortfolioReceipt: Decodable {
         let quantity: String
         let averageCost: String?
         let currency: String?
+        /// Derived from SnapTrade's position snapshot, independently from live quotes.
+        var reportedMarketValue: String? = nil
 
         func marketValue(at price: Decimal) -> Decimal? {
             guard currency == "USD", !price.isNaN, price > 0,
@@ -1580,12 +1588,18 @@ struct BrokeragePortfolioReceipt: Decodable {
         for account in accounts {
             guard matches(account.id, #"\A[0-9a-f]{64}\z"#), readable(account.name), (0...1_000_000).contains(account.unsupportedPositions),
                   validTime(account.positionsAsOf), validTime(account.cashAsOf) else { throw OwnerResearchError.invalidResponse }
+            if let value = account.reportedNetValue {
+                guard matches(value.currency, #"\A[A-Z]{3}\z"#), decimal(value.amount, signed: true), validTime(value.asOf) else {
+                    throw OwnerResearchError.invalidResponse
+                }
+            }
             let positions = account.positions ?? []
             guard Set(positions.map { $0.id.lowercased() }).count == positions.count else { throw OwnerResearchError.invalidResponse }
             for position in positions {
                 guard let uuid = UUID(uuidString: position.id), uuid.uuidString.lowercased() == position.id,
                       matches(position.ticker, #"\A[A-Z0-9][A-Z0-9.\-]{0,19}\z"#), readable(position.name), decimal(position.quantity, signed: true),
                       position.averageCost.map({ decimal($0, signed: false) }) ?? true,
+                      position.reportedMarketValue.map({ position.currency != nil && decimal($0, signed: true) }) ?? true,
                       position.exchange.map({ matches($0, #"\A[A-Z0-9]{4}\z"#) }) ?? true,
                       position.currency.map({ matches($0, #"\A[A-Z]{3}\z"#) }) ?? true else { throw OwnerResearchError.invalidResponse }
             }
