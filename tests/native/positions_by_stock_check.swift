@@ -89,6 +89,10 @@ import Foundation
         precondition(usd.long == 300 && usd.short == 100 && usd.holdings.map(\.position.ticker) == ["AAPL", "GOOG"])
         precondition(usd.holdings.map(\.weight) == [Decimal(3) / 4, Decimal(1) / 4])
         precondition(allocation.groups[0].holdings.first?.weight == 1, "never combine currencies")
+        let short = allocation.position(usd.holdings[1].id)
+        precondition(short?.holding.weight == Decimal(1) / 4 && short?.holding.value == -100 && short?.group.currency == "USD")
+        precondition(allocation.position(allocation.groups[0].holdings[0].id)?.group.currency == "CAD")
+        precondition(allocation.position(account.positions!.first { $0.ticker == "TSM" }!.id) == nil)
         let empty = try accounts([[reported("MSFT", quantity: "1", value: "0"), position("TSM", "1")]])[0]
         precondition(BrokerageHoldingsAllocation.make(empty) == nil, "show a chart only for nonzero valued holdings")
 

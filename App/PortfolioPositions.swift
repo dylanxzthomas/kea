@@ -1612,6 +1612,13 @@ struct BrokerageHoldingsAllocation {
     let included: Int
     let reported: Int
 
+    func position(_ id: String) -> (holding: Holding, group: Group)? {
+        for group in groups {
+            if let holding = group.holdings.first(where: { $0.id == id }) { return (holding, group) }
+        }
+        return nil
+    }
+
     static func make(_ account: BrokeragePortfolioReceipt.Account) -> Self? {
         guard let positions = account.positions else { return nil }
         let estimates = positions.compactMap { position -> (position: BrokeragePortfolioReceipt.Position, currency: String, value: Decimal)? in
@@ -6484,7 +6491,8 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     private func holdingsAllocation(_ allocation: BrokerageHoldingsAllocation,
-                                    account: BrokeragePortfolioReceipt.Account) -> some View {
+                                    account: BrokeragePortfolioReceipt.Account,
+                                    focusedPositionID: String? = nil) -> some View {
         let session = owner.sessionID
         return NavigationLink {
             Group {
@@ -6492,9 +6500,7 @@ private struct LinkedBrokerageAccounts: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
                             Text(account.name).font(.display(.title2))
-                            Text(account.positionsAsOf.map { "SnapTrade · Positions synced \(displayTime($0))" }
-                                 ?? "SnapTrade · Positions sync time unavailable")
-                                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                            holdingsSync(account)
                             Text("\(allocation.included) of \(allocation.reported) reported positions have estimated values. Weights show the share of valued holdings in each currency, using the size of each long and short position. Cash is shown separately.")
                                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                             ForEach(allocation.groups) { group in
@@ -6510,6 +6516,9 @@ private struct LinkedBrokerageAccounts: View {
                                         let side = row.value < 0 ? "Short" : "Long"
                                         LabeledContent("\(side) · \(markAmount(abs(row.value), currency: group.currency))", value: weight)
                                             .monospacedDigit()
+                                        if row.id == focusedPositionID {
+                                            Text("Selected position").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                                        }
                                         ProgressView(value: NSDecimalNumber(decimal: row.weight).doubleValue)
                                             .tint(row.value < 0 ? Palette.caution : Palette.focus).accessibilityHidden(true)
                                     }
@@ -6840,6 +6849,8 @@ private struct LinkedBrokerageAccounts: View {
                     if case .received(let session, let receipt) = state, session == owner.sessionID,
                        let account = receipt.accounts.first(where: { $0.id == selection.accountID }),
                        let position = account.positions?.first(where: { $0.id == selection.positionID }) {
+                        let allocation = sample == nil ? BrokerageHoldingsAllocation.make(account) : nil
+                        let exposure = allocation?.position(position.id)
                         VStack(alignment: .leading, spacing: 8) {
                             Text(position.name).font(.display(.title2))
                             Text("\(position.ticker) · \(account.name)")
@@ -6871,12 +6882,13 @@ private struct LinkedBrokerageAccounts: View {
                                 if let change = HoldingRowAmount.Change.brokerage(position, locale: locale) {
                                     LabeledContent(change.label, value: change.fullText).monospacedDigit()
                                 }
-                                Text(account.positionsAsOf.map { "SnapTrade · Positions synced \(displayTime($0))" }
-                                     ?? "SnapTrade · Positions sync time unavailable")
-                                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                                if exposure == nil { holdingsSync(account) }
                             }
                         } else {
                             LabeledContent("Market value", value: "Price unavailable")
+                        }
+                        if let allocation, let exposure {
+                            holdingExposure(exposure.holding, in: exposure.group, allocation: allocation, account: account)
                         }
                         if sample == nil, account.positions?.filter({ $0.ticker == position.ticker }).count == 1 {
                             NavigationLink {
@@ -6925,6 +6937,28 @@ private struct LinkedBrokerageAccounts: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { detailedHolding = nil } }
             }
         }
+    }
+
+    private func holdingsSync(_ account: BrokeragePortfolioReceipt.Account) -> some View {
+        Text(account.positionsAsOf.map { "SnapTrade · Positions synced \(displayTime($0))" }
+             ?? "SnapTrade · Positions sync time unavailable")
+            .font(.kea(.caption)).foregroundStyle(Palette.muted)
+    }
+
+    private func holdingExposure(_ position: BrokerageHoldingsAllocation.Holding, in group: BrokerageHoldingsAllocation.Group,
+                                 allocation: BrokerageHoldingsAllocation, account: BrokeragePortfolioReceipt.Account) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            LabeledContent("Share of valued \(group.currency) holdings",
+                           value: position.weight.formatted(.percent.precision(.fractionLength(1)).locale(locale)))
+                .font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
+                .accessibilityIdentifier("brokerage.holding.exposureWeight")
+            Text("\(position.value < 0 ? "Short" : "Long") · \(allocation.included) of \(allocation.reported) reported positions valued")
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+            holdingsSync(account)
+            holdingsAllocation(allocation, account: account, focusedPositionID: position.id)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("brokerage.holding.exposure")
     }
 
     private func holdingFinancialsLabel(_ symbol: String) -> some View {

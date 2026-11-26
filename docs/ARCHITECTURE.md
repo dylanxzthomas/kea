@@ -259,6 +259,7 @@ flowchart TD
     LinkedPositions --> HoldingDetails
     ManualHoldings --> HoldingsCompare["Compare holdings · two distinct issuers with included figures"]
     LinkedPositions --> HoldingsCompare
+    LinkedPositions --> PositionExposure["Position details · same-currency weight and exact account allocation"]
     HoldingsCompare --> ComparisonSEC
     LinkedPositions --> Hub
     LinkedAccounts --> Hub
