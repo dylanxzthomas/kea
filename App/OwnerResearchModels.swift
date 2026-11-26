@@ -2575,6 +2575,8 @@ struct IssuerHeadlineReceipt: Decodable {
                  article: #"\Ahttps://investors\.credosemi\.com/news-events/news/news-details/[0-9]{4}/[A-Za-z0-9-]{1,300}/default\.aspx\z"#),
         "DELL": (name: "Dell Technologies Investor Relations", feed: "https://investors.delltechnologies.com/news-events/press-releases/rss",
                  article: #"\Ahttps://investors\.delltechnologies\.com/news-events/press-releases/detail/[1-9][0-9]{0,8}/[a-z0-9-]{1,300}/?\z"#),
+        "IREN": (name: "IREN Investor Relations", feed: "https://iren.gcs-web.com/rss/news-releases.xml",
+                 article: #"\Ahttps://iren\.gcs-web\.com/news-releases/news-release-details/[a-z0-9-]{1,300}/?\z"#),
         "ZS": (name: "Zscaler Investor Relations", feed: "https://ir.zscaler.com/rss/news-releases.xml",
                article: #"\Ahttps://ir\.zscaler\.com/news-releases/news-release-details/[a-z0-9-]{1,300}/?\z"#),
         "ADSK": (name: "Autodesk Investor Relations", feed: "https://investors.autodesk.com/rss/news-releases.xml",
@@ -2588,6 +2590,7 @@ struct IssuerHeadlineReceipt: Decodable {
         .init(symbol: "CRDO", name: "Credo Technology Group", cik: "0001807794"),
         .init(symbol: "CRWD", name: "CrowdStrike", cik: "0001535527"),
         .init(symbol: "DELL", name: "Dell Technologies", cik: "0001571996"),
+        .init(symbol: "IREN", name: "IREN", cik: "0001878848"),
         .init(symbol: "WDAY", name: "Workday", cik: "0001327811"),
         .init(symbol: "ZS", name: "Zscaler", cik: "0001713683"),
     ]
@@ -2595,6 +2598,7 @@ struct IssuerHeadlineReceipt: Decodable {
     static var supportedSymbols: Set<String> { Set(publishers.keys) }
     static let originalSymbols: Set<String> = ["AAPL", "NVDA"]
     static let earlierPublisherSets: [Set<String>] = [
+        ["AAPL", "ADSK", "AMD", "AVGO", "CRDO", "CRWD", "DELL", "GOOG", "META", "MSFT", "NVDA", "WDAY", "ZS"],
         ["AAPL", "AMD", "AVGO", "CRDO", "CRWD", "DELL", "GOOG", "META", "MSFT", "NVDA", "ZS"],
         ["AAPL", "AMD", "AVGO", "CRWD", "DELL", "GOOG", "META", "MSFT", "NVDA", "ZS"],
         ["AAPL", "AMD", "AVGO", "GOOG", "META", "MSFT", "NVDA"],

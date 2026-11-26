@@ -23,7 +23,7 @@ import Foundation
         try verifyDisclosureProjection()
         try verifyIssuerHeadlines()
         try verifySharedIssuerHeadline()
-        try verifyMicrosoftAndMetaHeadlines()
+        try verifyAdditionalIssuerHeadlines()
         verifyListedIssuerHeadlines()
         verifyOfficialNewsroomRoutes()
         verifyIncludedReleases()
@@ -33,7 +33,7 @@ import Foundation
 
     private static func verifyListedIssuerHeadlines() {
         let lookup = IssuerHeadlineReceipt.listedPublishers
-        precondition(Set(lookup.map(\.symbol)) == ["ADSK", "CRDO", "CRWD", "DELL", "WDAY", "ZS"])
+        precondition(Set(lookup.map(\.symbol)) == ["ADSK", "CRDO", "CRWD", "DELL", "IREN", "WDAY", "ZS"])
         for company in lookup {
             precondition(IssuerHeadlineReceipt.publisherSymbol(for: company, in: []) == company.symbol)
             let mismatched = ResearchCompany(symbol: company.symbol, name: company.name, cik: "0000320193")
@@ -236,14 +236,16 @@ import Foundation
                                                            in: [alphabet, otherClass, unrelated]) == nil)
     }
 
-    private static func verifyMicrosoftAndMetaHeadlines() throws {
+    private static func verifyAdditionalIssuerHeadlines() throws {
         let stamp = "2026-11-23T12:00:00Z"
         let now = ISO8601DateFormatter().date(from: stamp)!
         for (ticker, publisher, feed, link) in [
             ("MSFT", "Microsoft Source", "https://news.microsoft.com/source/feed/",
              "https://blogs.windows.com/windowsexperience/2026/11/20/fixture/"),
             ("META", "Meta Newsroom", "https://about.fb.com/news/feed/",
-             "https://about.fb.com/news/2026/11/fixture/")
+             "https://about.fb.com/news/2026/11/fixture/"),
+            ("IREN", "IREN Investor Relations", "https://iren.gcs-web.com/rss/news-releases.xml",
+             "https://iren.gcs-web.com/news-releases/news-release-details/iren-reports-q1-fy27-results")
         ] {
             func receipt(link: String) throws -> IssuerHeadlineReceipt {
                 let data: [String: Any] = ["schema_version": "issuer-news-v1", "sources": [

@@ -46,6 +46,8 @@ SOURCES = {
                    re.compile(r"https://investors\.credosemi\.com/news-events/news/news-details/[0-9]{4}/[A-Za-z0-9-]{1,300}/default\.aspx")),
     "DELL": Source("Dell Technologies Investor Relations", "https://investors.delltechnologies.com/news-events/press-releases/rss",
                    re.compile(r"https://investors\.delltechnologies\.com/news-events/press-releases/detail/[1-9][0-9]{0,8}/[a-z0-9-]{1,300}/?")),
+    "IREN": Source("IREN Investor Relations", "https://iren.gcs-web.com/rss/news-releases.xml",
+                   re.compile(r"https://iren\.gcs-web\.com/news-releases/news-release-details/[a-z0-9-]{1,300}/?")),
     "ZS": Source("Zscaler Investor Relations", "https://ir.zscaler.com/rss/news-releases.xml",
                  re.compile(r"https://ir\.zscaler\.com/news-releases/news-release-details/[a-z0-9-]{1,300}/?")),
     "ADSK": Source("Autodesk Investor Relations", "https://investors.autodesk.com/rss/news-releases.xml",

@@ -93,6 +93,7 @@ class IssuerNewsTests(unittest.TestCase):
             "CRDO": "https://investors.credosemi.com/news-events/news/news-details/2026/Example-Release/default.aspx",
             "CRWD": "https://ir.crowdstrike.com/news-releases/news-release-details/sample-release",
             "DELL": "https://investors.delltechnologies.com/news-events/press-releases/detail/1664/sample-release",
+            "IREN": "https://iren.gcs-web.com/news-releases/news-release-details/sample-release",
             "ZS": "https://ir.zscaler.com/news-releases/news-release-details/sample-release",
         }
         for symbol, article in articles.items():

@@ -14,6 +14,7 @@ Kea’s private stock reader fetches feeds offered for subscription by the publi
 | CRWD | [CrowdStrike Investor Relations](https://ir.crowdstrike.com/rss/news-releases.xml) | Original CrowdStrike investor releases. |
 | CRDO | [Credo Investor Relations](https://investors.credosemi.com/rss/pressrelease.aspx) | Original Credo investor releases. |
 | DELL | [Dell Technologies Investor Relations](https://investors.delltechnologies.com/news-events/press-releases/rss) | Original Dell investor releases. |
+| IREN | [IREN Investor Relations](https://iren.gcs-web.com/rss/news-releases.xml) | Original investor releases with the publisher's dates and URLs. |
 | ADSK | [Autodesk Investor Relations](https://investors.autodesk.com/rss/news-releases.xml) | Dated Autodesk investor releases. |
 | WDAY | [Workday Newsroom](https://newsroom.workday.com/press-releases?pagetemplate=rss) | Dated English-language Workday releases. |
 | ZS | [Zscaler Investor Relations](https://ir.zscaler.com/rss/news-releases.xml) | Original Zscaler investor releases. |
