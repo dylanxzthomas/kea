@@ -43,6 +43,20 @@
         let arista = histories["0001596532:ANET:NYSE"]!
         let credo = histories["0001807794:CRDO:Nasdaq"]!
         let marvell = histories["0001835632:MRVL:Nasdaq"]!
+        let analog = histories["0000006281:ADI:Nasdaq"]!
+        let workday = histories["0001327811:WDAY:Nasdaq"]!
+        let reportPairCheckDate = ResearchDate.parse("2026-11-26T15:00:00Z")!
+        let analogRevenue = analog.validatedQuarterlyMetrics(now: reportPairCheckDate).first { $0.id == "revenue" }!
+        let workdayRevenue = workday.validatedQuarterlyMetrics(now: reportPairCheckDate).first { $0.id == "revenue" }!
+        let mismatchedLatest = SECPeerComparison.rows(first: analogRevenue, second: workdayRevenue,
+                                                     firstListing: analog.listing, secondListing: workday.listing, period: .quarterly)
+        let alignedADI = SECPeerComparison.latestAlignedRow(in: mismatchedLatest, period: .quarterly)
+        let newestADI = SECPeerComparison.latestReportedRow(first: analogRevenue, second: workdayRevenue,
+                                                         firstListing: analog.listing, secondListing: workday.listing, period: .quarterly)
+        precondition(alignedADI?.first?.periodEnd == "2026-08-01" && alignedADI?.second?.periodEnd == "2026-07-31")
+        precondition(newestADI?.first?.periodEnd == "2026-08-01" && newestADI?.second?.periodEnd == "2026-10-31")
+        precondition(newestADI?.status == .differentClose, "newest figures keep both sources, without a cross-period difference")
+        precondition(newestADI?.second?.accession != alignedADI?.second?.accession)
         let directory = histories.values.map(\.listing)
         let suggested = SECPeerComparison.suggestedPeers(for: astera.listing, in: directory)
         precondition(suggested?.title == "AI data-center connectivity")
@@ -69,6 +83,7 @@
         precondition(crossCurrency.first?.status == .differentUnit)
         precondition(SECPeerComparison.revenueGrowth(crossCurrency).isEmpty)
         let independentGrowth = SECPeerComparison.revenueGrowth(crossCurrency, independentBases: .quarterly)
+        precondition(SECPeerComparison.latestAlignedRow(in: crossCurrency, period: .quarterly)?.status == .differentUnit)
         precondition(independentGrowth.count > 1 && independentGrowth[0].firstChange == 0 && independentGrowth[0].secondChange == 0)
         precondition(independentGrowth.last?.first.periodEnd == "2026-09-30" && independentGrowth.last?.second.periodEnd == "2026-09-30")
         precondition(SECPeerComparison.revenueGrowth(crossCurrency, independentBases: .annual).isEmpty)

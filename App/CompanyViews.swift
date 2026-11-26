@@ -403,6 +403,26 @@ enum SECPeerComparison {
         return rows.min { distance($0) < distance($1) }
     }
 
+    /// Fiscal dates can align even when the currencies or accounting bases differ.
+    static func latestAlignedRow(in rows: [Row], period: ReportedScreenPeriod) -> Row? {
+        rows.first { row in
+            guard let first = row.first, let second = row.second,
+                  let start = day(first.periodStart), let end = day(first.periodEnd),
+                  let otherEnd = day(second.periodEnd), abs(end.timeIntervalSince(otherEnd)) <= 7 * 86_400 else { return false }
+            return matchingPeriods(start: start, end: end, other: second, period: period)
+        }
+    }
+
+    /// A separate view of the newest fiscal report for each listing, even when their dates differ.
+    static func latestReportedRow(first: SECListingDetailReceipt.Metric, second: SECListingDetailReceipt.Metric,
+                                  firstListing: SECListing, secondListing: SECListing, period: ReportedScreenPeriod) -> Row? {
+        guard let a = first.points.max(by: { $0.periodEnd < $1.periodEnd }),
+              let b = second.points.max(by: { $0.periodEnd < $1.periodEnd }) else { return nil }
+        let status = comparisonStatus(a, b, first: first, second: second,
+                                      firstListing: firstListing, secondListing: secondListing, period: period)
+        return Row(first: a, second: b, status: status)
+    }
+
     struct RevenueGrowth: Identifiable {
         let first: OwnerFinancialHistory.Point
         let second: OwnerFinancialHistory.Point
@@ -585,33 +605,40 @@ enum SECPeerComparison {
     /// Fiscal periods paired by nearest close within about half their length, most recent first.
     static func rows(first: SECListingDetailReceipt.Metric, second: SECListingDetailReceipt.Metric,
                      firstListing: SECListing, secondListing: SECListing, period: ReportedScreenPeriod = .annual) -> [Row] {
-        let week: TimeInterval = 7 * 86_400
         let maximumGap: TimeInterval = (period == .annual ? 183 : 45) * 86_400
         let a = first.points.sorted { $0.periodEnd > $1.periodEnd }
         var remaining = second.points.sorted { $0.periodEnd > $1.periodEnd }
         var rows: [Row] = []
         for point in a {
-            guard let end = day(point.periodEnd), let start = day(point.periodStart) else { continue }
+            guard let end = day(point.periodEnd), day(point.periodStart) != nil else { continue }
             let nearest = remaining.enumerated().compactMap { index, other -> (Int, TimeInterval)? in
                 guard let otherEnd = day(other.periodEnd) else { return nil }
                 let gap = abs(otherEnd.timeIntervalSince(end))
                 return gap <= maximumGap ? (index, gap) : nil
             }.min { $0.1 < $1.1 }
-            guard let (index, gap) = nearest else { rows.append(Row(first: point, second: nil, status: .onlyFirst)); continue }
+            guard let (index, _) = nearest else { rows.append(Row(first: point, second: nil, status: .onlyFirst)); continue }
             let other = remaining.remove(at: index)
-            let status: Status
-            if first.unit != second.unit { status = .differentUnit }
-            else if first.accountingBasis != second.accountingBasis { status = .differentBasis }
-            else if first.isNetRevenue != second.isNetRevenue { status = .differentRevenue }
-            else if gap > week { status = .differentClose }
-            else if !matchingPeriods(start: start, end: end, other: other, period: period) { status = .differentLength }
-            else if let x = point.decimal, let y = other.decimal {
-                status = .comparable(difference: x - y, higher: x > y ? firstListing : x < y ? secondListing : nil)
-            } else { status = .differentUnit }
+            let status = comparisonStatus(point, other, first: first, second: second,
+                                          firstListing: firstListing, secondListing: secondListing, period: period)
             rows.append(Row(first: point, second: other, status: status))
         }
         rows += remaining.map { Row(first: nil, second: $0, status: .onlySecond) }
         return rows.sorted { $0.periodEnd > $1.periodEnd }
+    }
+
+    private static func comparisonStatus(_ a: OwnerFinancialHistory.Point, _ b: OwnerFinancialHistory.Point,
+                                         first: SECListingDetailReceipt.Metric, second: SECListingDetailReceipt.Metric,
+                                         firstListing: SECListing, secondListing: SECListing, period: ReportedScreenPeriod) -> Status {
+        if first.unit != second.unit { return .differentUnit }
+        if first.accountingBasis != second.accountingBasis { return .differentBasis }
+        if first.isNetRevenue != second.isNetRevenue { return .differentRevenue }
+        guard let end = day(a.periodEnd), let otherEnd = day(b.periodEnd),
+              abs(end.timeIntervalSince(otherEnd)) <= 7 * 86_400 else { return .differentClose }
+        guard let start = day(a.periodStart), matchingPeriods(start: start, end: end, other: b, period: period) else {
+            return .differentLength
+        }
+        guard let x = a.decimal, let y = b.decimal else { return .differentUnit }
+        return .comparable(difference: x - y, higher: x > y ? firstListing : x < y ? secondListing : nil)
     }
 
     private static func day(_ text: String) -> Date? {
@@ -2025,6 +2052,7 @@ private struct SECPeerComparisonSection: View {
     @State private var period: ReportedScreenPeriod
     @State private var chartScale: ChartScale?
     @State private var selectedEnd: Date?
+    @State private var showsLatestReports = false
     @State private var showsEarlierPeriods = false
     @State private var searchAttempt = 0
     @State private var peerAttempt = 0
@@ -2116,6 +2144,7 @@ private struct SECPeerComparisonSection: View {
         metricID = nil
         chartScale = nil
         selectedEnd = nil
+        showsLatestReports = false
         showsEarlierPeriods = false
         peerSearchFocused = false
     }
@@ -2252,7 +2281,7 @@ private struct SECPeerComparisonSection: View {
                     .accessibilityIdentifier("sec.peer.includedFigures")
             }
             if available.count > 1 {
-                Picker("Comparison period", selection: Binding(get: { selected }, set: { period = $0; selectedEnd = nil; showsEarlierPeriods = false })) {
+                Picker("Comparison period", selection: Binding(get: { selected }, set: { period = $0; selectedEnd = nil; showsLatestReports = false; showsEarlierPeriods = false })) {
                     ForEach(available) { choice in Text(choice.label).tag(choice) }
                 }
                 .pickerStyle(.segmented)
@@ -2287,7 +2316,7 @@ private struct SECPeerComparisonSection: View {
         if let id = shared.contains(metricID ?? "") ? metricID : shared.first,
            let lhs = firstMetrics.first(where: { $0.id == id }), let rhs = peerMetrics.first(where: { $0.id == id }) {
             if shared.count > 1 {
-                Picker("Metric", selection: Binding(get: { id }, set: { metricID = $0; selectedEnd = nil; chartScale = nil; showsEarlierPeriods = false })) {
+                Picker("Metric", selection: Binding(get: { id }, set: { metricID = $0; selectedEnd = nil; showsLatestReports = false; chartScale = nil; showsEarlierPeriods = false })) {
                     ForEach(shared, id: \.self) { key in Text(firstMetrics.first { $0.id == key }?.displayLabel ?? key).tag(key) }
                 }
                 .pickerStyle(.menu).tint(Palette.accent).accessibilityIdentifier("sec.peer.metric")
@@ -2326,17 +2355,8 @@ private struct SECPeerComparisonSection: View {
                         .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                 }
                 growthChart(growth, lhs, rhs, peer: peer, period: period)
-            } else if let active = SECPeerComparison.selectedRow(in: rows, near: selectedEnd) {
-                if rows.count > 1 {
-                    Picker("Fiscal period shown", selection: Binding(get: { active.id }, set: { id in
-                        selectedEnd = rows.first { $0.id == id }.flatMap { OwnerFinancialHistory.calendarDay($0.periodEnd) }
-                    })) {
-                        ForEach(rows) { row in Text(ResearchDate.display(row.periodEnd)).tag(row.id) }
-                    }
-                    .pickerStyle(.menu)
-                    .accessibilityIdentifier(lhs.unit == "%" ? "sec.peer.marginPeriod" : "sec.peer.reportedPeriod")
-                }
-                pair(active, lhs, rhs, peer: peer, period: period)
+            } else {
+                reportedPeriods(rows, firstMetric: lhs, peerMetric: rhs, peer: peer, period: period)
                 if canPlotAmounts { chart(lhs, rhs, peer: peer) }
             }
             if rows.count > 1 {
@@ -2350,6 +2370,35 @@ private struct SECPeerComparisonSection: View {
             }
         }
         coverage(a, b, shared: shared, period: period, peer: peer)
+    }
+
+    @ViewBuilder private func reportedPeriods(_ rows: [SECPeerComparison.Row], firstMetric: SECListingDetailReceipt.Metric,
+                                              peerMetric: SECListingDetailReceipt.Metric, peer: SECListing,
+                                              period: ReportedScreenPeriod) -> some View {
+        let aligned = SECPeerComparison.latestAlignedRow(in: rows, period: period)
+        let latest = SECPeerComparison.latestReportedRow(first: firstMetric, second: peerMetric,
+                                                         firstListing: first, secondListing: peer, period: period)
+        let hasSeparateLatest = latest != nil && latest?.id != aligned?.id
+        let byDate = selectedEnd.flatMap { SECPeerComparison.selectedRow(in: rows, near: $0) }
+        let active = (showsLatestReports ? latest : nil) ?? byDate ?? aligned ?? latest ?? rows.first
+        if let active {
+            if rows.count > 1 || hasSeparateLatest && active.id != rows.first?.id {
+                Picker("Fiscal period shown", selection: Binding(get: { active.id }, set: { id in
+                    showsLatestReports = hasSeparateLatest && id == latest?.id
+                    selectedEnd = showsLatestReports ? nil
+                        : rows.first { $0.id == id }.flatMap { OwnerFinancialHistory.calendarDay($0.periodEnd) }
+                })) {
+                    if hasSeparateLatest, let latest { Text("Latest for each company").tag(latest.id) }
+                    ForEach(rows.filter { !hasSeparateLatest || $0.id != latest?.id }) { row in
+                        let date = ResearchDate.display(row.periodEnd)
+                        Text(hasSeparateLatest && row.id == aligned?.id ? "Latest aligned · \(date)" : date).tag(row.id)
+                    }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier(firstMetric.unit == "%" ? "sec.peer.marginPeriod" : "sec.peer.reportedPeriod")
+            }
+            pair(active, firstMetric, peerMetric, peer: peer, period: period)
+        }
     }
 
     @ViewBuilder private func coverage(_ a: [SECListingDetailReceipt.Metric], _ b: [SECListingDetailReceipt.Metric],
@@ -2411,7 +2460,10 @@ private struct SECPeerComparisonSection: View {
             }
         }
         .chartLegend(position: .top, alignment: .leading)
-        .chartXSelection(value: $selectedEnd)
+        .keaChartDateSelection(Binding(get: { selectedEnd }, set: {
+            showsLatestReports = false
+            selectedEnd = $0
+        }))
         .frame(height: 170)
         // The selected period provides exact values, dates and sources independently of the chart.
         .accessibilityHidden(true)
@@ -2448,7 +2500,7 @@ private struct SECPeerComparisonSection: View {
                 }
             }
             .chartLegend(position: .top, alignment: .leading)
-            .chartXSelection(value: $selectedEnd)
+            .keaChartDateSelection($selectedEnd)
             .frame(height: 180)
             .accessibilityHidden(true)
 
@@ -2510,7 +2562,7 @@ private struct SECPeerComparisonSection: View {
                 }
             }
             .chartLegend(position: .top, alignment: .leading)
-            .chartXSelection(value: $selectedEnd)
+            .keaChartDateSelection($selectedEnd)
             .frame(height: 180)
             .accessibilityHidden(true)
             if let selected {

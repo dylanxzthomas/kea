@@ -172,6 +172,7 @@ flowchart TD
     IncludedPeer --> RevenueGrowth["Matched-period revenue growth · original amounts and filings"]
     RevenueGrowth --> Evidence
     IncludedPeer --> PeerMargins["Comparable gross, operating and net margins · same-filing inputs"]
+    IncludedPeer --> PeerReportDates["Reported figures · aligned fiscal periods and each issuer’s latest filing"]
     PeerMargins --> Evidence
     Directory --> ScreenDesk["Screen & compare · trailing-edge panel"]
     IncludedStock --> ScreenDesk
@@ -212,6 +213,7 @@ flowchart TD
     HeldPosition --> HeldResearch["Financials and Compare · verify ticker and venue if identity is missing"]
     HeldResearch --> Evidence
     LinkedAccounts --> HeldPair["Compare holdings · selected account scope"]
+    HeldPair --> PeerReportDates
     HeldPair --> HeldResearch
     LinkedAccounts --> RecordedBalances["Optional on-device balance history · selected account, provider report dates"]
     RecordedBalances --> RecordedBalanceSettings["Privacy · stop recording and remove saved balances"]

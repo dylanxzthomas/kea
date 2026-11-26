@@ -2,6 +2,8 @@
 
 ## November 26 development
 
+Peer comparisons open Reported on the latest aligned fiscal periods when the two companies have filed at different times. The latest-per-company option keeps both independent figures and their original filing dates. The iPhone simulator opened this comparison from a scratch portfolio with Analog Devices and Workday using the included SEC histories, switched between the aligned quarter and the latest filings, opened Workday’s SEC source, retained the selected period after dismissal, and returned to Portfolio. Workday and Autodesk period and filing navigation, Anthropic and TSMC cross-currency growth, and native peer-period checks also passed. These changes follow build 33. The complete private-owner Foundation suite passed on the build 33 source.
+
 Combined iPhone build 33 compiled from `b5e37e5`. The unsigned arm64 package is staged at `.cache/kea-device-build-33-ready/derived/Build/Products/Release-iphoneos/Kea.app`. It includes statement histories, the chart gesture repair, cash and dividend subtotals, and filing watch coverage. Build 25 remains the latest confirmed physical installation.
 
 Portfolio and Updates show whether held listings are followed, awaiting the first check, or in need of a new verified check. The simulator confirmed that one explicitly selected holding and a separate two-holding selection both reach the existing watch. The bulk flow allowed clearing the selection before submitting, then showed both pending listings across tabs.
