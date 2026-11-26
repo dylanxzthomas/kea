@@ -9,9 +9,7 @@ struct CompaniesView: View {
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var owner: OwnerResearchStore
     @State private var search = ""
-    @State private var showsComparison = false
     @State private var showsPortfolio = false
-    @State private var selectedFinancials: Route?
     @State private var selectedHolding: String?
     @Environment(\.scenePhase) private var scenePhase
     /// Today's moves for followed companies, from one quote read per visit; bound to the session and symbols.
@@ -65,9 +63,8 @@ struct CompaniesView: View {
                             router.push(.reportedStockScreen, in: .companies)
                         }
                         .accessibilityIdentifier("companies.stockScreen")
-                        KeaGlanceCard(title: "Compare stocks", detail: "Reported figures side by side", symbol: "square.split.2x1") {
-                            showsComparison = true
-                        }
+                        KeaGlanceCard(title: "Compare stocks", detail: "Reported figures side by side", symbol: "square.split.2x1",
+                                      action: presentComparison)
                         .accessibilityIdentifier("companies.compare")
                         KeaGlanceCard(title: "Portfolio", detail: "Holdings and value", symbol: "chart.pie") { showsPortfolio = true }
                             .accessibilityIdentifier("companies.portfolio")
@@ -126,19 +123,8 @@ struct CompaniesView: View {
                 showsPortfolio = false
             }
         }
-        .sheet(isPresented: $showsComparison, onDismiss: {
-            if let selectedFinancials { router.push(selectedFinancials, in: .companies) }
-            selectedFinancials = nil
-        }) {
-            CompanyComparisonDesk { symbol, period in
-                selectedFinancials = .companyFinancials(symbol: symbol, selection: .init(period: period, metric: .revenue))
-                showsComparison = false
-            }
-            .id("\(owner.sessionID)-\(owner.isConnected)-\(store.mode == .demo)")
-        }
         .task(id: quoteKey) { await readQuotes(quoteKey) }
-        .navigationTitle("Companies")
-        .navigationBarTitleDisplayMode(.large)
+        .keaTabTitle("Companies")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
     }
 
@@ -148,6 +134,13 @@ struct CompaniesView: View {
             VStack(alignment: .leading, spacing: 0) { shortcutLinks(for: company) }
         }
         .padding(.top, 8)
+    }
+
+    private func presentComparison() {
+        let navigation = router
+        navigation.presentComparison { [weak navigation] symbol, period in
+            navigation?.push(.companyFinancials(symbol: symbol, selection: .init(period: period, metric: .revenue)), in: .companies)
+        }
     }
 
     @ViewBuilder private func shortcutLinks(for company: ResearchCompany) -> some View {
@@ -3320,8 +3313,6 @@ struct CompanyHub: View {
     @State private var evidenceShown = false
     @State private var companyPickerShown = false
     @State private var nextCompany: ResearchCompany?
-    @State private var comparisonShown = false
-    @State private var comparedFinancials: (ticker: String, period: FinancialHistorySelection.Period)?
     @State private var portfolioShown = false
     @State private var portfolioCompany: String?
     /// Whether this company's market section is showing a price, so it can lead the Overview.
@@ -3390,13 +3381,6 @@ struct CompanyHub: View {
         .toolbar { ToolbarItem(placement: .topBarTrailing) { companySwitcher } }
         .sheet(isPresented: $companyPickerShown, onDismiss: finishCompanySwitch) {
             companyPicker
-        }
-        .sheet(isPresented: $comparisonShown, onDismiss: openComparedFinancials) {
-            CompanyComparisonDesk(initialTicker: company.symbol, initialPeriod: comparisonPeriod) { ticker, period in
-                comparedFinancials = (ticker, period)
-                comparisonShown = false
-            }
-            .id("\(owner.sessionID)-\(owner.isConnected)-\(isDemo)")
         }
         .sheet(isPresented: $portfolioShown, onDismiss: openPortfolioCompany) {
             PortfolioPositionsView(addingCompany: company) { symbol in
@@ -3714,7 +3698,7 @@ struct CompanyHub: View {
                 KeaGlanceCard(title: "Add to portfolio", detail: "Track shares you own", symbol: "plus.circle") { portfolioShown = true }
                     .accessibilityIdentifier("company.addToPortfolio")
             }
-            KeaGlanceCard(title: "Compare", detail: "Reported figures side by side", symbol: "square.split.2x1") { comparisonShown = true }
+            KeaGlanceCard(title: "Compare", detail: "Reported figures side by side", symbol: "square.split.2x1", action: presentComparison)
                 .accessibilityIdentifier("company.overview.compare")
         }
     }
@@ -3972,15 +3956,15 @@ struct CompanyHub: View {
         return financialSelection.period
     }
 
-    private func openComparedFinancials() {
-        guard let route = comparedFinancials else { return }
-        comparedFinancials = nil
-        let selection = FinancialHistorySelection(period: route.period, metric: .revenue)
-        if route.ticker == company.symbol {
-            financialSelection = selection
-            comparison = route.period == .annual ? .year : .quarter
-        } else {
-            router.push(.companyFinancials(symbol: route.ticker, selection: selection), in: originTab)
+    private func presentComparison() {
+        router.presentComparison(ticker: company.symbol, period: comparisonPeriod) { ticker, period in
+            let selection = FinancialHistorySelection(period: period, metric: .revenue)
+            if ticker == company.symbol {
+                financialSelection = selection
+                comparison = period == .annual ? .year : .quarter
+            } else {
+                router.push(.companyFinancials(symbol: ticker, selection: selection), in: originTab)
+            }
         }
     }
 
@@ -4025,7 +4009,7 @@ struct CompanyHub: View {
 
     private var financialTools: some View {
         Group {
-            Button { comparisonShown = true } label: {
+            Button(action: presentComparison) {
                 Text("Compare").font(.kea(.footnote, weight: .semibold))
             }
             .buttonStyle(SecondaryButtonStyle())
@@ -5042,11 +5026,11 @@ extension SavedComparisonLibrary.Issue {
 }
 // END FOUNDATION SAVED COMPARISONS
 
-private struct CompanyComparisonDesk: View {
+struct CompanyComparisonDesk: View {
     typealias Period = FinancialHistorySelection.Period
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var store: ResearchStore
-    @Environment(\.dismiss) private var dismiss
+    private let close: () -> Void
     private let openFinancials: (String, Period) -> Void
     private let comparisonLimit = 4
     private let chipPeers = ["NVDA", "AMD", "AVGO"]
@@ -5095,7 +5079,9 @@ private struct CompanyComparisonDesk: View {
     @State private var groupIssue: String?
     @State private var managingGroups = false
 
-    init(initialTicker: String? = nil, initialPeriod: Period = .annual, openFinancials: @escaping (String, Period) -> Void) {
+    init(initialTicker: String? = nil, initialPeriod: Period = .annual, close: @escaping () -> Void,
+         openFinancials: @escaping (String, Period) -> Void) {
+        self.close = close
         self.openFinancials = openFinancials
         restoreFilter = initialTicker == nil
         _period = State(initialValue: initialPeriod)
@@ -5191,12 +5177,10 @@ private struct CompanyComparisonDesk: View {
                             Text("\(companies.count) listed stocks are available to compare without connecting.")
                                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         }
-                        Picker("Reporting period", selection: Binding(get: { period }, set: { next in
+                        TextTabs(options: Period.allCases.map { ($0, $0.rawValue) }, selection: Binding(get: { period }, set: { next in
                             if let screen = selectedScreen, screen.criteria.period != next { select(.preset(.all)) }
                             period = next
-                        })) {
-                            ForEach(Period.allCases) { Text($0.rawValue).tag($0) }
-                        }.pickerStyle(.segmented)
+                        })).accessibilityLabel("Reporting period")
                         if !demo { savedComparisons }
                         if !selections.isEmpty { comparisonTable }
                         if !demo, owner.isConnected, let symbol = selections.first,
@@ -5252,8 +5236,8 @@ private struct CompanyComparisonDesk: View {
                     }
                 }.padding(20).readableWidth()
             }.canvasBackground()
-            .navigationTitle("Screen and compare").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .safeAreaInset(edge: .top, spacing: 0) { KeaPanelBar(title: "Screen & compare", close: close) }
+            .toolbar(.hidden, for: .navigationBar)
             .fileExporter(isPresented: $exporting, document: exportDocument, contentType: .commaSeparatedText,
                           defaultFilename: "Kea-comparison") { result in
                 if case .failure(let error) = result, (error as? CocoaError)?.code != .userCancelled { exportFailed = true }
@@ -5270,8 +5254,8 @@ private struct CompanyComparisonDesk: View {
                     select(.saved(screen.id))
                 }
             }
-            .sheet(isPresented: $editingScreen) { screenEditor }
-            .sheet(isPresented: $managingGroups) { groupManager }
+            .keaSidePanel(isPresented: $editingScreen) { close in screenEditor(close: close) }
+            .keaSidePanel(isPresented: $managingGroups) { close in groupManager(close: close) }
             .alert(namingTitle, isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
                 TextField("Name", text: $proposedName)
                 Button("Cancel", role: .cancel) { naming = nil }
@@ -5385,20 +5369,20 @@ private struct CompanyComparisonDesk: View {
         }
     }
 
-    private var groupManager: some View {
-        NavigationStack {
-            List {
+    private func groupManager(close: @escaping () -> Void) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
                 ForEach(groups) { group in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(group.name).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                         Text("\(group.period.rawValue) · \(group.listings.map(\.symbol).joined(separator: ", "))")
                             .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         HStack(spacing: 20) {
-                            Button("Open") { managingGroups = false; reopen(group) }
+                            Button("Open") { reopen(group); close() }
                             Button("Rename") {
                                 proposedName = group.name
-                                managingGroups = false
                                 naming = .rename(group.id)
+                                close()
                             }
                             Button("Remove", role: .destructive) {
                                 if let data = SavedComparisonLibrary.encode(SavedComparisonLibrary.remove(group.id, from: groups)) { groupData = data }
@@ -5406,20 +5390,13 @@ private struct CompanyComparisonDesk: View {
                         }
                         .buttonStyle(.borderless).font(.kea(.footnote, weight: .semibold))
                     }
-                    .padding(.vertical, 4)
-                }
-                .onDelete { offsets in
-                    var next = groups
-                    for index in offsets { next = SavedComparisonLibrary.remove(groups[index].id, from: next) }
-                    if let data = SavedComparisonLibrary.encode(next) { groupData = data }
+                    Hairline()
                 }
                 if groups.isEmpty { Text("No saved comparisons.").foregroundStyle(Palette.muted) }
-            }
-            .scrollContentBackground(.hidden)
-            .canvasBackground()
-            .navigationTitle("Saved comparisons").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { managingGroups = false } } }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
         }
+        .canvasBackground()
+        .safeAreaInset(edge: .top, spacing: 0) { KeaPanelBar(title: "Saved comparisons", close: close) }
     }
 
     // MARK: Scope
@@ -5467,59 +5444,58 @@ private struct CompanyComparisonDesk: View {
         }
     }
 
-    private var screenEditor: some View {
-        NavigationStack {
-            Form {
-                Section("Screen name") {
+    private func screenEditor(close: @escaping () -> Void) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Screen name").font(.kea(.subheadline, weight: .semibold))
                     TextField("Name", text: $screenDraft.name)
                         .textInputAutocapitalization(.sentences)
+                        .font(.kea(.body)).padding(12).background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
                     if screenDraft.hasDuplicateName(in: screens) {
                         Text("A saved screen already uses this name.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
                 }
-                Picker("Reporting period", selection: $screenDraft.criteria.period) {
-                    ForEach(Period.allCases) { period in Text(period.rawValue).tag(period) }
-                }
+                Text("Reporting period").font(.kea(.subheadline, weight: .semibold))
+                TextTabs(options: Period.allCases.map { ($0, $0.rawValue) }, selection: $screenDraft.criteria.period)
+                    .accessibilityLabel("Reporting period")
+                Hairline()
                 threshold("Minimum revenue growth", value: $screenDraft.criteria.growth)
                 threshold("Minimum operating margin", value: $screenDraft.criteria.margin)
                 threshold("Minimum free cash flow margin", value: $screenDraft.criteria.cashMargin,
                           note: "Operating cash flow less capital expenditure, divided by revenue, all from the same filing and period. Companies without those figures are left out only while this minimum is on.")
                 Picker("Sort by", selection: $screenDraft.criteria.sort) {
                     ForEach(SavedCompanyScreen.Sort.allCases, id: \.self) { sort in Text(sort.rawValue).tag(sort) }
-                }
-            }
-            .navigationTitle(screens.contains { $0.id == screenDraft.id } ? "Edit screen" : "New screen")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { editingScreen = false } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        var updated = screens
-                        var entry = screenDraft
-                        entry.name = entry.trimmedName
-                        if let index = updated.firstIndex(where: { $0.id == entry.id }) { updated[index] = entry }
-                        else { updated.append(entry) }
-                        guard let data = try? JSONEncoder().encode(updated) else { return }
-                        screenData = data
-                        select(.saved(entry.id))
-                        editingScreen = false
-                    }
+                }.font(.kea(.subheadline))
+                Button("Save screen") {
+                    var updated = screens
+                    var entry = screenDraft
+                    entry.name = entry.trimmedName
+                    if let index = updated.firstIndex(where: { $0.id == entry.id }) { updated[index] = entry }
+                    else { updated.append(entry) }
+                    guard let data = try? JSONEncoder().encode(updated) else { return }
+                    screenData = data
+                    select(.saved(entry.id))
+                    close()
+                }.buttonStyle(PrimaryButtonStyle())
                     .disabled(screenDraft.trimmedName.isEmpty || screenDraft.hasDuplicateName(in: screens))
-                }
-            }
+            }.padding(20).readableWidth()
+        }
+        .canvasBackground().scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            KeaPanelBar(title: screens.contains { $0.id == screenDraft.id } ? "Edit screen" : "New screen", close: close)
         }
     }
 
     private func threshold(_ title: String, value: Binding<Int?>, note: String? = nil) -> some View {
-        Section {
+        VStack(alignment: .leading, spacing: 6) {
             Toggle(title, isOn: Binding(get: { value.wrappedValue != nil }, set: { value.wrappedValue = $0 ? 0 : nil }))
             if let current = value.wrappedValue {
                 Stepper("\(current)%", value: Binding(get: { value.wrappedValue ?? 0 }, set: { value.wrappedValue = $0 }),
                         in: -100...500, step: 5)
             }
-        } footer: {
-            if let note { Text(note) }
-        }
+            if let note { Text(note).font(.kea(.caption)).foregroundStyle(Palette.muted) }
+        }.font(.kea(.subheadline))
     }
 
     private func screenRow(_ company: ResearchCompany) -> some View {

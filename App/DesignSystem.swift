@@ -153,15 +153,43 @@ enum KeaChrome {
             UIFont(name: name, size: size).map { UIFontMetrics(forTextStyle: style).scaledFont(for: $0) }
         }
         let bar = UINavigationBar.appearance()
-        if let large = font(KeaType.navigationLargeTitle, 34, .largeTitle) {
-            bar.largeTitleTextAttributes = [.font: large]
+        let large = font(KeaType.navigationLargeTitle, 34, .largeTitle)
+        let inline = font(KeaType.navigationTitle, 17, .headline)
+        let standard = UINavigationBarAppearance()
+        standard.configureWithDefaultBackground()
+        let edge = UINavigationBarAppearance()
+        edge.configureWithTransparentBackground()
+        for appearance in [standard, edge] {
+            if let large { appearance.largeTitleTextAttributes[.font] = large }
+            if let inline {
+                appearance.titleTextAttributes[.font] = inline
+                appearance.buttonAppearance.normal.titleTextAttributes[.font] = inline
+                appearance.backButtonAppearance.normal.titleTextAttributes[.font] = inline
+                appearance.doneButtonAppearance.normal.titleTextAttributes[.font] = inline
+            }
         }
-        if let inline = font(KeaType.navigationTitle, 17, .headline) {
-            bar.titleTextAttributes = [.font: inline]
-        }
+        bar.standardAppearance = standard
+        bar.scrollEdgeAppearance = edge
         if let tab = font(KeaType.tabLabel, 10, .caption2) {
             UITabBarItem.appearance().setTitleTextAttributes([.font: tab], for: .normal)
+            UITabBarItem.appearance().setTitleTextAttributes([.font: tab], for: .selected)
         }
+        if let segmented = font(KeaType.navigationTitle, 13, .footnote) {
+            UISegmentedControl.appearance().setTitleTextAttributes([.font: segmented], for: .normal)
+            UISegmentedControl.appearance().setTitleTextAttributes([.font: segmented], for: .selected)
+        }
+    }
+}
+
+extension View {
+    func keaTabTitle(_ title: String) -> some View {
+        navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(title).font(.display(.title3, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                }
+            }
     }
 }
 
@@ -332,6 +360,11 @@ private struct KeaFluidField: ViewModifier {
 extension View {
     func keaFluidField(cornerRadius: CGFloat = 22) -> some View {
         modifier(KeaFluidField(cornerRadius: cornerRadius))
+    }
+
+    @ViewBuilder func keaFeaturedSurface(_ hasLead: Bool, cornerRadius: CGFloat = 22) -> some View {
+        if hasLead { keaFluidField(cornerRadius: cornerRadius) }
+        else { background(Palette.surface, in: RoundedRectangle(cornerRadius: cornerRadius)) }
     }
 }
 

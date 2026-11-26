@@ -178,11 +178,13 @@ struct ReportedStockScreenView: View {
     @State private var previousResults = ScreenResultHistory()
     @State private var industries: (session: UUID, value: ReportedScreenIndustries?)?
     @State private var filterSheet: FilterSheet?
+    @State private var showsFilter = false
     @State private var scopedIndustry: String?
     @State private var includedFiling: ReportedStockScreenReceipt.Result?
     @State private var choosingComparison = false
     @State private var comparison = ScreenerComparison()
     @State private var comparisonSnapshot: ScreenComparisonSnapshot?
+    @State private var showsComparison = false
 
     init(originTab: AppTab, startingIndustry: String? = nil) {
         self.originTab = originTab
@@ -204,9 +206,8 @@ struct ReportedStockScreenView: View {
         case failed
     }
 
-    private enum FilterSheet: String, Identifiable {
+    private enum FilterSheet {
         case industry, growthAndMargin
-        var id: Self { self }
     }
 
     private var request: Request {
@@ -244,8 +245,7 @@ struct ReportedStockScreenView: View {
         let key = request
         let visibleListingIDs = visibleScreen?.receipt.results.map(\.id) ?? []
         scrollContent
-        .navigationTitle("Stock screener")
-        .navigationBarTitleDisplayMode(.inline)
+        .keaTabTitle("Stock screener")
         .canvasBackground()
         .toolbar {
             if store.mode != .demo {
@@ -271,30 +271,30 @@ struct ReportedStockScreenView: View {
             if choosingComparison { comparisonBar }
         }
         .refreshable { await refreshScreen() }
+        .toolbar(showsFilter || showsComparison ? .hidden : .visible, for: .navigationBar)
         .task(id: owner.sessionID) { await loadIndustries(for: owner.sessionID) }
         .task(id: request) { await fetch(request) }
-        .sheet(item: $filterSheet) { filter in
-            switch filter {
-            case .industry:
-                StockScreenIndustryPicker(options: industryOptions, selectedCode: selectedIndustry?.code) { code in
+        .keaSidePanel(isPresented: $showsFilter, onDismiss: { filterSheet = nil }) { close in
+            if filterSheet == .industry {
+                StockScreenIndustryPicker(options: industryOptions, selectedCode: selectedIndustry?.code, close: close) { code in
                     selectIndustry(code)
-                    filterSheet = nil
+                    close()
                 }
-            case .growthAndMargin:
-                thresholdSheet
+            } else if filterSheet == .growthAndMargin {
+                thresholdPanel(close: close)
             }
         }
-        .sheet(item: $comparisonSnapshot) { snapshot in
-            ScreenComparisonSheet(snapshot: snapshot)
+        .keaSidePanel(isPresented: $showsComparison, onDismiss: { comparisonSnapshot = nil }) { close in
+            if let comparisonSnapshot { ScreenComparisonSheet(snapshot: comparisonSnapshot, close: close) }
         }
         .fullScreenCover(item: $includedFiling) { result in
             if let source = result.filing { SafariView(url: source).ignoresSafeArea() }
         }
         .onChange(of: owner.sessionID) { _, session in
-            filterSheet = nil
+            showsFilter = false
             previousResults.selectSession(session)
             comparison = ScreenerComparison()
-            comparisonSnapshot = nil
+            showsComparison = false
         }
         .onChange(of: key.selection) { _, _ in
             comparison = ScreenerComparison()
@@ -378,7 +378,7 @@ struct ReportedStockScreenView: View {
 
             FlowLayout(spacing: 8) {
                 if !industryOptions.isEmpty || !industryCode.isEmpty {
-                    Button { filterSheet = .industry } label: {
+                    Button { filterSheet = .industry; showsFilter = true } label: {
                         let label = industryCode.isEmpty ? "All industries" : "Industry"
                         screenControl(label, icon: "line.3.horizontal.decrease", active: !industryCode.isEmpty)
                     }
@@ -387,7 +387,7 @@ struct ReportedStockScreenView: View {
                     .accessibilityIdentifier("screen.industry")
                 }
                 if metric.supportsGrowthAndMargin {
-                    Button { filterSheet = .growthAndMargin } label: {
+                    Button { filterSheet = .growthAndMargin; showsFilter = true } label: {
                         screenControl(useCriteria ? "2 thresholds" : "Thresholds", icon: "line.3.horizontal.decrease.circle", active: useCriteria)
                     }
                     .buttonStyle(.plain)
@@ -408,9 +408,9 @@ struct ReportedStockScreenView: View {
             .contentShape(Rectangle())
     }
 
-    private var thresholdSheet: some View {
-        NavigationStack {
-            Form {
+    private func thresholdPanel(close: @escaping () -> Void) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
                 Toggle("Filter growth and margin together", isOn: $useCriteria)
                     .accessibilityIdentifier("screen.growthAndMargin")
                 if useCriteria {
@@ -419,12 +419,10 @@ struct ReportedStockScreenView: View {
                     threshold("Minimum operating margin", value: $minimumMargin, choices: [-25, -10, 0, 5, 10, 15, 20, 30, 50])
                         .accessibilityIdentifier("screen.minimumMargin")
                 }
-            }
-            .navigationTitle("Growth and margin")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { filterSheet = nil } } }
+            }.font(.kea(.body)).padding(20).readableWidth()
         }
-        .tint(Palette.focus)
+        .canvasBackground().tint(Palette.focus)
+        .safeAreaInset(edge: .top, spacing: 0) { KeaPanelBar(title: "Growth and margin", close: close) }
     }
 
     private func apply(_ preset: ReportedScreenPreset) {
@@ -483,6 +481,7 @@ struct ReportedStockScreenView: View {
                     openIncludedComparison(first: history[0], second: history[1])
                 } else {
                     comparisonSnapshot = .init(receipt: screen.receipt, source: screen.source, rows: rows)
+                    showsComparison = true
                 }
             }
             .buttonStyle(PrimaryButtonStyle())
@@ -767,8 +766,7 @@ private struct ScreenResultRow: View {
 }
 
 /// A single displayed receipt, frozen while the reader opens and closes its original filings.
-private struct ScreenComparisonSnapshot: Identifiable {
-    let id = UUID()
+private struct ScreenComparisonSnapshot {
     let metric: ReportedScreenMetric
     let period: ReportedScreenPeriod
     let sourceLabel: String
@@ -784,13 +782,12 @@ private struct ScreenComparisonSnapshot: Identifiable {
 
 private struct ScreenComparisonSheet: View {
     let snapshot: ScreenComparisonSnapshot
-    @Environment(\.dismiss) private var dismiss
+    let close: () -> Void
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
+        ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     SectionHeader(title: snapshot.metric.label, detail: snapshot.sourceLabel)
                         .accessibilityIdentifier("screen.snapshot.source")
@@ -803,16 +800,9 @@ private struct ScreenComparisonSheet: View {
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
                 .padding(20).readableWidth()
-            }
-            .canvasBackground()
-            .navigationTitle("Compare screened figures")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
         }
+        .canvasBackground()
+        .safeAreaInset(edge: .top, spacing: 0) { KeaPanelBar(title: "Compare screened figures", close: close) }
     }
 
     private func company(_ row: ReportedStockScreenReceipt.Result) -> some View {
@@ -901,32 +891,35 @@ private struct ScreenResultFigures: View {
 private struct StockScreenIndustryPicker: View {
     let options: [ReportedScreenIndustries.Option]
     let selectedCode: String?
+    let close: () -> Void
     let select: (String?) -> Void
-    @Environment(\.dismiss) private var dismiss
     @State private var search = ""
 
     var body: some View {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let matches = options.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.code.hasPrefix(query) }
-        NavigationStack {
-            List {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 7) {
+                TextField("Industry name or SEC code", text: $search)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .font(.kea(.body)).padding(12).background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
                 Button { select(nil) } label: { choice("All industries", detail: nil, selected: selectedCode == nil) }
+                .buttonStyle(RowPressStyle())
                 ForEach(matches) { option in
                     Button { select(option.code) } label: {
                         choice(option.displayName, detail: "\(option.archivedListings) archived \(option.archivedListings == 1 ? "listing" : "listings")", selected: selectedCode == option.code)
                     }
+                    .buttonStyle(RowPressStyle())
                     .accessibilityIdentifier("screen.industry.\(option.code)")
+                    Hairline()
                 }
                 if matches.isEmpty {
                     Text("No supported industries match this search.").foregroundStyle(Palette.muted)
                 }
-            }
-            .searchable(text: $search, prompt: "Industry name or SEC code")
-            .navigationTitle("Industry")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            }.padding(20).readableWidth()
         }
-        .tint(Palette.focus)
+        .canvasBackground().tint(Palette.focus).scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .top, spacing: 0) { KeaPanelBar(title: "Industry", close: close) }
     }
 
     private func choice(_ title: String, detail: String?, selected: Bool) -> some View {
@@ -938,7 +931,7 @@ private struct StockScreenIndustryPicker: View {
             Spacer()
             if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
         }
-        .frame(minHeight: 44)
+        .frame(minHeight: 44).contentShape(Rectangle())
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

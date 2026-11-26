@@ -111,8 +111,6 @@ struct TodayView: View {
     /// The connected private desk's newest automatic SEC update. Never a feed item or a sample.
     @StateObject private var latestFiling = TodayFilingModel()
     @State private var filingRefresh = 0
-    @State private var portfolioShown = false
-    @State private var portfolioCompany: String?
     @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage("kea.today.followed.layout") private var followedLayout = "rows"
     @AppStorage("kea.today.followed.sort") private var followedSortRaw = FollowedRows.Sort.followed.rawValue
@@ -167,8 +165,7 @@ struct TodayView: View {
                     if store.mode != .demo { CorporateTransactionEntry(issuers: transactionIssuers) }
                     TodayFilingSection(filings: filings, notRefreshed: latestFiling.notRefreshed)
                     TodayGlanceStrip(showsWatchlistTools: store.mode != .demo,
-                                     topGrowth: showsWatchedCompanies || store.mode == .demo ? nil : topGrowth,
-                                     openPortfolio: { portfolioShown = true })
+                                     topGrowth: showsWatchedCompanies || store.mode == .demo ? nil : topGrowth)
                     if !quotedWatchlist.isEmpty {
                         WatchlistMarketMoves(companies: quotedWatchlist, sample: store.mode == .demo, refresh: filingRefresh)
                     }
@@ -218,15 +215,6 @@ struct TodayView: View {
         }
         .navigationTitle("Today")
         .toolbar(.hidden, for: .navigationBar)
-        .sheet(isPresented: $portfolioShown, onDismiss: {
-            if let portfolioCompany { router.push(.company(portfolioCompany), in: .today) }
-            portfolioCompany = nil
-        }) {
-            PortfolioPositionsView { symbol in
-                portfolioCompany = symbol
-                portfolioShown = false
-            }
-        }
         .onChange(of: scrollAnchor) { _, anchor in
             guard restoredAnchor else { return }
             store.setTodayAnchor(anchor == "top" ? nil : anchor)
@@ -781,7 +769,6 @@ private struct WatchlistMarketMoves: View {
 private struct TodayGlanceStrip: View {
     let showsWatchlistTools: Bool
     var topGrowth: FollowedRows.Figure? = nil
-    let openPortfolio: () -> Void
     @EnvironmentObject private var router: AppRouter
     @Environment(\.locale) private var locale
     @AppStorage(UpdatesSection.storageKey) private var updatesSection = UpdatesSection.now.rawValue
@@ -796,8 +783,6 @@ private struct TodayGlanceStrip: View {
                 .accessibilityLabel("Top growth among followed companies: \(topGrowth.name), \(percent) revenue year over year")
                 .accessibilityIdentifier("today.topGrowth")
             }
-            KeaGlanceCard(title: "Portfolio", detail: "Holdings and value", symbol: "chart.pie", action: openPortfolio)
-                .accessibilityIdentifier("today.portfolio")
             if showsWatchlistTools {
                 KeaGlanceCard(title: "Watchlist digest", detail: "What changed by day", symbol: "list.bullet.rectangle") {
                     router.updates = [.investorDigest]
@@ -1245,7 +1230,7 @@ struct TodayFilingCard: View {
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .keaFluidField()
+            .keaFeaturedSurface(reported != nil || showsBriefTitle)
             .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle())

@@ -2709,7 +2709,7 @@ struct PortfolioHomeView: View {
             }
         }
         .overviewBackground()
-        .navigationTitle("Portfolio").navigationBarTitleDisplayMode(.inline)
+        .keaTabTitle("Portfolio")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
     }
 
@@ -3038,6 +3038,9 @@ struct PortfolioPositionsView: View {
                 } else {
                     if !isSample { portfolioSelector }
                     if !positions.isEmpty { portfolioHeadline }
+                    if embedded && !isSample && !positions.isEmpty && addingCompany == nil && addingListing == nil {
+                        homeValueHistory
+                    }
                     // The first add or import is confirmed beside the holdings it changed, not at the page end.
                     if let transferMessage, !isSample, !positions.isEmpty {
                         NoticeView(text: transferMessage, symbol: "checkmark.circle").accessibilityIdentifier("portfolio.confirmation")
@@ -3633,6 +3636,26 @@ struct PortfolioPositionsView: View {
         return .formatted(change, currency: currency, imported: imported, locale: locale)
     }
 
+    @ViewBuilder private var homeValueHistory: some View {
+        let selected = showsAll ? book.portfolios : book.portfolios.filter { $0.id == book.activeID }
+        let groups = CombinedImportedHistory.groups(for: selected).filter { !$0.points.isEmpty }
+        if groups.isEmpty {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Value over time").font(.kea(.subheadline, weight: .semibold))
+                Text(showsAll ? "Import reports with shared dates to chart the combined value."
+                     : "Import dated holdings reports to chart value over time.")
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                if !showsAll {
+                    Button("Import a holdings report", action: openCSVImport)
+                        .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
+                }
+            }
+        } else {
+            ManualPortfolioHomeHistory(groups: groups, scope: showsAll ? "all" : book.activeID)
+                .id(showsAll ? "all" : book.activeID)
+        }
+    }
+
     @ViewBuilder private var importedHistoryEntry: some View {
         if showsAll && book.portfolios.contains(where: { !($0.importedSnapshots ?? []).isEmpty }) {
             let groups = CombinedImportedHistory.groups(for: book.portfolios)
@@ -3746,12 +3769,12 @@ struct PortfolioPositionsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Manual portfolio · \(portfolioName)")
                     .font(.mono(.caption, weight: .semibold)).tracking(0.6).textCase(.uppercase)
-                    .foregroundStyle(KeaField.onField.opacity(0.78))
+                    .foregroundStyle(Palette.muted)
                 Text("Start with what you own").font(.display(.title2)).foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 Text("Kept on this iPhone. Kea then shows each holding’s filed results, news and changes.")
-                    .font(.kea(.subheadline)).foregroundStyle(KeaField.onField.opacity(0.78))
+                    .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .top, spacing: 10) { firstChoices(canAdd: canAdd) }
@@ -3760,7 +3783,7 @@ struct PortfolioPositionsView: View {
             }
             .padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .keaFluidField()
+            .background(Palette.raised, in: RoundedRectangle(cornerRadius: 18))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("portfolio.first")
 
@@ -4577,6 +4600,54 @@ private struct PositionStockSearch: View {
             } catch {
                 guard !Task.isCancelled, key == request else { return }
                 response = (key, [], false)
+            }
+        }
+    }
+}
+
+private struct ManualPortfolioHomeHistory: View {
+    let groups: [CombinedImportedHistory.Group]
+    let scope: String
+    @Environment(\.locale) private var locale
+    @State private var currency: String?
+    @State private var picked: Date?
+
+    var body: some View {
+        if let group = groups.first(where: { $0.currency == currency }) ?? groups.first {
+            let values = group.points.compactMap { point -> ValueHistorySample? in
+                guard let date = OwnerFilingCheckValidator.timestamp(point.day, dateAllowed: true) else { return nil }
+                return .init(date: point.day, day: date, amount: point.amount, segment: 0)
+            }
+            if let selected = picked.flatMap({ day in values.min { abs($0.day.timeIntervalSince(day)) < abs($1.day.timeIntervalSince(day)) } }) ?? values.last {
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("Value over time").font(.kea(.subheadline, weight: .semibold))
+                    if groups.count > 1 {
+                        Picker("History currency", selection: Binding(get: { group.currency }, set: { currency = $0; picked = nil })) {
+                            ForEach(groups) { Text($0.currency).tag($0.currency) }
+                        }.font(.kea(.subheadline)).accessibilityIdentifier("portfolio.home.historyCurrency")
+                    }
+                    PortfolioValueReadout(value: selected, baseline: values.first, currency: group.currency,
+                                          formattedValue: selected.amount.formatted(.currency(code: group.currency).locale(locale)),
+                                          context: "portfolio-home|\(scope)|\(group.currency)", firstValueLabel: "First imported value")
+                    Text("CSV report · \(ResearchDate.display(selected.date)) · \(group.currency)")
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    ValueHistoryChart(values: values, selected: selected, picked: $picked,
+                                      accessibilityText: "Imported holdings value in \(group.currency) by report date",
+                                      amountLabel: "Imported value", pointsOnly: true)
+                    if values.count > 1 {
+                        Picker("Report date", selection: Binding(get: { selected.day }, set: { picked = $0 })) {
+                            ForEach(values.reversed()) { Text(ResearchDate.display($0.date)).tag($0.day) }
+                        }
+                        .accessibilityIdentifier("portfolio.home.historyDate")
+                    } else {
+                        Text("Import another dated report to see a change in value.")
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14).keaFluidField()
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("portfolio.home.manualHistory")
             }
         }
     }
@@ -5481,6 +5552,11 @@ private struct LinkedBrokerageAccounts: View {
                 Text("The selected account is no longer in this response.")
                 Button("Show all accounts") { scope = "all" }
             }
+            if embedded, !selected.isEmpty {
+                CombinedBrokerageHistoryView(accounts: selected.map { .init(id: $0.id, name: $0.name) },
+                                             sampleRead: sample.map { sample in { sample.history($0) } }, inline: true)
+                    .id(scope)
+            }
             marketSummary(selected)
             if scope == "all" && receipt.accounts.count > 1 {
                 NavigationLink {
@@ -6059,8 +6135,10 @@ private struct BrokerageChooserSheet: View {
                     ProgressView("Checking available brokerages")
                 }
                 Section {
-                    Text("Sign in to your brokerage in SnapTrade and approve read-only access. Kea reads your holdings and balances when you return.")
+                    Text("Approve read-only access through SnapTrade. Kea can receive holdings, balances, and available account history. Your brokerage sign-in stays outside Kea.")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    Link("How SnapTrade handles your data", destination: URL(string: "https://snaptrade.com/personal-security")!)
+                        .font(.kea(.footnote, weight: .semibold))
                 }
             }
             .navigationTitle("Connect a brokerage").navigationBarTitleDisplayMode(.inline)

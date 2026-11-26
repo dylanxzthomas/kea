@@ -247,6 +247,19 @@ final class AppRouter: ObservableObject {
     @Published var updates: [Route] = []
     @Published var saved: [Route] = []
     @Published var showSettings = false
+    @Published var showComparison = false
+    struct ComparisonStart {
+        let ticker: String?
+        let period: FinancialHistorySelection.Period
+        let openFinancials: (String, FinancialHistorySelection.Period) -> Void
+    }
+    var comparisonStart: ComparisonStart?
+
+    func presentComparison(ticker: String? = nil, period: FinancialHistorySelection.Period = .annual,
+                           openFinancials: @escaping (String, FinancialHistorySelection.Period) -> Void) {
+        comparisonStart = .init(ticker: ticker, period: period, openFinancials: openFinancials)
+        showComparison = true
+    }
 
     func push(_ route: Route, in originTab: AppTab? = nil) {
         let path = path(for: originTab ?? tab)
@@ -321,6 +334,7 @@ struct ResearchRootView: View {
     @SceneStorage("research.navigation") private var navigationData: Data?
     @State private var restored = false
     @State private var showPlayingBriefing = false
+    @State private var selectedComparison: (ticker: String, period: FinancialHistorySelection.Period)?
     @ObservedObject private var speech = DigestSpeechSession.shared
 
     var body: some View {
@@ -329,6 +343,15 @@ struct ResearchRootView: View {
                 tabs
             } else {
                 OnboardingView()
+            }
+        }
+        .keaSidePanel(isPresented: $router.showComparison, onDismiss: finishComparison) { close in
+            if let start = router.comparisonStart {
+                CompanyComparisonDesk(initialTicker: start.ticker, initialPeriod: start.period, close: close) { ticker, period in
+                    selectedComparison = (ticker, period)
+                    close()
+                }
+                .id("\(owner.sessionID)|\(store.mode == .demo)")
             }
         }
         .settingsPanel(isPresented: $router.showSettings)
@@ -402,6 +425,15 @@ struct ResearchRootView: View {
 
     private var briefingBar: some View {
         BriefingMiniPlayer(speech: speech) { showPlayingBriefing = true }
+    }
+
+    private func finishComparison() {
+        let original = router.comparisonStart
+        router.comparisonStart = nil
+        if let selectedComparison {
+            self.selectedComparison = nil
+            original?.openFinancials(selectedComparison.ticker, selectedComparison.period)
+        }
     }
 
     private func restoreNavigation() {

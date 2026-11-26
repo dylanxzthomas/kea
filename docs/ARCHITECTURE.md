@@ -173,6 +173,11 @@ flowchart TD
     RevenueGrowth --> Evidence
     IncludedPeer --> PeerMargins["Comparable gross, operating and net margins · same-filing inputs"]
     PeerMargins --> Evidence
+    Directory --> ScreenDesk["Screen & compare · trailing-edge panel"]
+    IncludedStock --> ScreenDesk
+    ScreenDesk --> ReportedScreen
+    ScreenDesk --> IncludedPeer
+    ScreenDesk --> ScreenEditor["Saved screens · in-app editor"]
     ReportedScreen --> ComparisonPicker["Select two issuers from the displayed SEC screen"]
     ComparisonPicker --> ScreenedPair["Screened figures · one dated archive receipt"]
     ScreenedPair --> Evidence
@@ -241,6 +246,8 @@ flowchart TD
     LinkedAccounts --> AccountActivity["Activity · recent transactions for the selected account"]
     AccountActivity --> BrokerAdapter
     ValueHistory --> CombinedValue["All accounts · combine shared dates within each reported currency"]
+    ValueHistory --> PortfolioHomeChart["Portfolio home chart · selected scope, dates and currency"]
+    ImportedHistory --> PortfolioHomeChart
     LinkedAccounts --> HoldingsDigest
     LinkedAccounts --> ConsolidatedPositions["All accounts · positions by exact stock and account breakdown"]
     LinkedAccounts --> StockExposure["Stock exposure · market value and weights within selected accounts"]

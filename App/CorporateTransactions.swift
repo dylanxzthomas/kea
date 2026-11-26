@@ -182,7 +182,7 @@ struct CorporateTransactionEntry: View {
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .keaFluidField()
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14))
                 .contentShape(Rectangle())
             }.buttonStyle(RowPressStyle()).accessibilityIdentifier("transaction.\(item.id)")
         }

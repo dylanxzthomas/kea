@@ -63,8 +63,10 @@ private struct SettingsPanelLifecycle {
 /// Settings enters from the trailing edge as a full-height panel in the app's own visual
 /// language, and leaves the same way. It is not a system sheet. With Reduce Motion it fades.
 /// VoiceOver treats it as modal; the escape gesture closes it.
-private struct SettingsPanel: ViewModifier {
+private struct KeaSidePanel<Panel: View>: ViewModifier {
     @Binding var isPresented: Bool
+    let panel: (@escaping () -> Void) -> Panel
+    let didDismiss: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Mount off screen before the slide, retaining the shield until this exit completes.
     @State private var lifecycle = SettingsPanelLifecycle()
@@ -80,7 +82,7 @@ private struct SettingsPanel: ViewModifier {
                 .disabled(lifecycle.mounted)
                 .accessibilityHidden(lifecycle.mounted)
             if lifecycle.mounted {
-                SettingsView(close: { isPresented = false })
+                panel { isPresented = false }
                     .background(Palette.canvas.ignoresSafeArea())
                     .overlay(alignment: .leading) {
                         Rectangle().fill(Palette.hairline).frame(width: 1).ignoresSafeArea().accessibilityHidden(true)
@@ -128,6 +130,7 @@ private struct SettingsPanel: ViewModifier {
         let identity = lifecycle.beginExit()
         withAnimation(motion) { lifecycle.depart(identity) } completion: {
             guard lifecycle.completeExit(identity, presented: isPresented) else { return }
+            didDismiss()
             // Return VoiceOver only after this exact exit, never an older one.
             AccessibilityNotification.ScreenChanged().post()
         }
@@ -141,7 +144,38 @@ private struct SettingsPanel: ViewModifier {
 
 extension View {
     /// Presents Settings as a panel from the trailing edge over this view.
-    func settingsPanel(isPresented: Binding<Bool>) -> some View { modifier(SettingsPanel(isPresented: isPresented)) }
+    func settingsPanel(isPresented: Binding<Bool>) -> some View {
+        keaSidePanel(isPresented: isPresented) { close in SettingsView(close: close) }
+    }
+
+    func keaSidePanel<Panel: View>(isPresented: Binding<Bool>, onDismiss: @escaping () -> Void = {},
+                                  @ViewBuilder panel: @escaping (@escaping () -> Void) -> Panel) -> some View {
+        modifier(KeaSidePanel(isPresented: isPresented, panel: panel, didDismiss: onDismiss))
+    }
+}
+
+struct KeaPanelBar: View {
+    let title: String
+    let close: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: close) {
+                Image(systemName: "arrow.left")
+                    .font(.kea(.subheadline, weight: .semibold))
+                    .frame(width: 44, height: 44)
+                    .background(Palette.surface, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close \(title)")
+            .accessibilityIdentifier("kea.panel.close")
+            Text(title).font(.display(.title3, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 20).padding(.vertical, 6).readableWidth()
+        .background(Palette.canvas.ignoresSafeArea(edges: .top))
+        .overlay(alignment: .bottom) { Hairline() }
+    }
 }
 
 // MARK: - Building blocks
@@ -254,11 +288,9 @@ struct SettingsView: View {
                         note("Company pages show reported SEC figures in Financials, each linked to its original filing, and sourced issuer profiles in About. Only sample mode's figures and overviews are fictional.")
                         note("The private desk's server checks supported companies' SEC filings automatically and can prepare briefs for new ones. Updates shows what it found and when it last checked. It can also answer questions about an exact brief. Saved versions stay separate.")
                     }
-                    SettingsSection(title: "Not in this build") {
-                        SettingsRow(title: "Phone alerts and news", symbol: "bell.slash", tint: Palette.muted)
-                        SettingsRow(title: "Current quotes without a connected market feed", symbol: "chart.line.downtrend.xyaxis", tint: Palette.muted)
-                        SettingsRow(title: "Ratings and estimates", symbol: "star.slash", tint: Palette.muted)
-                        SettingsRow(title: "Trading or brokerage connections", symbol: "xmark.circle", tint: Palette.muted)
+                    SettingsSection(title: "Market and brokerage data") {
+                        note("Portfolio’s Linked accounts uses a read-only brokerage connection. Each account shows when its positions and cash were synced. Market quotes have their own source and time.")
+                        note("Filing notifications and price targets are under Updates.")
                     }
                     SettingsSection(title: "Privacy") {
                         note("Reading preferences and saved snapshots are stored locally. Connected requests send selected company symbols to the research service. Asking a private question sends its text and selected excerpts to that service and its AI provider. Sample mode works without a server.")

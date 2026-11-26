@@ -434,6 +434,7 @@ struct CombinedBrokerageHistoryView: View {
     let accounts: [CombinedBrokerageHistory.Account]
     /// Fictional sample histories, read locally instead of the private server; the view is labeled as such.
     var sampleRead: ((String) async throws -> BrokerageValueHistory?)? = nil
+    var inline = false
 
     @Environment(\.locale) private var locale
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -456,31 +457,17 @@ struct CombinedBrokerageHistoryView: View {
     private var state: LoadState? { result.flatMap { $0.request == request ? $0.state : nil } }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("All accounts").font(.display(.title2))
-                if sampleRead != nil {
-                    SampleBanner(text: "Fictional sample accounts and balances, dated as shown. Not a linked brokerage.")
-                }
-                if !owner.isConnected && sampleRead == nil {
-                    Text("Connect Kea to read linked account history.").foregroundStyle(Palette.muted)
-                } else {
-                    switch state {
-                    case nil: ProgressView("Reading account value history")
-                    case .unsupported?:
-                        Text("Account value history isn’t available on this private desk.").foregroundStyle(Palette.muted)
-                    case .failed?:
-                        Text("Account value history couldn’t be read.")
-                        Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
-                    case .loaded(let combined)?:
-                        content(combined)
-                    }
-                }
+        Group {
+            if inline {
+                historyContent
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("portfolio.home.linkedHistory")
+            } else {
+                ScrollView { historyContent.padding(20).readableWidth() }
+                    .canvasBackground().navigationTitle("Total value").navigationBarTitleDisplayMode(.inline)
+                    .refreshable { attempt += 1 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
         }
-        .canvasBackground().navigationTitle("Total value").navigationBarTitleDisplayMode(.inline)
-        .refreshable { attempt += 1 }
         .task(id: request) {
             let key = request
             picked = nil
@@ -505,6 +492,31 @@ struct CombinedBrokerageHistoryView: View {
         }
     }
 
+    private var historyContent: some View {
+        VStack(alignment: .leading, spacing: inline ? 10 : 16) {
+            if inline {
+                Text("Value over time").font(.kea(.subheadline, weight: .semibold))
+            } else {
+                Text("All accounts").font(.display(.title2))
+                if sampleRead != nil { SampleBanner(text: "Fictional sample accounts and balances, dated as shown.") }
+            }
+            if !owner.isConnected && sampleRead == nil {
+                Text("Connect Kea to read linked account history.").foregroundStyle(Palette.muted)
+            } else {
+                switch state {
+                case nil: ProgressView("Reading account value history").font(.kea(.footnote))
+                case .unsupported?:
+                    Text("Brokerage value history is unavailable.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                case .failed?:
+                    Text("Account value history couldn’t be read.").font(.kea(.footnote))
+                    Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
+                case .loaded(let combined)?:
+                    content(combined)
+                }
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     @ViewBuilder private func content(_ combined: CombinedBrokerageHistory) -> some View {
         if combined.groups.isEmpty {
             if combined.omitted.allSatisfy({ $0.reason == .notConfigured }) {
@@ -513,7 +525,7 @@ struct CombinedBrokerageHistoryView: View {
                 Text("No account reported a usable value history.").foregroundStyle(Palette.muted)
                 Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
             }
-            coverage(combined, group: nil)
+            if !inline { coverage(combined, group: nil) }
         } else {
             let group = combined.groups.first(where: { $0.currency == currency }) ?? combined.groups[0]
             if combined.groups.count > 1 {
@@ -522,13 +534,27 @@ struct CombinedBrokerageHistoryView: View {
                     ForEach(combined.groups) { Text($0.currency).tag($0.currency) }
                 }.pickerStyle(.segmented)
             }
-            Text("\(combined.title(group)) · \(group.currency)").font(.kea(.subheadline, weight: .semibold))
-            series(group)
-            Text(CombinedBrokerageHistory.checkedRange(group, display: { ResearchDate.displayWithTimeZone($0) }))
-                .font(.kea(.caption)).foregroundStyle(Palette.muted)
-            coverage(combined, group: group)
+            if inline, !group.points.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("\(combined.title(group)) · \(group.currency)").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    series(group)
+                    if !combined.isTotal(group) {
+                        Text("\(group.accounts.count) of \(combined.accounts.count) accounts in this series")
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    }
+                }.padding(14).keaFluidField()
+            } else {
+                Text("\(combined.title(group)) · \(group.currency)").font(.kea(.subheadline, weight: .semibold))
+                series(group)
+            }
+            if !inline {
+                Text(CombinedBrokerageHistory.checkedRange(group, display: { ResearchDate.displayWithTimeZone($0) }))
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                coverage(combined, group: group)
+            }
         }
-        Text("Estimated balances. Includes cash and transfers. Combined only within one reported currency, on dates every included account reported.")
+        Text(inline ? (sampleRead == nil ? "SnapTrade estimates · includes cash and transfers" : "Fictional sample balances")
+             : "Estimated balances. Includes cash and transfers. Combined only within one reported currency, on dates every included account reported.")
             .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
     }
 

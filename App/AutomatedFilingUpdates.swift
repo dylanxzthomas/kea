@@ -277,7 +277,7 @@ struct AutomatedFilingUpdates: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .keaFluidField()
+        .keaFeaturedSurface(hero != .none || readable?.draft.updateFinding != nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("updates.automatic.featured")
     }

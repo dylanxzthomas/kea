@@ -89,8 +89,7 @@ struct UpdatesView: View {
             .readableWidth()
         }
         .canvasBackground()
-        .navigationTitle("Updates")
-        .navigationBarTitleDisplayMode(.large)
+        .keaTabTitle("Updates")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
         .fullScreenCover(item: $workspace) { OwnerWorkspaceView(start: $0) }
         .task(id: listingReadSession) {
@@ -302,7 +301,7 @@ struct UpdatesView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .keaFluidField()
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16))
     }
 
     /// Signed out: connecting adds private filing checks and Kea briefs; saved research stays readable.
