@@ -227,6 +227,25 @@ class BrokerReadChecks(unittest.TestCase):
         self.assertEqual(expired["status"], "unavailable")
         self.assertEqual(expired["accounts"], [])
 
+    def test_empty_account_cache_expires_after_personal_dashboard_link(self):
+        reader = Mock()
+        reader.account_id = SnapTradePersonalReader("test-client", SIGNING_KEY).account_id
+        reader.accounts.side_effect = [[], [account(ACCOUNT, "Brokerage")]]
+        reader.positions.return_value = ([], NOW)
+        reader.cash.return_value = []
+        clock = [60]
+        data = OwnerBrokerage(reader, monotonic=lambda: clock[0], now=lambda: NOW)
+        self.assertEqual(data.read()["accounts"], [])
+        clock[0] += 14
+        self.assertEqual(data.read()["accounts"], [])
+        reader.accounts.assert_called_once()
+        clock[0] += 1
+        self.assertEqual(len(data.read()["accounts"]), 1)
+        self.assertEqual(reader.accounts.call_count, 2)
+        clock[0] += 15
+        self.assertEqual(len(data.read()["accounts"]), 1)
+        self.assertEqual(reader.accounts.call_count, 2)
+
     def test_owner_route_requires_auth_and_supports_old_reader_without_credentials(self):
         reader = Mock()
         reader.accounts.return_value = []

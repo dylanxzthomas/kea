@@ -41,6 +41,7 @@ _OPAQUE_ACCOUNT = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
 _HISTORY_DAY = re.compile(r"\d{4}-\d{2}-\d{2}(?:T00:00:00(?:\.0{1,9})?(?:Z|\+00:00))?\Z", re.ASCII)
 _MAX_PROVIDER_REPLY = 1_000_000
 _SNAPSHOT_TTL_SECONDS = 600
+_EMPTY_SNAPSHOT_TTL_SECONDS = 15
 _FAILURE_TTL_SECONDS = 30
 _READ_DEADLINE_SECONDS = 10
 _HISTORY_CONCURRENT_READS = 6
@@ -404,7 +405,10 @@ class OwnerBrokerage:
                 snapshot = self._snapshot(deadline)
             except (ValueError, InvalidOperation, OverflowError):
                 snapshot = brokerage_response("unavailable")
-            ttl = _SNAPSHOT_TTL_SECONDS if snapshot["status"] == "available" else _FAILURE_TTL_SECONDS
+            if snapshot["status"] == "available":
+                ttl = _SNAPSHOT_TTL_SECONDS if snapshot["accounts"] else _EMPTY_SNAPSHOT_TTL_SECONDS
+            else:
+                ttl = _FAILURE_TTL_SECONDS
             captured = self._monotonic()
             self._cached = (captured + ttl, snapshot, captured)
             return snapshot

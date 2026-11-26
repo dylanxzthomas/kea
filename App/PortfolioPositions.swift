@@ -5237,6 +5237,7 @@ private struct LinkedBrokerageAccounts: View {
     /// Expanded Positions by stock rows; view state only, never saved.
     @State private var expandedStocks: Set<String> = []
     @State private var state: LoadState = .loading
+    @State private var accountRefreshFailed = false
     @State private var scope = "all"
     @State private var pass = 0
     @State private var showConnection = false
@@ -5326,15 +5327,25 @@ private struct LinkedBrokerageAccounts: View {
                     case .loading:
                         ProgressView(sample == nil ? "Reading linked accounts" : "Opening sample accounts")
                     case .notConfigured:
-                        Text("No brokerage connection has been set up.")
+                        SectionStatusView(status: .empty, title: "SnapTrade setup required",
+                                          message: "Set a SnapTrade Personal key on your private Kea server, then refresh here.")
+                        Link("Set up SnapTrade Personal", destination: URL(string: "https://snaptrade.com/personal-account-setup")!)
+                            .buttonStyle(SecondaryButtonStyle())
                         manualEntry
-                        setupHelp
                         watchlistRoute
                         sampleEntry
                     case .failed:
-                        Text("Linked accounts couldn’t be read.")
-                        Button("Try again") { pass += 1 }
+                        SectionStatusView(status: .unavailable, title: "Linked accounts couldn’t be read",
+                                          message: "Refresh to check your brokerage connection again.")
+                        Button("Try again") { pass += 1 }.buttonStyle(SecondaryButtonStyle())
+                        Link("Open SnapTrade dashboard", destination: URL(string: "https://dashboard.snaptrade.com/")!)
+                        manualEntry
                     case .received(let session, let receipt) where session == owner.sessionID:
+                        if accountRefreshFailed {
+                            SectionStatusView(status: .unavailable, title: "Showing your last account read",
+                                              message: "The latest refresh failed. Holdings and cash still show their last reported amounts.")
+                                .accessibilityIdentifier("brokerage.retainedSnapshot")
+                        }
                         accounts(receipt)
                     case .received:
                         ProgressView("Reading linked accounts")
@@ -5431,14 +5442,6 @@ private struct LinkedBrokerageAccounts: View {
         .accessibilityIdentifier("portfolio.watchlistRoute")
     }
 
-    private var setupHelp: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Use SnapTrade’s read-only broker connection. Your private Kea server needs the matching SnapTrade credentials.")
-                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-            Link("Open SnapTrade dashboard", destination: URL(string: "https://dashboard.snaptrade.com/")!)
-        }
-    }
-
     @MainActor private func trackPrices(read: () async -> Bool) async {
         // An unconfigured source gets one check. Active prices refresh without rereading quantities or cash.
         while !Task.isCancelled, await read() {
@@ -5503,6 +5506,7 @@ private struct LinkedBrokerageAccounts: View {
 
     @MainActor private func load() async {
         if let sample {
+            accountRefreshFailed = false
             state = .received(owner.sessionID, sample.portfolio)
             return
         }
@@ -5517,16 +5521,31 @@ private struct LinkedBrokerageAccounts: View {
             let receipt = try await owner.readBrokeragePortfolio()
             try Task.checkCancellation()
             guard owner.isConnected, session == owner.sessionID else { return }
-            guard let receipt else { state = .notConfigured; return }
-            switch receipt.status {
-            case .available: state = .received(session, receipt)
-            case .notConfigured: state = .notConfigured
-            case .unavailable: state = .failed
+            switch receipt?.status {
+            case .available:
+                if let receipt { state = .received(session, receipt) }
+                accountRefreshFailed = false
+            case .notConfigured, nil:
+                state = .notConfigured
+                accountRefreshFailed = false
+            case .unavailable:
+                retainAccountsOnFailure(in: session)
             }
         } catch is CancellationError {
             return
         } catch {
-            if !Task.isCancelled { state = .failed }
+            guard !Task.isCancelled, owner.isConnected, owner.sessionID == session else { return }
+            retainAccountsOnFailure(in: session)
+        }
+    }
+
+    private func retainAccountsOnFailure(in session: UUID) {
+        if case .received(let previousSession, let previous) = state,
+           previousSession == session, !previous.accounts.isEmpty {
+            accountRefreshFailed = true
+        } else {
+            state = .failed
+            accountRefreshFailed = false
         }
     }
 
@@ -5536,10 +5555,10 @@ private struct LinkedBrokerageAccounts: View {
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
         }
         if receipt.accounts.isEmpty {
-            Text("No brokerage accounts are linked.")
-            manualEntry
+            SectionStatusView(status: .empty, title: "Ready to link a brokerage",
+                              message: "Choose a brokerage and approve read-only access through SnapTrade.")
             connectSection(title: "Connect a brokerage", dashboard: false)
-            setupHelp
+            manualEntry
             watchlistRoute
             sampleEntry
         } else {
