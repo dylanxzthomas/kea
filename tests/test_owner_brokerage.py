@@ -521,14 +521,33 @@ class BrokerReadChecks(unittest.TestCase):
                 self.assertEqual(request(owner, route + suffix)[0], 400)
         self.assertEqual(reader.transactions.call_count, 3)
 
-    def test_activity_rejects_duplicate_and_outside_window_rows_and_handles_absent_provider(self):
+    def test_activity_preserves_rows_with_a_shared_brokerage_reference(self):
+        signing = SnapTradePersonalReader("test-client", SIGNING_KEY)
+        reader = Mock(account_id=signing.account_id, activity_id=signing.activity_id)
+        reader.accounts.return_value = [account(ACCOUNT, "Main")]
+        amount_unit = {"kind": "cash", "code": "USD"}
+        trade = {"transaction_id": "trade", "date": "2026-11-23", "type": "BUY",
+                 "amount": "-100", "priced_in": amount_unit, "units": "1"}
+        fee = {**trade, "type": "FEE", "amount": "-2.10", "units": None}
+        reader.transactions.return_value = ([trade, fee, fee], False)
+        service = OwnerBrokerage(reader, monotonic=lambda: 1, now=lambda: NOW)
+        result = service.activity(signing.account_id(ACCOUNT))
+        self.assertEqual(result["status"], "available")
+        rows = result["transactions"]
+        self.assertEqual([(row["kind"], row["amount"]) for row in rows],
+                         [("buy", "-100"), ("fee", "-2.10"), ("fee", "-2.10")])
+        self.assertEqual(len({row["id"] for row in rows}), 3)
+        self.assertEqual(rows[0]["id"], signing.activity_id(ACCOUNT, "provider:trade"))
+        self.assertEqual(result, service.activity(signing.account_id(ACCOUNT)))
+
+    def test_activity_rejects_invalid_reference_and_outside_window_rows_and_handles_absent_provider(self):
         reader = Mock()
         signing = SnapTradePersonalReader("test-client", SIGNING_KEY)
         reader.account_id, reader.activity_id = signing.account_id, signing.activity_id
         reader.accounts.return_value = [account(ACCOUNT, "Main"), account(RETIREMENT, "Retirement")]
         service = OwnerBrokerage(reader, monotonic=lambda: 1, now=lambda: NOW)
         trade = {"transaction_id": "trade", "date": "2026-11-23", "type": "BUY"}
-        reader.transactions.return_value = ([trade, trade], False)
+        reader.transactions.return_value = ([{**trade, "transaction_id": {"id": "trade"}}], False)
         self.assertEqual(service.activity(reader.account_id(ACCOUNT))["status"], "unavailable")
         reader.transactions.return_value = ([{**trade, "date": "2026-08-25"}], False)
         self.assertEqual(service.activity(reader.account_id(RETIREMENT))["status"], "unavailable")

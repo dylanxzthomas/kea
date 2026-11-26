@@ -437,13 +437,15 @@ def _activity_rows(rows, start, end, identity, offset=0):
         supplied_id = raw.get("transaction_id")
         raw_id = _code(supplied_id, _CREDENTIAL)
         reported_day = _activity_day(raw.get("date"))
-        if ((supplied_id is not None and raw_id is None) or (raw_id is not None and raw_id in seen)
+        if ((supplied_id is not None and raw_id is None)
                 or (reported_day is not None and not start <= reported_day <= end)):
             raise ValueError("Unexpected brokerage transaction identity or date.")
-        if raw_id is not None:
+        if raw_id is not None and raw_id not in seen:
+            key = f"provider:{raw_id}"
             seen.add(raw_id)
-        # Null is documented. A receipt-local row key keeps identical unlabeled transactions distinct.
-        key = f"provider:{raw_id}" if raw_id is not None else f"page:{start}:{end}:{offset + index}"
+        else:
+            # Related transactions can share a brokerage reference. Keep each row as reported.
+            key = f"page:{start}:{end}:{offset + index}"
         raw_kind = raw.get("type")
         kind = _ACTIVITY_TYPES.get(raw_kind, "other") if isinstance(raw_kind, str) else "other"
         security = _object(raw.get("instrument"))
