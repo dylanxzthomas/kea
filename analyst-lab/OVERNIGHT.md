@@ -62,6 +62,7 @@ A failure is reported as a failure. The hold-out is not rerun after a fix.
 - [x] 8. Port the evidence shaping (ratios, valuation, multiple-model tables) to `backend/analyst/` as pure functions with tests
 - [x] 9. Write a proposed app contract fixture for one analysis into the GPT wiring task
 - [x] 9b. Figures-only history check of the value model (no AI, no spend), specified below before it is run
+- [ ] 9c. Signal check on the same sixty companies (no AI, no spend), specified below before it is run
 - [ ] 10. Final summary for the user; delete this file
 
 When steps 7 to 10 are done, stop. Do not invent further work: more tuning without a failed pass condition is the earlier project's pitfall. API spend is $98.61 of $100, so no more model runs.
@@ -75,6 +76,15 @@ Question: with mechanical inputs and no AI, does the value model's ranking at a 
 - Mechanical inputs, using only figures up to T: growth = half the trailing three-year revenue growth plus 2 points, limited to 0 to 25%; return on new investment = median return on equity of the three years to T, limited to 8 to 50%, or 12% if unavailable; advantage = 10 years for every company; earnings = net income at T if positive, otherwise revenue times the larger of the three-year median net margin and 5%; required return = 6.72% plus the risk premium from the record up to T.
 - Score: rank correlation between the model's ranking at T and the realized change; the same for a plain earnings-yield sort; average realized change of the model's top third against its bottom third.
 - Run once. Whatever it shows is reported. It is one three-year window on sixty surviving companies starting near a market low, so it cannot prove the model works; it can show whether the mechanical core is worse than a trivial screen.
+
+## Signal check, specified before it is run
+
+The history check found the value ranking did not relate to outcomes in the last three years. Question: on the same data, which plain, well-known signals did relate to the following year's change in market value? This is to learn what a rating might be missing, not to tune anything.
+
+- Companies: the sixty test companies. Four one-year windows, each from one fiscal year end to the next, using the five fiscal years of price-to-sales ratios on hand. Market value = price-to-sales times revenue.
+- Signals, each measured at the start of a window from figures known then: (1) earnings yield, (2) sales yield (1 over price-to-sales), (3) return on equity, (4) operating margin, (5) revenue growth, (6) momentum (the prior year's change in market value; three windows only), (7) change in operating margin, (8) the value model's mechanical gap as in the history check.
+- Score: rank correlation between each signal and the next year's change, per window; the average; and how many windows had a positive sign.
+- Run once and reported as it comes out. Sixty survivors over four adjacent years is far too little to rely on; a signal that looks good here is a lead to test properly with real price data, nothing more.
 
 ## Progress log
 
