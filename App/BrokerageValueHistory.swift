@@ -886,7 +886,7 @@ struct CombinedBrokerageHistoryView: View {
             }
             if owner.isConnected, sampleRead == nil, recordedAccounts.count == 1, let recordedAccount = recordedAccounts.first,
                let scope = RecordedBrokerageBalances.Scope(origin: owner.returnOrigin, account: recordedAccount.id) {
-                RecordedBrokerageBalancesView(scope: scope, balance: recordedAccount.reportedNetValue,
+                RecordedBrokerageBalancesView(scope: scope, account: recordedAccount, balance: recordedAccount.reportedNetValue,
                                               refreshed: portfolioRefresh, showChart: selectedSource == .recorded || selectedSource == nil,
                                               showSetup: state != nil && state?.chartableHistory == nil,
                                               canRecord: recordedAccount.connectionStatus != .disconnected
@@ -974,7 +974,8 @@ struct CombinedBrokerageHistoryView: View {
     @ViewBuilder private func series(_ group: CombinedBrokerageHistory.Group, source: Source) -> some View {
         if let latest = group.points.last?.day {
             let visible = range.samples(group.points.map { ($0.date, $0.day, $0.amount) }, latest: latest)
-            if let selected = picked.flatMap({ target in visible.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) } }) ?? visible.last {
+            let selected = picked.flatMap { target in visible.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) } } ?? visible.last
+            if let selected {
                 PortfolioValueReadout(value: selected, baseline: visible.first, currency: group.currency,
                                       formattedValue: selected.amount.formatted(.currency(code: group.currency).locale(locale)),
                                       context: "combined-history|\(source.rawValue)|\(group.currency)|\(range.rawValue)|\(selected.date)")
@@ -994,6 +995,10 @@ struct CombinedBrokerageHistoryView: View {
             Picker("Value history range", selection: $range) {
                 ForEach(ValueHistoryRange.allCases, id: \.self) { range in Text(range.rawValue).tag(range) }
             }.pickerStyle(.segmented).onChange(of: range) { _, _ in picked = nil }
+            if let selected, sampleRead == nil, accounts.count == 1, let account = recordedAccounts.first,
+               group.accounts.first?.id == account.id {
+                BalanceActivityLink(account: account, baseline: visible.first, selected: selected)
+            }
         } else {
             Text("These accounts reported no dates in common, so no combined value can be shown.")
                 .foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
@@ -1023,8 +1028,31 @@ struct CombinedBrokerageHistoryView: View {
     }
 }
 
+private struct BalanceActivityLink: View {
+    let account: BrokeragePortfolioReceipt.Account
+    let baseline: ValueHistorySample?
+    let selected: ValueHistorySample
+    @EnvironmentObject private var owner: OwnerResearchStore
+
+    var body: some View {
+        if owner.isConnected, let baseline,
+           let interval = BrokerageActivity.BalanceInterval(after: baseline.date, through: selected.date) {
+            NavigationLink {
+                BrokerageActivityView(accountName: account.name, accountID: account.id, isSample: false,
+                                      balance: .init(session: owner.sessionID, interval: interval))
+            } label: {
+                Label("Activity between balances", systemImage: "list.bullet.rectangle")
+                    .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+            }
+            .buttonStyle(RowPressStyle())
+            .accessibilityIdentifier("brokerage.history.activityInterval")
+        }
+    }
+}
+
 private struct RecordedBrokerageBalancesView: View {
     let scope: RecordedBrokerageBalances.Scope
+    let account: BrokeragePortfolioReceipt.Account
     let balance: BrokeragePortfolioReceipt.ReportedNetValue?
     let refreshed: Int
     let showChart: Bool
@@ -1118,6 +1146,7 @@ private struct RecordedBrokerageBalancesView: View {
                         Text("One recorded reporting date. The chart appears after the next dated balance.")
                             .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
+                    BalanceActivityLink(account: account, baseline: values.first, selected: selected)
                     Text("SnapTrade balances · Includes cash and transfers")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
@@ -1258,6 +1287,7 @@ private struct StatementBalancesView: View {
                     } else {
                         Text("Add another statement date to chart the change.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
+                    BalanceActivityLink(account: account, baseline: visible.first, selected: selected)
                 }
                 .padding(14).keaFeaturedSurface(points.count > 1)
                 .accessibilityElement(children: .contain)
@@ -1394,7 +1424,7 @@ struct BrokerageValueHistoryView: View {
                     ProgressView("Reading account value history")
                 }
                 if !isSample, owner.isConnected, let scope = RecordedBrokerageBalances.Scope(origin: owner.returnOrigin, account: account.id) {
-                    RecordedBrokerageBalancesView(scope: scope, balance: account.reportedNetValue, refreshed: attempt,
+                    RecordedBrokerageBalancesView(scope: scope, account: account, balance: account.reportedNetValue, refreshed: attempt,
                                                   showChart: !hasProviderHistory, showSetup: !awaitingProvider,
                                                   canRecord: account.connectionStatus != .disconnected
                                                     && account.connectionStatus != .needsReconnect)
@@ -1440,7 +1470,8 @@ struct BrokerageValueHistoryView: View {
         case .available:
             if let currency = receipt.currency, let latest = receipt.points.last?.day {
                 let visible = samples(in: receipt, latest: latest)
-                if let selected = picked.flatMap({ target in visible.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) } }) ?? visible.last {
+                let selected = picked.flatMap { target in visible.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) } } ?? visible.last
+                if let selected {
                     PortfolioValueReadout(value: selected, baseline: visible.first, currency: currency,
                                           formattedValue: selected.amount.formatted(.currency(code: currency).locale(locale)),
                                           context: "account-history|\(account.id)|\(currency)|\(range.rawValue)|\(selected.date)")
@@ -1452,6 +1483,9 @@ struct BrokerageValueHistoryView: View {
                 Picker("Value history range", selection: $range) {
                     ForEach(ValueHistoryRange.allCases, id: \.self) { range in Text(range.rawValue).tag(range) }
                 }.pickerStyle(.segmented).onChange(of: range) { _, _ in picked = nil }
+                if let selected, !isSample {
+                    BalanceActivityLink(account: account, baseline: visible.first, selected: selected)
+                }
                 Text(isSample ? "Fictional sample balances, dated as shown. Not a linked account or its performance."
                               : "Estimated account value from SnapTrade. Includes cash and movements from account transfers.")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)

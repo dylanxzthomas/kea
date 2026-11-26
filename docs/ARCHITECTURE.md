@@ -275,6 +275,9 @@ flowchart TD
     AccountActivity --> ActivityCash["Cash and dividends · signed subtotals by category and reported currency for the current page"]
     ValueHistory --> CombinedValue["All accounts · combine shared dates within each reported currency"]
     ValueHistory --> PortfolioHomeChart["Portfolio home chart · selected scope, dates and currency"]
+    PortfolioHomeChart --> BalanceActivity["Activity between balances · one account and the chart's change interval"]
+    StatementHistory --> BalanceActivity
+    BalanceActivity --> AccountActivity
     ImportedHistory --> PortfolioHomeChart
     LinkedAccounts --> HoldingsDigest
     LinkedAccounts --> HeldFilingEnrollment["Follow portfolio filings · exact holding coverage and explicit selection"]

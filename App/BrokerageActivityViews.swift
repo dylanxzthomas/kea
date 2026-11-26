@@ -8,6 +8,12 @@ struct BrokerageActivityView: View {
     let accountID: String
     let isSample: Bool
     var holdingTicker: String? = nil
+    var balance: BalanceContext? = nil
+
+    struct BalanceContext {
+        let session: UUID
+        let interval: BrokerageActivity.BalanceInterval
+    }
 
     private struct Request: Hashable {
         let session: UUID
@@ -19,13 +25,15 @@ struct BrokerageActivityView: View {
     private enum Phase { case loaded(BrokerageActivity), unsupported, failed }
 
     @State private var attempt = 0
-    @State private var window: BrokerageActivity.Window = .latest
+    @State private var selectedWindow: BrokerageActivity.Window?
     @State private var result: (Request, Phase)?
     @State private var filter: ImportedBrokerageActivity.Filter = .all
     @State private var showsWholeAccount = false
 
+    private var window: BrokerageActivity.Window { selectedWindow ?? balance?.interval.window ?? .latest }
+
     private var request: Request? {
-        guard !isSample, owner.isConnected else { return nil }
+        guard !isSample, owner.isConnected, balance.map({ $0.session == owner.sessionID }) ?? true else { return nil }
         return .init(session: owner.sessionID, account: accountID, attempt: attempt, window: window)
     }
 
@@ -37,6 +45,13 @@ struct BrokerageActivityView: View {
                 if isSample || request != nil {
                     Text(accountName).font(.display(.title2, weight: .semibold)).foregroundStyle(Palette.ink)
                         .accessibilityAddTraits(.isHeader)
+                }
+                if request != nil, let interval = balance?.interval {
+                    Text("\(ResearchDate.display(interval.firstIncludedDay)) through \(ResearchDate.display(interval.through)) UTC")
+                        .font(.kea(.subheadline, weight: .semibold))
+                        .accessibilityIdentifier("brokerage.activity.balanceInterval")
+                    Text("Reported activity after the opening balance date. Account value can also change with asset prices.")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
                 if let scopedTicker {
                     Text("Reported activity for \(scopedTicker)").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
@@ -56,7 +71,8 @@ struct BrokerageActivityView: View {
                         ProgressView("Reading account activity").tint(Palette.focus)
                     }
                 } else {
-                    Text("Connect your private service to view activity for this account.")
+                    Text(balance == nil ? "Connect your private service to view activity for this account."
+                         : "Return to Portfolio to open activity for the current connection.")
                         .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 }
             }
@@ -64,11 +80,11 @@ struct BrokerageActivityView: View {
         }
         .canvasBackground()
         .privacySensitive()
-        .navigationTitle(scopedTicker.map { "\($0) activity" } ?? "Activity")
+        .navigationTitle(balance != nil ? "Activity between balances" : scopedTicker.map { "\($0) activity" } ?? "Activity")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: request) { if let request { await load(request) } }
         .onChange(of: owner.sessionID) { _, _ in
-            window = .latest
+            selectedWindow = nil
             filter = .all
             showsWholeAccount = false
             result = nil
@@ -98,7 +114,10 @@ struct BrokerageActivityView: View {
             switch receipt.status {
             case .available, .empty:
                 if let start = receipt.startDate, let end = receipt.endDate {
-                    Kicker(text: "\(ResearchDate.display(start)) – \(ResearchDate.display(end))")
+                    let clippedStart = max(start, balance?.interval.firstIncludedDay ?? start)
+                    if clippedStart != balance?.interval.firstIncludedDay || end != balance?.interval.through {
+                        Kicker(text: "\(ResearchDate.display(clippedStart)) – \(ResearchDate.display(end))")
+                    }
                 }
                 if let pagination = receipt.pagination { historyControls(receipt, pagination: pagination) }
                 if let through = receipt.synchronization?.syncedThrough {
@@ -112,7 +131,8 @@ struct BrokerageActivityView: View {
                 }
                 let scoped = rowsInScope(receipt.transactions)
                 if scoped.isEmpty {
-                    Text(receipt.transactions.isEmpty ? "No transactions were reported for this period."
+                    Text(balance != nil ? "No dated transactions in this balance interval on the current page."
+                         : receipt.transactions.isEmpty ? "No transactions were reported for this period."
                          : "No transactions for this ticker were reported in this list.")
                         .font(.kea(.subheadline))
                 } else {
@@ -157,8 +177,25 @@ struct BrokerageActivityView: View {
     }
 
     @ViewBuilder private func periodControls(_ receipt: BrokerageActivity, pagination: BrokerageActivity.Pagination) -> some View {
+        if let interval = balance?.interval {
+            if let earlier = interval.earlierWindow(ending: pagination.previousWindowEnd) {
+                Button("Earlier in this interval") { selectedWindow = earlier }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("brokerage.activity.earlier")
+            }
+            if let later = interval.laterWindow(from: receipt.endDate) {
+                Button("Later in this interval") { selectedWindow = later }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("brokerage.activity.later")
+            }
+        } else {
+            unscopedPeriods(receipt, pagination: pagination)
+        }
+    }
+
+    @ViewBuilder private func unscopedPeriods(_ receipt: BrokerageActivity, pagination: BrokerageActivity.Pagination) -> some View {
         if let end = pagination.previousWindowEnd, let earlier = BrokerageActivity.Window(through: end) {
-            Button("Earlier 90 days") { window = earlier }
+            Button("Earlier 90 days") { selectedWindow = earlier }
                 .buttonStyle(SecondaryButtonStyle())
                 .accessibilityIdentifier("brokerage.activity.earlier")
         }
@@ -168,7 +205,7 @@ struct BrokerageActivityView: View {
                 let recent = end.addingTimeInterval(90 * 86_400)
                 if checked.timeIntervalSince(recent) >= 86_400,
                    let later = BrokerageActivity.Window(through: recent.formatted(.iso8601.year().month().day().dateSeparator(.dash))) {
-                    Button("Later 90 days") { window = later }
+                    Button("Later 90 days") { selectedWindow = later }
                         .buttonStyle(SecondaryButtonStyle())
                         .accessibilityIdentifier("brokerage.activity.later")
                 }
@@ -181,13 +218,13 @@ struct BrokerageActivityView: View {
         if let end = receipt.endDate {
             if pagination.offset > 0,
                let previous = BrokerageActivity.Window(through: end, offset: pagination.offset - BrokerageActivity.Window.pageSize) {
-                Button("Newer page") { window = previous }
+                Button("Newer page") { selectedWindow = previous }
                     .buttonStyle(SecondaryButtonStyle())
                     .accessibilityIdentifier("brokerage.activity.newerPage")
             }
             if receipt.hasMore,
                let next = BrokerageActivity.Window(through: end, offset: pagination.offset + BrokerageActivity.Window.pageSize) {
-                Button("Older page") { window = next }
+                Button("Older page") { selectedWindow = next }
                     .buttonStyle(SecondaryButtonStyle())
                     .accessibilityIdentifier("brokerage.activity.olderPage")
             }
@@ -195,7 +232,7 @@ struct BrokerageActivityView: View {
     }
 
     private var latestButton: some View {
-        Button("Latest 90 days") { window = .latest }
+        Button("Latest 90 days") { selectedWindow = nil }
             .buttonStyle(SecondaryButtonStyle())
             .accessibilityIdentifier("brokerage.activity.latest")
     }
@@ -204,7 +241,13 @@ struct BrokerageActivityView: View {
         VStack(alignment: .leading, spacing: 8) {
             status("Activity couldn’t load", "Try checking this account’s recent transactions again.")
             Button("Try again") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
-            if window.through != nil { latestButton }
+            if selectedWindow != nil {
+                if balance != nil {
+                    Button("Back to closing date") { selectedWindow = nil }.buttonStyle(SecondaryButtonStyle())
+                } else {
+                    latestButton
+                }
+            }
         }
     }
 
@@ -213,6 +256,7 @@ struct BrokerageActivityView: View {
     }
 
     private func rowsInScope(_ rows: [BrokerageActivity.Transaction]) -> [BrokerageActivity.Transaction] {
+        if let interval = balance?.interval { return rows.filter { interval.contains($0.date) } }
         guard let scopedTicker else { return rows }
         return rows.filter { !$0.isOption && $0.ticker == scopedTicker }
     }

@@ -23,6 +23,40 @@ struct BrokerageActivity: Decodable {
         }
     }
 
+    struct BalanceInterval: Hashable {
+        let after: String
+        let through: String
+        let firstIncludedDay: String
+        let window: Window
+
+        init?(after: String, through: String) {
+            guard let opening = BrokerageActivity.day(after), let closing = BrokerageActivity.day(through),
+                  opening < closing, let window = Window(through: through) else { return nil }
+            self.after = after
+            self.through = through
+            self.window = window
+            firstIncludedDay = opening.addingTimeInterval(86_400)
+                .formatted(.iso8601.year().month().day().dateSeparator(.dash))
+        }
+
+        func contains(_ reportedDay: String?) -> Bool {
+            guard let reportedDay else { return false }
+            return reportedDay > after && reportedDay <= through
+        }
+
+        func earlierWindow(ending end: String?) -> Window? {
+            guard let end, contains(end) else { return nil }
+            return Window(through: end)
+        }
+
+        func laterWindow(from end: String?) -> Window? {
+            guard let end, contains(end), end < through, let day = BrokerageActivity.day(end) else { return nil }
+            let next = day.addingTimeInterval(90 * 86_400)
+                .formatted(.iso8601.year().month().day().dateSeparator(.dash))
+            return Window(through: min(next, through))
+        }
+    }
+
     struct Pagination: Decodable {
         let offset: Int
         let previousWindowEnd: String?

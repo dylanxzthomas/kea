@@ -302,6 +302,18 @@ final class ConnectStubProtocol: URLProtocol {
             "pagination": ["offset": 100, "previous_window_end": "2026-05-27"]
         ]) { _, new in new }
         let older = BrokerageActivity.Window(through: "2026-08-25", offset: 100)!
+        let interval = BrokerageActivity.BalanceInterval(after: "2026-06-30", through: "2026-11-25")!
+        precondition(interval.firstIncludedDay == "2026-07-01" &&
+                     interval.window == BrokerageActivity.Window(through: "2026-11-25"))
+        precondition(!interval.contains("2026-06-30") && interval.contains("2026-07-01") &&
+                     interval.contains("2026-11-25") && !interval.contains("2026-11-26") && !interval.contains(nil))
+        precondition(interval.earlierWindow(ending: "2026-08-27") == BrokerageActivity.Window(through: "2026-08-27"))
+        precondition(interval.earlierWindow(ending: "2026-06-30") == nil && interval.earlierWindow(ending: nil) == nil)
+        precondition(interval.laterWindow(from: "2026-08-27") == interval.window &&
+                     interval.laterWindow(from: "2026-11-20") == interval.window &&
+                     interval.laterWindow(from: "2026-11-25") == nil)
+        precondition(BrokerageActivity.BalanceInterval(after: "2026-11-25", through: "2026-11-25") == nil &&
+                     BrokerageActivity.BalanceInterval(after: "2026-02-30", through: "2026-11-25") == nil)
         ConnectStubProtocol.body = try JSONSerialization.data(withJSONObject: historical)
         let olderReceipt = try await client.brokerageActivity(account: account, window: older)
         precondition(olderReceipt?.transactions.first?.date == "2026-08-21" && olderReceipt?.pagination?.offset == 100)
