@@ -1557,6 +1557,16 @@ struct HeldSECListing: Hashable, Identifiable {
         symbol.range(of: #"\A[A-Z0-9][A-Z0-9.-]{0,19}\z"#, options: .regularExpression) != nil
             && ["Nasdaq", "NYSE", "NYSE American"].contains(exchange)
     }
+
+    /// An exact ticker and venue match after the SEC's share-class separator is normalized.
+    /// Ambiguous issuer results must be reviewed before they can become a saved identity.
+    func exactListing(in listings: [SECListing]) -> SECListing? {
+        guard valid else { return nil }
+        let matches = listings.filter {
+            $0.valid && $0.exchange == exchange && $0.symbol.replacingOccurrences(of: ".", with: "-") == normalizedSymbol
+        }
+        return matches.count == 1 ? matches.first : nil
+    }
 }
 
 struct HeldSECFilingReceipt: Decodable {

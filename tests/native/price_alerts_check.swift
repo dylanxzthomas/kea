@@ -72,6 +72,17 @@ import Foundation
         precondition(summary.active == 3 && summary.matches == 1 && summary.lastChecked == t)
         let stale = PriceAlertCheckResult.summarize(scopes.rules, checks: checked, now: t.addingTimeInterval(901))
         precondition(stale.matches == 0 && stale.lastChecked == t, "an aged quote remains a checked time, with no current match")
+        precondition(request.exactListing(in: [otherVenue, listing]) == listing)
+        precondition(request.exactListing(in: [otherVenue]) == nil)
+        precondition(request.exactListing(in: [wrongIssuer, listing]) == nil, "two candidates on the held venue are ambiguous")
+        let classB = SECListing(symbol: "BRK-B", name: "Test class B", cik: "0000000002", exchange: "NYSE")
+        let classA = SECListing(symbol: "BRK-A", name: "Test class A", cik: classB.cik, exchange: "NYSE")
+        let heldClass = HeldSECListing(symbol: "BRK.B", exchange: "NYSE")
+        precondition(heldClass.exactListing(in: [classA, classB]) == classB)
+        precondition(heldClass.exactListing(in: [classA]) == nil, "class A is not a substitute for class B")
+        let longer = SECListing(symbol: "EXACT12345678901234", name: "Test listed stock", cik: "0000000001", exchange: "Nasdaq")
+        let widerRule = PriceAlertRule(id: UUID(), symbol: longer.symbol, direction: .above, threshold: 125, enabled: true, listing: longer)
+        precondition(widerRule.valid && widerRule.quoteKey == longer.id)
         venueRule.symbol = "TSM"
         precondition(!venueRule.valid)
         rule.enabled = false

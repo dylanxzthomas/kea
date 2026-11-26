@@ -5240,7 +5240,14 @@ private struct LinkedBrokerageAccounts: View {
             connect = .returned
             snapshotPass += 1
         }) { link in SafariView(url: link.url).ignoresSafeArea() }
-        .onChange(of: owner.sessionID) { _, _ in portalAttempt = nil; portal = nil; connect = .idle; choosingBroker = false; chosen = (nil, false) }
+        .onChange(of: owner.sessionID) { _, _ in
+            portalAttempt = nil
+            portal = nil
+            connect = .idle
+            choosingBroker = false
+            chosen = (nil, false)
+            detailedHolding = nil
+        }
         // Choose first; the portal opens only after the chooser has closed, so the two never overlap.
         .sheet(isPresented: $choosingBroker, onDismiss: {
             guard chosen.picked, owner.isConnected, portalAttempt == nil else { chosen = (nil, false); return }
@@ -5761,7 +5768,7 @@ private struct LinkedBrokerageAccounts: View {
             .accessibilityHint("Open company research")
         case .listing(let held) where sample == nil:
             NavigationLink {
-                BrokerageListingResearch(ticker: held.symbol, exchange: held.exchange).id(owner.sessionID)
+                BrokerageListingDestination(holding: held)
             } label: {
                 HStack {
                     Text(caption).font(.kea(.headline)).multilineTextAlignment(.leading)
@@ -5826,7 +5833,7 @@ private struct LinkedBrokerageAccounts: View {
                     Button { openCompany(company.symbol) } label: { summary }
                 } else if let exchange {
                     NavigationLink {
-                        BrokerageListingResearch(ticker: position.ticker, exchange: exchange).id(owner.sessionID)
+                        BrokerageListingDestination(holding: .init(symbol: position.ticker, exchange: exchange))
                     } label: { summary }
                 } else {
                     Button { detailedHolding = selection } label: { summary }
@@ -5896,14 +5903,32 @@ private struct LinkedBrokerageAccounts: View {
                     } else {
                         Section("Market value") { Text("Price unavailable").foregroundStyle(Palette.muted) }
                     }
+                    holdingAlertLink(position)
                 } else {
                     Text("This position is no longer available in the selected account.")
                 }
             }
+            .withRouteDestinations(in: .portfolio)
             .monospacedDigit()
             .navigationTitle("Position details").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { detailedHolding = nil } }
+            }
+        }
+    }
+
+    @ViewBuilder private func holdingAlertLink(_ position: BrokeragePortfolioReceipt.Position) -> some View {
+        if sample == nil && owner.isConnected {
+            if let company = position.researchCompany(in: owner.companies) {
+                NavigationLink {
+                    PriceAlertsView(initialSymbol: company.symbol, localHoldingNavigation: true)
+                } label: { Label("Price alerts", systemImage: "bell") }
+                .accessibilityIdentifier("brokerage.holding.priceAlerts")
+            } else if let held = position.heldSECListing(outside: owner.companies) {
+                NavigationLink {
+                    BrokerageListingDestination(holding: held, purpose: .priceAlerts)
+                } label: { Label("Price alerts", systemImage: "bell") }
+                .accessibilityIdentifier("brokerage.holding.priceAlerts")
             }
         }
     }
@@ -5997,50 +6022,69 @@ private struct BrokerageChooserSheet: View {
     }
 }
 
-private struct BrokerageListingResearch: View {
-    let ticker: String
-    let exchange: String
+private struct BrokerageListingDestination: View {
+    let holding: HeldSECListing
+    var purpose: Purpose = .research
     @EnvironmentObject private var owner: OwnerResearchStore
-    @State private var listing: SECListing?
     @State private var status: Status = .loading
     @State private var attempt = 0
 
-    private enum Status { case loading, unavailable, unmatched }
+    enum Purpose: Equatable { case research, priceAlerts }
+    private enum Status {
+        case loading, unavailable, unmatched
+        case verified(request: Request, listing: SECListing)
+    }
+    private struct Request: Equatable {
+        let session: UUID
+        let holding: HeldSECListing
+        let attempt: Int
+    }
+
+    private var request: Request { .init(session: owner.sessionID, holding: holding, attempt: attempt) }
 
     var body: some View {
+        let key = request
         Group {
-            if let listing, owner.isConnected {
-                SECListingView(listing: listing)
+            if case .verified(let completed, let listing) = status, owner.isConnected, completed == key {
+                switch purpose {
+                case .research: SECListingView(listing: listing)
+                case .priceAlerts: PriceAlertsView(initialListing: listing, localHoldingNavigation: true)
+                }
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     switch status {
-                    case .loading: ProgressView("Finding SEC records")
+                    case .loading, .verified: ProgressView("Finding SEC records")
                     case .unavailable:
                         Text("The SEC listing could not be checked.")
                         if owner.isConnected { Button("Try again") { attempt += 1 } }
-                    case .unmatched: Text("Kea couldn’t confirm this ticker and exchange in SEC records.")
+                    case .unmatched:
+                        Text("Kea couldn’t confirm \(holding.symbol) on \(holding.exchange) in SEC records.")
+                            .accessibilityIdentifier("brokerage.holding.unconfirmedListing")
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(20).readableWidth().canvasBackground()
-                .navigationTitle(ticker).navigationBarTitleDisplayMode(.inline)
+                .navigationTitle(purpose == .priceAlerts ? "Price alerts" : holding.symbol)
+                .navigationBarTitleDisplayMode(.inline)
             }
         }
-        .task(id: attempt) {
-            status = .loading
-            do {
-                let receipt = try await owner.searchSECListings(ticker)
-                try Task.checkCancellation()
-                guard let receipt, receipt.status == .available else { status = .unavailable; return }
-                let normalizedTicker = ticker.replacingOccurrences(of: ".", with: "-")
-                let matches = receipt.listings.filter {
-                    $0.exchange == exchange && $0.symbol.replacingOccurrences(of: ".", with: "-") == normalizedTicker
-                }
-                guard matches.count == 1 else { status = .unmatched; return }
-                listing = matches.first
-            } catch is CancellationError { return }
-            catch { if !Task.isCancelled { status = .unavailable } }
-        }
+        .task(id: key) { await resolve(key) }
+    }
+
+    private func resolve(_ key: Request) async {
+        guard key == request, !Task.isCancelled else { return }
+        guard owner.isConnected else { status = .unavailable; return }
+        if case .verified(let completed, _) = status, completed == key { return }
+        status = .loading
+        do {
+            let receipt = try await owner.searchSECListings(key.holding.symbol)
+            try Task.checkCancellation()
+            guard key == request else { return }
+            guard let receipt, receipt.status == .available else { status = .unavailable; return }
+            guard let listing = key.holding.exactListing(in: receipt.listings) else { status = .unmatched; return }
+            status = .verified(request: key, listing: listing)
+        } catch is CancellationError { return }
+        catch { if !Task.isCancelled, key == request { status = .unavailable } }
     }
 }
 #endif

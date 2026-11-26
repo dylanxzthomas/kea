@@ -2,6 +2,8 @@
 
 ## November 25 development
 
+Linked brokerage holdings can open price alerts from Position details. The iPhone simulator used two authored accounts. It opened Apple's existing target, saved a Dell target for its verified NYSE listing while keeping the other-venue target out of view, and returned from Dell research to the same alert and account. A holding with a search match only on a different exchange could not create an alert. The linked comparison regression, native price-alert checks and brokerage sample checks passed.
+
 Updates can check all active price targets together. In the iPhone simulator, one authored Apple directory quote evaluated two thresholds. An older exact Nasdaq trade showed “Awaiting a newer trade,” and NVIDIA showed “Awaiting a verified USD quote.” The check times and the single fresh match stayed visible after a round trip through Apple research and reopening from Updates. The scoped holding walkthrough and native checks for paused rules, exact issuer and venue, batching, freshness and saved rules passed. Checks are manual and the test used no live market feed.
 
 Earnings & estimates now includes a fiscal-quarter timeline that works without a connection. The simulator read Apple’s September release, opened its original SEC exhibit, switched to June, and used the separate Financial statements view for that quarter. It read TSMC’s original TWD results and diluted EPS for September, switched to June, and opened Anthropic’s unaudited prospectus from its September quarter. A controlled connected-history failure kept Apple’s included figures and the selected June quarter visible. Native checks passed for filed quarter matching, source identity, included report coverage, and analyst-estimate compatibility.

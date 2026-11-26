@@ -217,6 +217,9 @@ flowchart TD
     LinkedAccounts --> BrokerAdapter["SnapTrade Personal · separate server credentials"]
     BrokerAdapter --> BrokerPortal["On explicit request · read-only provider consent"]
     LinkedAccounts --> LinkedPositions["Single-account holdings or all-account stock breakdown"]
+    LinkedPositions --> LinkedHoldingDetails["Selected account and position · shares, cost and quote"]
+    LinkedHoldingDetails --> LinkedAlertIdentity["USD stock or ADR · verified directory or SEC ticker and venue"]
+    LinkedAlertIdentity --> PriceAlerts
     LinkedAccounts --> LinkedHistory["Account history · selected accounts and original currencies"]
     LinkedPositions --> HoldingDetails
     ManualHoldings --> HoldingsCompare["Compare holdings · two distinct issuers with included figures"]

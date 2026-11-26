@@ -14,9 +14,9 @@ struct PriceAlertRule: Codable, Equatable, Identifiable {
     var quoteKey: String { listing?.id ?? symbol }
 
     var valid: Bool {
-        symbol.range(of: #"\A[A-Z][A-Z0-9.-]{0,14}\z"#, options: .regularExpression) != nil
-            && !threshold.isNaN && threshold > 0 && threshold <= 1_000_000_000
-            && (listing.map { $0.valid && $0.symbol == symbol } ?? true)
+        let validTicker = listing.map { $0.valid && $0.symbol == symbol }
+            ?? (symbol.range(of: #"\A[A-Z][A-Z0-9.-]{0,14}\z"#, options: .regularExpression) != nil)
+        return validTicker && !threshold.isNaN && threshold > 0 && threshold <= 1_000_000_000
     }
 
     static func parseUSD(_ text: String, locale: Locale) -> Decimal? {
@@ -159,13 +159,15 @@ import SwiftUI
 struct PriceAlertsView: View {
     var initialSymbol: String? = nil
     var initialListing: SECListing? = nil
+    var localHoldingNavigation = false
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
 
     var body: some View {
         let sample = store.mode == .demo
         PriceAlertDesk(initialSymbol: initialSymbol, initialListing: sample ? nil : initialListing, sample: sample,
-                       directory: sample || !owner.isConnected ? store.companies : owner.companies)
+                       directory: sample || !owner.isConnected ? store.companies : owner.companies,
+                       localHoldingNavigation: localHoldingNavigation)
             .id("\(sample)|\(owner.sessionID)")
     }
 }
@@ -175,6 +177,7 @@ private struct PriceAlertDesk: View {
     let initialListing: SECListing?
     let sample: Bool
     let directory: [ResearchCompany]
+    let localHoldingNavigation: Bool
     @Environment(\.companyMarketSource) private var source
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var checks: PriceAlertChecks
@@ -308,11 +311,26 @@ private struct PriceAlertDesk: View {
                     .frame(minHeight: 44, alignment: .leading)
             }
             if let route = researchRoute(identity) {
-                NavigationLink("Open \(identity.symbol) research", value: route)
+                researchLink("Open \(identity.symbol) research", route: route)
                     .font(.kea(.footnote, weight: .semibold))
                     .frame(minHeight: 44, alignment: .leading)
                     .accessibilityIdentifier("priceAlerts.research.\(key)")
             }
+        }
+    }
+
+    @ViewBuilder private func researchLink(_ title: String, route: Route) -> some View {
+        if localHoldingNavigation {
+            // Keep research inside Position details, which owns its own navigation stack.
+            switch route {
+            case .company(let symbol):
+                NavigationLink(title) { CompanyView(symbol: symbol, originTab: .portfolio) }
+            case .secListing(let listing):
+                NavigationLink(title) { SECListingView(listing: listing, originTab: .portfolio) }
+            default: EmptyView()
+            }
+        } else {
+            NavigationLink(title, value: route)
         }
     }
 
