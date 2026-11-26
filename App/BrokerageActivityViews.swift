@@ -92,6 +92,15 @@ struct BrokerageActivityView: View {
                 if let start = receipt.startDate, let end = receipt.endDate {
                     Kicker(text: "\(ResearchDate.display(start)) – \(ResearchDate.display(end))")
                 }
+                if let through = receipt.synchronization?.syncedThrough {
+                    Text("Brokerage transactions synced through \(ResearchDate.display(through)).")
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        .accessibilityIdentifier("brokerage.activity.syncedThrough")
+                }
+                if receipt.synchronization?.initialSyncCompleted == false {
+                    Text("SnapTrade’s initial transaction sync is incomplete.")
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                }
                 let scoped = rowsInScope(receipt.transactions)
                 if scoped.isEmpty {
                     Text(receipt.transactions.isEmpty ? "No transactions were reported for this period."

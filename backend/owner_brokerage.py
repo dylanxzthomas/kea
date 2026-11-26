@@ -77,10 +77,13 @@ def brokerage_history_response(account, status, *, captured_at=None, currency=No
             "currency": currency, "points": list(points)}
 
 
-def brokerage_activity_response(account, status, *, captured_at=None, start=None, end=None, more=False, rows=()):
-    return {"schema_version": "brokerage-activity-v1", "account_id": account, "status": status,
+def brokerage_activity_response(account, status, *, captured_at=None, start=None, end=None, more=False, rows=(), synchronization=None):
+    receipt = {"schema_version": "brokerage-activity-v1", "account_id": account, "status": status,
             "source": None if status == "not_configured" else _SOURCE, "retrieved_at": captured_at,
             "start_date": start, "end_date": end, "has_more": more, "transactions": list(rows)}
+    if synchronization is not None:
+        receipt["synchronization"] = synchronization
+    return receipt
 
 
 def brokerage_connect_response(status, *, portal_url=None):
@@ -386,6 +389,24 @@ def _history_points(rows, today):
     return [{"date": day.isoformat(), "value": points[day]} for day in sorted(points)]
 
 
+def _activity_sync(account, end):
+    transactions = _object(_object(account.get("sync_status")).get("transactions"))
+    reported = transactions.get("last_successful_sync")
+    synced_through = None
+    if isinstance(reported, str) and _ACTIVITY_DAY.fullmatch(reported):
+        try:
+            day = date.fromisoformat(reported)
+            if day <= end:
+                synced_through = reported
+        except ValueError:
+            pass
+    initial = transactions.get("initial_sync_completed")
+    initial = initial if type(initial) is bool else None
+    if synced_through is None and initial is None:
+        return None
+    return {"synced_through": synced_through, "initial_sync_completed": initial}
+
+
 def _activity_rows(rows, start, end, identity):
     cleaned = []
     seen = set()
@@ -564,14 +585,11 @@ class OwnerBrokerage:
 
     def _reconnect_identity(self, account, deadline):
         now = datetime.fromisoformat(self._now().replace("Z", "+00:00"))
-        for raw_id, _, item in self._investment_accounts(now, deadline).values():
-            if hmac.compare_digest(self._reader.account_id(raw_id), account):
-                identifier = _uuid(item.get("connection_id"))
-                if identifier is not None:
-                    connection = self._connections_by_id(deadline).get(identifier)
-                    if connection is not None and connection["disabled"] and connection.get("type") == "read":
-                        return identifier
-                break
+        match = self._account_for_key(account, now, deadline)
+        if match is not None and (identifier := _uuid(match[2].get("connection_id"))) is not None:
+            connection = self._connections_by_id(deadline).get(identifier)
+            if connection is not None and connection["disabled"] and connection.get("type") == "read":
+                return identifier
         return None
 
     def _investment_accounts(self, now, deadline):
@@ -623,18 +641,18 @@ class OwnerBrokerage:
             with self._history_lock:
                 self._history_in_progress.remove(key)
 
-    def _raw_account(self, account, now, deadline):
+    def _account_for_key(self, account, now, deadline):
         eligible = self._investment_accounts(now, deadline)
-        return next((row[0] for row in eligible.values() if hmac.compare_digest(self._reader.account_id(row[0]), account)), None)
+        return next((row for row in eligible.values() if hmac.compare_digest(self._reader.account_id(row[0]), account)), None)
 
     def _read_history(self, account):
         deadline = self._monotonic() + _READ_DEADLINE_SECONDS
         now = datetime.fromisoformat(self._now().replace("Z", "+00:00"))
         try:
-            raw_id = self._raw_account(account, now, deadline)
-            if raw_id is None:
+            match = self._account_for_key(account, now, deadline)
+            if match is None:
                 return brokerage_history_response(account, "account_unavailable")
-            currency, values = self._reader.value_history(raw_id, deadline=deadline)
+            currency, values = self._reader.value_history(match[0], deadline=deadline)
             if currency is None:
                 return brokerage_history_response(account, "unavailable")
             points = _history_points(values, now.date())
@@ -650,15 +668,17 @@ class OwnerBrokerage:
         end = now.date()
         start = end - timedelta(days=_ACTIVITY_DAYS - 1)
         try:
-            raw_id = self._raw_account(account, now, deadline)
-            if raw_id is None:
+            match = self._account_for_key(account, now, deadline)
+            if match is None:
                 return brokerage_activity_response(account, "account_unavailable")
+            raw_id, _, item = match
             rows, more = self._reader.activities(raw_id, start, end, deadline=deadline)
             rows = _activity_rows(rows, start, end, lambda key: self._reader.activity_id(raw_id, key))
         except (ValueError, TypeError, UnicodeError, OverflowError, InvalidOperation):
             return brokerage_activity_response(account, "unavailable")
         return brokerage_activity_response(account, "available" if rows else "empty", captured_at=checked,
-                                            start=start.isoformat(), end=end.isoformat(), more=more, rows=rows)
+                                           start=start.isoformat(), end=end.isoformat(), more=more, rows=rows,
+                                           synchronization=_activity_sync(item, end))
 
     def _account(self, raw_id, sync_stamp, item, now, deadline):
         positions, cash = None, None

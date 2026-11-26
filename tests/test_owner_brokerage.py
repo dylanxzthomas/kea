@@ -426,7 +426,14 @@ class BrokerReadChecks(unittest.TestCase):
     def test_activity_reads_only_the_selected_account_and_returns_private_signed_amounts(self):
         signing = SnapTradePersonalReader("test-client", SIGNING_KEY)
         reader = Mock(account_id=signing.account_id, activity_id=signing.activity_id)
-        reader.accounts.return_value = [account(ACCOUNT, "Main"), account(RETIREMENT, "Retirement")]
+        reader.accounts.return_value = [
+            account(ACCOUNT, "Main", sync_status={"transactions": {
+                "last_successful_sync": "2026-11-22", "initial_sync_completed": False, "first_transaction_date": "2025-10-21"
+            }}),
+            account(RETIREMENT, "Retirement", sync_status={"transactions": {
+                "last_successful_sync": "2026-11-24", "initial_sync_completed": "false"
+            }}),
+        ]
         reader.activities.return_value = ([
             {"id": "private-stock-trade", "symbol": {"symbol": "AAPL"}, "type": "BUY", "units": Decimal("0.25"),
              "trade_date": "2026-11-22T20:05:00-05:00", "amount": Decimal("-73.125"),
@@ -450,6 +457,8 @@ class BrokerReadChecks(unittest.TestCase):
         self.assertIn(b"Cache-Control: no-store", headers)
         self.assertEqual((result["account_id"], result["status"], result["start_date"], result["end_date"], result["has_more"]),
                          (opaque, "available", "2026-08-26", "2026-11-23", False))
+        self.assertEqual(result["synchronization"], {"synced_through": "2026-11-22", "initial_sync_completed": False})
+        self.assertNotIn("2025-10-21", json.dumps(result))
         self.assertEqual(result["transactions"], [
             {"id": signing.activity_id(ACCOUNT, "private-option-trade"), "date": "2026-11-23", "kind": "sell",
              "ticker": None, "is_option": True, "currency": "CAD", "amount": "18.25", "units": None},
@@ -464,6 +473,8 @@ class BrokerReadChecks(unittest.TestCase):
         self.assertEqual(reader.activities.call_args.args, (ACCOUNT, date(2026, 8, 26), date(2026, 11, 23)))
         reader.activities.assert_called_once()
         reader.value_history.assert_not_called()
+        other = request(owner, route + reader.account_id(RETIREMENT))[1]
+        self.assertNotIn("synchronization", other)
 
     def test_activity_rejects_duplicate_and_outside_window_rows_and_handles_absent_provider(self):
         reader = Mock()

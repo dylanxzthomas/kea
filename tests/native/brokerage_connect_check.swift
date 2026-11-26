@@ -249,7 +249,8 @@ final class ConnectStubProtocol: URLProtocol {
                                     "ticker": "AAPL", "is_option": false, "currency": "USD", "amount": "-76.125", "units": "0.25"]
         let fields: [String: Any] = ["schema_version": "brokerage-activity-v1", "account_id": account, "status": "available",
             "source": "SnapTrade", "retrieved_at": "2026-11-23T19:00:00Z", "start_date": "2026-08-26", "end_date": "2026-11-23",
-            "has_more": false, "transactions": [trade]]
+            "has_more": false, "transactions": [trade],
+            "synchronization": ["synced_through": "2026-11-22", "initial_sync_completed": false]]
         let now = ISO8601DateFormatter().date(from: "2026-11-24T00:00:00Z")!
         let token = String(repeating: "c", count: 64)
         let client = try OwnerResearchAPIClient(address: "http://127.0.0.1:8788", sessionToken: token,
@@ -258,12 +259,15 @@ final class ConnectStubProtocol: URLProtocol {
         ConnectStubProtocol.body = try JSONSerialization.data(withJSONObject: fields)
         let receipt = try await client.brokerageActivity(account: account)
         precondition(receipt?.transactions.first?.amountValue == Decimal(string: "-76.125"))
+        precondition(receipt?.synchronization?.syncedThrough == "2026-11-22" && receipt?.synchronization?.initialSyncCompleted == false)
         let sent = ConnectStubProtocol.requests.last!.request
         precondition(sent.httpMethod == "GET" && sent.url?.path == "/owner/v1/brokerage-activity" && sent.url?.query == "account=\(account)")
         precondition(sent.value(forHTTPHeaderField: "Authorization") == "Bearer \(token)")
         for tampered in [fields.merging(["account_id": String(repeating: "d", count: 64)]) { _, new in new },
                          fields.merging(["transactions": [trade, trade]]) { _, new in new },
-                         fields.merging(["has_more": true]) { _, new in new }] {
+                         fields.merging(["has_more": true]) { _, new in new },
+                         fields.merging(["synchronization": ["synced_through": "2026-11-24"]]) { _, new in new },
+                         fields.merging(["synchronization": [String: Any]()]) { _, new in new }] {
             let invalid = try ResearchJSON.decoder.decode(BrokerageActivity.self, from: JSONSerialization.data(withJSONObject: tampered))
             do { try invalid.validate(account: account, now: now); preconditionFailure("unsafe activity receipt") }
             catch OwnerResearchError.invalidResponse {}

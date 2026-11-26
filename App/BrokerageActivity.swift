@@ -1,6 +1,11 @@
 import Foundation
 
 struct BrokerageActivity: Decodable {
+    struct Synchronization: Decodable {
+        let syncedThrough: String?
+        let initialSyncCompleted: Bool?
+    }
+
     struct Transaction: Decodable, Identifiable {
         enum Kind: String, Decodable {
             case buy, sell, dividend, deposit, withdrawal, reinvestment, interest, fee, tax, transfer, split, adjustment, other
@@ -75,6 +80,7 @@ struct BrokerageActivity: Decodable {
     let endDate: String?
     let hasMore: Bool
     let transactions: [Transaction]
+    var synchronization: Synchronization? = nil
 
     func validate(account: String, now: Date) throws {
         guard schemaVersion == "brokerage-activity-v1", BrokerageValueHistory.validAccount(account), account == accountId else {
@@ -92,6 +98,14 @@ struct BrokerageActivity: Decodable {
                   zip(transactions, transactions.dropFirst()).allSatisfy({ ($0.date ?? "") >= ($1.date ?? "") }) else {
                 throw OwnerResearchError.invalidResponse
             }
+            if let synchronization {
+                guard synchronization.syncedThrough != nil || synchronization.initialSyncCompleted != nil else {
+                    throw OwnerResearchError.invalidResponse
+                }
+                if let raw = synchronization.syncedThrough {
+                    guard let day = Self.day(raw), day <= end else { throw OwnerResearchError.invalidResponse }
+                }
+            }
             for transaction in transactions {
                 try transaction.validate()
                 if let date = transaction.date {
@@ -100,7 +114,7 @@ struct BrokerageActivity: Decodable {
             }
         case .unavailable, .accountUnavailable, .notConfigured:
             guard source == (status == .notConfigured ? nil : "SnapTrade"), retrievedAt == nil, startDate == nil, endDate == nil,
-                  !hasMore, transactions.isEmpty else { throw OwnerResearchError.invalidResponse }
+                  !hasMore, transactions.isEmpty, synchronization == nil else { throw OwnerResearchError.invalidResponse }
         }
     }
 
