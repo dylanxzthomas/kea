@@ -4,6 +4,8 @@
 
 The requested overnight development window extends through Saturday, November 28, 2026 at 8:48 AM Pacific. The current goal tracker still lists 1:35 AM Pacific on November 28 and declined to replace the unfinished goal.
 
+Combined iPhone build 36 compiled from `9b56cdd` for arm64 with the existing Kea bundle ID. The paired physical iPhone reported build 25 before the update. Signing build 36 with the existing development profile is waiting on macOS Keychain approval. The profile expires November 27 at 10:05 AM Pacific.
+
 The peer revenue chart opens with each company’s latest verified year-over-year rate. The iPhone simulator compared Analog Devices through August and Workday through October from Portfolio, switched back to the aligned summer periods, opened Workday’s original SEC filing, and returned with the selected growth period intact. The existing reported-amount comparison and native currency, accounting and period checks passed.
 
 An open Portfolio Updates reader now refreshes its exact filing watch on the same two-minute cadence as Portfolio. A timed iPhone simulator run received a newer Rocket Lab filing without leaving the reader, kept the manually selected older date and its original filing link, then opened the newer source from the new date. The Apple-only portfolio and transcript regression, native digest tests and playback source checks passed. This change follows staged build 35.
