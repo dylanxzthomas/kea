@@ -1,6 +1,6 @@
 import Foundation
 
-/// Links to original earnings materials and filings checked through November 24, 2026.
+/// Links to original earnings materials and filings checked through November 25, 2026.
 struct IssuerEarningsPeriod: Identifiable {
     struct Document: Identifiable {
         let title: String
@@ -157,6 +157,20 @@ struct IssuerEarningsPeriod: Identifiable {
                 ]),
                 .init("Fiscal 2026 Q4", date: "2026-07-29", origin: "investor.lamresearch.com", reportedEnd: "2026-06-28", paths: [
                     ("Call replay and presentation", "events?item=95"),
+                ]),
+            ]
+        case ("IREN", "0001878848"):
+            let origin = "iren.gcs-web.com"
+            let releases = "news-releases/news-release-details"
+            return [
+                .init("Fiscal 2027 Q1", date: "2026-11-05", origin: origin, reportedEnd: "2026-09-30", paths: [
+                    ("Issuer earnings release", "\(releases)/iren-reports-q1-fy27-results"),
+                ], filedDocuments: [
+                    .init(title: "Issuer webcast registration", url: URL(string: "https://edge.media-server.com/mmc/p/ym7uqpwj")!),
+                ]),
+                .init("Fiscal 2026 Q4", date: "2026-08-27", origin: origin, reportedEnd: "2026-06-30", paths: [
+                    ("Issuer quarter and full-year results", "\(releases)/iren-reports-fy26-results"),
+                    ("Issuer earnings event and presentation", "events/event-details/iren-fy26-results-conference-call"),
                 ]),
             ]
         case ("HPE", "0001645590"):
@@ -1075,7 +1089,7 @@ struct ListedEarningsDocumentsLink: View {
     @State private var reading = false
 
     var body: some View {
-        if IncludedListedEarnings.supports(listing) {
+        if IncludedListedEarnings.supports(listing) || listing.id == "0001878848:IREN:Nasdaq" {
             Button { reading = true } label: {
                 Label("Earnings documents", systemImage: "doc.text")
             }
@@ -1324,6 +1338,7 @@ struct EarningsDocumentReader: View {
 
     @ViewBuilder private func filedQuarter(_ listing: SECListing, period: IssuerEarningsPeriod) -> some View {
         if let end = period.reportedEnd, let result = EarningsCalendarEvent.includedFiledResult(for: listing, endingOn: end, now: .now),
+           result.fiscalPeriod == "Fiscal quarter",
            let figures = result.filedFigures, let original = result.source {
             VStack(alignment: .leading, spacing: 5) {
                 Text("Filed revenue").font(.kea(.headline))
