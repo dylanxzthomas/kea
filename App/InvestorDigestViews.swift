@@ -666,16 +666,18 @@ struct DigestBriefingScript: Equatable {
         var eventName: String? = nil
 
         /// Calendar tickers the scope's issuers have, by exact issuer CIK. Two classes of one issuer count once.
-        static func symbols(for scope: [ResearchCompany]) -> [String] {
+        static func symbols(for scope: [ResearchCompany], listed: [SECListing] = []) -> [String] {
             let issuers = Set(scope.map(\.cik))
-            return IssuerCalendarReceipt.issuersBySymbol.filter { issuers.contains($0.value) }.map(\.key).sorted()
+            let directory = IssuerCalendarReceipt.issuersBySymbol.filter { issuers.contains($0.value) }.keys
+            return Set(directory).union(listed.filter(IssuerCalendarReceipt.supports).map(\.symbol)).sorted()
         }
 
         /// The next events within thirty days of the briefing day, from checked sources only. The receipt must
         /// already have passed `validate`.
-        static func block(_ receipt: IssuerCalendarReceipt?, scope: [ResearchCompany], briefingDay: String, now: Date,
+        static func block(_ receipt: IssuerCalendarReceipt?, scope: [ResearchCompany], listed: [SECListing] = [],
+                          briefingDay: String, now: Date,
                           timeZone: TimeZone = .current) -> Block {
-            let wanted = symbols(for: scope)
+            let wanted = symbols(for: scope, listed: listed)
             guard let receipt else { return Block(reports: [], incomplete: wanted) }
             let checked = Set(receipt.sources.filter { $0.status == .checked }.map(\.symbol))
             var calendar = Calendar(identifier: .gregorian)
@@ -687,11 +689,17 @@ struct DigestBriefingScript: Equatable {
                   let end = calendar.date(byAdding: .day, value: windowDays, to: first) else { return Block(reports: [], incomplete: wanted) }
             var seen = Set<String>()
             let reports = receipt.events.compactMap { event -> (Date, UpcomingReport)? in
-                guard wanted.contains(event.symbol), checked.contains(event.symbol),
+                let company: ResearchCompany? = if let cik = IssuerCalendarReceipt.issuersBySymbol[event.symbol] {
+                    scope.first { $0.cik == cik && $0.symbol == event.symbol } ?? scope.first { $0.cik == cik }
+                } else {
+                    IssuerCalendarReceipt.listedIssuers.first { $0.symbol == event.symbol }.map {
+                        ResearchCompany(symbol: $0.symbol, name: $0.name, cik: $0.cik)
+                    }
+                }
+                guard wanted.contains(event.symbol), checked.contains(event.symbol), let company,
                       let start = OwnerFilingCheckValidator.timestamp(event.startsAt), start >= now, start >= first, start < end,
-                      let cik = IssuerCalendarReceipt.issuersBySymbol[event.symbol],
-                      let company = scope.first(where: { $0.cik == cik }), seen.insert(cik + "|" + event.id).inserted else { return nil }
-                let name = company.symbol == event.symbol ? company.displayName : (scope.first { $0.symbol == event.symbol }?.displayName ?? company.displayName)
+                      seen.insert(company.cik + "|" + event.id).inserted else { return nil }
+                let name = company.displayName
                 return (start, UpcomingReport(id: event.id, name: name, symbol: event.symbol, kind: event.kind, day: formatter.string(from: start),
                                               fiscalPeriod: event.fiscalPeriod, periodEnd: event.periodEnd, source: event.sourceUrl,
                                               eventName: event.name))
@@ -1372,8 +1380,10 @@ struct InvestorDigestView: View {
     private struct CalendarScope: Equatable {
         let session: UUID
         let companies: [ResearchCompany]
+        let listings: [SECListing]
         let day: String
         let selectionID: String?
+        var isEmpty: Bool { companies.isEmpty && listings.isEmpty }
     }
     @State private var calendarRead: (scope: CalendarScope, receipt: IssuerCalendarReceipt?)?
 
@@ -1451,18 +1461,24 @@ struct InvestorDigestView: View {
         let supported = watched.filter { company in
             includesIssuer(company.cik) && IssuerCalendarReceipt.issuersBySymbol.values.contains(company.cik)
         }
-        return .init(session: owner.sessionID, companies: supported, day: selectedDay, selectionID: portfolio?.selectionID)
+        let checked = (connectedListings ?? []).filter { $0.status == .available }.compactMap(\.listing)
+        var seen = Set<String>()
+        let listings = (locallyMatchedListings + checked).filter { listing in
+            includesIssuer(listing.cik) && IssuerCalendarReceipt.supports(listing) && seen.insert(listing.id).inserted
+        }
+        return .init(session: owner.sessionID, companies: supported, listings: listings, day: selectedDay, selectionID: portfolio?.selectionID)
     }
     private var upcomingBlock: DigestBriefingScript.UpcomingReport.Block? {
-        guard let calendarScope, !calendarScope.companies.isEmpty, let calendarRead, calendarRead.scope == calendarScope else { return nil }
+        guard let calendarScope, !calendarScope.isEmpty, let calendarRead, calendarRead.scope == calendarScope else { return nil }
         return DigestBriefingScript.UpcomingReport.block(calendarRead.receipt, scope: calendarScope.companies,
+                                                          listed: calendarScope.listings,
                                                           briefingDay: calendarScope.day, now: .now)
     }
     private func readUpcoming(_ scope: CalendarScope) async {
-        guard !scope.companies.isEmpty else { calendarRead = nil; return }
+        guard !scope.isEmpty else { calendarRead = nil; return }
         let symbols = Set(DigestBriefingScript.UpcomingReport.symbols(for: scope.companies))
         let issuers = owner.companies.filter { symbols.contains($0.symbol) && IssuerCalendarReceipt.issuersBySymbol[$0.symbol] == $0.cik }
-        let receipt = try? await owner.readReportingCalendar(for: issuers)
+        let receipt = try? await owner.readReportingCalendar(for: issuers, listed: scope.listings)
         guard !Task.isCancelled, calendarScope == scope else { return }
         calendarRead = (scope, receipt)
     }
@@ -1717,7 +1733,7 @@ struct InvestorDigestView: View {
                     Toggle("Include upcoming reports", isOn: $includeUpcoming).font(.kea(.subheadline, weight: .medium))
                         .accessibilityIdentifier("digest.upcoming")
                     if let calendarScope {
-                        if calendarScope.companies.isEmpty {
+                        if calendarScope.isEmpty {
                             Text("None of these companies has an issuer reporting calendar in Kea yet.").font(.kea(.caption)).foregroundStyle(Palette.muted)
                         } else if calendarRead?.scope != calendarScope {
                             ProgressView("Reading issuer calendars")
@@ -1727,7 +1743,9 @@ struct InvestorDigestView: View {
                                 .font(.kea(.caption)).foregroundStyle(Palette.muted)
                         }
                     } else if includeUpcoming && selectedDay != InvestorDigest.day(Date()) {
-                        Text("Upcoming reports are added to today’s briefing only.").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        Button("Open today’s briefing") { selectDay(InvestorDigest.day(.now)) }
+                            .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
+                            .accessibilityIdentifier("digest.upcoming.today")
                     }
                 }
                 if playing || !onDay.isEmpty || !marketBriefingMoves.isEmpty || !briefingIdeas.isEmpty || upcomingBlock != nil { listen(onDay) }

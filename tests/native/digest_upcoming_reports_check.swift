@@ -56,6 +56,24 @@ import Foundation
         let classes = DigestBriefingScript.UpcomingReport.block(full, scope: [amd, otherClass], briefingDay: "2026-11-23", now: now, timeZone: utc)
         precondition(DigestBriefingScript.UpcomingReport.symbols(for: [amd, otherClass]) == ["AMD"] && classes.reports.count == 2
                      && Set(classes.reports.map(\.id)).count == 2)
+        let analog = IssuerCalendarReceipt.analog
+        let wrongAnalogVenue = SECListing(symbol: analog.symbol, name: analog.name, cik: analog.cik, exchange: "NYSE")
+        let analogEvent: [String: Any] = ["id": "adi-event-30961", "symbol": "ADI", "kind": "investor_event",
+            "starts_at": "2026-12-01T20:35:00Z", "name": "UBS Global Technology and AI Conference",
+            "period_end": NSNull(), "fiscal_period": NSNull(),
+            "source_url": "https://investor.analog.com/events/event-details/ubs-global-technology-and-ai-conference"]
+        let mixed = try receipt(sources: [source("AMD"), source("ADI"), source("ADSK", "unavailable")], events: [events[0], analogEvent])
+        let wider = DigestBriefingScript.UpcomingReport.block(mixed, scope: [amd], listed: [analog, analog, IssuerCalendarReceipt.autodesk],
+                                                               briefingDay: "2026-11-23", now: now, timeZone: utc)
+        precondition(wider.reports.map(\.symbol) == ["ADI", "AMD"] && wider.incomplete == ["ADSK"])
+        precondition(wider.reports[0].eventName == "UBS Global Technology and AI Conference")
+        precondition(wider.reports[0].source.host == "investor.analog.com")
+        let wrongVenue = DigestBriefingScript.UpcomingReport.block(mixed, scope: [], listed: [wrongAnalogVenue],
+                                                                    briefingDay: "2026-11-23", now: now, timeZone: utc)
+        precondition(wrongVenue.reports.isEmpty && wrongVenue.incomplete.isEmpty)
+        let listedScript = DigestBriefingScript.make(groups: [], day: "2026-11-23", scope: "your portfolio", isSample: false, upcoming: wider)!
+        precondition(listedScript.segments.contains { $0.text.contains("UBS Global Technology and AI Conference") && $0.text == $0.speech
+                                                       && $0.source?.host == "investor.analog.com" })
         // A failed read: nothing invented, every in-scope calendar reported.
         let failed = DigestBriefingScript.UpcomingReport.block(nil, scope: [amd, avgo], briefingDay: "2026-11-23", now: now, timeZone: utc)
         precondition(failed.reports.isEmpty && failed.incomplete == ["AMD", "AVGO"])

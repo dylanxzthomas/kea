@@ -330,7 +330,7 @@ flowchart TD
     DigestCompany --> Audio
     Audio --> MiniPlayer["Bottom playback controls · same script across tabs"]
     MiniPlayer --> Evidence
-    Audio --> AudioCalendar["Optional upcoming reports · selected holdings and original calendars"]
+    Audio --> AudioCalendar["Optional upcoming reports · exact held listings, issuer coverage and original calendars"]
     Digest --> Audio
     Portfolio --> PositionFiles["Positions CSV · Files export and reviewed import"]
     PositionFiles --> ListingReview["Map columns · select account · match stock listings"]
