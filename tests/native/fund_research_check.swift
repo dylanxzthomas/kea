@@ -52,6 +52,11 @@ import Foundation
     private static func verifyLinkedSelection() {
         typealias Position = BrokeragePortfolioReceipt.Position
         let qqq = Position(id: "1", kind: .etf, ticker: "QQQ", name: "Invesco", exchange: "XNAS", quantity: "1", averageCost: nil, currency: "USD")
+        precondition(FundResearch.heldListing(for: qqq) == FundResearch.qqq)
+        let ambiguousFund = Position(id: "2", kind: .etf, ticker: "QQQ", name: "Invesco", exchange: nil, quantity: "1", averageCost: nil, currency: "USD")
+        let differentFund = Position(id: "3", kind: .etf, ticker: "QQQM", name: "Invesco", exchange: "XNAS", quantity: "1", averageCost: nil, currency: "USD")
+        let wrongType = Position(id: "4", kind: .stock, ticker: "QQQ", name: "Invesco", exchange: "XNAS", quantity: "1", averageCost: nil, currency: "USD")
+        precondition([ambiguousFund, differentFund, wrongType].allSatisfy { FundResearch.heldListing(for: $0) == nil })
         let apple = Position(id: "2", kind: .stock, ticker: "AAPL", name: "Apple", exchange: "XNGS", quantity: "2", averageCost: nil, currency: "USD")
         let sameTickerWrongExchange = Position(id: "3", kind: .stock, ticker: "NVDA", name: "Another listing", exchange: "XNYS", quantity: "2", averageCost: nil, currency: "USD")
         let short = Position(id: "4", kind: .stock, ticker: "MSFT", name: "Microsoft", exchange: "XNAS", quantity: "-1", averageCost: nil, currency: "USD")

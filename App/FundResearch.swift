@@ -63,6 +63,12 @@ struct FundResearch: Decodable {
         return included
     }
 
+    static func heldListing(for position: BrokeragePortfolioReceipt.Position) -> SECListing? {
+        guard position.kind == .etf, position.ticker == qqq.symbol, position.currency == "USD",
+              HeldSECListing.secExchange(mic: position.exchange) == qqq.exchange else { return nil }
+        return qqq
+    }
+
     static func localMatches(_ query: String) -> [SECListing] {
         guard SECListing.validQuery(query) else { return [] }
         return listings.filter { $0.symbol.hasPrefix(query.uppercased()) || $0.name.localizedCaseInsensitiveContains(query) }
@@ -170,8 +176,7 @@ struct FundPortfolioOverlap {
             guard position.currency == "USD",
                   Decimal(string: position.quantity, locale: Locale(identifier: "en_US_POSIX")).map({ $0 > 0 }) == true,
                   HeldSECListing.secExchange(mic: position.exchange) == "Nasdaq" else { return nil }
-            let qqq = FundResearch.qqq
-            if position.kind == .etf && position.ticker == qqq.symbol { return .init(symbol: qqq.symbol, cik: qqq.cik) }
+            if let fund = FundResearch.heldListing(for: position) { return .init(symbol: fund.symbol, cik: fund.cik) }
             guard position.kind == .stock else { return nil }
             if let company = position.researchCompany(in: ResearchCompany.initial) {
                 return .init(symbol: company.symbol, cik: company.cik)

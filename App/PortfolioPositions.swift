@@ -1345,6 +1345,9 @@ struct CompanyPositionContext {
     }
 
     private func matches(_ position: BrokeragePortfolioReceipt.Position, directory: [ResearchCompany]) -> Bool {
+        if let fund = FundResearch.heldListing(for: position) {
+            return listing?.id == fund.id && company.cik == fund.cik
+        }
         if let known = position.researchCompany(in: directory) {
             return known.symbol == company.symbol && known.cik == company.cik
                 && (listing.map { $0.exchange == position.secExchange } ?? true)
@@ -6063,13 +6066,18 @@ private struct LinkedBrokerageAccounts: View {
         let selection = HoldingSelection(accountID: account.id, positionID: position.id)
         let company = sample == nil ? position.researchCompany(in: owner.companies) : nil
         let exchange = sample == nil ? secExchange(for: position) : nil
-        let canOpenCompany = exchange != nil || (openCompany != nil && company != nil)
+        let fund = sample == nil ? FundResearch.heldListing(for: position).flatMap(FundResearch.matches) : nil
+        let canOpenResearch = fund != nil || exchange != nil || (openCompany != nil && company != nil)
         let shares = "\(position.quantity) \(position.quantity == "1" ? "share" : "shares")"
         let amount = linkedAmount(position, selection: selection)
         let summary = HoldingRowLabel(ticker: position.ticker, subtitle: shares, amount: amount)
         return HStack(spacing: 4) {
             Group {
-                if let openCompany, let company {
+                if let fund {
+                    NavigationLink {
+                        FundResearchView(fund: fund)
+                    } label: { summary }
+                } else if let openCompany, let company {
                     Button { openCompany(company.symbol) } label: { summary }
                 } else if let exchange {
                     NavigationLink {
@@ -6083,8 +6091,8 @@ private struct LinkedBrokerageAccounts: View {
             .foregroundStyle(Palette.ink)
             .accessibilityLabel("\(position.ticker) · \(position.name)")
             .accessibilityValue([shares, amount?.accessibilityValue].compactMap { $0 }.joined(separator: ", "))
-            .accessibilityHint(canOpenCompany ? "Open company research" : "Show position details")
-            if canOpenCompany {
+            .accessibilityHint(canOpenResearch ? "Open research" : "Show position details")
+            if canOpenResearch {
                 Button { detailedHolding = selection } label: {
                     Image(systemName: "ellipsis")
                         .font(.kea(.body, weight: .semibold))
