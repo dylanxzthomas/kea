@@ -5754,8 +5754,10 @@ struct CompanyComparisonDesk: View {
     }
 }
 
-private struct ListedPeerComparison: View {
+struct ListedPeerComparison: View {
     let company: ResearchCompany
+    let startingPeriod: ReportedScreenPeriod
+    private let exact: SECListing?
     @EnvironmentObject private var owner: OwnerResearchStore
     @State private var phase: Phase = .checking
     @State private var checked: (session: UUID, receipt: SECListingDetailReceipt)?
@@ -5763,8 +5765,20 @@ private struct ListedPeerComparison: View {
 
     private enum Phase { case checking, available, unavailable, failed }
 
+    init(company: ResearchCompany, startingPeriod: ReportedScreenPeriod = .annual) {
+        self.company = company
+        self.startingPeriod = startingPeriod
+        exact = nil
+    }
+
+    init(listing: SECListing, startingPeriod: ReportedScreenPeriod) {
+        company = .init(symbol: listing.symbol, name: listing.name, cik: listing.cik)
+        self.startingPeriod = startingPeriod
+        exact = listing
+    }
+
     private var included: SECListing? {
-        IncludedReportedScreens.comparisonListing(symbol: company.symbol, cik: company.cik)
+        IncludedReportedScreens.comparisonListing(symbol: company.symbol, cik: company.cik, exchange: exact?.exchange)
     }
 
     private var verified: SECListingDetailReceipt? {
@@ -5776,7 +5790,8 @@ private struct ListedPeerComparison: View {
             VStack(alignment: .leading, spacing: 16) {
                 let listing = verified?.listing ?? included
                 if let listing {
-                    SECPeerComparisonSection(first: listing, firstReceipt: verified, connectsToDirectory: true)
+                    SECPeerComparisonSection(first: listing, firstReceipt: verified, startingPeriod: startingPeriod,
+                                             connectsToDirectory: true)
                         .id(listing.id)
                 } else if owner.isConnected && phase == .checking {
                     ProgressView("Reading \(company.symbol) SEC records")
@@ -5794,7 +5809,7 @@ private struct ListedPeerComparison: View {
             .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
         }
         .canvasBackground().navigationTitle("Compare \(company.symbol)").navigationBarTitleDisplayMode(.inline)
-        .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(company.cik)|\(attempt)") { await readAnchor() }
+        .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(exact?.id ?? company.id)|\(attempt)") { await readAnchor() }
     }
 
     private func readAnchor() async {
@@ -5803,7 +5818,7 @@ private struct ListedPeerComparison: View {
         let session = owner.sessionID
         do {
             let listing: SECListing
-            if let known = verified?.listing ?? included {
+            if let known = verified?.listing ?? exact ?? included {
                 listing = known
             } else {
                 let search = try await owner.searchSECListings(company.symbol)

@@ -208,6 +208,9 @@ flowchart TD
     LinkedAccounts --> LinkedActivityPeriods["Brokerage activity · exact account, bounded 90-day request and 100-row pages"]
     LinkedAccounts --> CombinedBalances["Same-currency combined balances · exact shared UTC report date"]
     LinkedAccounts --> LinkedAllocation["Estimated allocation · positions sync time and separate currencies"]
+    LinkedAccounts --> HeldPosition["Position details · one exact account and holding"]
+    HeldPosition --> HeldResearch["Financials and Compare · verify ticker and venue if identity is missing"]
+    HeldResearch --> Evidence
     LinkedAccounts --> RecordedBalances["Optional on-device balance history · selected account, provider report dates"]
     RecordedBalances --> RecordedBalanceSettings["Privacy · stop recording and remove saved balances"]
     Portfolio --> HoldingsCSV["Positions CSV · column mapping and exact listing checks"]

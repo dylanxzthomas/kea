@@ -2945,18 +2945,37 @@ private enum PortfolioComparisonListing {
 
 private struct HoldingComparisonEntry: View {
     let listing: SECListing?
+    var company: ResearchCompany? = nil
+    var holding: HeldSECListing? = nil
+    @EnvironmentObject private var owner: OwnerResearchStore
+
+    private var includedPeriod: ReportedScreenPeriod? {
+        guard let listing else { return nil }
+        return [ReportedScreenPeriod.quarterly, .annual].first { period in
+            SECListingSeries.includedMetrics(listing, period: period).contains { SECPeerComparison.metricOrder.contains($0.id) }
+        }
+    }
 
     var body: some View {
-        if let listing, let period = [ReportedScreenPeriod.quarterly, .annual].first(where: { period in
-            SECListingSeries.includedMetrics(listing, period: period).contains { SECPeerComparison.metricOrder.contains($0.id) }
-        }) {
+        if let symbol = listing?.symbol ?? company?.symbol ?? holding?.symbol, owner.isConnected || includedPeriod != nil {
             NavigationLink {
-                IncludedSECComparisonPage(listing: listing, startingPeriod: period)
+                if owner.isConnected {
+                    let period = includedPeriod ?? .quarterly
+                    if let listing {
+                        ListedPeerComparison(listing: listing, startingPeriod: period)
+                    } else if let company {
+                        ListedPeerComparison(company: company, startingPeriod: period)
+                    } else if let holding {
+                        BrokerageListingDestination(holding: holding, purpose: .comparison)
+                    }
+                } else if let listing, let period = includedPeriod {
+                    IncludedSECComparisonPage(listing: listing, startingPeriod: period)
+                }
             } label: {
-                Label("Compare \(listing.symbol)", systemImage: "rectangle.split.2x1")
+                Label("Compare \(symbol)", systemImage: "rectangle.split.2x1")
                     .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
             }
-            .accessibilityIdentifier("portfolio.holding.compare.\(listing.symbol)")
+            .accessibilityIdentifier("portfolio.holding.compare.\(symbol)")
         }
     }
 }
@@ -6472,10 +6491,23 @@ private struct LinkedBrokerageAccounts: View {
                         if sample == nil {
                             if let company = position.researchCompany(in: owner.companies) {
                                 HoldingUpdatesEntry(symbol: company.symbol, company: company)
-                                HoldingComparisonEntry(listing: PortfolioComparisonListing.company(company))
+                                NavigationLink {
+                                    CompanyHub(company: company, originTab: .portfolio, startingSection: .financials, startingFinancials: .init())
+                                } label: { holdingFinancialsLabel(company.symbol) }
+                                .accessibilityIdentifier("portfolio.holding.financials.\(company.symbol)")
+                                HoldingComparisonEntry(listing: PortfolioComparisonListing.company(company), company: company)
                             } else if let held = position.heldSECListing(outside: owner.companies) {
                                 HoldingUpdatesEntry(symbol: held.symbol, holding: held)
-                                HoldingComparisonEntry(listing: PortfolioComparisonListing.held(held))
+                                let listed = PortfolioComparisonListing.held(held)
+                                NavigationLink {
+                                    if let listed {
+                                        ListedCompanyStatementPage(listing: listed, statement: .income, originTab: .portfolio)
+                                    } else {
+                                        BrokerageListingDestination(holding: held, purpose: .financials)
+                                    }
+                                } label: { holdingFinancialsLabel(held.symbol) }
+                                .accessibilityIdentifier("portfolio.holding.financials.\(held.symbol)")
+                                HoldingComparisonEntry(listing: listed, holding: held)
                             }
                         }
                         holdingAlertLink(position)
@@ -6494,6 +6526,11 @@ private struct LinkedBrokerageAccounts: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { detailedHolding = nil } }
             }
         }
+    }
+
+    private func holdingFinancialsLabel(_ symbol: String) -> some View {
+        Label("\(symbol) financials", systemImage: "tablecells")
+            .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
     }
 
     @ViewBuilder private func holdingAlertLink(_ position: BrokeragePortfolioReceipt.Position) -> some View {
@@ -6625,7 +6662,7 @@ private struct BrokerageListingDestination: View {
     @State private var status: Status = .loading
     @State private var attempt = 0
 
-    enum Purpose: Equatable { case research, priceAlerts }
+    enum Purpose { case research, priceAlerts, financials, comparison }
     private enum Status {
         case loading, unavailable, unmatched
         case verified(request: Request, listing: SECListing)
@@ -6645,6 +6682,8 @@ private struct BrokerageListingDestination: View {
                 switch purpose {
                 case .research: SECListingView(listing: listing)
                 case .priceAlerts: PriceAlertsView(initialListing: listing, localHoldingNavigation: true)
+                case .financials: ListedCompanyStatementPage(listing: listing, statement: .income, originTab: .portfolio)
+                case .comparison: ListedPeerComparison(listing: listing, startingPeriod: .quarterly)
                 }
             } else {
                 VStack(alignment: .leading, spacing: 12) {
@@ -6660,11 +6699,20 @@ private struct BrokerageListingDestination: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(20).readableWidth().canvasBackground()
-                .navigationTitle(purpose == .priceAlerts ? "Price alerts" : holding.symbol)
+                .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
             }
         }
         .task(id: key) { await resolve(key) }
+    }
+
+    private var title: String {
+        switch purpose {
+        case .research: holding.symbol
+        case .priceAlerts: "Price alerts"
+        case .financials: "\(holding.symbol) income statement"
+        case .comparison: "Compare \(holding.symbol)"
+        }
     }
 
     private func resolve(_ key: Request) async {
