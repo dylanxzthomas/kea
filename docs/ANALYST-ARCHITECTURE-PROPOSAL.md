@@ -452,6 +452,44 @@ Added after the user's direction that the multiple must be justified in depth, n
 - **The normal-margin option was used on 23 of 30 companies.** It is a large lever and needs a challenger's scrutiny.
 - **Tested with one analyst on two Claude models only.** The four-role team, DeepSeek, and repeat runs have not been run on this version.
 
+### Holding periods, risk and the final check, November 26
+
+Total spent: $93.76 of a $100 cap. Work is committed on `claude/analyst-redesign`. The build plan is in `docs/ANALYST-BUILD-PLAN.md`.
+
+**Added at the user's direction.**
+
+- **Holding periods.** Code derives the return and rating for 1, 3, 5 and 10 years from the same cases. The headline rating is three years. One year carries a caution; under a year needs a different method. Twenty years is left out: nothing is safe for that long.
+- **Risk.** Each company's required return is the market's plus a premium that code sets from its ten-year record of losses, unstable margins, falling revenue and debt. It ranges from 6.2% (Apple, Costco, Walmart) to 10.2% (Intel, Rivian, Moderna).
+- **Investor's own target.** For each holding period, code reports whether the stock clears 6, 8, 10, 12 and 15% a year.
+- **Price levels.** Each rating comes with buy-below, about-right and avoid-above prices for a three-year hold.
+- **Durability rule.** An advantage beyond about ten years needs specific evidence, and every case names what would disrupt it.
+
+**Final check, four-role team on all thirty (Claude Sonnet 5.5 in every role):**
+
+| Holding period | Strong Avoid | Avoid | Hold | Buy | Strong Buy |
+|---|---|---|---|---|---|
+| 3 years (headline) | 14 | 3 | 8 | 4 | 1 |
+| 5 years | 11 | 6 | 10 | 3 | 0 |
+| 10 years | 6 | 9 | 14 | 1 | 0 |
+
+- All thirty rated. No wrong figure in 1,068 cited; ten were untraceable because the chair quoted the lead's calculated returns, which the checker does not yet read.
+- The chair changed the lead's rating on 9 companies: 6 up, 3 down.
+- Cost $0.34 and about three minutes per company.
+- **Repeat check:** one analyst run twice on ten companies gave the same rating on 8 and was within one step on all 10.
+- **Cross-family check:** DeepSeek V4 Pro on the same ten gave the same rating as Sonnet on 6 and pointed the same way on 7. It disagreed on Apple and Costco (Hold against Strong Avoid) and reversed on DoorDash (Buy against Avoid).
+
+**The calibration decides the overall lean.** The same thirty sets of cases, recalculated under three assumptions about how many years of advantage the market's multiple normally pays for:
+
+| Market priced for | Strong Avoid | Avoid | Hold | Buy | Strong Buy |
+|---|---|---|---|---|---|
+| 10 years | 7 | 3 | 2 | 3 | 15 |
+| 15 years | 11 | 3 | 3 | 8 | 5 |
+| 20 years (used for the headline) | 14 | 3 | 8 | 4 | 1 |
+
+The order of companies from best to worst barely changes; where the Buy and Avoid lines fall does. So the ranking is the trustworthy output today, and the absolute labels depend on a convention that the track record has to test. All three are stored with every frozen rating.
+
+**Track record.** The four-role ratings are frozen in `analyst-lab/track-record/2026-11-25.json` with prices, cases and a hash of each evidence file. `track.py score` compares them with the market later. This is a private research record on a hand-picked test set, with single-source prices.
+
 ## The short version (first draft, kept for reference)
 
 1. **SEC filings are the company's own account of itself.** A professional analyst spends most of their effort checking that account against other evidence. Kea today has the account and very little of the checking.

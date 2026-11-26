@@ -71,8 +71,9 @@ def _price_where(target: float, earnings: float, cases, k: float, horizon: int):
     return round((low + high) / 2, 2)
 
 
-def evaluate(scenarios, evidence: dict) -> dict:
-    """Returns the calculated block, or {"error": ...} when the cases cannot be used."""
+def evaluate(scenarios, evidence: dict, required_return: float | None = None) -> dict:
+    """Returns the calculated block, or {"error": ...} when the cases cannot be used.
+    `required_return` overrides the one in the evidence file, to test other calibrations."""
     block = evidence.get("multiple_model")
     if not block:
         return {"error": "The evidence file has no multiple model (no price or share count)."}
@@ -80,7 +81,7 @@ def evaluate(scenarios, evidence: dict) -> dict:
         basis, earnings, cases = _parse(scenarios, block)
     except ValueError as exc:
         return {"error": str(exc)}
-    k, price = block["required_return"], block["share_price_usd"]
+    k, price = required_return or block["required_return"], block["share_price_usd"]
     pe = price / earnings
     detail = []
     for name, weight, g, roi, years in cases:
