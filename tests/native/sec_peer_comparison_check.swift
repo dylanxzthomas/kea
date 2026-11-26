@@ -27,10 +27,15 @@
         // Peers: another issuer only; aliases of the same issuer and the same listing are rejected.
         precondition(SECPeerComparison.rejection(first: nvda, candidate: amd) == nil)
         precondition(SECPeerComparison.rejection(first: nvda, candidate: nvda) == .sameListing)
+        let updatedNVIDIA = SECListing(symbol: nvda.symbol, name: "NVIDIA Corporation", cik: nvda.cik, exchange: nvda.exchange)
+        precondition(SECPeerComparison.rejection(first: nvda, candidate: updatedNVIDIA) == .sameListing)
         precondition(SECPeerComparison.rejection(first: goog, candidate: googl) == .sameIssuer, "share classes of one issuer aren't peers")
         let otherExchange = SECListing(symbol: "NVDA", name: "NVIDIA CORP", cik: "0001045810", exchange: "NYSE")
         precondition(SECPeerComparison.rejection(first: nvda, candidate: otherExchange) == .sameIssuer)
         precondition(SECPeerComparison.rejection(first: nvda, candidate: SECListing(symbol: "x y", name: "Bad", cik: "1", exchange: "OTC")) == .invalid)
+        let merged = SECPeerComparison.searchMatches(included: [nvda, googl], verified: [goog, updatedNVIDIA, otherExchange], query: "nvda")
+        precondition(merged.map(\.id) == [nvda.id, otherExchange.id, goog.id, googl.id])
+        precondition(merged.first?.name == updatedNVIDIA.name)
 
         let historyBytes = try! Data(contentsOf: URL(filePath: "App/IncludedFinancials/Listed-histories.json"))
         let histories = try! ResearchJSON.decoder.decode([String: SECListingDetailReceipt].self, from: historyBytes)

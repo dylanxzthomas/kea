@@ -216,9 +216,13 @@ struct CompactSECFilingLink: View {
     @State private var showingSource = false
     let title: String
     let url: URL
+    var open: ((URL) -> Void)? = nil
 
     var body: some View {
-        Button { showingSource = true } label: {
+        Button {
+            if let open { open(url) }
+            else { showingSource = true }
+        } label: {
             Label(title, systemImage: "arrow.up.right")
                 .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
                 .fixedSize(horizontal: false, vertical: true)

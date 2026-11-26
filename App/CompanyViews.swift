@@ -526,9 +526,18 @@ enum SECPeerComparison {
 
     static func rejection(first: SECListing, candidate: SECListing) -> Rejection? {
         guard first.valid, candidate.valid else { return .invalid }
-        if candidate == first { return .sameListing }
+        if candidate.id == first.id { return .sameListing }
         if candidate.cik == first.cik { return .sameIssuer }
         return nil
+    }
+
+    static func searchMatches(included: [SECListing], verified: [SECListing], query: String) -> [SECListing] {
+        let ticker = query.uppercased()
+        var seen: Set<String> = []
+        let matches = (verified + included).filter { $0.valid && seen.insert($0.id).inserted }
+        let exact = matches.filter { $0.symbol == ticker }
+        let others = matches.filter { $0.symbol != ticker }
+        return Array((exact + others).prefix(12))
     }
 
     static func prospectusMetrics(_ prospectus: OwnerProspectusFinancials, listing: SECListing, now: Date) -> [SECListingDetailReceipt.Metric] {
@@ -2008,6 +2017,7 @@ private struct SECPeerComparisonSection: View {
     let first: SECListing
     let firstReceipt: SECListingDetailReceipt?
     let suggestedPeer: SECListing?
+    let connectsToDirectory: Bool
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -2015,33 +2025,54 @@ private struct SECPeerComparisonSection: View {
     @SceneStorage("kea.secPeerComparison.v1") private var stored = Data()
     @State private var query = ""
     @FocusState private var peerSearchFocused: Bool
-    @State private var search: Search = .idle
-    @State private var peerRead: PeerRead = .loading
+    @State private var search: (request: SearchRequest, phase: Search)?
+    @State private var peerRead: (request: PeerRequest, phase: PeerPhase)?
+    @State private var checkedPeer: (session: UUID, listingID: String, series: [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]])?
     @State private var metricID: String?
     @State private var period: ReportedScreenPeriod
     @State private var chartScale: ChartScale?
     @State private var selectedEnd: Date?
     @State private var showsEarlierPeriods = false
-    @State private var attempt = 0
+    @State private var searchAttempt = 0
+    @State private var peerAttempt = 0
     @State private var industry: (session: UUID, receipt: SECIndustryPeers)?
     @State private var updatedPeer = false
+    @State private var source: Source?
 
-    private enum Search { case idle, searching, unsupported, unavailable, found([SECListing]) }
+    private enum Search { case searching, unsupported, unavailable, found([SECListing]) }
+    private enum PeerPhase { case checking, unavailable, failed, checked }
+    private struct SearchRequest: Equatable {
+        let session: UUID
+        let query: String
+        let attempt: Int
+    }
+    private struct PeerRequest: Equatable {
+        let session: UUID
+        let listing: SECListing
+        let attempt: Int
+    }
     private enum ChartScale: String {
         case reported = "Reported"
         case growth = "Since start"
         case yearOverYear = "Year over year"
     }
-    private enum PeerRead {
-        case loading, missing, failed
-        case loaded(listingID: String, figures: [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]])
+
+    private struct Series {
+        let figures: [SECListingDetailReceipt.Metric]
+        let included: Bool
+    }
+
+    private struct Source: Identifiable {
+        let url: URL
+        var id: URL { url }
     }
 
     init(first: SECListing, firstReceipt: SECListingDetailReceipt? = nil, suggestedPeer: SECListing? = nil,
-         startingPeriod: ReportedScreenPeriod = .annual) {
+         startingPeriod: ReportedScreenPeriod = .annual, connectsToDirectory: Bool? = nil) {
         self.first = first
         self.firstReceipt = firstReceipt
         self.suggestedPeer = suggestedPeer
+        self.connectsToDirectory = connectsToDirectory ?? (firstReceipt != nil)
         _period = State(initialValue: startingPeriod)
     }
 
@@ -2049,21 +2080,37 @@ private struct SECPeerComparisonSection: View {
         if !updatedPeer, let suggestedPeer { return suggestedPeer }
         return SECPeerSelection.decode(stored).peer(for: first)
     }
-    private var included: Bool { firstReceipt == nil }
-    private func metrics(_ receipt: SECListingDetailReceipt) -> [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]] {
-        guard receipt.financialsRetrievedAt != nil else { return [:] }
-        return [.annual: SECListingSeries.metrics(receipt, period: .annual, now: .now),
-                .quarterly: SECListingSeries.metrics(receipt, period: .quarterly, now: .now)]
+    private var connected: Bool { connectsToDirectory && owner.isConnected }
+    private var searchRequest: SearchRequest? {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard connected, peer == nil, SECListing.validQuery(trimmed) else { return nil }
+        return .init(session: owner.sessionID, query: trimmed, attempt: searchAttempt)
     }
 
-    private func includedMetrics(_ listing: SECListing) -> [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]] {
-        Dictionary(uniqueKeysWithValues: ReportedScreenPeriod.allCases.map { ($0, SECListingSeries.includedMetrics(listing, period: $0)) })
+    private var peerRequest: PeerRequest? {
+        guard connected, let peer else { return nil }
+        return .init(session: owner.sessionID, listing: peer, attempt: peerAttempt)
+    }
+
+    private func verifiedSeries(_ receipt: SECListingDetailReceipt?) -> [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]] {
+        guard let receipt, receipt.financialsRetrievedAt != nil else { return [:] }
+        return Dictionary(uniqueKeysWithValues: ReportedScreenPeriod.allCases.compactMap { period in
+            let figures = SECListingSeries.metrics(receipt, period: period == .annual ? .annual : .quarterly, now: .now)
+            return figures.isEmpty ? nil : (period, figures)
+        })
+    }
+
+    private func series(_ listing: SECListing, verified: [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]]) -> [ReportedScreenPeriod: Series] {
+        Dictionary(uniqueKeysWithValues: ReportedScreenPeriod.allCases.map { period in
+            if let figures = verified[period] { return (period, Series(figures: figures, included: false)) }
+            return (period, Series(figures: SECListingSeries.includedMetrics(listing, period: period), included: true))
+        })
     }
 
     private var industryPeers: SECIndustryPeers? {
-        if included { return IncludedReportedScreens.industryPeers(for: first) }
-        guard let industry, industry.session == owner.sessionID, industry.receipt.listing.id == first.id else { return nil }
-        return industry.receipt
+        if connected, let industry, industry.session == owner.sessionID, industry.receipt.listing.id == first.id,
+           industry.receipt.status == .available { return industry.receipt }
+        return IncludedReportedScreens.industryPeers(for: first)
     }
 
     private func setPeer(_ listing: SECListing?) {
@@ -2071,7 +2118,8 @@ private struct SECPeerComparisonSection: View {
         selection.peers[first.id] = listing
         if let data = try? JSONEncoder().encode(selection) { stored = data }
         updatedPeer = true
-        peerRead = .loading
+        peerRead = nil
+        checkedPeer = nil
         metricID = nil
         chartScale = nil
         selectedEnd = nil
@@ -2082,7 +2130,7 @@ private struct SECPeerComparisonSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "Compare with another stock", detail: "Reported SEC figures on each company’s fiscal dates.")
-            if included {
+            if !connectsToDirectory {
                 Text("Included SEC figures").font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
             }
             if let peer {
@@ -2111,10 +2159,12 @@ private struct SECPeerComparisonSection: View {
                 results
             }
         }
-        .task(id: "\(query)|\(attempt)|\(peer == nil)") { await runSearch() }
-        .task(id: "\(peer?.id ?? "")|\(attempt)") { await readPeer() }
-        .task(id: "\(owner.sessionID)|\(first.id)|\(owner.isConnected)|\(peer == nil)") {
-            guard !included, peer == nil, owner.isConnected else { return }
+        .task(id: searchRequest) { if let request = searchRequest { await runSearch(request) } }
+        .task(id: peerRequest) { if let request = peerRequest { await readPeer(request) } }
+        .fullScreenCover(item: $source) { SafariView(url: $0.url).ignoresSafeArea() }
+        .onChange(of: owner.sessionID) { _, _ in source = nil }
+        .task(id: "\(owner.sessionID)|\(first.id)|\(connected)|\(peer == nil)") {
+            guard connected, peer == nil else { return }
             let session = owner.sessionID
             if let industry, industry.session == session, industry.receipt.listing.id == first.id { return }
             industry = nil
@@ -2137,7 +2187,7 @@ private struct SECPeerComparisonSection: View {
             if let peers = industryPeers, let assignment = peers.classification, !peers.candidates.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     SectionHeader(title: "Same SEC industry", detail: "\(assignment.name) · SIC \(assignment.code)")
-                    if included {
+                    if !connectsToDirectory {
                         NavigationLink("Screen industry", value: Route.reportedIndustryScreen(code: assignment.code))
                             .font(.kea(.subheadline, weight: .semibold))
                     }
@@ -2148,19 +2198,28 @@ private struct SECPeerComparisonSection: View {
                 }
             }
         } else {
-            switch included ? .found(IncludedReportedScreens.listings(matching: trimmed)) : search {
-            case .idle, .searching: ProgressView("Searching SEC listings")
-            case .unsupported: Text("SEC listing search is unavailable on this private desk.").font(.kea(.footnote))
+            let local = IncludedReportedScreens.listings(matching: trimmed)
+            let phase = searchRequest.flatMap { search?.request == $0 ? search?.phase : .searching }
+            let remote: [SECListing] = if case .found(let listings)? = phase { listings } else { [] }
+            let listings = SECPeerComparison.searchMatches(included: local, verified: remote, query: trimmed)
+            ForEach(listings) { peerOption($0) }
+            switch phase {
+            case .searching:
+                if listings.isEmpty { ProgressView("Searching SEC listings") }
+            case .unsupported:
+                searchNote(listings.isEmpty ? "The connected SEC directory isn’t available." : "Showing included matches.")
             case .unavailable:
-                Text("The SEC listing directory couldn’t be read.").font(.kea(.footnote))
-                Button("Retry search") { attempt += 1 }.font(.kea(.footnote, weight: .semibold))
-            case .found(let listings):
+                searchNote(listings.isEmpty ? "The SEC directory couldn’t be read." : "Couldn’t search the SEC directory. Showing included matches.")
+                Button("Retry search") { searchAttempt += 1 }.font(.kea(.footnote, weight: .semibold))
+            case .found, nil:
                 if listings.isEmpty { Text("No SEC listings match “\(trimmed)”.").font(.kea(.footnote)) }
-                ForEach(listings) { listing in
-                    peerOption(listing)
-                }
             }
         }
+    }
+
+    private func searchNote(_ text: String) -> some View {
+        Text(text).font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            .accessibilityIdentifier("sec.peer.searchStatus")
     }
 
     private func peerOption(_ listing: SECListing) -> some View {
@@ -2182,36 +2241,48 @@ private struct SECPeerComparisonSection: View {
     }
 
     @ViewBuilder private func comparison(_ peer: SECListing) -> some View {
-        switch peerRead {
-        case .loading: ProgressView("Reading \(peer.symbol) SEC records")
-        case .missing: Text("This private desk couldn’t confirm \(peer.symbol). Choose another peer.").font(.kea(.footnote))
-        case .failed:
-            Text("\(peer.symbol)’s SEC records couldn’t be read.").font(.kea(.footnote))
-            Button("Retry") { attempt += 1 }.font(.kea(.footnote, weight: .semibold))
-        case .loaded(let listingID, let figures) where listingID == peer.id:
-            let anchor = firstReceipt.map(metrics) ?? includedMetrics(first)
-            let available = ReportedScreenPeriod.allCases.reversed().filter {
-                anchor[$0]?.isEmpty == false && figures[$0]?.isEmpty == false
+        let anchor = series(first, verified: connected ? verifiedSeries(firstReceipt) : [:])
+        let retained = checkedPeer.flatMap { value in
+            connected && value.session == owner.sessionID && value.listingID == peer.id ? value.series : nil
+        }
+        let figures = series(peer, verified: retained ?? [:])
+        let available = ReportedScreenPeriod.allCases.reversed().filter {
+            anchor[$0]?.figures.isEmpty == false && figures[$0]?.figures.isEmpty == false
+        }
+        let selected = available.contains(period) ? period : available.first
+        let phase = peerRequest.flatMap { peerRead?.request == $0 ? peerRead?.phase : .checking }
+        if let selected, let lhs = anchor[selected], let rhs = figures[selected] {
+            if connectsToDirectory, lhs.included || rhs.included {
+                let symbols = [lhs.included ? first.symbol : nil, rhs.included ? peer.symbol : nil].compactMap { $0 }
+                Text("Included SEC figures for \(symbols.joined(separator: " and "))")
+                    .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("sec.peer.includedFigures")
             }
-            if let selected = available.contains(period) ? period : available.first {
-                if available.count > 1 {
-                    Picker("Comparison period", selection: Binding(get: { selected }, set: { period = $0; selectedEnd = nil; showsEarlierPeriods = false })) {
-                        ForEach(available) { choice in Text(choice.label).tag(choice) }
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("sec.peer.period")
-                } else {
-                    Text("\(selected.label) results")
-                        .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
-                        .accessibilityIdentifier("sec.peer.periodLabel")
+            if available.count > 1 {
+                Picker("Comparison period", selection: Binding(get: { selected }, set: { period = $0; selectedEnd = nil; showsEarlierPeriods = false })) {
+                    ForEach(available) { choice in Text(choice.label).tag(choice) }
                 }
-                reportedComparison(anchor[selected] ?? [], figures[selected] ?? [], period: selected, peer: peer)
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("sec.peer.period")
             } else {
-                Text("These listings have no shared annual or quarterly coverage in the checked SEC facts.")
+                Text("\(selected.label) results").font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("sec.peer.periodLabel")
+            }
+            reportedComparison(lhs.figures, rhs.figures, period: selected, peer: peer)
+        }
+        switch phase {
+        case .checking where selected == nil:
+            ProgressView("Reading \(peer.symbol) SEC records")
+        case .failed, .unavailable:
+            Text(selected == nil ? "Couldn’t read \(peer.symbol)’s SEC records." : "Couldn’t refresh \(peer.symbol). Showing available filed figures.")
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                .accessibilityIdentifier("sec.peer.refreshStatus")
+            Button("Retry peer") { peerAttempt += 1 }.font(.kea(.footnote, weight: .semibold))
+        case .checking, .checked, nil:
+            if selected == nil {
+                Text("These listings have no shared annual or quarterly coverage in the available SEC figures.")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
-        case .loaded:
-            ProgressView("Reading \(peer.symbol) SEC records")
         }
     }
 
@@ -2238,7 +2309,7 @@ private struct SECPeerComparisonSection: View {
             let rows = SECPeerComparison.rows(first: lhs, second: rhs, firstListing: first, secondListing: peer, period: period)
             let commonDefinition = lhs.isNetRevenue == rhs.isNetRevenue
             let canPlotAmounts = lhs.unit == rhs.unit && lhs.accountingBasis == rhs.accountingBasis && commonDefinition
-                && (!included || (lhs.points.count > 1 && rhs.points.count > 1))
+                && (lhs.points.count > 1 && rhs.points.count > 1)
             let growth = id == "revenue" && commonDefinition
                 ? SECPeerComparison.revenueGrowth(rows, independentBases: period) : []
             let firstRates = id == "revenue" ? SECPeerComparison.yearOverYearRevenue(lhs, listing: first, period: period) : [:]
@@ -2480,12 +2551,12 @@ private struct SECPeerComparisonSection: View {
                 Text("\(value(rate.prior, metric)) · Ended \(ResearchDate.display(rate.prior.periodEnd))")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 if let url = listing.originalURL(rate.current.filingUrl, accession: rate.current.accession) {
-                    CompactSECFilingLink(title: rate.current.filingUrl == rate.prior.filingUrl ? "Original SEC filing" : "Current period filing", url: url)
+                    comparisonSource(rate.current.filingUrl == rate.prior.filingUrl ? "Original SEC filing" : "Current period filing", url: url)
                         .accessibilityIdentifier("sec.peer.yoy.source.\(listing.symbol).current")
                 }
                 if rate.prior.filingUrl != rate.current.filingUrl,
                    let url = listing.originalURL(rate.prior.filingUrl, accession: rate.prior.accession) {
-                    CompactSECFilingLink(title: "Prior period filing", url: url)
+                    comparisonSource("Prior period filing", url: url)
                         .accessibilityIdentifier("sec.peer.yoy.source.\(listing.symbol).prior")
                 }
             } else {
@@ -2533,7 +2604,7 @@ private struct SECPeerComparisonSection: View {
                 Text("\(ResearchDate.display(point.periodStart)) – \(ResearchDate.display(point.periodEnd)) · \(metric.accountingBasis)")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 if let url = listing.originalURL(point.filingUrl, accession: point.accession) {
-                    CompactSECFilingLink(title: "\(point.form) · Filed \(ResearchDate.display(point.filedAt))", url: url)
+                    comparisonSource("\(point.form) · Filed \(ResearchDate.display(point.filedAt))", url: url)
                         .accessibilityIdentifier("sec.peer.source." + listing.symbol)
                 }
             }
@@ -2544,35 +2615,40 @@ private struct SECPeerComparisonSection: View {
         }
     }
 
-    // MARK: Reads (authenticated listing search and detail; nothing else)
-
-    private func runSearch() async {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !included, peer == nil, !trimmed.isEmpty, SECListing.validQuery(trimmed) else { search = .idle; return }
-        search = .searching
-        do {
-            try await Task.sleep(for: .milliseconds(350))
-            let result = try await owner.searchSECListings(trimmed)
-            try Task.checkCancellation()
-            if let result { search = result.status == .available ? .found(result.listings) : .unavailable } else { search = .unsupported }
-        } catch is CancellationError { return }
-        catch { if !Task.isCancelled { search = .unavailable } }
+    private func comparisonSource(_ title: String, url: URL) -> some View {
+        CompactSECFilingLink(title: title, url: url, open: { source = .init(url: $0) })
     }
 
-    private func readPeer() async {
-        guard let peer else { return }
-        if included {
-            peerRead = .loaded(listingID: peer.id, figures: includedMetrics(peer))
-            return
-        }
-        peerRead = .loading
+    // MARK: Reads (authenticated listing search and detail; nothing else)
+
+    private func runSearch(_ request: SearchRequest) async {
+        search = (request, .searching)
         do {
-            let result = try await owner.readSECListing(peer)
+            try await Task.sleep(for: .milliseconds(350))
+            let result = try await owner.searchSECListings(request.query)
             try Task.checkCancellation()
-            guard self.peer?.id == peer.id else { return }
-            peerRead = result.map { .loaded(listingID: peer.id, figures: metrics($0)) } ?? .missing
+            guard searchRequest == request else { return }
+            let phase = result.map { $0.status == .available ? Search.found($0.listings) : .unavailable } ?? .unsupported
+            search = (request, phase)
         } catch is CancellationError { return }
-        catch { if !Task.isCancelled { peerRead = .failed } }
+        catch { if !Task.isCancelled, searchRequest == request { search = (request, .unavailable) } }
+    }
+
+    private func readPeer(_ request: PeerRequest) async {
+        peerRead = (request, .checking)
+        do {
+            let result = try await owner.readSECListing(request.listing)
+            try Task.checkCancellation()
+            guard peerRequest == request else { return }
+            let figures = verifiedSeries(result)
+            guard !figures.isEmpty else { peerRead = (request, .unavailable); return }
+            let retained = checkedPeer.flatMap { value in
+                value.session == request.session && value.listingID == request.listing.id ? value.series : nil
+            } ?? [:]
+            checkedPeer = (request.session, request.listing.id, retained.merging(figures) { _, updated in updated })
+            peerRead = (request, .checked)
+        } catch is CancellationError { return }
+        catch { if !Task.isCancelled, peerRequest == request { peerRead = (request, .failed) } }
     }
 }
 
@@ -5707,49 +5783,72 @@ private struct CompanyComparisonDesk: View {
 private struct ListedPeerComparison: View {
     let company: ResearchCompany
     @EnvironmentObject private var owner: OwnerResearchStore
-    @State private var state = StateOfRead.loading
+    @State private var phase: Phase = .checking
+    @State private var checked: (session: UUID, receipt: SECListingDetailReceipt)?
     @State private var attempt = 0
 
-    private enum StateOfRead {
-        case loading, unavailable, failed, loaded(SECListingDetailReceipt)
+    private enum Phase { case checking, available, unavailable, failed }
+
+    private var included: SECListing? {
+        IncludedReportedScreens.comparisonListing(symbol: company.symbol, cik: company.cik)
+    }
+
+    private var verified: SECListingDetailReceipt? {
+        owner.isConnected && checked?.session == owner.sessionID ? checked?.receipt : nil
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                switch state {
-                case .loading:
+                let listing = verified?.listing ?? included
+                if let listing {
+                    SECPeerComparisonSection(first: listing, firstReceipt: verified, connectsToDirectory: true)
+                        .id(listing.id)
+                } else if owner.isConnected && phase == .checking {
                     ProgressView("Reading \(company.symbol) SEC records")
-                case .unavailable:
-                    Text("SEC listing figures for \(company.symbol) are unavailable. You can still compare research companies on the previous screen.")
-                        .foregroundStyle(Palette.muted)
-                case .failed:
-                    Text("The SEC records couldn’t be read.")
+                } else {
+                    Text("SEC listing figures for \(company.symbol) are unavailable.").foregroundStyle(Palette.muted)
+                }
+                if owner.isConnected && (phase == .failed || phase == .unavailable) {
+                    if listing != nil {
+                        Text("Couldn’t refresh \(company.symbol). Showing available filed figures.")
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    }
                     Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
-                case .loaded(let receipt):
-                    SECPeerComparisonSection(first: receipt.listing, firstReceipt: receipt)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
         }
         .canvasBackground().navigationTitle("Compare \(company.symbol)").navigationBarTitleDisplayMode(.inline)
-        .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(attempt)") {
-            state = .loading
-            guard owner.isConnected else { state = .unavailable; return }
-            do {
+        .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(company.cik)|\(attempt)") { await readAnchor() }
+    }
+
+    private func readAnchor() async {
+        phase = .checking
+        guard owner.isConnected else { return }
+        let session = owner.sessionID
+        do {
+            let listing: SECListing
+            if let known = verified?.listing ?? included {
+                listing = known
+            } else {
                 let search = try await owner.searchSECListings(company.symbol)
                 try Task.checkCancellation()
-                guard let search, search.status == .available else { state = .failed; return }
+                guard session == owner.sessionID, let search, search.status == .available else { phase = .failed; return }
                 let matches = search.listings.filter { $0.symbol == company.symbol && $0.cik == company.cik }
-                guard matches.count == 1, let listing = matches.first else { state = .unavailable; return }
-                let receipt = try await owner.readSECListing(listing)
-                try Task.checkCancellation()
-                state = receipt.map(StateOfRead.loaded) ?? .unavailable
-            } catch is CancellationError {
-                return
-            } catch {
-                if !Task.isCancelled { state = .failed }
+                guard matches.count == 1, let match = matches.first else { phase = .unavailable; return }
+                listing = match
             }
+            let result = try await owner.readSECListing(listing)
+            try Task.checkCancellation()
+            guard session == owner.sessionID else { return }
+            guard let result, result.financialsRetrievedAt != nil else { phase = .unavailable; return }
+            checked = (session, result)
+            phase = .available
+        } catch is CancellationError {
+            return
+        } catch {
+            if !Task.isCancelled && session == owner.sessionID { phase = .failed }
         }
     }
 }
