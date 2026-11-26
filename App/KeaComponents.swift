@@ -1,5 +1,73 @@
 #if canImport(UIKit)
+import Charts
 import SwiftUI
+import UIKit
+
+extension View {
+    /// Tap a date or scrub horizontally without taking vertical swipes away from the page.
+    func keaChartDateSelection(_ selection: Binding<Date?>) -> some View {
+        chartOverlay { proxy in
+            GeometryReader { geometry in
+                if let plotFrame = proxy.plotFrame {
+                    let plot = geometry[plotFrame]
+                    ChartScrubSurface { x in
+                        selection.wrappedValue = proxy.value(atX: min(max(x, 0), plot.width), as: Date.self)
+                    }
+                    .frame(width: plot.width, height: plot.height)
+                    .position(x: plot.midX, y: plot.midY)
+                    .accessibilityHidden(true)
+                }
+            }
+        }
+    }
+}
+
+private struct ChartScrubSurface: UIViewRepresentable {
+    let select: (CGFloat) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(select: select) }
+
+    func makeUIView(context: Context) -> UIView {
+        let surface = UIView()
+        surface.backgroundColor = .clear
+        let handler = context.coordinator
+        let pan = UIPanGestureRecognizer(target: handler, action: #selector(Coordinator.scrub(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = handler
+        surface.addGestureRecognizer(pan)
+        let tap = UITapGestureRecognizer(target: handler, action: #selector(Coordinator.tap(_:)))
+        surface.addGestureRecognizer(tap)
+        return surface
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.select = select
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var select: (CGFloat) -> Void
+
+        init(select: @escaping (CGFloat) -> Void) {
+            self.select = select
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+            let velocity = pan.velocity(in: pan.view)
+            return abs(velocity.x) > abs(velocity.y)
+        }
+
+        @objc func scrub(_ pan: UIPanGestureRecognizer) {
+            if pan.state == .began || pan.state == .changed {
+                select(pan.location(in: pan.view).x)
+            }
+        }
+
+        @objc func tap(_ tap: UITapGestureRecognizer) {
+            select(tap.location(in: tap.view).x)
+        }
+    }
+}
 
 /// A compact shortcut card (the reference home's glance cards, the Cosmos board's small bento tiles):
 /// an icon, a title and what it opens. It shows no figure of its own.

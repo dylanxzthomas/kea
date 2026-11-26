@@ -621,14 +621,7 @@ struct ValueHistoryChart: View {
             PointMark(x: .value("Date", selected.day), y: .value(amountLabel, NSDecimalNumber(decimal: selected.amount).doubleValue))
                 .foregroundStyle(MarketTint.dot)
         }
-        .chartXSelection(value: $picked)
-        .chartGesture { proxy in
-            DragGesture(minimumDistance: 0)
-                .onChanged { gesture in
-                    guard abs(gesture.translation.width) >= abs(gesture.translation.height) else { return }
-                    proxy.selectXValue(at: gesture.location.x)
-                }
-        }
+        .keaChartDateSelection($picked)
         .chartXScale(range: .plotDimension(padding: 14))
         .chartXAxis {
             AxisMarks(values: axisDates) { mark in
@@ -704,6 +697,14 @@ struct CombinedBrokerageHistoryView: View {
             case .snapTrade: "Estimated account value"
             case .recorded: "Recorded account balances"
             case .statements: "Statement closing balances"
+            }
+        }
+
+        var amountLabel: String {
+            switch self {
+            case .snapTrade: "Estimated value"
+            case .recorded: "Reported balance"
+            case .statements: "Closing balance"
             }
         }
     }
@@ -981,6 +982,7 @@ struct CombinedBrokerageHistoryView: View {
                 if source == .snapTrade || group.points.count > 1 {
                     ValueHistoryChart(values: visible, selected: selected, picked: $picked,
                                       accessibilityText: "\(source.chartLabel) in \(group.currency) by date",
+                                      amountLabel: source.amountLabel,
                                       pointsOnly: source != .snapTrade)
                 } else {
                     Text(group.accounts.count > 1

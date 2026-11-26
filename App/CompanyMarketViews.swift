@@ -618,14 +618,7 @@ private struct MarketPriceChart: View {
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
         .chartLegend(.hidden)
-        .chartXSelection(value: $scrubDate)
-        .chartGesture { proxy in
-            DragGesture(minimumDistance: 0)
-                .onChanged { gesture in
-                    guard abs(gesture.translation.width) >= abs(gesture.translation.height) else { return }
-                    proxy.selectXValue(at: gesture.location.x)
-                }
-        }
+        .keaChartDateSelection($scrubDate)
         .frame(height: Self.chartHeight)
         .sensoryFeedback(.selection, trigger: selectedIndex)
         .onChange(of: scrubDate) { _, date in if date != nil { voiceIndex = nil } }

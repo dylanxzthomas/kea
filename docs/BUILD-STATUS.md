@@ -2,6 +2,12 @@
 
 ## November 26 development
 
+Portfolio activity now shows signed cash and dividend subtotals for the displayed page, by transaction category and original currency. The simulator verified both filters, the exact amounts and return to the same account. The earlier-page and ticker-scope walkthrough still passes. The native contract checks also covered incomplete amounts, multiple currencies, negative adjustments and option fees.
+
+The private brokerage service now preserves fills and fees that share a provider reference. It serves `cb0a13d-commercial-shared-activity`. The private iPhone connection verified current and earlier Robinhood activity. The deployed filing watcher responded, and the OpenAI ledger reported $18.852268 remaining under its $20 cap. Backend tests ran 1,082 cases with four skips. [SnapTrade account transactions](https://docs.snaptrade.com/reference/Account%20Information/AccountInformation_getAccountTransactions)
+
+Vertical swipes starting on the Portfolio balance chart now scroll the page while horizontal drags select dated amounts. The simulator used both gestures, switched history sources, and reached Stop recording by scrolling down from inside the plot. The company chart shares the interaction and passed the tap-to-inspect and return-to-latest walkthrough. These app changes follow staged build 32.
+
 Combined iPhone build 32 compiled from `c063183` with the existing Kea app identity and an arm64 executable. The unsigned package is staged at `.cache/kea-device-build-32-ready/derived/Build/Products/Release-iphoneos/Kea.app`. Build 25 remains the latest confirmed physical installation.
 
 The main linked Portfolio chart now includes reviewed statement balances. It labels their source and account coverage, combines shared dates within each currency, and offers separate sources when SnapTrade estimates or on-device recordings are also present. Two native simulator paths passed with fictional accounts. The statement path entered balances, checked the single and combined chart, switched to and from provider estimates, and verified removal reduced the combined history to the one remaining shared date. The recording path verified separate provider and recorded estimates and removed recordings using the scroll margin. A vertical drag starting on the chart could intercept scrolling to its controls. Combined history and portfolio Foundation checks passed.

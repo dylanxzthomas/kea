@@ -228,7 +228,40 @@ struct BrokerageActivityView: View {
             Text("No matching transactions in this list.").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
             Button("Show all activity") { filter = .all }.buttonStyle(SecondaryButtonStyle())
         } else {
+            cashBreakdown(filtered)
             transactions(filtered)
+        }
+    }
+
+    @ViewBuilder private func cashBreakdown(_ rows: [BrokerageActivity.Transaction]) -> some View {
+        let kinds: [BrokerageActivity.Transaction.Kind] = switch filter {
+        case .dividends: [.dividend, .substituteDividend, .capitalGainDistribution]
+        case .cash: [.deposit, .withdrawal, .interest, .fee, .tax]
+        case .all, .trades: []
+        }
+        let breakdown = BrokerageActivity.CashBreakdown(rows: rows, kinds: kinds)
+        if !breakdown.amounts.isEmpty || breakdown.omitted > 0 {
+            let buckets = kinds.flatMap { kind in
+                breakdown.amounts.keys.filter { $0.kind == kind }.sorted { $0.currency < $1.currency }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Text(filter == .dividends ? "Cash distributions on this page" : "Cash movement on this page")
+                    .font(.kea(.subheadline, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(buckets, id: \.self) { bucket in
+                    if let amount = breakdown.amounts[bucket] {
+                        LabeledContent(bucket.kind.title, value: formattedActivityAmount(amount, currency: bucket.currency))
+                            .font(.kea(.subheadline)).monospacedDigit()
+                    }
+                }
+                if breakdown.omitted > 0 {
+                    Text("\(breakdown.omitted) without a reported date or cash amount")
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                }
+            }
+            .padding(.vertical, 6)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("brokerage.activity.cashBreakdown")
         }
     }
 
@@ -284,9 +317,14 @@ struct BrokerageActivityView: View {
 
     @ViewBuilder private func amount(_ row: BrokerageActivity.Transaction) -> some View {
         if let amount = row.amountValue, let currency = row.currency {
-            let text = amount.formatted(.number.precision(.fractionLength(2...12)).sign(strategy: .always(includingZero: false)).locale(locale))
-            Text("\(text) \(currency)").font(.kea(.subheadline, weight: .medium)).monospacedDigit()
+            Text(formattedActivityAmount(amount, currency: currency))
+                .font(.kea(.subheadline, weight: .medium)).monospacedDigit()
         }
+    }
+
+    private func formattedActivityAmount(_ amount: Decimal, currency: String) -> String {
+        let text = amount.formatted(.number.precision(.fractionLength(2...12)).sign(strategy: .always(includingZero: false)).locale(locale))
+        return "\(text) \(currency)"
     }
 
     private static let sample: [BrokerageActivity.Transaction] = [

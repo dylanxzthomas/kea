@@ -260,6 +260,30 @@ final class ConnectStubProtocol: URLProtocol {
         let receipt = try await client.brokerageActivity(account: account)
         precondition(receipt?.transactions.first?.amountValue == Decimal(string: "-76.125"))
         precondition(receipt?.synchronization?.syncedThrough == "2026-11-22" && receipt?.synchronization?.initialSyncCompleted == false)
+        typealias Transaction = BrokerageActivity.Transaction
+        func row(_ id: String, _ kind: Transaction.Kind, _ amount: String?, _ currency: String?,
+                 date: String? = "2026-11-23", isOption: Bool = false) -> Transaction {
+            .init(id: id, date: date, kind: kind, ticker: nil, isOption: isOption,
+                  currency: currency, amount: amount, units: nil)
+        }
+        let cash = BrokerageActivity.CashBreakdown(rows: [
+            row("1", .dividend, "1.25", "USD"),
+            row("2", .dividend, "-0.25", "USD"),
+            row("3", .dividend, "2.15", "CAD"),
+            row("4", .substituteDividend, "3", "USD"),
+            row("5", .dividend, "8", "USD", date: nil),
+            row("6", .dividend, nil, nil),
+            row("7", .stockDividend, "50", "USD"),
+            row("8", .reinvestment, "-4", "USD"),
+            row("9", .fee, "-1.005", "USD", isOption: true),
+        ], kinds: [.dividend, .substituteDividend, .fee])
+        precondition(cash.omitted == 2)
+        precondition(cash.amounts == [
+            .init(kind: .dividend, currency: "USD"): Decimal(1),
+            .init(kind: .dividend, currency: "CAD"): Decimal(string: "2.15")!,
+            .init(kind: .substituteDividend, currency: "USD"): Decimal(3),
+            .init(kind: .fee, currency: "USD"): Decimal(string: "-1.005")!,
+        ])
         let sent = ConnectStubProtocol.requests.last!.request
         precondition(sent.httpMethod == "GET" && sent.url?.path == "/owner/v1/brokerage-activity" && sent.url?.query == "account=\(account)")
         precondition(sent.value(forHTTPHeaderField: "Authorization") == "Bearer \(token)")

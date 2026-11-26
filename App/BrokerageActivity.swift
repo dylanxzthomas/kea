@@ -98,6 +98,31 @@ struct BrokerageActivity: Decodable {
         }
     }
 
+    struct CashBreakdown {
+        struct Bucket: Hashable {
+            let kind: Transaction.Kind
+            let currency: String
+        }
+
+        let amounts: [Bucket: Decimal]
+        let omitted: Int
+
+        init(rows: [Transaction], kinds: [Transaction.Kind]) {
+            let included = Set(kinds)
+            var amounts: [Bucket: Decimal] = [:]
+            var omitted = 0
+            for row in rows where included.contains(row.kind) {
+                guard row.date != nil, let amount = row.amountValue, let currency = row.currency else {
+                    omitted += 1
+                    continue
+                }
+                amounts[.init(kind: row.kind, currency: currency), default: 0] += amount
+            }
+            self.amounts = amounts
+            self.omitted = omitted
+        }
+    }
+
     let schemaVersion: String
     let accountId: String
     let status: BrokerageValueHistory.Status

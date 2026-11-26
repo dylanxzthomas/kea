@@ -270,6 +270,7 @@ flowchart TD
     StatementHistory --> CombinedValue
     LinkedAccounts --> AccountActivity["Activity · recent transactions for the selected account"]
     AccountActivity --> BrokerAdapter
+    AccountActivity --> ActivityCash["Cash and dividends · signed subtotals by category and reported currency for the current page"]
     ValueHistory --> CombinedValue["All accounts · combine shared dates within each reported currency"]
     ValueHistory --> PortfolioHomeChart["Portfolio home chart · selected scope, dates and currency"]
     ImportedHistory --> PortfolioHomeChart
