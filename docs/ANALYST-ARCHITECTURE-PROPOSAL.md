@@ -119,7 +119,37 @@ Figures are rank correlations. The median company fell 17% in year 1 and rose 29
 - **The value model was positive in three of the four years** and sharply negative in the rebound year, when the stocks that had fallen furthest recovered most. That one year is what made the three-year result negative.
 - **This data cannot separate a good signal from a poor one.** It is sixty surviving companies over four adjacent years.
 
-What follows from both checks: the ranking is stable and transparent, but it is not validated, and its lean toward cheap stocks is a real exposure that hurt in a rebound. The earlier project's own conclusion applies here too: returns over a few years often come from things a value model does not see. Signals about change, such as estimate revisions, price momentum and insider buying, have research support and are not in the rating. Testing those, and the value model itself, properly needs a price history across many companies and many years, which Kea does not have.
+**The same two checks on 219 companies.** With the user's agreement, past valuation ratios for the other stored companies were pulled from the same public page, and both checks were rerun with unchanged rules, committed before the run.
+
+Three years:
+
+| | 60 companies | 219 companies |
+|---|---|---|
+| Model's ranking against what happened next | -0.13 | -0.17 |
+| A plain cheapness sort against what happened next | -0.12 | -0.08 |
+| Model's ranking against the plain cheapness sort | 0.89 | 0.87 |
+| Median change, model's top third | +47% | +27% |
+| Median change, model's bottom third | +84% | +79% |
+| Median change, all companies | +44% | +43% |
+
+Year by year, 219 companies (rank correlations; about 0.14 is two standard errors at this size):
+
+| Signal at the start of the year | Year 1 | Year 2 | Year 3 | Year 4 | Average |
+|---|---|---|---|---|---|
+| Median company's change that year | -12% | +17% | +11% | +11% | |
+| Value model, mechanical inputs | +0.34 | -0.13 | -0.14 | -0.02 | +0.01 |
+| Earnings yield (cheapness) | +0.41 | -0.28 | -0.08 | -0.02 | +0.01 |
+| Return on equity (quality) | +0.17 | -0.13 | -0.12 | -0.06 | -0.04 |
+| Revenue growth | -0.17 | +0.17 | +0.23 | +0.10 | +0.09 |
+| Momentum (prior year's change) | n/a | -0.31 | +0.25 | +0.13 | +0.02 |
+| Change in operating margin | -0.04 | +0.10 | +0.28 | +0.13 | +0.12 |
+
+- **The wider set confirms the first reading.** The value model with mechanical inputs is close to a cheapness sort, and over these three years its top third did worse than its bottom third.
+- **It behaves like a defensive tilt.** It related well to outcomes in the one falling year and poorly in the three rising years.
+- **Signals about change did better in this period.** Revenue growth and improving margins were positive in three of the four years. These are the kind of signal the earlier project's post-mortem recommended and this design left out of the rating.
+- **It is still one four-year stretch of surviving companies.** A period with more falling years could reverse the picture. It is a reason to test properly, not a result to build on.
+
+What follows from the checks: the ranking is stable and transparent, but on the evidence available it is not a reliable guide to which stocks do better, and its lean toward cheap stocks hurt in a rising market. A rating built on valuation alone should not be shown to users as Buy or Avoid. The next version should weigh signals about change alongside valuation, and be tested on a longer price history, with rules fixed in advance, before anything is shipped. The earlier project's own conclusion applies here too: returns over a few years often come from things a value model does not see. Signals about change, such as estimate revisions, price momentum and insider buying, have research support and are not in the rating. Testing those, and the value model itself, properly needs a price history across many companies and many years, which Kea does not have.
 
 ### What is not established
 

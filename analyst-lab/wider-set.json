@@ -1,0 +1,662 @@
+{
+ "0000004127": {
+  "ticker": "SWKS",
+  "name": "Skyworks Solutions, Inc."
+ },
+ "0000006201": {
+  "ticker": "AAL",
+  "name": "American Airlines Group Inc."
+ },
+ "0000006281": {
+  "ticker": "ADI",
+  "name": "Analog Devices, Inc."
+ },
+ "0000006951": {
+  "ticker": "AMAT",
+  "name": "APPLIED MATERIALS INC /DE"
+ },
+ "0000014272": {
+  "ticker": "BMY",
+  "name": "BRISTOL-MYERS SQUIBB COMPANY"
+ },
+ "0000016875": {
+  "ticker": "CP",
+  "name": "CANADIAN PACIFIC KANSAS CITY  LTD/CN"
+ },
+ "0000021344": {
+  "ticker": "KO",
+  "name": "COCA COLA CO"
+ },
+ "0000024741": {
+  "ticker": "GLW",
+  "name": "CORNING INC /NY"
+ },
+ "0000027419": {
+  "ticker": "TGT",
+  "name": "Target Corporation"
+ },
+ "0000029534": {
+  "ticker": "DG",
+  "name": "DOLLAR GENERAL CORP"
+ },
+ "0000040533": {
+  "ticker": "GD",
+  "name": "GENERAL DYNAMICS CORPORATION"
+ },
+ "0000040545": {
+  "ticker": "GE",
+  "name": "GENERAL ELECTRIC COMPANY"
+ },
+ "0000049071": {
+  "ticker": "HUM",
+  "name": "HUMANA INC"
+ },
+ "0000051143": {
+  "ticker": "IBM",
+  "name": "INTERNATIONAL BUSINESS MACHINES CORP"
+ },
+ "0000056873": {
+  "ticker": "KR",
+  "name": "KROGER CO"
+ },
+ "0000059478": {
+  "ticker": "LLY",
+  "name": "ELI LILLY AND COMPANY"
+ },
+ "0000060667": {
+  "ticker": "LOW",
+  "name": "LOWES COMPANIES INC"
+ },
+ "0000063908": {
+  "ticker": "MCD",
+  "name": "MCDONALDS CORP"
+ },
+ "0000064040": {
+  "ticker": "SPGI",
+  "name": "S&P Global Inc."
+ },
+ "0000064803": {
+  "ticker": "CVS",
+  "name": "CVS HEALTH Corp"
+ },
+ "0000065984": {
+  "ticker": "ETR",
+  "name": "ENTERGY CORP /DE/"
+ },
+ "0000077476": {
+  "ticker": "PEP",
+  "name": "PEPSICO INC"
+ },
+ "0000080424": {
+  "ticker": "PG",
+  "name": "PROCTER & GAMBLE Co"
+ },
+ "0000087347": {
+  "ticker": "SLB",
+  "name": "SLB LIMITED/NV"
+ },
+ "0000088941": {
+  "ticker": "SMTC",
+  "name": "Semtech Corporation"
+ },
+ "0000092380": {
+  "ticker": "LUV",
+  "name": "SOUTHWEST AIRLINES CO"
+ },
+ "0000097210": {
+  "ticker": "TER",
+  "name": "TERADYNE, INC."
+ },
+ "0000097476": {
+  "ticker": "TXN",
+  "name": "TEXAS INSTRUMENTS INC"
+ },
+ "0000100517": {
+  "ticker": "UAL",
+  "name": "United Airlines Holdings, Inc."
+ },
+ "0000100885": {
+  "ticker": "UNP",
+  "name": "UNION PACIFIC CORP"
+ },
+ "0000101829": {
+  "ticker": "RTX",
+  "name": "RTX CORPORATION"
+ },
+ "0000106040": {
+  "ticker": "WDC",
+  "name": "WESTERN DIGITAL CORPORATION"
+ },
+ "0000107263": {
+  "ticker": "WMB",
+  "name": "WILLIAMS COMPANIES, INC."
+ },
+ "0000200406": {
+  "ticker": "JNJ",
+  "name": "Johnson & Johnson"
+ },
+ "0000277948": {
+  "ticker": "CSX",
+  "name": "CSX CORPORATION"
+ },
+ "0000310158": {
+  "ticker": "MRK",
+  "name": "Merck\u00a0& Co., Inc."
+ },
+ "0000310764": {
+  "ticker": "SYK",
+  "name": "STRYKER CORP"
+ },
+ "0000315189": {
+  "ticker": "DE",
+  "name": "DEERE & CO"
+ },
+ "0000316709": {
+  "ticker": "SCHW",
+  "name": "SCHWAB CHARLES CORP"
+ },
+ "0000318154": {
+  "ticker": "AMGN",
+  "name": "Amgen Inc."
+ },
+ "0000707549": {
+  "ticker": "LRCX",
+  "name": "LAM RESEARCH CORPORATION"
+ },
+ "0000713676": {
+  "ticker": "PNC",
+  "name": "PNC Financial Services Group, Inc."
+ },
+ "0000715957": {
+  "ticker": "D",
+  "name": "DOMINION ENERGY, INC"
+ },
+ "0000745732": {
+  "ticker": "ROST",
+  "name": "Ross Stores, Inc."
+ },
+ "0000773840": {
+  "ticker": "HON",
+  "name": "Honeywell International Inc"
+ },
+ "0000783325": {
+  "ticker": "WEC",
+  "name": "WEC ENERGY GROUP, INC."
+ },
+ "0000788784": {
+  "ticker": "PEG",
+  "name": "PUBLIC SERVICE ENTERPRISE GROUP INC"
+ },
+ "0000789570": {
+  "ticker": "MGM",
+  "name": "MGM Resorts International"
+ },
+ "0000796343": {
+  "ticker": "ADBE",
+  "name": "ADOBE INC."
+ },
+ "0000797468": {
+  "ticker": "OXY",
+  "name": "OCCIDENTAL PETROLEUM CORPORATION"
+ },
+ "0000813672": {
+  "ticker": "CDNS",
+  "name": "Cadence Design Systems, Inc."
+ },
+ "0000815097": {
+  "ticker": "CCL",
+  "name": "Carnival Corp Ltd."
+ },
+ "0000815556": {
+  "ticker": "FAST",
+  "name": "FASTENAL CO"
+ },
+ "0000820318": {
+  "ticker": "COHR",
+  "name": "Coherent Corp."
+ },
+ "0000821189": {
+  "ticker": "EOG",
+  "name": "EOG RESOURCES, INC."
+ },
+ "0000823768": {
+  "ticker": "WM",
+  "name": "Waste Management, Inc."
+ },
+ "0000827052": {
+  "ticker": "EIX",
+  "name": "EDISON INTERNATIONAL"
+ },
+ "0000827054": {
+  "ticker": "MCHP",
+  "name": "MICROCHIP TECHNOLOGY INC"
+ },
+ "0000833444": {
+  "ticker": "JCI",
+  "name": "JOHNSON CONTROLS INTERNATIONAL PLC"
+ },
+ "0000855658": {
+  "ticker": "LSCC",
+  "name": "Lattice Semiconductor Corp"
+ },
+ "0000860730": {
+  "ticker": "HCA",
+  "name": "HCA Healthcare, Inc."
+ },
+ "0000872589": {
+  "ticker": "REGN",
+  "name": "REGENERON PHARMACEUTICALS, INC."
+ },
+ "0000874716": {
+  "ticker": "IDXX",
+  "name": "IDEXX LABORATORIES INC /DE"
+ },
+ "0000875045": {
+  "ticker": "BIIB",
+  "name": "BIOGEN INC."
+ },
+ "0000875320": {
+  "ticker": "VRTX",
+  "name": "VERTEX PHARMACEUTICALS INC / MA"
+ },
+ "0000882095": {
+  "ticker": "GILD",
+  "name": "GILEAD SCIENCES, INC."
+ },
+ "0000883241": {
+  "ticker": "SNPS",
+  "name": "SYNOPSYS INC"
+ },
+ "0000885725": {
+  "ticker": "BSX",
+  "name": "BOSTON SCIENTIFIC CORP"
+ },
+ "0000910521": {
+  "ticker": "DECK",
+  "name": "DECKERS OUTDOOR CORP"
+ },
+ "0000922224": {
+  "ticker": "PPL",
+  "name": "PPL Corp"
+ },
+ "0000927628": {
+  "ticker": "COF",
+  "name": "CAPITAL\u00a0ONE\u00a0FINANCIAL\u00a0CORP"
+ },
+ "0000936395": {
+  "ticker": "CIEN",
+  "name": "Ciena Corp"
+ },
+ "0000936468": {
+  "ticker": "LMT",
+  "name": "LOCKHEED MARTIN CORPORATION"
+ },
+ "0000937966": {
+  "ticker": "ASML",
+  "name": "ASML HOLDING NV"
+ },
+ "0001000184": {
+  "ticker": "SAP",
+  "name": "SAP SE"
+ },
+ "0001000275": {
+  "ticker": "RY",
+  "name": "ROYAL BANK OF CANADA"
+ },
+ "0001001250": {
+  "ticker": "EL",
+  "name": "Estee Lauder Companies Inc"
+ },
+ "0001002047": {
+  "ticker": "NTAP",
+  "name": "NetApp, Inc."
+ },
+ "0001002910": {
+  "ticker": "AEE",
+  "name": "AMEREN CORP"
+ },
+ "0001013871": {
+  "ticker": "NRG",
+  "name": "NRG ENERGY, INC."
+ },
+ "0001018724": {
+  "ticker": "AMZN",
+  "name": "AMAZON.COM, INC."
+ },
+ "0001030894": {
+  "ticker": "CLS",
+  "name": "CELESTICA INC."
+ },
+ "0001032208": {
+  "ticker": "SRE",
+  "name": "SEMPRA"
+ },
+ "0001035267": {
+  "ticker": "ISRG",
+  "name": "Intuitive Surgical, Inc."
+ },
+ "0001041061": {
+  "ticker": "YUM",
+  "name": "YUM! BRANDS, INC."
+ },
+ "0001048286": {
+  "ticker": "MAR",
+  "name": "MARRIOTT INTERNATIONAL INC /MD/"
+ },
+ "0001048911": {
+  "ticker": "FDX",
+  "name": "FedEx Corporation"
+ },
+ "0001050446": {
+  "ticker": "MSTR",
+  "name": "STRATEGY INC"
+ },
+ "0001058090": {
+  "ticker": "CMG",
+  "name": "CHIPOTLE MEXICAN GRILL, INC."
+ },
+ "0001060391": {
+  "ticker": "RSG",
+  "name": "REPUBLIC SERVICES, INC."
+ },
+ "0001065280": {
+  "ticker": "NFLX",
+  "name": "Netflix, Inc."
+ },
+ "0001067983": {
+  "ticker": "BRK-B",
+  "name": "BERKSHIRE HATHAWAY INC"
+ },
+ "0001071739": {
+  "ticker": "CNC",
+  "name": "CENTENE CORPORATION"
+ },
+ "0001075531": {
+  "ticker": "BKNG",
+  "name": "Booking Holdings Inc."
+ },
+ "0001090727": {
+  "ticker": "UPS",
+  "name": "United Parcel Service, Inc."
+ },
+ "0001093557": {
+  "ticker": "DXCM",
+  "name": "DEXCOM, INC."
+ },
+ "0001097864": {
+  "ticker": "ON",
+  "name": "ON SEMICONDUCTOR CORP"
+ },
+ "0001099590": {
+  "ticker": "MELI",
+  "name": "MercadoLibre, Inc."
+ },
+ "0001104506": {
+  "ticker": "INSM",
+  "name": "INSMED INC"
+ },
+ "0001133421": {
+  "ticker": "NOC",
+  "name": "NORTHROP GRUMMAN CORP /DE/"
+ },
+ "0001137789": {
+  "ticker": "STX",
+  "name": "Seagate Technology Holdings plc"
+ },
+ "0001141391": {
+  "ticker": "MA",
+  "name": "Mastercard Incorporated"
+ },
+ "0001156039": {
+  "ticker": "ELV",
+  "name": "Elevance Health, Inc."
+ },
+ "0001156375": {
+  "ticker": "CME",
+  "name": "CME GROUP INC."
+ },
+ "0001163165": {
+  "ticker": "COP",
+  "name": "ConocoPhillips"
+ },
+ "0001166691": {
+  "ticker": "CMCSA",
+  "name": "COMCAST\u00a0CORPORATION"
+ },
+ "0001170010": {
+  "ticker": "KMX",
+  "name": "CARMAX, INC."
+ },
+ "0001179929": {
+  "ticker": "MOH",
+  "name": "MOLINA HEALTHCARE, INC."
+ },
+ "0001261333": {
+  "ticker": "DOCU",
+  "name": "DOCUSIGN, INC."
+ },
+ "0001262039": {
+  "ticker": "FTNT",
+  "name": "FORTINET, INC."
+ },
+ "0001274494": {
+  "ticker": "FSLR",
+  "name": "First Solar, Inc."
+ },
+ "0001286681": {
+  "ticker": "DPZ",
+  "name": "Domino\u2019s Pizza, Inc."
+ },
+ "0001300514": {
+  "ticker": "LVS",
+  "name": "LAS VEGAS SANDS CORP"
+ },
+ "0001306965": {
+  "ticker": "SHEL",
+  "name": "Shell plc"
+ },
+ "0001318605": {
+  "ticker": "TSLA",
+  "name": "Tesla, Inc."
+ },
+ "0001327567": {
+  "ticker": "PANW",
+  "name": "PALO ALTO NETWORKS, INC"
+ },
+ "0001341439": {
+  "ticker": "ORCL",
+  "name": "ORACLE CORP"
+ },
+ "0001370637": {
+  "ticker": "ETSY",
+  "name": "ETSY, INC"
+ },
+ "0001373715": {
+  "ticker": "NOW",
+  "name": "SERVICENOW, INC."
+ },
+ "0001375365": {
+  "ticker": "SMCI",
+  "name": "Super Micro Computer, Inc."
+ },
+ "0001393818": {
+  "ticker": "BX",
+  "name": "Blackstone Inc."
+ },
+ "0001397187": {
+  "ticker": "LULU",
+  "name": "lululemon athletica inc."
+ },
+ "0001403161": {
+  "ticker": "V",
+  "name": "VISA INC."
+ },
+ "0001403568": {
+  "ticker": "ULTA",
+  "name": "ULTA BEAUTY, INC."
+ },
+ "0001404655": {
+  "ticker": "HUBS",
+  "name": "HubSpot, Inc."
+ },
+ "0001410636": {
+  "ticker": "AWK",
+  "name": "AMERICAN WATER WORKS COMPANY, INC."
+ },
+ "0001413329": {
+  "ticker": "PM",
+  "name": "Philip Morris International Inc."
+ },
+ "0001413447": {
+  "ticker": "NXPI",
+  "name": "NXP Semiconductors N.V."
+ },
+ "0001441816": {
+  "ticker": "MDB",
+  "name": "MONGODB, INC."
+ },
+ "0001447669": {
+  "ticker": "TWLO",
+  "name": "TWILIO INC."
+ },
+ "0001467858": {
+  "ticker": "GM",
+  "name": "GENERAL MOTORS COMPANY"
+ },
+ "0001468174": {
+  "ticker": "H",
+  "name": "Hyatt Hotels Corp"
+ },
+ "0001506307": {
+  "ticker": "KMI",
+  "name": "KINDER MORGAN, INC."
+ },
+ "0001510295": {
+  "ticker": "MPC",
+  "name": "Marathon Petroleum Corporation"
+ },
+ "0001534701": {
+  "ticker": "PSX",
+  "name": "Phillips 66"
+ },
+ "0001535527": {
+  "ticker": "CRWD",
+  "name": "CROWDSTRIKE HOLDINGS, INC."
+ },
+ "0001551152": {
+  "ticker": "ABBV",
+  "name": "AbbVie Inc."
+ },
+ "0001552000": {
+  "ticker": "MPLX",
+  "name": "MPLX LP"
+ },
+ "0001555280": {
+  "ticker": "ZTS",
+  "name": "Zoetis Inc."
+ },
+ "0001561550": {
+  "ticker": "DDOG",
+  "name": "Datadog, Inc."
+ },
+ "0001571949": {
+  "ticker": "ICE",
+  "name": "INTERCONTINENTAL EXCHANGE, INC."
+ },
+ "0001571996": {
+  "ticker": "DELL",
+  "name": "Dell Technologies Inc."
+ },
+ "0001585521": {
+  "ticker": "ZM",
+  "name": "Zoom Communications, Inc."
+ },
+ "0001585689": {
+  "ticker": "HLT",
+  "name": "Hilton Worldwide Holdings Inc."
+ },
+ "0001594805": {
+  "ticker": "SHOP",
+  "name": "Shopify Inc."
+ },
+ "0001596532": {
+  "ticker": "ANET",
+  "name": "Arista Networks,\u00a0Inc."
+ },
+ "0001613103": {
+  "ticker": "MDT",
+  "name": "Medtronic plc"
+ },
+ "0001616707": {
+  "ticker": "W",
+  "name": "Wayfair\u00a0Inc."
+ },
+ "0001639920": {
+  "ticker": "SPOT",
+  "name": "Spotify Technology S.A."
+ },
+ "0001645590": {
+  "ticker": "HPE",
+  "name": "HEWLETT PACKARD ENTERPRISE COMPANY"
+ },
+ "0001648416": {
+  "ticker": "RACE",
+  "name": "Ferrari N.V."
+ },
+ "0001650372": {
+  "ticker": "TEAM",
+  "name": "Atlassian Corporation"
+ },
+ "0001690820": {
+  "ticker": "CVNA",
+  "name": "CARVANA CO."
+ },
+ "0001692819": {
+  "ticker": "VST",
+  "name": "Vistra Corp."
+ },
+ "0001703399": {
+  "ticker": "SE",
+  "name": "Sea Limited"
+ },
+ "0001713683": {
+  "ticker": "ZS",
+  "name": "Zscaler, Inc."
+ },
+ "0001720635": {
+  "ticker": "NVT",
+  "name": "nVent Electric plc"
+ },
+ "0001730168": {
+  "ticker": "AVGO",
+  "name": "Broadcom Inc."
+ },
+ "0001737806": {
+  "ticker": "PDD",
+  "name": "PDD Holdings\u00a0Inc."
+ },
+ "0001739940": {
+  "ticker": "CI",
+  "name": "The Cigna Group"
+ },
+ "0001744489": {
+  "ticker": "DIS",
+  "name": "WALT DISNEY CO/"
+ },
+ "0001753539": {
+  "ticker": "BKSY",
+  "name": "BLACKSKY TECHNOLOGY INC"
+ },
+ "0001766502": {
+  "ticker": "CHWY",
+  "name": "Chewy, Inc."
+ },
+ "0001781335": {
+  "ticker": "OTIS",
+  "name": "Otis Worldwide Corporation"
+ },
+ "0001811074": {
+  "ticker": "TPL",
+  "name": "Texas Pacific Land Corporation"
+ }
+}

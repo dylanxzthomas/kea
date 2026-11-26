@@ -23,7 +23,8 @@ Test harness for the analyst redesign in `docs/ANALYST-ARCHITECTURE-PROPOSAL.md`
 | `baserates.py` | Base rates from Kea's stored history: how growth and returns carried over between five-year stretches. |
 | `companies-holdout.json`, `holdout_score.py` | The hold-out set and its scorer. |
 | `track.py`, `track-record/` | Freezes and later scores a set of ratings. |
-| `historycheck.py`, `history-check.json` | A figures-only check of the value model against the last three fiscal years. No model calls. It did not support the model; see the proposal. |
+| `historycheck.py`, `signalcheck.py` and their result files | Figures-only checks of the value model and of plain signals against what stocks did next, on 60 and on 219 companies (`--wide`). No model calls. They did not support a valuation-only ranking; see the proposal. |
+| `pullratios.py`, `wider-set.json` | Pulls past valuation ratios for the other stored companies from one public page. |
 
 ## Running it
 

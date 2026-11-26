@@ -29,7 +29,7 @@ An analyst that rates a company by arguing about the business and leaving the ar
 
 ## What is not settled
 
-- **Whether the ranking is right.** A figures-only history check over the last three fiscal years found the value model's mechanical ranking behaved like a cheapness sort and ranked the period's biggest winners last (rank correlation with outcomes -0.13). One window cannot settle it, but nothing yet supports the ranking's accuracy.
+- **Whether the ranking is right.** Figures-only history checks on 219 companies found the value model's mechanical ranking behaved like a cheapness sort (0.87) and, over the last three fiscal years, its top third did worse than its bottom third (rank correlation with outcomes -0.17). Year by year it helped in the one falling year and hurt in the three rising ones. Signals about change (revenue growth, improving margins) were positive in three of four years. On this evidence a valuation-only rating should not be shown to users as Buy or Avoid.
 - **Signals about change are missing from the rating.** Estimate revisions, momentum and insider buying have research support. Testing and adding them needs a price history across many companies.
 
 - **Whether the analysis adds anything over a cheapness screen.** The ranking correlates 0.64 with a plain sort by price-earnings ratio on the hold-out set.
