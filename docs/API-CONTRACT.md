@@ -162,6 +162,8 @@ The same POST accepts `{"account":"<opaque-account-id>"}` for repair. The server
 
 `GET /owner/v1/brokerage-activity?account=<opaque-id>` returns `brokerage-activity-v1` for the same exact account. On `available` and `empty`, an optional `synchronization` contains the provider's last fully synced transaction date as `synced_through` and optional Boolean `initial_sync_completed`. The date is separate from the request window and retrieval timestamp. Invalid or unavailable synchronization fields are omitted or null. [SnapTrade syncing](https://docs.snaptrade.com/docs/syncing)
 
+The adapter reads the current SnapTrade account transactions endpoint. It projects UTC transaction dates, the fiat denomination of each amount, signed quantities, and the provider’s transaction kind. When the provider has no stable identifier, Kea assigns an opaque row identity within that checked page. This identity only distinguishes rows during display. [SnapTrade account transactions](https://docs.snaptrade.com/reference/Account%20Information/AccountInformation_getAccountTransactions)
+
 The source estimates account value including cash. Dates and currencies are preserved and successful requests replace the previous cached series for that specific account. Distinct account histories can be read at the same time. The response has no deposits, withdrawals or performance calculation. Account history is separate from market quotes, the historical stock database, and model access. [SnapTrade balance history](https://docs.snaptrade.com/reference/Experimental%20endpoints/AccountInformation_getAccountBalanceHistory)
 
 ## Private analyst data by listed stock

@@ -55,7 +55,9 @@ _OPTIONS_TTL_SECONDS = 300
 _BROKER_SLUG = re.compile(r"[A-Z0-9][A-Z0-9_-]{0,63}\Z", re.ASCII)
 _ACTIVITY_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z", re.ASCII)
 _ACTIVITY_TYPES = {
-    "BUY": "buy", "SELL": "sell", "DIVIDEND": "dividend", "SUBSTITUTE_DIVIDEND": "substitute_dividend",
+    "BUY": "buy", "BUY_TO_OPEN": "buy", "BUY_TO_CLOSE": "buy",
+    "SELL": "sell", "SELL_TO_OPEN": "sell", "SELL_TO_CLOSE": "sell",
+    "DIVIDEND": "dividend", "SUBSTITUTE_DIVIDEND": "substitute_dividend",
     "CONTRIBUTION": "deposit", "WITHDRAWAL": "withdrawal", "REI": "reinvestment",
     "STOCK_DIVIDEND": "stock_dividend", "INTEREST": "interest", "FEE": "fee", "TAX": "tax",
     "CAPITAL_GAINS_LONG": "capital_gain_distribution", "CAPITAL_GAINS_SHORT": "capital_gain_distribution",
@@ -63,6 +65,7 @@ _ACTIVITY_TYPES = {
     "SPLIT": "split", "ADJUSTMENT": "adjustment",
     "OPTIONEXPIRATION": "option_expiration", "OPTIONASSIGNMENT": "option_assignment", "OPTIONEXERCISE": "option_exercise",
 }
+_OPTION_ORDERS = ("BUY_TO_OPEN", "BUY_TO_CLOSE", "SELL_TO_OPEN", "SELL_TO_CLOSE")
 
 
 def brokerage_response(status, *, captured_at=None, accounts=()):
@@ -277,16 +280,18 @@ class SnapTradePersonalReader:
         value = _object(self._get(f"/accounts/{account}/balanceHistory", deadline))
         return _code(value.get("currency"), _CURRENCY), _rows(value.get("history"))
 
-    def activities(self, account, start, end, *, deadline):
+    def transactions(self, account, start, end, *, deadline):
         if _uuid(account) is None:
             raise ValueError("Invalid brokerage account identity.")
         params = (("startDate", start.isoformat()), ("endDate", end.isoformat()), ("offset", 0), ("limit", _ACTIVITY_LIMIT))
-        result = _object(self._fetch(f"/accounts/{account}/activities", deadline, params=params))
+        result = _object(self._fetch(f"/accounts/{account}/transactions", deadline, params=params))
         rows, pagination = _rows(result.get("data")), _object(result.get("pagination"))
         total = pagination.get("total")
-        if (pagination.get("offset") != 0 or type(total) is not int or total < 0
+        if (type(pagination.get("offset")) is not int or pagination["offset"] != 0
+                or type(pagination.get("limit")) is not int or pagination["limit"] != _ACTIVITY_LIMIT
+                or type(total) is not int or total < 0
                 or len(rows) != min(total, _ACTIVITY_LIMIT)):
-            raise ValueError("Unexpected brokerage activity page.")
+            raise ValueError("Unexpected brokerage transaction page.")
         return rows, total > _ACTIVITY_LIMIT
 
     def activity_id(self, account, raw_id):
@@ -410,21 +415,28 @@ def _activity_sync(account, end):
 def _activity_rows(rows, start, end, identity):
     cleaned = []
     seen = set()
-    for raw in rows:
-        raw_id = _code(raw.get("id"), _CREDENTIAL)
-        reported_day = _activity_day(raw.get("trade_date"))
-        if raw_id is None or raw_id in seen or (reported_day is not None and not start <= reported_day <= end):
-            raise ValueError("Unexpected brokerage activity identity or date.")
-        seen.add(raw_id)
+    for index, raw in enumerate(rows):
+        supplied_id = raw.get("transaction_id")
+        raw_id = _code(supplied_id, _CREDENTIAL)
+        reported_day = _activity_day(raw.get("date"))
+        if ((supplied_id is not None and raw_id is None) or (raw_id is not None and raw_id in seen)
+                or (reported_day is not None and not start <= reported_day <= end)):
+            raise ValueError("Unexpected brokerage transaction identity or date.")
+        if raw_id is not None:
+            seen.add(raw_id)
+        # Null is documented. A receipt-local row key keeps identical unlabeled transactions distinct.
+        key = f"provider:{raw_id}" if raw_id is not None else f"page:{start}:{end}:{index}"
         raw_kind = raw.get("type")
         kind = _ACTIVITY_TYPES.get(raw_kind, "other") if isinstance(raw_kind, str) else "other"
-        option = (raw.get("option_type") in ("BUY_TO_OPEN", "BUY_TO_CLOSE", "SELL_TO_OPEN", "SELL_TO_CLOSE")
-                  or isinstance(raw.get("option_symbol"), dict) or kind.startswith("option_"))
-        security = _object(raw.get("symbol"))
-        currency = _code(_object(raw.get("currency")).get("code"), _CURRENCY)
+        security = _object(raw.get("instrument"))
+        security_kind = security.get("kind")
+        option = raw_kind in _OPTION_ORDERS or security_kind in ("option", "future_option") or kind.startswith("option_")
+        ticker = _code(security.get("raw_symbol"), _TICKER) if not option and security_kind in ("stock", "adr", "etf") else None
+        denomination = _object(raw.get("priced_in"))
+        currency = _code(denomination.get("code"), _CURRENCY) if denomination.get("kind") == "cash" else None
         amount = _number(raw.get("amount")) if currency else None
-        cleaned.append({"id": identity(raw_id), "date": reported_day.isoformat() if reported_day else None, "kind": kind,
-                        "ticker": None if option else _code(security.get("symbol"), _TICKER), "is_option": option,
+        cleaned.append({"id": identity(key), "date": reported_day.isoformat() if reported_day else None, "kind": kind,
+                        "ticker": ticker, "is_option": option,
                         "currency": currency if amount is not None else None, "amount": amount,
                         "units": _number(raw.get("units"))})
     return sorted(cleaned, key=lambda row: row["date"] or "", reverse=True)
@@ -440,7 +452,7 @@ def _activity_day(value):
     stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if stamp.tzinfo is None:
         raise ValueError("A brokerage activity timestamp requires a timezone.")
-    return stamp.date()
+    return stamp.astimezone(timezone.utc).date()
 
 
 class OwnerBrokerage:
@@ -672,7 +684,7 @@ class OwnerBrokerage:
             if match is None:
                 return brokerage_activity_response(account, "account_unavailable")
             raw_id, _, item = match
-            rows, more = self._reader.activities(raw_id, start, end, deadline=deadline)
+            rows, more = self._reader.transactions(raw_id, start, end, deadline=deadline)
             rows = _activity_rows(rows, start, end, lambda key: self._reader.activity_id(raw_id, key))
         except (ValueError, TypeError, UnicodeError, OverflowError, InvalidOperation):
             return brokerage_activity_response(account, "unavailable")

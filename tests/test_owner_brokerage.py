@@ -100,7 +100,7 @@ class BrokerReadChecks(unittest.TestCase):
         def receive(req, timeout):
             parsed = urlsplit(req.full_url)
             query = "clientId=client%2Bid&timestamp=123"
-            if parsed.path.endswith("/activities"):
+            if parsed.path.endswith("/transactions"):
                 query += "&startDate=2026-08-26&endDate=2026-11-23&offset=0&limit=100"
             self.assertEqual((req.method, parsed.hostname, parsed.query), ("GET", "api.snaptrade.com", query))
             self.assertEqual(req.headers["Signature"], _signature(parsed.path, query, SIGNING_KEY))
@@ -110,7 +110,7 @@ class BrokerReadChecks(unittest.TestCase):
                 f"/accounts/{ACCOUNT}/positions/all": {"results": [], "data_freshness": {"as_of": NOW}},
                 f"/accounts/{ACCOUNT}/balances": [],
                 f"/accounts/{ACCOUNT}/balanceHistory": {"currency": "USD", "history": []},
-                f"/accounts/{ACCOUNT}/activities": {"data": [], "pagination": {"offset": 0, "limit": 100, "total": 0}},
+                f"/accounts/{ACCOUNT}/transactions": {"data": [], "pagination": {"offset": 0, "limit": 100, "total": 0}},
             }[parsed.path]
             return Response(json.dumps(body).encode())
         client._opener = Mock()
@@ -119,7 +119,7 @@ class BrokerReadChecks(unittest.TestCase):
         self.assertEqual(client.positions(ACCOUNT, deadline=3), ([], NOW))
         self.assertEqual(client.cash(ACCOUNT, deadline=3), [])
         self.assertEqual(client.value_history(ACCOUNT, deadline=3), ("USD", []))
-        self.assertEqual(client.activities(ACCOUNT, date(2026, 8, 26), date(2026, 11, 23), deadline=3), ([], False))
+        self.assertEqual(client.transactions(ACCOUNT, date(2026, 8, 26), date(2026, 11, 23), deadline=3), ([], False))
         with self.assertRaises(ValueError):
             client.positions("../orders", deadline=3)
         self.assertEqual(client._opener.open.call_count, 5)
@@ -434,13 +434,14 @@ class BrokerReadChecks(unittest.TestCase):
                 "last_successful_sync": "2026-11-24", "initial_sync_completed": "false"
             }}),
         ]
-        reader.activities.return_value = ([
-            {"id": "private-stock-trade", "symbol": {"symbol": "AAPL"}, "type": "BUY", "units": Decimal("0.25"),
-             "trade_date": "2026-11-22T20:05:00-05:00", "amount": Decimal("-73.125"),
-             "currency": {"code": "USD"}, "description": "private brokerage description"},
-            {"id": "private-option-trade", "symbol": {"symbol": "ABC"}, "option_type": "SELL_TO_OPEN", "type": "SELL",
-             "trade_date": "2026-11-23", "amount": Decimal("18.25"), "currency": {"code": "CAD"}},
-            {"id": "private-undated-fee", "type": "FEE", "trade_date": None, "amount": "-5"},
+        reader.transactions.return_value = ([
+            {"transaction_id": "private-stock-trade", "type": "BUY", "units": "0.25",
+             "instrument": {"kind": "stock", "symbol": "AAPL", "raw_symbol": "AAPL", "currency": "USD"},
+             "date": "2026-11-22T18:05:00-05:00", "amount": "-73.125",
+             "priced_in": {"kind": "cash", "code": "EUR"}, "description": "private brokerage description"},
+            {"transaction_id": "private-option-trade", "instrument": {"kind": "option", "raw_symbol": "ABC"},
+             "type": "SELL_TO_OPEN", "date": "2026-11-23", "amount": "18.25", "priced_in": {"kind": "cash", "code": "CAD"}},
+            {"transaction_id": "private-undated-fee", "type": "FEE", "date": None, "amount": "-5"},
         ], False)
         owner = OwnerResearchService(Mock(), owner_inspection=True,
                                      brokerage=OwnerBrokerage(reader, monotonic=lambda: 1, now=lambda: NOW))
@@ -450,7 +451,7 @@ class BrokerReadChecks(unittest.TestCase):
         self.assertEqual(request(owner, route + ACCOUNT)[0], 400)
         self.assertEqual(request(owner, route + opaque + "&offset=0")[0], 400)
         self.assertEqual(request(owner, route + "b" * 64)[1]["status"], "account_unavailable")
-        reader.activities.assert_not_called()
+        reader.transactions.assert_not_called()
 
         status, result, headers = request(owner, route + opaque)
         self.assertEqual(status, 200)
@@ -460,18 +461,18 @@ class BrokerReadChecks(unittest.TestCase):
         self.assertEqual(result["synchronization"], {"synced_through": "2026-11-22", "initial_sync_completed": False})
         self.assertNotIn("2025-10-21", json.dumps(result))
         self.assertEqual(result["transactions"], [
-            {"id": signing.activity_id(ACCOUNT, "private-option-trade"), "date": "2026-11-23", "kind": "sell",
+            {"id": signing.activity_id(ACCOUNT, "provider:private-option-trade"), "date": "2026-11-23", "kind": "sell",
              "ticker": None, "is_option": True, "currency": "CAD", "amount": "18.25", "units": None},
-            {"id": signing.activity_id(ACCOUNT, "private-stock-trade"), "date": "2026-11-22", "kind": "buy",
-             "ticker": "AAPL", "is_option": False, "currency": "USD", "amount": "-73.125", "units": "0.25"},
-            {"id": signing.activity_id(ACCOUNT, "private-undated-fee"), "date": None, "kind": "fee",
+            {"id": signing.activity_id(ACCOUNT, "provider:private-stock-trade"), "date": "2026-11-22", "kind": "buy",
+             "ticker": "AAPL", "is_option": False, "currency": "EUR", "amount": "-73.125", "units": "0.25"},
+            {"id": signing.activity_id(ACCOUNT, "provider:private-undated-fee"), "date": None, "kind": "fee",
              "ticker": None, "is_option": False, "currency": None, "amount": None, "units": None},
         ])
         self.assertNotIn(ACCOUNT, json.dumps(result))
         self.assertNotIn("private brokerage description", json.dumps(result))
         self.assertEqual(request(owner, route + opaque)[1], result)
-        self.assertEqual(reader.activities.call_args.args, (ACCOUNT, date(2026, 8, 26), date(2026, 11, 23)))
-        reader.activities.assert_called_once()
+        self.assertEqual(reader.transactions.call_args.args, (ACCOUNT, date(2026, 8, 26), date(2026, 11, 23)))
+        reader.transactions.assert_called_once()
         reader.value_history.assert_not_called()
         other = request(owner, route + reader.account_id(RETIREMENT))[1]
         self.assertNotIn("synchronization", other)
@@ -482,15 +483,35 @@ class BrokerReadChecks(unittest.TestCase):
         reader.account_id, reader.activity_id = signing.account_id, signing.activity_id
         reader.accounts.return_value = [account(ACCOUNT, "Main"), account(RETIREMENT, "Retirement")]
         service = OwnerBrokerage(reader, monotonic=lambda: 1, now=lambda: NOW)
-        trade = {"id": "trade", "trade_date": "2026-11-23", "type": "BUY"}
-        reader.activities.return_value = ([trade, trade], False)
+        trade = {"transaction_id": "trade", "date": "2026-11-23", "type": "BUY"}
+        reader.transactions.return_value = ([trade, trade], False)
         self.assertEqual(service.activity(reader.account_id(ACCOUNT))["status"], "unavailable")
-        reader.activities.return_value = ([{**trade, "trade_date": "2026-08-25"}], False)
+        reader.transactions.return_value = ([{**trade, "date": "2026-08-25"}], False)
         self.assertEqual(service.activity(reader.account_id(RETIREMENT))["status"], "unavailable")
         owner = OwnerResearchService(Mock(), owner_inspection=True)
         _, unconfigured, _ = request(owner, BROKERAGE_ACTIVITY_ROUTE + "?account=" + reader.account_id(ACCOUNT))
         self.assertEqual((unconfigured["status"], unconfigured["source"], unconfigured["transactions"]),
                          ("not_configured", None, []))
+
+    def test_activity_preserves_distinct_rows_without_ids_and_keeps_nonfiat_amounts_out(self):
+        signing = SnapTradePersonalReader("test-client", SIGNING_KEY)
+        reader = Mock(account_id=signing.account_id, activity_id=signing.activity_id)
+        reader.accounts.return_value = [account(ACCOUNT, "Main")]
+        report = {
+            "transaction_id": None, "date": "2026-11-22T21:30:00-05:00", "type": "BUY",
+            "instrument": {"kind": "crypto", "raw_symbol": "BTC"},
+            "priced_in": {"kind": "crypto", "code": "USD"}, "amount": "-10", "units": "0.5",
+        }
+        reader.transactions.return_value = ([report, report], False)
+        result = OwnerBrokerage(reader, monotonic=lambda: 1, now=lambda: NOW).activity(signing.account_id(ACCOUNT))
+        self.assertEqual(result["status"], "available")
+        self.assertEqual([row["date"] for row in result["transactions"]], ["2026-11-23", "2026-11-23"])
+        self.assertEqual(len({row["id"] for row in result["transactions"]}), 2)
+        for row in result["transactions"]:
+            self.assertIsNone(row["ticker"])
+            self.assertIsNone(row["amount"])
+            self.assertIsNone(row["currency"])
+            self.assertEqual(row["units"], "0.5")
 
     def test_account_history_rejects_conflicting_rows_and_shows_missing_capability(self):
         reader = Mock()
