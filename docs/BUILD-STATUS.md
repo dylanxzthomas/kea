@@ -4,7 +4,7 @@
 
 The requested overnight development window extends through Saturday, November 28, 2026 at 8:48 AM Pacific. The current goal tracker still lists 1:35 AM Pacific on November 28 and declined to replace the unfinished goal.
 
-Combined iPhone build 41 compiled from `f9dc932`, with Kea’s existing app identity and an arm64 executable. The signed package at `.cache/kea-device-build-41-ready/signed/Kea.app` passed strict signature verification with the existing development profile and app entitlements. The profile expires November 27 at 10:05 AM Pacific. The paired iPhone was unavailable at the latest check. Build 25 remains the last confirmed installation.
+Combined iPhone build 41 compiled from `f9dc932`, with Kea’s existing app identity and an arm64 executable. The signed package at `.cache/kea-device-build-41-ready/signed/Kea.app` passed strict signature verification with the existing development profile and app entitlements. The paired iPhone reported Kea 0.1.0 build 41 installed at 2:23 PM Pacific, and the app launched at 2:26 PM Pacific. The profile expires November 27 at 10:05 AM Pacific.
 
 Account value over time and Total value over time open directly below the linked Portfolio chart. They use the same checked histories and carry the source, range, currency and point selection. The iPhone simulator preserved the earlier statement point, the statement and brokerage series and the selected 1Y range for single and combined accounts. It opened the exact account’s Activity window from provider history and verified recording and deletion. Native combined-history and sample checks passed. This change is included in build 41.
 
