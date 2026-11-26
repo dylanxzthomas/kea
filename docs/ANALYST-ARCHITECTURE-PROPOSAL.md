@@ -1,8 +1,113 @@
 # Kea analyst architecture: what to know and how to judge it
 
-**Status:** proposal written November 25, 2026 in the Claude lane. Nothing here is built, approved or sent to anyone. It touches `backend/`, the product definition and compliance, so the decisions belong to the user and the integration owner. It is not legal advice.
+**Status, November 26, 2026:** design tested and frozen in the Claude lane, which the user put in charge of the analyst redesign. The calculation layer is in `backend/analyst/` with tests. Nothing is wired into the product, and whether the ratings beat the market is unknown. This is not legal advice.
 
-**Inputs:** a full read of the earlier analyst project (`/Users/dylanszeto/finance/investing/ai-investment-analyst`, read only, unchanged), a read of Kea's current assistant on `gpt/product-focus-08`, and targeted web research. Sources are at the end.
+**How to read this document:** the first part is the current design and its evidence. Everything after "Appendix: design history" is the record of how the design got here; where it differs from the first part, the first part wins.
+
+**Related:** `docs/ANALYST-BUILD-PLAN.md` (build order and decisions), `analyst-lab/README.md` (the test harness), `tasks/GPT-ANALYST-01-WIRING.md` (what the GPT lane wires in).
+
+## The design in one page
+
+The analyst argues about the business. Code does every calculation.
+
+1. **Evidence file.** Code builds one dated file per company: ten years of figures, calculated ratios, valuation, the company's own past multiples, the market's multiple, insider trades, amended filings, and base rates calculated from Kea's own history.
+2. **Lead analyst (AI).** Argues three cases: bear, base and bull. Each states earnings growth, the return on new investment, and how many years the company's advantage lasts, with evidence. It names what would disrupt the business. An advantage beyond about ten years needs specific evidence.
+3. **Challengers (AI).** A forensic checker attacks the numbers. An opposing analyst argues whichever way the lead is most likely wrong.
+4. **Chair (AI).** Weighs the challenges and sets the final cases. It can move the result only by changing a number and saying why.
+5. **Calculation (code).** Turns the cases into the multiple they justify, the return for 1, 3, 5 and 10 year holds, and buy-below and avoid-above prices, against a required return that includes a risk premium set from the company's record.
+6. **Label and conviction (code).** The label (Strong Avoid to Strong Buy) comes from the company's rank among all companies rated together. Conviction (high, medium, low) comes from fixed checks.
+7. **Record.** Every result is frozen with its price, cases and a hash of the evidence, and scored against the market later.
+
+### Why a multiple is argued, not guessed
+
+A price-earnings multiple is shorthand for three things: how fast earnings grow, what the company earns on reinvested money, and how many years it can keep that up before competition wears the advantage away. After that a company is worth a steady-state multiple, one divided by the required return. This is the standard value-driver model (Miller and Modigliani 1961; Mauboussin and Callahan 2014; Koller's *Valuation*; the justified price-earnings ratio in Damodaran and the CFA curriculum).
+
+When models were asked to guess a future multiple instead, Claude models assumed it would fall in 23 to 27 of 30 companies and DeepSeek assumed the opposite, on the same evidence. Holding the multiple fixed removed the lean entirely. So the analyst no longer chooses a multiple: it argues growth, returns and durability, and code derives the multiple.
+
+### Why the label comes from rank
+
+The model needs one convention: how many years of advantage the market's own multiple normally pays for. Nobody can defend that number to the year, and it moves the absolute scale a lot: the same thirty analyses give 16 Strong Buys if it is 10 years and one if it is 20. The order of companies barely moves (rank correlation 0.994 between the two on the hold-out set). So the label is taken from rank: top 10% Strong Buy, next 20% Buy, middle 40% Hold, next 20% Avoid, bottom 10% Strong Avoid. The absolute figure is still recorded under 10, 15 and 20 years.
+
+### Conviction
+
+High when every check passes, medium when one fails, low when two fail or when growth outruns what the business earns on new money:
+
+- the label is the same under every market calibration
+- growth is funded by the business's own returns
+- the base case alone points the same way as the weighted result
+- every cited figure traced to the evidence
+- with a team: the chair's result is within one step of the lead's
+
+Conviction is never taken from how sure the prose sounds, and there are no percentages.
+
+### Holding periods and the investor's own target
+
+One analysis serves every time frame, because code derives each from the same cases. The headline is three years. One year is shown with a caution. Under a year needs a different method and data Kea does not have. Twenty years is left out. For each period, code also reports whether the stock clears a target return of 6, 8, 10, 12 or 15% a year.
+
+## The evidence
+
+### Hold-out test
+
+The design was tuned on thirty companies. To check it was not merely fitted to them, thirty more were drawn by a fixed rule (ten from each revenue third, in order of a hash of the company identifier) and run once, after pass conditions were written down. One analyst, Claude Sonnet 5.5.
+
+| Condition, fixed before the run | Result | |
+|---|---|---|
+| At least 28 of 30 rated | 30 of 30 | Pass |
+| No wrong figures | 0 of 801 | Pass |
+| Under 2% untraceable figures | 0 of 801 | Pass |
+| Rank order stable across calibration, at least 0.90 | 0.994 | Pass |
+| At most 3 base cases with growth above anything in the company's record | 0 | Pass |
+| Repeat run within one label step on at least 9 of 10 | 10 of 10 (9 identical) | Pass |
+| No fragile case given high conviction | 0 | Pass |
+
+The hold-out record is `analyst-lab/track-record/2026-11-25-holdout`.
+
+### What testing on the tuning set showed
+
+| Finding | Evidence |
+|---|---|
+| A four-role team beats one analyst | A blind judge preferred the team's write-up on 26 of 30 companies |
+| A six-seat council does not earn its cost | Lost to the four-role team on 4 of 5, at twice the cost |
+| The challengers change results | The chair changed the lead's rating on 9 of 30 |
+| Figures are reliable | No wrong figure in any run of the final design |
+| Cost | $0.34 and about three minutes per company for the team; $0.12 for one analyst |
+| A different model family mostly agrees | DeepSeek V4 Pro matched Sonnet's rating on 6 of 10 and its direction on 7 |
+
+Total spent on model calls: $98.61.
+
+### What is not established
+
+- **Whether the ratings beat the market.** Nothing here shows it. Only the frozen records, scored over time, can.
+- **Agreement is not correctness.** Two models or two runs agreeing shows stability, not truth.
+- **The ranking leans toward cheap stocks.** Its rank correlation with a plain sort by price-earnings ratio is 0.64 on the hold-out set and 0.46 on the tuning set. The analysis moves companies around, but a low multiple still helps a great deal. Whether the analysis adds anything over a cheapness screen is unproven.
+- **Conviction is too lenient for one analyst.** On the hold-out set 26 of 30 came out high. With a team it spread to 16 high, 6 medium, 8 low. A check that nearly everything passes tells little. It was not adjusted, because the hold-out set is not to be tuned on.
+- **Absolute return figures are not to be trusted.** The hold-out set's expected returns run from 28 points below the required return to 25 above. Use the rank.
+- **The evidence is thin.** Figures, insider trades and prices. No estimates, transcripts, news, filing text, fund holdings or short interest.
+- **Prices and past multiples came from one public web page** for private testing. The product needs a licensed feed.
+- **The hold-out set is sixty companies' worth of one market on one day.** It says nothing about other market conditions.
+
+## How this avoids the earlier project's failures
+
+Taken from that project's own post-mortems.
+
+| Earlier failure | What is different here |
+|---|---|
+| One hidden assumption decided three quarters of the answer | Every deciding input is stated and shown. The one convention left is displayed at three values, and the label does not depend on it. |
+| Controls checked internal consistency, never whether the answer was right | A frozen record scored against the market; base rates from real history; a hold-out test with conditions fixed in advance. |
+| Reviewers existed on paper, never ran, and could not change a number | Challengers run on every analysis and the chair changes numbers. |
+| It mostly declined to make a call | It always rates. "Cannot rate" is only for a named data gap. Sixty of sixty rated. |
+| Too slow and costly to test | Minutes and cents per company. |
+| Growth assumed that reinvestment could not fund | The model charges for it, and flags the case as fragile. |
+| Stated confidence was uncalibrated | Conviction by rule. |
+| Months spent measuring the measuring tools while no forecast was scored | The design is frozen. A change now needs a failed pass condition, not a hunch. No new grading instruments. |
+| Rules amended for one sample | The tuning set is spent; the hold-out set is never tuned on. |
+| Document sprawl | Two documents and one README. |
+
+The same risk remains in a new form: the design went through about a dozen versions in one night on the same thirty companies. The hold-out test is the answer to that, and further tuning without a failed condition would repeat the earlier mistake.
+
+# Appendix: design history
+
+The sections below record how the design changed, in the order it happened. They are kept for the reasoning and the intermediate results. Where they differ from the first part of this document, they are superseded.
 
 ## Revision 2: what went wrong before, and what Kea does differently
 

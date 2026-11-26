@@ -2,15 +2,9 @@
 
 Test harness for the analyst redesign in `docs/ANALYST-ARCHITECTURE-PROPOSAL.md` (Revision 5). It sits outside `backend/` and reads Kea's private SEC cache read-only. Built November 25, 2026 in the Claude lane.
 
-**Status (November 25):** two pilots have run on five companies. The first had no share prices and every rating came back Hold. The second added prices and a valuation block, and ratings now differ by company. A larger run (one analyst and four roles on all thirty, six seats on five) is in progress. Qwen is not connected: the Alibaba account needs identity verification.
+**Status, November 26:** the design is frozen. It was tuned on thirty companies and then run once on thirty hold-out companies, where it passed all seven conditions fixed in advance. Model spend is $98.61 of a $100 cap, so no further runs are budgeted. Results and reasoning are in `docs/ANALYST-ARCHITECTURE-PROPOSAL.md`.
 
-## What the pilots changed
-
-- **Prices added** (`prices.json`, one source, closing prices for November 25). Code now calculates market value, multiples, yields, the growth the price requires and the growth delivered.
-- **Richer figures**: debt, share count, stock pay, research spending, receivables, inventory, a derived fourth quarter, trailing twelve months and year-on-year quarterly growth.
-- **A rating now has a definition**: expected return against the U.S. market over three years. Hold means "priced about right", not "unsure".
-- **Grading is stricter** (0 to 4 with anchors) and there is a blind head-to-head judge (`grade.py --duel A B`), because absolute scores did not separate setups.
-- **A checker bug was fixed**: a date that is both a year end and a quarter end was compared with the wrong table.
+**Rule from here:** a change to the design needs a failed pass condition, not a hunch. The tuning set is spent and the hold-out set is never tuned on.
 
 ## What is here
 
@@ -24,6 +18,11 @@ Test harness for the analyst redesign in `docs/ANALYST-ARCHITECTURE-PROPOSAL.md`
 | `check.py` | Checks every cited figure against the evidence file. |
 | `run.py` | Runs a setup over a set of companies. The setups are listed at the top of the file. |
 | `grade.py` | Blind rubric grading and the summary table. |
+| `model.py`, `scenarios.py` | The value-driver model and the calculation of returns, ratings and price levels from an analyst's cases. Ported to `backend/analyst/`. |
+| `conviction.py` | Labels from rank and conviction by rule. Ported to `backend/analyst/`. |
+| `baserates.py` | Base rates from Kea's stored history: how growth and returns carried over between five-year stretches. |
+| `companies-holdout.json`, `holdout_score.py` | The hold-out set and its scorer. |
+| `track.py`, `track-record/` | Freezes and later scores a set of ratings. |
 
 ## Running it
 
@@ -43,13 +42,10 @@ Fill in the keys, then:
 
 Every call is logged to `ledger.jsonl` with its tokens, cost and time. Runs stop when `LAB_BUDGET_USD` is reached.
 
-## Where this differs from the written test plan
+## Limits
 
-- **Prices come from one public web page**, not a licensed feed, and were not cross-checked. Fine for a private test; not for the product.
-- **Analysts cannot ask for a calculation.** Graders repeatedly faulted write-ups for not working out normalised earnings or return scenarios. The fix is to let the lead request calculations from code.
-- **Stage A (reading) cannot run yet.** The cache holds figures, not filing text. It needs filings fetched from the SEC first.
-- **"Small" is relative.** Kea's 244 current companies skew large, so the small group is under about $5B revenue, not small-cap stocks.
-- **Red-flag events are a proxy.** The only one detectable today is an amended 10-K or 10-Q, which is not a confirmed restatement.
-- **Only cited figures are checked.** Analysts list the figures they rely on and code verifies those. Numbers that appear only in prose are not checked.
-- **Evidence is thin.** No estimates, transcripts, news, fund holdings, short interest or footnotes. Every setup sees the same file.
-- **Endpoints and model names for DeepSeek and Qwen are untested** until keys exist.
+- **Prices and past multiples come from one public web page**, not a licensed feed, and were not cross-checked. Private test data only.
+- **The evidence is thin**: figures, insider trades and prices. No estimates, transcripts, news, filing text, fund holdings or short interest.
+- **The lab reads the private SEC cache by absolute path.** Set `KEA_SEC_CACHE` to run it elsewhere.
+- **Only cited figures are checked.** Numbers that appear only in prose are not.
+- **Qwen was never connected.** DeepSeek V4 Pro was slow and overran its output limit; Haiku used four times Sonnet's output.

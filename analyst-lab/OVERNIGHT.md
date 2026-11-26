@@ -58,7 +58,7 @@ A failure is reported as a failure. The hold-out is not rerun after a fix.
 - [x] 4. Run the hold-out once and score it against the pass conditions
 - [x] 5. Refreeze the track record with rank labels and conviction
 - [x] 6. Port conviction and ranking to `backend/analyst/` with tests
-- [ ] 7. Rewrite the proposal as one clean current-state document (history to an appendix), update the build plan and lab README, commit, push
+- [x] 7. Rewrite the proposal as one clean current-state document (history to an appendix), update the build plan and lab README, commit, push
 - [ ] 8. Port the evidence shaping (ratios, valuation, multiple-model tables) to `backend/analyst/` as pure functions with tests
 - [ ] 9. Write a proposed app contract fixture for one analysis into the GPT wiring task
 - [ ] 10. Final summary for the user; delete this file
@@ -70,3 +70,4 @@ When steps 7 to 10 are done, stop. Do not invent further work: more tuning witho
 - 02:10 Plan written. Design freeze rule in force.
 - 02:55 Steps 1 to 3 done. Hold-out drawn by rule (companies-holdout.json), prices and multiples fetched, evidence built. Share-count fallback added before the run because two hold-out companies had no diluted count. Next: step 4, run `single-sonnet` on the hold-out once with `--companies companies-holdout.json`, plus `--repeats 2` on its repeat set, then score against the pass conditions.
 - 03:45 Hold-out run once: all seven pass conditions passed (30 of 30 rated, 0 wrong and 0 untraceable of 801 figures, rank stability 0.994, repeat within one step 10 of 10). Records frozen: `2026-11-25-holdout` and `2026-11-25-r3`. Conviction and labels ported to backend with 13 tests. Two weaknesses seen and NOT tuned: conviction is high for 26 of 30 on the single-analyst hold-out (too lenient to discriminate); rank correlates 0.64 with a plain cheapness sort.
+- 04:05 Step 7 done: proposal restructured (current design first, history in an appendix), build plan and lab README updated.

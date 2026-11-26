@@ -24,8 +24,13 @@ An analyst that rates a company by arguing about the business and leaving the ar
 | Risk sits in the required return, set by code | A single required return favoured low-multiple cyclical companies and lenders. |
 | One analysis serves every holding period and target return | Code derives 1, 3, 5 and 10 years from the same cases at no extra model cost. |
 | Head-to-head judging ranks setups; the rubric is only a floor | The rubric scored every setup alike. |
+| The label comes from rank; conviction comes from fixed checks | The absolute scale swings with one convention; the order of companies does not (0.994). |
+| The design holds on companies it was not tuned on | Hold-out set of thirty, run once: all seven conditions fixed in advance passed. |
 
 ## What is not settled
+
+- **Whether the analysis adds anything over a cheapness screen.** The ranking correlates 0.64 with a plain sort by price-earnings ratio on the hold-out set.
+- **Conviction for a single analyst.** 26 of 30 came out high on the hold-out set, which is too lenient to be useful.
 
 - **Whether the ratings beat the market.** Only the track record can show this.
 - **The market calibration.** The model treats 20 years of advantage as what the market's multiple normally pays for. The analysts argue for about 10. This one convention decides where the Buy and Avoid lines fall: the same cases give 15 Strong Buys at 10 years and one at 20. The ranking of companies is stable across it. Ratings are recorded under 10, 15 and 20 years so the record can show which holds up.
@@ -52,7 +57,7 @@ An analyst that rates a company by arguing about the business and leaving the ar
 | Lab file | Becomes |
 |---|---|
 | `evidence.py`, `key.py` (evidence parts) | The evidence builder |
-| `model.py`, `scenarios.py` | The calculation layer. Pure functions, no model calls, fully testable. |
+| `model.py`, `scenarios.py`, `conviction.py` | The calculation layer, already ported to `backend/analyst/`. Pure functions, no model calls. |
 | `roles.py` | The four role prompts |
 | `check.py` | The figure checker, run on every write-up before it is stored |
 | `track.py` | The track record |
