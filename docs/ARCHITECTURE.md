@@ -211,6 +211,8 @@ flowchart TD
     LinkedAccounts --> HeldPosition["Position details · one exact account and holding"]
     HeldPosition --> HeldResearch["Financials and Compare · verify ticker and venue if identity is missing"]
     HeldResearch --> Evidence
+    LinkedAccounts --> HeldPair["Compare holdings · selected account scope"]
+    HeldPair --> HeldResearch
     LinkedAccounts --> RecordedBalances["Optional on-device balance history · selected account, provider report dates"]
     RecordedBalances --> RecordedBalanceSettings["Privacy · stop recording and remove saved balances"]
     Portfolio --> HoldingsCSV["Positions CSV · column mapping and exact listing checks"]

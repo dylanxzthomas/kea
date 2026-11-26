@@ -5758,6 +5758,7 @@ struct ListedPeerComparison: View {
     let company: ResearchCompany
     let startingPeriod: ReportedScreenPeriod
     private let exact: SECListing?
+    private let suggestedPeer: SECListing?
     @EnvironmentObject private var owner: OwnerResearchStore
     @State private var phase: Phase = .checking
     @State private var checked: (session: UUID, receipt: SECListingDetailReceipt)?
@@ -5769,12 +5770,14 @@ struct ListedPeerComparison: View {
         self.company = company
         self.startingPeriod = startingPeriod
         exact = nil
+        suggestedPeer = nil
     }
 
-    init(listing: SECListing, startingPeriod: ReportedScreenPeriod) {
+    init(listing: SECListing, suggestedPeer: SECListing? = nil, startingPeriod: ReportedScreenPeriod) {
         company = .init(symbol: listing.symbol, name: listing.name, cik: listing.cik)
         self.startingPeriod = startingPeriod
         exact = listing
+        self.suggestedPeer = suggestedPeer
     }
 
     private var included: SECListing? {
@@ -5790,7 +5793,8 @@ struct ListedPeerComparison: View {
             VStack(alignment: .leading, spacing: 16) {
                 let listing = verified?.listing ?? included
                 if let listing {
-                    SECPeerComparisonSection(first: listing, firstReceipt: verified, startingPeriod: startingPeriod,
+                    SECPeerComparisonSection(first: listing, firstReceipt: verified, suggestedPeer: suggestedPeer,
+                                             startingPeriod: startingPeriod,
                                              connectsToDirectory: true)
                         .id(listing.id)
                 } else if owner.isConnected && phase == .checking {
