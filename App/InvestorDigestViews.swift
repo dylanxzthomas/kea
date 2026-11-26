@@ -8,6 +8,7 @@ struct PortfolioDigestScope {
     var expectedListedIssuers: [String: String] = [:]
     /// An in-memory scope identifier. Two accounts may have the same name and holdings.
     var selectionID: String? = nil
+    var positionSymbol: String? = nil
     func companies(in directory: [ResearchCompany]) -> [ResearchCompany] {
         directory.filter { symbols.contains($0.symbol) }
     }
@@ -1677,7 +1678,7 @@ struct InvestorDigestView: View {
             .padding(20).readableWidth()
         }
         .canvasBackground()
-        .navigationTitle(portfolio == nil ? "Watchlist digest" : "Portfolio updates")
+        .navigationTitle(portfolio?.positionSymbol.map { "\($0) updates" } ?? (portfolio == nil ? "Watchlist digest" : "Portfolio updates"))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable {
             await refresh()
@@ -1758,26 +1759,33 @@ struct InvestorDigestView: View {
         if let company = filterCompanies.first(where: { $0.cik == focusedIssuer }) {
             return "No retained \(company.symbol) updates on this date."
         }
+        if let symbol = portfolio?.positionSymbol { return "No retained \(symbol) updates on this date." }
         if portfolio != nil { return "No retained updates for these holdings on this date." }
         return hasSelectedCompanies ? "No retained updates for your watchlist on this date." : "Your watchlist is empty"
     }
 
     @ViewBuilder private func companyLink(_ company: ResearchCompany) -> some View {
         let title = "\(company.displayName) · \(company.symbol)"
-        let exactListings = (connectedListings?.compactMap(\.listing) ?? []) + includedListed
-            + IncludedReportedScreens.exactListings(symbol: company.symbol)
+        let scoped = (connectedListings?.compactMap(\.listing) ?? []) + locallyMatchedListings
+        let exactListings = portfolio == nil ? scoped + IncludedReportedScreens.exactListings(symbol: company.symbol) : scoped
         if let listing = exactListings
             .first(where: { $0.symbol == company.symbol && $0.cik == company.cik }),
            !watched.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) {
             NavigationLink { SECListingView(listing: listing) } label: {
                 Text(title).font(.kea(.headline))
             }.foregroundStyle(Palette.focus)
-        } else {
+        } else if portfolio?.positionSymbol != nil, watched.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) {
+            NavigationLink { CompanyView(symbol: company.symbol, originTab: .portfolio) } label: {
+                Text(title).font(.kea(.headline))
+            }.foregroundStyle(Palette.focus)
+        } else if portfolio == nil || openHolding != nil {
             Button {
                 if portfolio != nil { openHolding?(company.symbol) }
                 else { router.push(.company(company.symbol), in: .updates) }
             } label: { Text(title).font(.kea(.headline)) }
                 .foregroundStyle(Palette.focus)
+        } else {
+            Text(title).font(.kea(.headline))
         }
     }
 
@@ -1869,6 +1877,7 @@ struct InvestorDigestView: View {
         if let focusedIssuer, let company = filterCompanies.first(where: { $0.cik == focusedIssuer }) {
             return company.displayName
         }
+        if let portfolio, portfolio.positionSymbol != nil { return portfolio.name }
         if let portfolio { return isSample ? "the fictional sample portfolio \(portfolio.name)" : "your portfolio \(portfolio.name)" }
         return isSample ? "the fictional sample watchlist" : "your watchlist"
     }

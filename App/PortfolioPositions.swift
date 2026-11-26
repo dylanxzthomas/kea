@@ -1704,13 +1704,18 @@ struct PortfolioChangesScope: Equatable, Hashable {
         let symbols = Set(held.compactMap { $0.researchCompany(in: directory)?.symbol })
         let listings = LinkedAccountPricing.listings(in: accounts, directory: directory)
         let includedIssuers: [(String, String)] = listings.compactMap { holding in
-            let matches = IncludedReportedScreens.exactListings(symbol: holding.symbol)
-                .filter { $0.exchange == holding.exchange }
-            guard matches.count == 1, let listing = matches.first else { return nil }
+            guard let listing = includedListing(for: holding) else { return nil }
             return (holding.id, listing.cik)
         }
         return .init(companies: directory.filter { symbols.contains($0.symbol) }, listings: listings,
                      expectedIssuers: Dictionary(uniqueKeysWithValues: includedIssuers))
+    }
+
+    static func includedListing(for holding: HeldSECListing, issuer: String? = nil) -> SECListing? {
+        let matching = IncludedReportedScreens.exactListings(symbol: holding.normalizedSymbol).filter {
+            $0.exchange == holding.exchange && (issuer == nil || $0.cik == issuer)
+        }
+        return matching.count == 1 ? matching.first : nil
     }
 }
 
@@ -2709,6 +2714,53 @@ struct PortfolioHomeView: View {
     }
 
     private func openCompany(_ ticker: String) { router.push(.company(ticker), in: .portfolio) }
+}
+
+private struct HoldingUpdatesEntry: View {
+    let symbol: String
+    var company: ResearchCompany? = nil
+    var holding: HeldSECListing? = nil
+    var issuer: String? = nil
+    @EnvironmentObject private var owner: OwnerResearchStore
+
+    var body: some View {
+        let listing = holding.flatMap { PortfolioChangesScope.includedListing(for: $0, issuer: issuer) }
+        if company != nil || listing != nil || (owner.isConnected && holding != nil) {
+            updates(listing: listing)
+        }
+    }
+
+    private func updates(listing: SECListing?) -> some View {
+        let issuers: [String: String] = if let holding, let resolved = issuer ?? listing?.cik { [holding.id: resolved] } else { [:] }
+        let scope = PortfolioDigestScope(name: company?.displayName ?? listing?.name ?? symbol,
+                                         symbols: company.map { [$0.symbol] } ?? [], isSample: false,
+                                         extraListings: holding.map { [$0] } ?? [], expectedListedIssuers: issuers,
+                                         selectionID: "holding:\(listing?.id ?? holding?.id ?? company?.cik ?? symbol)",
+                                         positionSymbol: symbol)
+        let report = InvestorDigest.included(companies: company.map { [$0] } ?? [],
+                                            listings: listing.map { [$0] } ?? [], now: .now).entries.first
+
+        return Section("Company updates") {
+            NavigationLink {
+                InvestorDigestView(portfolio: scope)
+            } label: {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("\(symbol) updates").font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                    if let report, let figures = report.figures, let figure = figures.lines.first {
+                        Text("\(figure.label) · \(figure.current)").font(.kea(.footnote)).foregroundStyle(Palette.ink)
+                        if let change = figure.change {
+                            Text(change).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        }
+                        Text("SEC · Filed \(ResearchDate.display(report.day))")
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 44, alignment: .leading)
+            }
+            .accessibilityIdentifier("portfolio.holding.updates.\(symbol)")
+        }
+    }
 }
 
 private struct PortfolioComparisonEntry: View, Equatable {
@@ -3880,6 +3932,14 @@ struct PortfolioPositionsView: View {
             } else {
                 Section("Market value") {
                     Text("Awaiting a \(position.currency) quote").foregroundStyle(Palette.muted)
+                }
+            }
+            if !isSample && store.mode != .demo {
+                if let listing = position.listing {
+                    HoldingUpdatesEntry(symbol: listing.symbol, holding: .init(symbol: listing.symbol, exchange: listing.exchange),
+                                        issuer: listing.cik)
+                } else if let company = store.company(position.symbol) ?? owner.companies.first(where: { $0.symbol == position.symbol }) {
+                    HoldingUpdatesEntry(symbol: company.symbol, company: company)
                 }
             }
         }
@@ -5416,6 +5476,7 @@ private struct LinkedBrokerageAccounts: View {
             .pickerStyle(.menu)
             .accessibilityIdentifier("brokerage.scope")
             let selected = receipt.accounts.filter { scope == "all" || $0.id == scope }
+            let changesScope = PortfolioChangesScope.linked(selected, directory: owner.companies)
             if selected.isEmpty {
                 Text("The selected account is no longer in this response.")
                 Button("Show all accounts") { scope = "all" }
@@ -5435,7 +5496,6 @@ private struct LinkedBrokerageAccounts: View {
             }
             // Keep verified disclosure context with the selected account's headline.
             if sample == nil {
-                let changesScope = PortfolioChangesScope.linked(selected, directory: owner.companies)
                 PortfolioChangesSection(scope: changesScope, unreadableAccounts: selected.filter { $0.positions == nil }.count)
             }
             if sample == nil, !selected.isEmpty {
@@ -5475,16 +5535,14 @@ private struct LinkedBrokerageAccounts: View {
                 FundPortfolioOverlapCard(overlap: overlap)
             }
             if sample == nil {
-                let changesScope = PortfolioChangesScope.linked(selected, directory: owner.companies)
                 PortfolioFilingFollowEntry(scope: changesScope,
                                            holdings: Set(selected.flatMap { $0.positions ?? [] }.map(\.ticker)).count)
             }
-            let heldSymbols = coveredSymbols(in: selected)
-            let otherHoldings = expandedHoldings(in: selected)
-            if sample == nil, !heldSymbols.isEmpty || !otherHoldings.isEmpty {
+            if sample == nil, !changesScope.isEmpty {
                 NavigationLink {
                     let digest = PortfolioDigestScope(name: scope == "all" ? "All linked accounts" : (selected.first?.name ?? "Linked account"),
-                                                      symbols: heldSymbols, isSample: false, extraListings: otherHoldings,
+                                                      symbols: Set(changesScope.companies.map(\.symbol)), isSample: false,
+                                                      extraListings: changesScope.listings, expectedListedIssuers: changesScope.expectedIssuers,
                                                       selectionID: "linked:\(scope)")
                     InvestorDigestView(portfolio: digest, openHolding: openCompany)
                 } label: {
@@ -5599,10 +5657,6 @@ private struct LinkedBrokerageAccounts: View {
         } catch {
             connect = owner.isConnected && session == owner.sessionID ? .failed : .idle
         }
-    }
-
-    private func expandedHoldings(in accounts: [BrokeragePortfolioReceipt.Account]) -> [HeldSECListing] {
-        LinkedAccountPricing.listings(in: accounts, directory: owner.companies)
     }
 
     @ViewBuilder private func marketSummary(_ accounts: [BrokeragePortfolioReceipt.Account]) -> some View {
@@ -5902,6 +5956,13 @@ private struct LinkedBrokerageAccounts: View {
                         }
                     } else {
                         Section("Market value") { Text("Price unavailable").foregroundStyle(Palette.muted) }
+                    }
+                    if sample == nil {
+                        if let company = position.researchCompany(in: owner.companies) {
+                            HoldingUpdatesEntry(symbol: company.symbol, company: company)
+                        } else if let held = position.heldSECListing(outside: owner.companies) {
+                            HoldingUpdatesEntry(symbol: held.symbol, holding: held)
+                        }
                     }
                     holdingAlertLink(position)
                 } else {

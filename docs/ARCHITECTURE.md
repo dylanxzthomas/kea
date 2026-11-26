@@ -189,6 +189,8 @@ flowchart TD
     PositionSearch --> LocalBooks
     PositionSearch --> IncludedStock
     ManualHoldings --> HoldingDetails["Position details · cost, quote timestamp and attribution"]
+    HoldingDetails --> PositionUpdates["Company updates · one held issuer, included SEC figures and published dates"]
+    PositionUpdates --> HoldingsDigest
     ManualHoldings --> Hub
     ManualHoldings --> IncludedStock
     Portfolio --> HeldNews["Recent issuer news for the selected account or manual portfolio"]
@@ -224,6 +226,7 @@ flowchart TD
     BrokerAdapter --> BrokerPortal["On explicit request · read-only provider consent"]
     LinkedAccounts --> LinkedPositions["Single-account holdings or all-account stock breakdown"]
     LinkedPositions --> LinkedHoldingDetails["Selected account and position · shares, cost and quote"]
+    LinkedHoldingDetails --> PositionUpdates
     LinkedHoldingDetails --> LinkedAlertIdentity["USD stock or ADR · verified directory or SEC ticker and venue"]
     LinkedAlertIdentity --> PriceAlerts
     LinkedAccounts --> LinkedHistory["Account history · selected accounts and original currencies"]
