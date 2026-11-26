@@ -203,6 +203,23 @@ final class ListingMarketStubProtocol: URLProtocol {
         precondition(mark(known: [:], listed: crossed)(positions[0]) == nil)
         precondition(mark(known: [:], listed: unpricedConfirmed)(positions[1]) == nil)
 
+        func brokeragePosition(shares: String, cost: String?, value: String?) throws -> BrokeragePortfolioReceipt.Position {
+            var row = position("NVDA", quantity: shares, cost: cost)
+            row["reported_market_value"] = value
+            let account = try accounts([[row]])[0]
+            return account.positions![0]
+        }
+        let long = try brokeragePosition(shares: "10", cost: "20", value: "250")
+        precondition(long.brokerageCostChange?.amount == 50 && long.brokerageCostChange?.fraction == Decimal(string: "0.25"))
+        let winningShort = try brokeragePosition(shares: "-10", cost: "20", value: "-150")
+        precondition(winningShort.brokerageCostChange?.amount == 50 && winningShort.brokerageCostChange?.fraction == Decimal(string: "0.25"))
+        let losingShort = try brokeragePosition(shares: "-10", cost: "20", value: "-250")
+        precondition(losingShort.brokerageCostChange?.amount == -50 && losingShort.brokerageCostChange?.fraction == Decimal(string: "-0.25"))
+        let noBasis = try brokeragePosition(shares: "10", cost: nil, value: "250")
+        let zeroBasis = try brokeragePosition(shares: "10", cost: "0", value: "250")
+        let noValue = try brokeragePosition(shares: "10", cost: "20", value: nil)
+        precondition(noBasis.brokerageCostChange == nil && zeroBasis.brokerageCostChange == nil && noValue.brokerageCostChange == nil)
+
         // MARK: Client: exact query, old-server fallback and source failure.
         let token = String(repeating: "f", count: 64)
         let client = try OwnerResearchAPIClient(address: "http://127.0.0.1:8788", sessionToken: token,

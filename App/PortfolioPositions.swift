@@ -1565,6 +1565,9 @@ private struct CompanyPositionsSheet: View {
                                     LabeledContent("Estimated brokerage value", value: value.formatted(.currency(code: currency).presentation(.isoCode).locale(locale)))
                                         .monospacedDigit()
                                 }
+                                if let change = HoldingRowAmount.Change.brokerage(lot.position, locale: locale) {
+                                    LabeledContent(change.label, value: change.fullText).monospacedDigit()
+                                }
                             }
                             .accessibilityIdentifier("company.position.linked")
                             Hairline()
@@ -4922,13 +4925,27 @@ private struct ImportedPortfolioHistory: View {
 
 private struct HoldingRowAmount {
     struct Change {
+        private enum Basis { case imported, quote, brokerageSnapshot }
+
         let amount: Decimal
         let text: String
         let currency: String
-        let imported: Bool
+        private let basis: Basis
 
-        var label: String { imported ? "Compared with saved cost" : "Unrealized change" }
-        var shortLabel: String { imported ? "vs saved cost" : "Unrealized" }
+        var label: String {
+            switch basis {
+            case .imported: "Compared with saved cost"
+            case .quote: "Unrealized change"
+            case .brokerageSnapshot: "Estimated unrealized change"
+            }
+        }
+        var shortLabel: String {
+            switch basis {
+            case .imported: "vs saved cost"
+            case .quote: "Unrealized"
+            case .brokerageSnapshot: "Est. gain/loss"
+            }
+        }
         var fullText: String { "\(currency) \(text)" }
 
         static func make(for position: PortfolioPosition, value: Decimal, currency: String, imported: Bool,
@@ -4939,11 +4956,23 @@ private struct HoldingRowAmount {
 
         static func formatted(_ change: PortfolioPosition.ValueChange, currency: String, imported: Bool,
                               locale: Locale) -> Self {
+            formatted(amount: change.amount, fraction: change.fraction, currency: currency,
+                      basis: imported ? .imported : .quote, locale: locale)
+        }
+
+        static func brokerage(_ position: BrokeragePortfolioReceipt.Position, locale: Locale) -> Self? {
+            guard let currency = position.currency, let change = position.brokerageCostChange else { return nil }
+            return formatted(amount: change.amount, fraction: change.fraction,
+                             currency: currency, basis: .brokerageSnapshot, locale: locale)
+        }
+
+        private static func formatted(amount: Decimal, fraction: Decimal?, currency: String,
+                                      basis: Basis, locale: Locale) -> Self {
             let amountFormat = Decimal.FormatStyle.number.precision(.fractionLength(2)).sign(strategy: .always(includingZero: false)).locale(locale)
             let percentFormat = Decimal.FormatStyle.Percent.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale)
-            let amount = change.amount.formatted(amountFormat)
-            let text = change.fraction.map { "\(amount) (\($0.formatted(percentFormat)))" } ?? amount
-            return .init(amount: change.amount, text: text, currency: currency, imported: imported)
+            let formattedAmount = amount.formatted(amountFormat)
+            let text = fraction.map { "\(formattedAmount) (\($0.formatted(percentFormat)))" } ?? formattedAmount
+            return .init(amount: amount, text: text, currency: currency, basis: basis)
         }
     }
 
@@ -5231,6 +5260,7 @@ private struct PortfolioPriceChangesOverview: View {
 private struct LinkedBrokerageAccounts: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
+    @Environment(\.locale) private var locale
     @Environment(\.companyMarketSource) private var market
     @Environment(\.scenePhase) private var scenePhase
     var embedded = false
@@ -6047,7 +6077,7 @@ private struct LinkedBrokerageAccounts: View {
             .buttonStyle(RowPressStyle())
             .foregroundStyle(Palette.ink)
             .accessibilityLabel("\(position.ticker) · \(position.name)")
-            .accessibilityValue([shares, amount.map { "\($0.basis) \($0.text)" }].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityValue([shares, amount?.accessibilityValue].compactMap { $0 }.joined(separator: ", "))
             .accessibilityHint(canOpenCompany ? "Open company research" : "Show position details")
             if canOpenCompany {
                 Button { detailedHolding = selection } label: {
@@ -6071,7 +6101,8 @@ private struct LinkedBrokerageAccounts: View {
         }
         if let amount = position.brokerageValue, let currency = position.currency {
             return .init(basis: "Est. brokerage value", text: markAmount(amount, currency: currency), value: amount,
-                         context: "\(context)|\(currency)|brokerage-snapshot")
+                         context: "\(context)|\(currency)|brokerage-snapshot",
+                         change: HoldingRowAmount.Change.brokerage(position, locale: locale))
         }
         if let cost = position.averageCost, let currency = position.currency,
            let amount = Decimal(string: cost, locale: Locale(identifier: "en_US_POSIX")) {
@@ -6116,6 +6147,9 @@ private struct LinkedBrokerageAccounts: View {
                         } else if let amount = position.brokerageValue, let currency = position.currency {
                             VStack(alignment: .leading, spacing: 8) {
                                 LabeledContent("Estimated brokerage value", value: markAmount(amount, currency: currency))
+                                if let change = HoldingRowAmount.Change.brokerage(position, locale: locale) {
+                                    LabeledContent(change.label, value: change.fullText).monospacedDigit()
+                                }
                                 Text(account.positionsAsOf.map { "SnapTrade · Positions synced \(displayTime($0))" }
                                      ?? "SnapTrade · Positions sync time unavailable")
                                     .font(.kea(.caption)).foregroundStyle(Palette.muted)

@@ -1530,6 +1530,23 @@ struct BrokeragePortfolioReceipt: Decodable {
             reportedMarketValue.flatMap { Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX")) }
         }
 
+        var signedCostBasis: Decimal? {
+            let locale = Locale(identifier: "en_US_POSIX")
+            guard let averageCost, var cost = Decimal(string: averageCost, locale: locale),
+                  var shares = Decimal(string: quantity, locale: locale) else { return nil }
+            var basis = Decimal()
+            return NSDecimalMultiply(&basis, &shares, &cost, .plain) == .noError ? basis : nil
+        }
+
+        /// Unrealized change on this position at the brokerage's holdings snapshot.
+        var brokerageCostChange: (amount: Decimal, fraction: Decimal)? {
+            guard let value = brokerageValue, let basis = signedCostBasis, basis != 0 else { return nil }
+            let change = value - basis
+            let fraction = change / abs(basis)
+            guard !change.isNaN, !fraction.isNaN else { return nil }
+            return (change, fraction)
+        }
+
         func marketValue(at price: Decimal) -> Decimal? {
             guard currency == "USD", !price.isNaN, price > 0,
                   var units = Decimal(string: quantity, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
@@ -2083,14 +2100,7 @@ struct LinkedPositionMark: Equatable {
         guard let quote, quote.availability == .available, quote.currency == "USD", quote.range == .day,
               let price = quote.price?.value, let feed = quote.feed, let trade = quote.asOf,
               let value = position.marketValue(at: price) else { return nil }
-        let numberLocale = Locale(identifier: "en_US_POSIX")
-        if let rawCost = position.averageCost, var cost = Decimal(string: rawCost, locale: numberLocale),
-           var quantity = Decimal(string: position.quantity, locale: numberLocale) {
-            var basis = Decimal()
-            change = NSDecimalMultiply(&basis, &quantity, &cost, .plain) == .noError ? value - basis : nil
-        } else {
-            change = nil
-        }
+        change = position.signedCostBasis.map { value - $0 }
         self.value = value
         self.price = price
         self.dailyPercent = quote.changePercent?.value
