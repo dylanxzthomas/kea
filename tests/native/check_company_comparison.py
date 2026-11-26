@@ -13,7 +13,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="kea-stock-compare-") as directory:
         folder = Path(directory)
         source = (ROOT / "App/CompanyViews.swift").read_text()
-        models = source[source.index("private struct ComparisonFigures"):source.index("private struct CompanyComparisonDesk")]
+        models = source[source.index("private struct ComparisonFigures"):source.index("struct CompanyComparisonDesk: View")]
         entry = folder / "ComparisonTest.swift"
         entry.write_text("import Foundation\n" + models + (ROOT / "tests/native/company_comparison_check.swift").read_text())
         binary = folder / "stock-check"

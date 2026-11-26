@@ -15,12 +15,12 @@ def block(source: str, name: str) -> str:
 
 def main():
     source = (ROOT / "App/CompanyViews.swift").read_text()
-    desk = source[source.index("private struct CompanyComparisonDesk"):]
+    desk = source[source.index("struct CompanyComparisonDesk: View"):]
     desk = desk[:desk.index("\nprivate struct ", 1) if "\nprivate struct " in desk[1:] else len(desk)]
 
     # Static guarantees in the SwiftUI desk (not reachable from a Foundation test):
     # 1. Scope code never touches the manual comparison rows.
-    scope_code = desk[desk.index("// MARK: Scope"):desk.index("private var screenEditor")]
+    scope_code = desk[desk.index("// MARK: Scope"):desk.index("private func screenEditor(")]
     scope_code += desk[desk.index("private var scopeResolution"):desk.index("private var loadKey")]
     assert "selections" not in scope_code, "scope code must not read or change the manual comparison rows"
     # 2. Figures load for every covered company regardless of scope, so changing scope reads nothing new.

@@ -1,5 +1,17 @@
 import Foundation
 
+enum ComparisonCSVValue {
+    static func field(_ value: String) -> String {
+        let first = value.trimmingCharacters(in: .whitespacesAndNewlines).first
+        let safe = first.map { "=+-@".contains($0) } == true ? "'" + value : value
+        return "\"" + safe.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+    }
+
+    static func number(_ amount: Decimal?) -> String {
+        amount.map { NSDecimalNumber(decimal: $0).stringValue } ?? ""
+    }
+}
+
 // MARK: - API v1 wire models
 // These mirror docs/API-CONTRACT.md and contracts/research-v1.schema.json exactly.
 // Presentation helpers below are derived, never encoded back to the wire.

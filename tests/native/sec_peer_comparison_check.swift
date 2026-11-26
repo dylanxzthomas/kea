@@ -66,6 +66,26 @@
         let earlierRates = ratePeriods.history.first { $0.id == "2026-08-01|2026-07-31" }
         precondition(earlierRates?.first?.current.accession == alignedADI?.first?.accession)
         precondition(earlierRates?.second?.current.accession == alignedADI?.second?.accession)
+        let workdayRate = ratePeriods.latest!.second!
+        let growthCSV = SECPeerComparison.csv(period: .quarterly, mode: "Year over year", figures: [
+            .init(listing: analog.listing, metric: analogRevenue, current: nil),
+            .init(listing: workday.listing, metric: workdayRevenue, current: workdayRate.current,
+                  baseline: workdayRate.prior, change: workdayRate.percent),
+        ])!
+        let growthLines = growthCSV.components(separatedBy: "\r\n")
+        precondition(growthLines.count == 4 && growthLines[0].contains("Baseline filing,Change percent"))
+        precondition(growthLines[1].hasPrefix("\"ADI\",\"Nasdaq\",\"0000006281\"") && !growthLines[1].contains("https:"))
+        precondition(growthLines[2].contains("\"2026-10-31\"") && growthLines[2].contains("\"2025-10-31\""))
+        precondition(growthLines[2].contains(workdayRate.current.filingUrl) && growthLines[2].contains(workdayRate.prior.filingUrl))
+        precondition(growthLines[2].hasSuffix("," + ComparisonCSVValue.number(workdayRate.percent)))
+        precondition(SECPeerComparison.csv(period: .quarterly, mode: "Reported", figures: [
+            .init(listing: analog.listing, metric: workdayRevenue, current: workdayRate.current),
+        ]) == nil, "a source from another issuer cannot supply the exported value")
+        let noBaseline = SECPeerComparison.csv(period: .quarterly, mode: "Year over year", figures: [
+            .init(listing: workday.listing, metric: workdayRevenue, current: workdayRate.current,
+                  baseline: ratePeriods.latest?.first?.prior, change: 4321),
+        ])!
+        precondition(!noBaseline.contains("4321") && !noBaseline.contains(ratePeriods.latest!.first!.prior.filingUrl))
         let cursorDate = OwnerFinancialHistory.calendarDay("2026-07-31")!
         precondition(SECPeerComparison.yearOverYearPair(in: ratePeriods.history, near: cursorDate)?.id == earlierRates?.id)
         let partialRates = SECPeerComparison.yearOverYearPairs(in: mismatchedLatest, first: [:], second: workdayRates)

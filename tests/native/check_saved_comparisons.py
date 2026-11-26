@@ -11,7 +11,7 @@ from check_owner_native import FEATURE_SOURCES, SOURCES
 
 def main():
     source = (ROOT / "App/CompanyViews.swift").read_text()
-    desk = source[source.index("private struct CompanyComparisonDesk"):]
+    desk = source[source.index("struct CompanyComparisonDesk: View"):]
 
     # Static guarantees in the SwiftUI desk:
     # 1. Sample mode never shows or uses saved comparisons.
@@ -21,7 +21,7 @@ def main():
     assert "if demo { sampleSelections = newValue }" in selection and "else { privateSelections = newValue }" in selection
     # 2. Saved comparisons keep their own storage; scope and screen code don't touch them, and they don't touch scope or screens.
     saved_code = desk[desk.index("// MARK: Saved comparisons"):desk.index("// MARK: Scope")]
-    scope_code = desk[desk.index("// MARK: Scope"):desk.index("private var screenEditor")]
+    scope_code = desk[desk.index("// MARK: Scope"):desk.index("private func screenEditor(")]
     for token in ("scopeRaw", "screenData", "lastScreenID", "watchlist", "PositionBook"):
         assert token not in saved_code, f"saved comparisons must not touch {token}"
     for token in ("groupData", "SavedComparison"):
@@ -33,7 +33,7 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="kea-saved-comparisons-") as directory:
         folder = Path(directory)
-        models = source[source.index("private struct ComparisonFigures"):source.index("private struct CompanyComparisonDesk")]
+        models = source[source.index("private struct ComparisonFigures"):source.index("struct CompanyComparisonDesk: View")]
         entry = folder / "SavedComparisonsTest.swift"
         entry.write_text("import Foundation\n" + models + (ROOT / "tests/native/saved_comparisons_check.swift").read_text())
         binary = folder / "saved-comparisons"

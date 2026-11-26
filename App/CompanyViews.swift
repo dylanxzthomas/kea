@@ -475,6 +475,41 @@ enum SECPeerComparison {
         var periodEnd: String { max(first?.current.periodEnd ?? "", second?.current.periodEnd ?? "") }
     }
 
+    struct ExportFigure {
+        let listing: SECListing
+        let metric: SECListingDetailReceipt.Metric
+        let current: OwnerFinancialHistory.Point?
+        var baseline: OwnerFinancialHistory.Point? = nil
+        var change: Decimal? = nil
+    }
+
+    static func csv(period: ReportedScreenPeriod, mode: String, figures: [ExportFigure]) -> String? {
+        let header = ["Ticker", "Exchange", "SEC CIK", "Metric", "Frequency", "Mode", "Currency or unit", "Accounting basis",
+                      "Fiscal period start", "Fiscal period end", "Filed", "Value", "Original filing", "Baseline period start",
+                      "Baseline period end", "Baseline value", "Baseline filing", "Change percent"]
+        var hasValues = false
+        let rows = figures.map { figure -> String in
+            func source(_ point: OwnerFinancialHistory.Point?) -> URL? {
+                point.flatMap { figure.listing.originalURL($0.filingUrl, accession: $0.accession) }
+            }
+            let original = source(figure.current)
+            let current = original == nil ? nil : figure.current
+            let priorURL = current == nil ? nil : source(figure.baseline)
+            let baseline = priorURL == nil ? nil : figure.baseline
+            hasValues = hasValues || current?.decimal != nil
+            let field = ComparisonCSVValue.field
+            let number = ComparisonCSVValue.number
+            let metadata = [figure.listing.symbol, figure.listing.exchange, figure.listing.cik, figure.metric.displayLabel, period.label,
+                            mode, figure.metric.unit, figure.metric.accountingBasis, current?.periodStart ?? "", current?.periodEnd ?? "",
+                            current?.filedAt ?? ""].map(field)
+            let values = [number(current?.decimal), field(original?.absoluteString ?? ""), field(baseline?.periodStart ?? ""),
+                          field(baseline?.periodEnd ?? ""), number(baseline?.decimal), field(priorURL?.absoluteString ?? ""),
+                          number(baseline == nil ? nil : figure.change)]
+            return (metadata + values).joined(separator: ",")
+        }
+        return hasValues ? ([header.joined(separator: ",")] + rows).joined(separator: "\r\n") + "\r\n" : nil
+    }
+
     static func yearOverYearPairs(in rows: [Row], first: [String: RevenueYearOverYear],
                                   second: [String: RevenueYearOverYear]) -> (latest: RevenueRatePair?, history: [RevenueRatePair]) {
         let newestFirst = first.values.max { $0.date < $1.date }
@@ -2088,6 +2123,9 @@ private struct SECPeerComparisonSection: View {
     @State private var industry: (session: UUID, receipt: SECIndustryPeers)?
     @State private var updatedPeer = false
     @State private var source: Source?
+    @State private var exportDocument: ComparisonCSVDocument?
+    @State private var exporting = false
+    @State private var exportFailed = false
 
     private enum Search { case searching, unsupported, unavailable, found([SECListing]) }
     private enum PeerPhase { case checking, unavailable, failed, checked }
@@ -2218,7 +2256,13 @@ private struct SECPeerComparisonSection: View {
         .task(id: searchRequest) { if let request = searchRequest { await runSearch(request) } }
         .task(id: peerRequest) { if let request = peerRequest { await readPeer(request) } }
         .fullScreenCover(item: $source) { SafariView(url: $0.url).ignoresSafeArea() }
-        .onChange(of: owner.sessionID) { _, _ in source = nil }
+        .fileExporter(isPresented: $exporting, document: exportDocument, contentType: .commaSeparatedText,
+                      defaultFilename: peer.map { "Kea-\(first.symbol)-\($0.symbol)" } ?? "Kea-comparison") { result in
+            if case .failure(let error) = result, (error as? CocoaError)?.code != .userCancelled { exportFailed = true }
+            exportDocument = nil
+        }
+        .alert("Comparison couldn’t be saved", isPresented: $exportFailed) { Button("OK", role: .cancel) {} }
+        .onChange(of: owner.sessionID) { _, _ in source = nil; exporting = false; exportDocument = nil }
         .task(id: "\(owner.sessionID)|\(first.id)|\(connected)|\(peer == nil)") {
             guard connected, peer == nil else { return }
             let session = owner.sessionID
@@ -2386,7 +2430,7 @@ private struct SECPeerComparisonSection: View {
                 .accessibilityIdentifier("sec.peer.chartScale")
             }
             if scale == .yearOverYear {
-                yearOverYearChart(firstRates, peerRates, rows: rows, lhs: lhs, rhs: rhs, peer: peer)
+                yearOverYearChart(firstRates, peerRates, rows: rows, lhs: lhs, rhs: rhs, peer: peer, period: period)
             } else if scale == .growth {
                 if !canPlotAmounts {
                     Text("Revenue growth · each company’s reported currency and accounting basis")
@@ -2436,6 +2480,28 @@ private struct SECPeerComparisonSection: View {
                 .accessibilityIdentifier(firstMetric.unit == "%" ? "sec.peer.marginPeriod" : "sec.peer.reportedPeriod")
             }
             pair(active, firstMetric, peerMetric, peer: peer, period: period)
+            exportButton(period: period, mode: .reported, figures: [
+                .init(listing: first, metric: firstMetric, current: active.first),
+                .init(listing: peer, metric: peerMetric, current: active.second),
+            ])
+        }
+    }
+
+    @ViewBuilder private func exportButton(period: ReportedScreenPeriod, mode: ChartScale,
+                                           figures: [SECPeerComparison.ExportFigure]) -> some View {
+        if figures.contains(where: { $0.current != nil }) {
+            Button {
+                guard let contents = SECPeerComparison.csv(period: period, mode: mode.rawValue, figures: figures) else {
+                    exportFailed = true
+                    return
+                }
+                exportDocument = ComparisonCSVDocument(text: contents)
+                exporting = true
+            } label: {
+                Label("Export comparison CSV", systemImage: "square.and.arrow.up").frame(minHeight: 44)
+            }
+            .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
+            .accessibilityIdentifier("sec.peer.export")
         }
     }
 
@@ -2550,6 +2616,12 @@ private struct SECPeerComparisonSection: View {
                 .accessibilityIdentifier("sec.peer.chartPeriod")
                 growthFigure(first, point: selection.first, change: selection.firstChange, metric: a, period: period)
                 growthFigure(peer, point: selection.second, change: selection.secondChange, metric: b, period: period)
+                if let baseline = growth.first {
+                    exportButton(period: period, mode: .growth, figures: [
+                        .init(listing: first, metric: a, current: selection.first, baseline: baseline.first, change: selection.firstChange),
+                        .init(listing: peer, metric: b, current: selection.second, baseline: baseline.second, change: selection.secondChange),
+                    ])
+                }
             }
         }
     }
@@ -2567,7 +2639,7 @@ private struct SECPeerComparisonSection: View {
     private func yearOverYearChart(_ firstRates: [String: SECPeerComparison.RevenueYearOverYear],
                                    _ peerRates: [String: SECPeerComparison.RevenueYearOverYear],
                                    rows: [SECPeerComparison.Row], lhs: SECListingDetailReceipt.Metric,
-                                   rhs: SECListingDetailReceipt.Metric, peer: SECListing) -> some View {
+                                   rhs: SECListingDetailReceipt.Metric, peer: SECListing, period: ReportedScreenPeriod) -> some View {
         let periods = SECPeerComparison.yearOverYearPairs(in: rows, first: firstRates, second: peerRates)
         let options = (periods.latest.map { [$0] } ?? []) + periods.history.filter { $0.id != periods.latest?.id }
         let selected: SECPeerComparison.RevenueRatePair? = switch revenueRateSelection {
@@ -2631,6 +2703,12 @@ private struct SECPeerComparisonSection: View {
                 yearOverYearFigure(first, rate: selected.first, metric: lhs)
                 Hairline()
                 yearOverYearFigure(peer, rate: selected.second, metric: rhs)
+                exportButton(period: period, mode: .yearOverYear, figures: [
+                    .init(listing: first, metric: lhs, current: selected.first?.current,
+                          baseline: selected.first?.prior, change: selected.first?.percent),
+                    .init(listing: peer, metric: rhs, current: selected.second?.current,
+                          baseline: selected.second?.prior, change: selected.second?.percent),
+                ])
             }
         }
     }
@@ -4846,6 +4924,8 @@ private enum CompanyComparisonExport {
                          "EPS prior-year change per share", "EPS original source", "EPS prior-year original source", "EPS note"]).joined(separator: ",")
         let lines = rows.map { row in
             let values = row.figures
+            let field = ComparisonCSVValue.field
+            let number = ComparisonCSVValue.number
             return ([field(row.ticker), field(period.rawValue), field(values?.period ?? ""), field(values?.currency ?? ""),
                     field(values?.basis ?? ""), number(values?.revenue), number(values?.growth.map { $0 * 100 }),
                     number(values?.operatingMargin.map { $0 * 100 }), field(values?.filing?.absoluteString ?? ""),
@@ -4858,6 +4938,8 @@ private enum CompanyComparisonExport {
 
     /// The EPS shown in the comparison, its unit, basis, comparable prior and original source; or why it's missing.
     private static func epsValues(_ eps: Result<ComparisonEPS, ComparisonEPS.Missing>?) -> [String] {
+        let field = ComparisonCSVValue.field
+        let number = ComparisonCSVValue.number
         switch eps {
         case .success(let value)?:
             return [number(value.value), field(value.unit), field(value.basis), field(value.prior?.periodEnd ?? ""),
@@ -4868,16 +4950,6 @@ private enum CompanyComparisonExport {
         case nil:
             return Array(repeating: "", count: 8) + [field("No figures")]
         }
-    }
-
-    private static func field(_ value: String) -> String {
-        let first = value.trimmingCharacters(in: .whitespacesAndNewlines).first
-        let safe = first.map { "=+-@".contains($0) } == true ? "'" + value : value
-        return "\"" + safe.replacingOccurrences(of: "\"", with: "\"\"") + "\""
-    }
-
-    private static func number(_ amount: Decimal?) -> String {
-        amount.map { NSDecimalNumber(decimal: $0).stringValue } ?? ""
     }
 }
 
