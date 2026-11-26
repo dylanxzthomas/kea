@@ -29,6 +29,9 @@ An analyst that rates a company by arguing about the business and leaving the ar
 
 ## What is not settled
 
+- **Whether the ranking is right.** A figures-only history check over the last three fiscal years found the value model's mechanical ranking behaved like a cheapness sort and ranked the period's biggest winners last (rank correlation with outcomes -0.13). One window cannot settle it, but nothing yet supports the ranking's accuracy.
+- **Signals about change are missing from the rating.** Estimate revisions, momentum and insider buying have research support. Testing and adding them needs a price history across many companies.
+
 - **Whether the analysis adds anything over a cheapness screen.** The ranking correlates 0.64 with a plain sort by price-earnings ratio on the hold-out set.
 - **Conviction for a single analyst.** 26 of 30 came out high on the hold-out set, which is too lenient to be useful.
 
@@ -45,7 +48,7 @@ An analyst that rates a company by arguing about the business and leaving the ar
 |---|---|---|
 | 1 | Move the evidence builder into the backend, reading the full SEC store for every company, not thirty | Integration owner's agreement to change `backend/` |
 | 2 | Add free evidence: filing text and footnotes, fund holdings (13F), short interest, red-flag events (restatements, auditor changes, late filings), SEC comment letters | SEC contact header for fetching; FINRA terms check |
-| 3 | A licensed price feed with history, so prices, past multiples and scoring stop depending on one public web page | Vendor contract |
+| 3 | A licensed price feed with history. It replaces the single public web page, makes scoring possible, and allows a proper historical test of value, quality and change signals across many companies before any rating is shown to users | Vendor contract |
 | 4 | The four roles and the calculation, run as batch jobs when a filing or event arrives, one analysis per company shared by all users | Steps 1 and 3 |
 | 5 | The track record: freeze on every run, score monthly, publish good and bad | Step 3 |
 | 6 | App views: company analysis, holding-period selector, target-return filter, buy-below and avoid-above prices, the cases and what would change them | Step 4 and the legal check |

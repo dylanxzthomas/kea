@@ -61,7 +61,7 @@ A failure is reported as a failure. The hold-out is not rerun after a fix.
 - [x] 7. Rewrite the proposal as one clean current-state document (history to an appendix), update the build plan and lab README, commit, push
 - [x] 8. Port the evidence shaping (ratios, valuation, multiple-model tables) to `backend/analyst/` as pure functions with tests
 - [x] 9. Write a proposed app contract fixture for one analysis into the GPT wiring task
-- [ ] 9b. Figures-only history check of the value model (no AI, no spend), specified below before it is run
+- [x] 9b. Figures-only history check of the value model (no AI, no spend), specified below before it is run
 - [ ] 10. Final summary for the user; delete this file
 
 When steps 7 to 10 are done, stop. Do not invent further work: more tuning without a failed pass condition is the earlier project's pitfall. API spend is $98.61 of $100, so no more model runs.
@@ -85,3 +85,4 @@ Question: with mechanical inputs and no AI, does the value model's ranking at a 
 - Hold-out run once: all seven pass conditions passed (30 of 30 rated, 0 wrong and 0 untraceable of 801 figures, rank stability 0.994, repeat within one step 10 of 10). Records frozen: `2026-11-25-holdout` and `2026-11-25-r3`. Conviction and labels ported to backend with 13 tests. Two weaknesses seen and NOT tuned: conviction is high for 26 of 30 on the single-analyst hold-out (too lenient to discriminate); rank correlates 0.64 with a plain cheapness sort.
 - Step 7 done: proposal restructured (current design first, history in an appendix), build plan and lab README updated.
 - Steps 8 and 9 done: `backend/analyst/evidence.py` with 12 tests, parity with the lab checked on all sixty companies (no differences); proposed analysis shape added to the GPT wiring task. Remaining: step 10, final summary and delete this file.
+- History check run once after its specification was committed. Result: model rank against outcomes -0.13, cheapness sort -0.12, model against cheapness 0.89; bottom third outperformed top third. Reported as it came out; nothing was tuned in response. Written into the proposal and build plan.

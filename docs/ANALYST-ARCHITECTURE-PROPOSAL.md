@@ -26,7 +26,7 @@ When models were asked to guess a future multiple instead, Claude models assumed
 
 ### Why the label comes from rank
 
-The model needs one convention: how many years of advantage the market's own multiple normally pays for. Nobody can defend that number to the year, and it moves the absolute scale a lot: the same thirty analyses give 16 Strong Buys if it is 10 years and one if it is 20. The order of companies barely moves (rank correlation 0.994 between the two on the hold-out set). So the label is taken from rank: top 10% Strong Buy, next 20% Buy, middle 40% Hold, next 20% Avoid, bottom 10% Strong Avoid. The absolute figure is still recorded under 10, 15 and 20 years.
+The model needs one convention: how many years of advantage the market's own multiple normally pays for. Nobody can defend that number to the year, and it moves the absolute scale a lot: the same thirty analyses give 16 Strong Buys if it is 10 years and one if it is 20. The order of companies barely moves (rank correlation 0.994 between the two on the hold-out set). So the label is taken from rank, which is the stable part of the output: top 10% Strong Buy, next 20% Buy, middle 40% Hold, next 20% Avoid, bottom 10% Strong Avoid. The absolute figure is still recorded under 10, 15 and 20 years.
 
 ### Conviction
 
@@ -74,6 +74,35 @@ The hold-out record is `analyst-lab/track-record/2026-11-25-holdout`.
 | A different model family mostly agrees | DeepSeek V4 Pro matched Sonnet's rating on 6 of 10 and its direction on 7 |
 
 Total spent on model calls: $98.61.
+
+### History check: the one test of rightness available, and it did not support the model
+
+This check used no AI and cost nothing. It was specified and committed before it was run, and run once.
+
+It ranked all sixty test companies as of three fiscal years ago, using the value model with mechanical inputs and only the figures known then, and compared that ranking with the change in each company's market value since.
+
+| | Result |
+|---|---|
+| Model's ranking against what happened next (rank correlation) | -0.13 |
+| A plain cheapness sort against what happened next | -0.12 |
+| Model's ranking against the plain cheapness sort | 0.89 |
+| Median change in market value, model's top third | +47% |
+| Median change in market value, model's bottom third | +84% |
+| Median change, all sixty | +44% |
+
+What it shows:
+
+- **With mechanical inputs, the value model is close to a cheapness sort.** The two rankings correlate 0.89.
+- **Over this window it ranked the biggest winners last.** Its bottom third included Palantir, Micron, Robinhood, IREN, DoorDash and Royal Caribbean. This is the earlier project's failure again: a careful valuation model calling the period's winners too expensive.
+- **It was no worse than the trivial screen, and no better.**
+
+What it does not show:
+
+- It is one three-year window on sixty surviving companies, starting near a market low and running through a boom in growth stocks. In a different window a cheapness tilt has often won. It cannot settle whether the model works.
+- It tests the mechanical core with ten years of advantage for everyone. The AI analysts differ from a cheapness sort more than this does (0.46 to 0.64 against 0.89), because they argue durability company by company. Whether that judgment helps is untested.
+- Market value is rebuilt from a public page's price-to-sales ratios and ignores buybacks, dilution and dividends.
+
+What follows from it: the ranking is stable and transparent, but it is not validated, and its lean toward cheap stocks is a real exposure. The earlier project's own conclusion applies here too: returns over a few years often come from things a value model does not see. Signals about change, such as estimate revisions, price momentum and insider buying, have research support and are not in the rating. Testing those properly needs a price history across many companies, which Kea does not have.
 
 ### What is not established
 
