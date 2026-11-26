@@ -6,7 +6,9 @@ Portfolio activity now shows signed cash and dividend subtotals for the displaye
 
 The private brokerage service now preserves fills and fees that share a provider reference. It serves `cb0a13d-commercial-shared-activity`. The private iPhone connection verified current and earlier Robinhood activity. The deployed filing watcher responded, and the OpenAI ledger reported $18.852268 remaining under its $20 cap. Backend tests ran 1,082 cases with four skips. [SnapTrade account transactions](https://docs.snaptrade.com/reference/Account%20Information/AccountInformation_getAccountTransactions)
 
-Vertical swipes starting on the Portfolio balance chart now scroll the page while horizontal drags select dated amounts. The simulator used both gestures, switched history sources, and reached Stop recording by scrolling down from inside the plot. The company chart shares the interaction and passed the tap-to-inspect and return-to-latest walkthrough. These app changes follow staged build 32.
+Vertical swipes starting on the Portfolio balance chart now scroll the page while horizontal drags select dated amounts. The simulator used both gestures, switched history sources, and reached Stop recording by scrolling down from inside the plot. The company chart shares the interaction and passed tap, horizontal drag, and return to the latest quote. These app changes follow staged build 32.
+
+The live private listing monitor returned zero opted-in listings at 6:52 AM Pacific. A running monitor alone does not establish automatic coverage for the linked portfolio.
 
 Combined iPhone build 32 compiled from `c063183` with the existing Kea app identity and an arm64 executable. The unsigned package is staged at `.cache/kea-device-build-32-ready/derived/Build/Products/Release-iphoneos/Kea.app`. Build 25 remains the latest confirmed physical installation.
 
