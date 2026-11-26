@@ -385,12 +385,15 @@ final class OwnerResearchAPIClient {
         return receipt
     }
 
-    func brokerageActivity(account: String) async throws -> BrokerageActivity? {
+    func brokerageActivity(account: String, window: BrokerageActivity.Window = .latest) async throws -> BrokerageActivity? {
         guard BrokerageValueHistory.validAccount(account) else { throw OwnerResearchError.invalidResponse }
-        let receipt: BrokerageActivity? = try await optionalOwnerRead(path: "owner/v1/brokerage-activity", query: [
-            .init(name: "account", value: account)
-        ])
-        try receipt?.validate(account: account, now: Date())
+        var query = [URLQueryItem(name: "account", value: account)]
+        if let through = window.through {
+            query.append(.init(name: "through", value: through))
+            query.append(.init(name: "offset", value: String(window.offset)))
+        }
+        let receipt: BrokerageActivity? = try await optionalOwnerRead(path: "owner/v1/brokerage-activity", query: query)
+        try receipt?.validate(account: account, now: Date(), window: window)
         return receipt
     }
 

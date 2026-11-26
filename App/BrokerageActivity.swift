@@ -1,6 +1,33 @@
 import Foundation
 
 struct BrokerageActivity: Decodable {
+    struct Window: Hashable {
+        static let pageSize = 100
+        static let latest = Self()
+        let through: String?
+        let offset: Int
+
+        private init() {
+            through = nil
+            offset = 0
+        }
+
+        init?(through: String, offset: Int = 0) {
+            guard BrokerageActivity.day(through) != nil, Self.validOffset(offset) else { return nil }
+            self.through = through
+            self.offset = offset
+        }
+
+        static func validOffset(_ offset: Int) -> Bool {
+            (0...(Int(Int32.max) - pageSize)).contains(offset) && offset.isMultiple(of: pageSize)
+        }
+    }
+
+    struct Pagination: Decodable {
+        let offset: Int
+        let previousWindowEnd: String?
+    }
+
     struct Synchronization: Decodable {
         let syncedThrough: String?
         let initialSyncCompleted: Bool?
@@ -81,8 +108,9 @@ struct BrokerageActivity: Decodable {
     let hasMore: Bool
     let transactions: [Transaction]
     var synchronization: Synchronization? = nil
+    var pagination: Pagination? = nil
 
-    func validate(account: String, now: Date) throws {
+    func validate(account: String, now: Date, window: Window = .latest) throws {
         guard schemaVersion == "brokerage-activity-v1", BrokerageValueHistory.validAccount(account), account == accountId else {
             throw OwnerResearchError.invalidResponse
         }
@@ -90,20 +118,31 @@ struct BrokerageActivity: Decodable {
         case .available, .empty:
             guard source == "SnapTrade", let checked = retrievedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
                   checked <= now.addingTimeInterval(60), let start = startDate.flatMap(Self.day), let end = endDate.flatMap(Self.day),
-                  end <= checked, checked.timeIntervalSince(end) < 86_400,
+                  end <= checked,
+                  window.through.map({ $0 == endDate && pagination != nil }) ?? (checked.timeIntervalSince(end) < 86_400),
                   end.timeIntervalSince(start) == 89 * 86_400,
-                  transactions.count <= 100, transactions.isEmpty == (status == .empty),
-                  !hasMore || transactions.count == 100,
+                  transactions.count <= Window.pageSize, transactions.isEmpty == (status == .empty),
+                  !hasMore || transactions.count == Window.pageSize,
                   Set(transactions.map(\.id)).count == transactions.count,
                   zip(transactions, transactions.dropFirst()).allSatisfy({ ($0.date ?? "") >= ($1.date ?? "") }) else {
                 throw OwnerResearchError.invalidResponse
+            }
+            if let pagination {
+                guard pagination.offset == window.offset, !hasMore || Window.validOffset(pagination.offset + Window.pageSize) else {
+                    throw OwnerResearchError.invalidResponse
+                }
+                if let previous = pagination.previousWindowEnd {
+                    guard let day = Self.day(previous), start.timeIntervalSince(day) == 86_400 else {
+                        throw OwnerResearchError.invalidResponse
+                    }
+                }
             }
             if let synchronization {
                 guard synchronization.syncedThrough != nil || synchronization.initialSyncCompleted != nil else {
                     throw OwnerResearchError.invalidResponse
                 }
                 if let raw = synchronization.syncedThrough {
-                    guard let day = Self.day(raw), day <= end else { throw OwnerResearchError.invalidResponse }
+                    guard let day = Self.day(raw), day <= checked else { throw OwnerResearchError.invalidResponse }
                 }
             }
             for transaction in transactions {
@@ -114,11 +153,11 @@ struct BrokerageActivity: Decodable {
             }
         case .unavailable, .accountUnavailable, .notConfigured:
             guard source == (status == .notConfigured ? nil : "SnapTrade"), retrievedAt == nil, startDate == nil, endDate == nil,
-                  !hasMore, transactions.isEmpty, synchronization == nil else { throw OwnerResearchError.invalidResponse }
+                  !hasMore, transactions.isEmpty, synchronization == nil, pagination == nil else { throw OwnerResearchError.invalidResponse }
         }
     }
 
-    private static func day(_ value: String) -> Date? {
+    static func day(_ value: String) -> Date? {
         guard value.count == 10 else { return nil }
         return OwnerFilingCheckValidator.timestamp(value, dateAllowed: true)
     }

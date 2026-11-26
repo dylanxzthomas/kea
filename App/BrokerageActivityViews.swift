@@ -13,18 +13,20 @@ struct BrokerageActivityView: View {
         let session: UUID
         let account: String
         let attempt: Int
+        let window: BrokerageActivity.Window
     }
 
     private enum Phase { case loaded(BrokerageActivity), unsupported, failed }
 
     @State private var attempt = 0
+    @State private var window: BrokerageActivity.Window = .latest
     @State private var result: (Request, Phase)?
     @State private var filter: ImportedBrokerageActivity.Filter = .all
     @State private var showsWholeAccount = false
 
     private var request: Request? {
         guard !isSample, owner.isConnected else { return nil }
-        return .init(session: owner.sessionID, account: accountID, attempt: attempt)
+        return .init(session: owner.sessionID, account: accountID, attempt: attempt, window: window)
     }
 
     private var scopedTicker: String? { request != nil && !showsWholeAccount ? holdingTicker : nil }
@@ -65,12 +67,18 @@ struct BrokerageActivityView: View {
         .navigationTitle(scopedTicker.map { "\($0) activity" } ?? "Activity")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: request) { if let request { await load(request) } }
+        .onChange(of: owner.sessionID) { _, _ in
+            window = .latest
+            filter = .all
+            showsWholeAccount = false
+            result = nil
+        }
     }
 
     @MainActor private func load(_ requested: Request) async {
         let phase: Phase
         do {
-            if let receipt = try await owner.readBrokerageActivity(account: requested.account) {
+            if let receipt = try await owner.readBrokerageActivity(account: requested.account, window: requested.window) {
                 phase = .loaded(receipt)
             } else {
                 phase = .unsupported
@@ -92,6 +100,7 @@ struct BrokerageActivityView: View {
                 if let start = receipt.startDate, let end = receipt.endDate {
                     Kicker(text: "\(ResearchDate.display(start)) – \(ResearchDate.display(end))")
                 }
+                if let pagination = receipt.pagination { historyControls(receipt, pagination: pagination) }
                 if let through = receipt.synchronization?.syncedThrough {
                     Text("Brokerage transactions synced through \(ResearchDate.display(through)).")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted)
@@ -109,7 +118,7 @@ struct BrokerageActivityView: View {
                 } else {
                     filteredTransactions(scoped)
                 }
-                if receipt.hasMore {
+                if receipt.hasMore && receipt.pagination == nil {
                     Text("Showing the 100 most recent transactions reported for this period.")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
@@ -129,10 +138,73 @@ struct BrokerageActivityView: View {
         }
     }
 
+    private func historyControls(_ receipt: BrokerageActivity, pagination: BrokerageActivity.Pagination) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { periodControls(receipt, pagination: pagination) }
+                VStack(alignment: .leading, spacing: 6) { periodControls(receipt, pagination: pagination) }
+            }
+            if pagination.offset > 0 || receipt.hasMore {
+                Text("Page \(pagination.offset / BrokerageActivity.Window.pageSize + 1)")
+                    .font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("brokerage.activity.page")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { pageControls(receipt, pagination: pagination) }
+                    VStack(alignment: .leading, spacing: 6) { pageControls(receipt, pagination: pagination) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func periodControls(_ receipt: BrokerageActivity, pagination: BrokerageActivity.Pagination) -> some View {
+        if let end = pagination.previousWindowEnd, let earlier = BrokerageActivity.Window(through: end) {
+            Button("Earlier 90 days") { window = earlier }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityIdentifier("brokerage.activity.earlier")
+        }
+        if window.through != nil {
+            if let end = receipt.endDate.flatMap(BrokerageActivity.day),
+               let checked = receipt.retrievedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }) {
+                let recent = end.addingTimeInterval(90 * 86_400)
+                if checked.timeIntervalSince(recent) >= 86_400,
+                   let later = BrokerageActivity.Window(through: recent.formatted(.iso8601.year().month().day().dateSeparator(.dash))) {
+                    Button("Later 90 days") { window = later }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityIdentifier("brokerage.activity.later")
+                }
+            }
+            latestButton
+        }
+    }
+
+    @ViewBuilder private func pageControls(_ receipt: BrokerageActivity, pagination: BrokerageActivity.Pagination) -> some View {
+        if let end = receipt.endDate {
+            if pagination.offset > 0,
+               let previous = BrokerageActivity.Window(through: end, offset: pagination.offset - BrokerageActivity.Window.pageSize) {
+                Button("Newer page") { window = previous }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("brokerage.activity.newerPage")
+            }
+            if receipt.hasMore,
+               let next = BrokerageActivity.Window(through: end, offset: pagination.offset + BrokerageActivity.Window.pageSize) {
+                Button("Older page") { window = next }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("brokerage.activity.olderPage")
+            }
+        }
+    }
+
+    private var latestButton: some View {
+        Button("Latest 90 days") { window = .latest }
+            .buttonStyle(SecondaryButtonStyle())
+            .accessibilityIdentifier("brokerage.activity.latest")
+    }
+
     private var failedActivity: some View {
         VStack(alignment: .leading, spacing: 8) {
             status("Activity couldn’t load", "Try checking this account’s recent transactions again.")
             Button("Try again") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
+            if window.through != nil { latestButton }
         }
     }
 

@@ -272,6 +272,24 @@ final class ConnectStubProtocol: URLProtocol {
             do { try invalid.validate(account: account, now: now); preconditionFailure("unsafe activity receipt") }
             catch OwnerResearchError.invalidResponse {}
         }
+        let historical = fields.merging([
+            "start_date": "2026-05-28", "end_date": "2026-08-25",
+            "transactions": [trade.merging(["date": "2026-08-21"]) { _, new in new }],
+            "pagination": ["offset": 100, "previous_window_end": "2026-05-27"]
+        ]) { _, new in new }
+        let older = BrokerageActivity.Window(through: "2026-08-25", offset: 100)!
+        ConnectStubProtocol.body = try JSONSerialization.data(withJSONObject: historical)
+        let olderReceipt = try await client.brokerageActivity(account: account, window: older)
+        precondition(olderReceipt?.transactions.first?.date == "2026-08-21" && olderReceipt?.pagination?.offset == 100)
+        precondition(ConnectStubProtocol.requests.last?.request.url?.query == "account=\(account)&through=2026-08-25&offset=100")
+        for invalidWindow in [BrokerageActivity.Window.latest, .init(through: "2026-08-25")!, .init(through: "2026-08-24", offset: 100)!] {
+            do { try olderReceipt?.validate(account: account, now: now, window: invalidWindow); preconditionFailure("crossed activity window") }
+            catch OwnerResearchError.invalidResponse {}
+        }
+        let invalidFields = historical.merging(["pagination": ["offset": 100, "previous_window_end": "2026-05-26"]]) { _, new in new }
+        let invalidPage = try ResearchJSON.decoder.decode(BrokerageActivity.self, from: JSONSerialization.data(withJSONObject: invalidFields))
+        do { try invalidPage.validate(account: account, now: now, window: older); preconditionFailure("nonconsecutive activity window") }
+        catch OwnerResearchError.invalidResponse {}
         ConnectStubProtocol.status = 404
         let missing = try await client.brokerageActivity(account: account)
         precondition(missing == nil)

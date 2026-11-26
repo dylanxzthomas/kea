@@ -80,13 +80,30 @@ def brokerage_history_response(account, status, *, captured_at=None, currency=No
             "currency": currency, "points": list(points)}
 
 
-def brokerage_activity_response(account, status, *, captured_at=None, start=None, end=None, more=False, rows=(), synchronization=None):
+def brokerage_activity_response(account, status, *, captured_at=None, start=None, end=None, more=False, rows=(),
+                                synchronization=None, pagination=None):
     receipt = {"schema_version": "brokerage-activity-v1", "account_id": account, "status": status,
             "source": None if status == "not_configured" else _SOURCE, "retrieved_at": captured_at,
             "start_date": start, "end_date": end, "has_more": more, "transactions": list(rows)}
     if synchronization is not None:
         receipt["synchronization"] = synchronization
+    if pagination is not None:
+        receipt["pagination"] = pagination
     return receipt
+
+
+def activity_window(through=None, offset=None):
+    end = _provider_activity_day(through)
+    if through is not None and (end is None or end.toordinal() <= _ACTIVITY_DAYS):
+        raise ValueError("Choose a valid transaction period.")
+    if offset is None:
+        return end, 0
+    if end is None or not isinstance(offset, str) or not re.fullmatch(r"(?:0|[1-9][0-9]{0,9})", offset):
+        raise ValueError("Choose an exact transaction page.")
+    page = int(offset)
+    if page % _ACTIVITY_LIMIT or page > (2**31 - 1 - _ACTIVITY_LIMIT):
+        raise ValueError("Choose an exact transaction page.")
+    return end, page
 
 
 def brokerage_connect_response(status, *, portal_url=None):
@@ -280,19 +297,19 @@ class SnapTradePersonalReader:
         value = _object(self._get(f"/accounts/{account}/balanceHistory", deadline))
         return _code(value.get("currency"), _CURRENCY), _rows(value.get("history"))
 
-    def transactions(self, account, start, end, *, deadline):
+    def transactions(self, account, start, end, *, deadline, offset=0):
         if _uuid(account) is None:
             raise ValueError("Invalid brokerage account identity.")
-        params = (("startDate", start.isoformat()), ("endDate", end.isoformat()), ("offset", 0), ("limit", _ACTIVITY_LIMIT))
+        params = (("startDate", start.isoformat()), ("endDate", end.isoformat()), ("offset", offset), ("limit", _ACTIVITY_LIMIT))
         result = _object(self._fetch(f"/accounts/{account}/transactions", deadline, params=params))
         rows, pagination = _rows(result.get("data")), _object(result.get("pagination"))
         total = pagination.get("total")
-        if (type(pagination.get("offset")) is not int or pagination["offset"] != 0
+        if (type(pagination.get("offset")) is not int or pagination["offset"] != offset
                 or type(pagination.get("limit")) is not int or pagination["limit"] != _ACTIVITY_LIMIT
                 or type(total) is not int or total < 0
-                or len(rows) != min(total, _ACTIVITY_LIMIT)):
+                or len(rows) != min(max(total - offset, 0), _ACTIVITY_LIMIT)):
             raise ValueError("Unexpected brokerage transaction page.")
-        return rows, total > _ACTIVITY_LIMIT
+        return rows, total > offset + _ACTIVITY_LIMIT
 
     def activity_id(self, account, raw_id):
         identity = self._opaque_scope + "activity:" + account + ":" + raw_id
@@ -394,17 +411,18 @@ def _history_points(rows, today):
     return [{"date": day.isoformat(), "value": points[day]} for day in sorted(points)]
 
 
-def _activity_sync(account, end):
-    transactions = _object(_object(account.get("sync_status")).get("transactions"))
-    reported = transactions.get("last_successful_sync")
-    synced_through = None
-    if isinstance(reported, str) and _ACTIVITY_DAY.fullmatch(reported):
+def _provider_activity_day(value):
+    if isinstance(value, str) and _ACTIVITY_DAY.fullmatch(value):
         try:
-            day = date.fromisoformat(reported)
-            if day <= end:
-                synced_through = reported
+            return date.fromisoformat(value)
         except ValueError:
             pass
+    return None
+
+
+def _activity_sync(transactions, today):
+    reported = _provider_activity_day(transactions.get("last_successful_sync"))
+    synced_through = reported.isoformat() if reported and reported <= today else None
     initial = transactions.get("initial_sync_completed")
     initial = initial if type(initial) is bool else None
     if synced_through is None and initial is None:
@@ -412,7 +430,7 @@ def _activity_sync(account, end):
     return {"synced_through": synced_through, "initial_sync_completed": initial}
 
 
-def _activity_rows(rows, start, end, identity):
+def _activity_rows(rows, start, end, identity, offset=0):
     cleaned = []
     seen = set()
     for index, raw in enumerate(rows):
@@ -425,7 +443,7 @@ def _activity_rows(rows, start, end, identity):
         if raw_id is not None:
             seen.add(raw_id)
         # Null is documented. A receipt-local row key keeps identical unlabeled transactions distinct.
-        key = f"provider:{raw_id}" if raw_id is not None else f"page:{start}:{end}:{index}"
+        key = f"provider:{raw_id}" if raw_id is not None else f"page:{start}:{end}:{offset + index}"
         raw_kind = raw.get("type")
         kind = _ACTIVITY_TYPES.get(raw_kind, "other") if isinstance(raw_kind, str) else "other"
         security = _object(raw.get("instrument"))
@@ -625,8 +643,11 @@ class OwnerBrokerage:
     def history(self, account):
         return self._account_read(account, "history", self._read_history, brokerage_history_response)
 
-    def activity(self, account):
-        return self._account_read(account, "activity", self._read_activity, brokerage_activity_response)
+    def activity(self, account, *, end=None, offset=0):
+        def read(exact):
+            return self._read_activity(exact, end, offset)
+
+        return self._account_read(account, ("activity", end, offset), read, brokerage_activity_response)
 
     def _account_read(self, account, feed, read, response):
         if not valid_history_account(account):
@@ -673,24 +694,35 @@ class OwnerBrokerage:
         return brokerage_history_response(account, "available" if points else "empty", captured_at=self._now(),
                                           currency=currency, points=points)
 
-    def _read_activity(self, account):
+    def _read_activity(self, account, end, offset):
         deadline = self._monotonic() + _READ_DEADLINE_SECONDS
         checked = self._now()
         now = datetime.fromisoformat(checked.replace("Z", "+00:00"))
-        end = now.date()
+        today = now.date()
+        end = end or today
+        if end > today or end.toordinal() <= _ACTIVITY_DAYS:
+            raise ValueError("Choose a valid transaction period.")
         start = end - timedelta(days=_ACTIVITY_DAYS - 1)
         try:
             match = self._account_for_key(account, now, deadline)
             if match is None:
                 return brokerage_activity_response(account, "account_unavailable")
             raw_id, _, item = match
-            rows, more = self._reader.transactions(raw_id, start, end, deadline=deadline)
-            rows = _activity_rows(rows, start, end, lambda key: self._reader.activity_id(raw_id, key))
+            rows, more = self._reader.transactions(raw_id, start, end, deadline=deadline, offset=offset)
+            rows = _activity_rows(rows, start, end, lambda key: self._reader.activity_id(raw_id, key), offset=offset)
         except (ValueError, TypeError, UnicodeError, OverflowError, InvalidOperation):
             return brokerage_activity_response(account, "unavailable")
+        sync = _object(_object(item.get("sync_status")).get("transactions"))
+        first_known = _provider_activity_day(sync.get("first_transaction_date"))
+        previous_end = start - timedelta(days=1)
+        has_earlier = previous_end.toordinal() > _ACTIVITY_DAYS and (
+            sync.get("initial_sync_completed") is not True or first_known is None or first_known > today or first_known < start
+        )
         return brokerage_activity_response(account, "available" if rows else "empty", captured_at=checked,
                                            start=start.isoformat(), end=end.isoformat(), more=more, rows=rows,
-                                           synchronization=_activity_sync(item, end))
+                                           synchronization=_activity_sync(sync, today),
+                                           pagination={"offset": offset,
+                                                       "previous_window_end": previous_end.isoformat() if has_earlier else None})
 
     def _account(self, raw_id, sync_stamp, item, now, deadline):
         positions, cash = None, None

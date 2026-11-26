@@ -26,7 +26,7 @@ from .issuer_news import IssuerNewsProvider, SOURCES as ISSUER_NEWS_SOURCES
 from .owner_analyst import ANALYST_ROUTE, LISTING_ANALYST_ROUTE, OwnerAnalystCoverage, analyst_snapshot
 from .owner_annual_report import AnnualReportError, OwnerAnnualReport
 from .owner_brokerage import (BROKERAGE_ACTIVITY_ROUTE, BROKERAGE_HISTORY_ROUTE, BROKERAGE_OPTIONS_ROUTE, BROKERAGE_ROUTE,
-                              OwnerBrokerage, brokerage_activity_response, brokerage_connect_response,
+                              OwnerBrokerage, activity_window, brokerage_activity_response, brokerage_connect_response,
                               brokerage_history_response, brokerage_options_response, brokerage_response, valid_history_account)
 from .owner_listings import (
     DETAIL_ROUTE, EARNINGS_ARCHIVE_ROUTE, HOLDINGS_FILINGS_ROUTE, LISTING_REPORT_ROUTE, SEARCH_ROUTE, ListingNotFound, OwnerSECListings,
@@ -237,10 +237,10 @@ class OwnerResearchService:
             return brokerage_history_response(account, "not_configured")
         return self.brokerage.history(account)
 
-    def brokerage_activity(self, account):
+    def brokerage_activity(self, account, *, end=None, offset=0):
         if self.brokerage is None:
             return brokerage_activity_response(account, "not_configured")
-        return self.brokerage.activity(account)
+        return self.brokerage.activity(account, end=end, offset=offset)
 
     def brokerage_connection_options(self):
         if self.brokerage is None:
@@ -402,11 +402,18 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                     self.send_json(200, service.brokerage_portfolio())
                     return
                 if target.path in {BROKERAGE_HISTORY_ROUTE, BROKERAGE_ACTIVITY_ROUTE}:
-                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=1)
-                    if set(values) != {"account"} or len(values["account"]) != 1 or not valid_history_account(values["account"][0]):
+                    is_activity = target.path == BROKERAGE_ACTIVITY_ROUTE
+                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=3 if is_activity else 1)
+                    allowed = {"account", "through", "offset"} if is_activity else {"account"}
+                    if (not set(values) <= allowed or "account" not in values or any(len(parts) != 1 for parts in values.values())
+                            or not valid_history_account(values["account"][0])):
                         raise ValueError()
-                    read = service.brokerage_history if target.path == BROKERAGE_HISTORY_ROUTE else service.brokerage_activity
-                    self.send_json(200, read(values["account"][0]))
+                    account = values["account"][0]
+                    if is_activity:
+                        end, offset = activity_window(values.get("through", [None])[0], values.get("offset", [None])[0])
+                        self.send_json(200, service.brokerage_activity(account, end=end, offset=offset))
+                    else:
+                        self.send_json(200, service.brokerage_history(account))
                     return
                 if target.path == ANALYST_ROUTE:
                     values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=1)

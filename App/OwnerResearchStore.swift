@@ -39,7 +39,7 @@ struct OwnerResearchLoaders {
     var heldSECFilings: (([HeldSECListing]) async throws -> HeldSECFilingReceipt?)?
     var brokeragePortfolio: (() async throws -> BrokeragePortfolioReceipt?)?
     var brokerageHistory: ((String) async throws -> BrokerageValueHistory?)?
-    var brokerageActivity: ((String) async throws -> BrokerageActivity?)?
+    var brokerageActivity: ((String, BrokerageActivity.Window) async throws -> BrokerageActivity?)?
     var brokerageConnect: (() async throws -> BrokerageConnectReceipt?)?
     var brokerageOptions: (() async throws -> BrokerageConnectionOptions?)?
     var brokerageConnectFor: ((BrokerageConnectionOptions.Broker) async throws -> BrokerageConnectReceipt?)?
@@ -87,7 +87,7 @@ struct OwnerResearchLoaders {
         heldSECFilings = { try await client.heldSECFilings($0) }
         brokeragePortfolio = { try await client.brokeragePortfolio() }
         brokerageHistory = { try await client.brokerageHistory(account: $0) }
-        brokerageActivity = { try await client.brokerageActivity(account: $0) }
+        brokerageActivity = { try await client.brokerageActivity(account: $0, window: $1) }
         brokerageConnect = { try await client.brokerageConnect() }
         brokerageOptions = { try await client.brokerageOptions() }
         brokerageConnectFor = { try await client.brokerageConnect(broker: $0) }
@@ -138,7 +138,7 @@ struct OwnerResearchLoaders {
          heldSECFilings: (([HeldSECListing]) async throws -> HeldSECFilingReceipt?)? = nil,
          brokeragePortfolio: (() async throws -> BrokeragePortfolioReceipt?)? = nil,
          brokerageHistory: ((String) async throws -> BrokerageValueHistory?)? = nil,
-         brokerageActivity: ((String) async throws -> BrokerageActivity?)? = nil,
+         brokerageActivity: ((String, BrokerageActivity.Window) async throws -> BrokerageActivity?)? = nil,
          brokerageConnect: (() async throws -> BrokerageConnectReceipt?)? = nil,
          brokerageOptions: (() async throws -> BrokerageConnectionOptions?)? = nil,
          brokerageConnectFor: ((BrokerageConnectionOptions.Broker) async throws -> BrokerageConnectReceipt?)? = nil,
@@ -1147,14 +1147,14 @@ final class OwnerResearchStore: ObservableObject {
         return receipt
     }
 
-    func readBrokerageActivity(account: String) async throws -> BrokerageActivity? {
+    func readBrokerageActivity(account: String, window: BrokerageActivity.Window = .latest) async throws -> BrokerageActivity? {
         try Task.checkCancellation()
         guard BrokerageValueHistory.validAccount(account), isConnected, let loader = loaders?.brokerageActivity else { return nil }
         let session = sessionID
-        let receipt = try await loader(account)
+        let receipt = try await loader(account, window)
         try Task.checkCancellation()
         guard isConnected, session == sessionID else { throw CancellationError() }
-        try receipt?.validate(account: account, now: now())
+        try receipt?.validate(account: account, now: now(), window: window)
         return receipt
     }
 

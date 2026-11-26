@@ -100,8 +100,9 @@ class BrokerReadChecks(unittest.TestCase):
         def receive(req, timeout):
             parsed = urlsplit(req.full_url)
             query = "clientId=client%2Bid&timestamp=123"
+            offset = 100 if "&offset=100&" in parsed.query else 0
             if parsed.path.endswith("/transactions"):
-                query += "&startDate=2026-08-26&endDate=2026-11-23&offset=0&limit=100"
+                query += f"&startDate=2026-08-26&endDate=2026-11-23&offset={offset}&limit=100"
             self.assertEqual((req.method, parsed.hostname, parsed.query), ("GET", "api.snaptrade.com", query))
             self.assertEqual(req.headers["Signature"], _signature(parsed.path, query, SIGNING_KEY))
             self.assertEqual(parse_qs(parsed.query)["clientId"], ["client+id"])
@@ -110,7 +111,7 @@ class BrokerReadChecks(unittest.TestCase):
                 f"/accounts/{ACCOUNT}/positions/all": {"results": [], "data_freshness": {"as_of": NOW}},
                 f"/accounts/{ACCOUNT}/balances": [],
                 f"/accounts/{ACCOUNT}/balanceHistory": {"currency": "USD", "history": []},
-                f"/accounts/{ACCOUNT}/transactions": {"data": [], "pagination": {"offset": 0, "limit": 100, "total": 0}},
+                f"/accounts/{ACCOUNT}/transactions": {"data": [], "pagination": {"offset": offset, "limit": 100, "total": 0}},
             }[parsed.path]
             return Response(json.dumps(body).encode())
         client._opener = Mock()
@@ -120,9 +121,11 @@ class BrokerReadChecks(unittest.TestCase):
         self.assertEqual(client.cash(ACCOUNT, deadline=3), [])
         self.assertEqual(client.value_history(ACCOUNT, deadline=3), ("USD", []))
         self.assertEqual(client.transactions(ACCOUNT, date(2026, 8, 26), date(2026, 11, 23), deadline=3), ([], False))
+        self.assertEqual(client.transactions(ACCOUNT, date(2026, 8, 26), date(2026, 11, 23), deadline=3, offset=100),
+                         ([], False))
         with self.assertRaises(ValueError):
             client.positions("../orders", deadline=3)
-        self.assertEqual(client._opener.open.call_count, 5)
+        self.assertEqual(client._opener.open.call_count, 6)
 
     def test_portal_requests_only_read_access_and_validates_the_provider_url(self):
         class Response(BytesIO):
@@ -476,6 +479,47 @@ class BrokerReadChecks(unittest.TestCase):
         reader.value_history.assert_not_called()
         other = request(owner, route + reader.account_id(RETIREMENT))[1]
         self.assertNotIn("synchronization", other)
+
+    def test_activity_pins_the_window_pages_only_one_account_and_respects_known_history(self):
+        signing = SnapTradePersonalReader("test-client", SIGNING_KEY)
+        reader = Mock(account_id=signing.account_id, activity_id=signing.activity_id)
+        reader.accounts.return_value = [account(ACCOUNT, "Main", sync_status={"transactions": {
+            "initial_sync_completed": True, "last_successful_sync": "2026-11-22", "first_transaction_date": "2026-07-01",
+        }})]
+
+        def page(raw_id, start, end, *, deadline, offset):
+            self.assertEqual(raw_id, ACCOUNT)
+            rows = [{"transaction_id": None, "date": end.isoformat(), "type": "DIVIDEND"}]
+            return (rows * 100, True) if offset == 0 and end == date(2026, 11, 23) else (rows, False)
+
+        reader.transactions.side_effect = page
+        owner = OwnerResearchService(Mock(), owner_inspection=True,
+                                     brokerage=OwnerBrokerage(reader, monotonic=lambda: 1, now=lambda: NOW))
+        route = BROKERAGE_ACTIVITY_ROUTE + "?account=" + signing.account_id(ACCOUNT)
+        default = request(owner, route)[1]
+        self.assertEqual(default["pagination"], {"offset": 0, "previous_window_end": "2026-08-25"})
+        self.assertTrue(default["has_more"])
+
+        older_page_route = route + "&through=2026-11-23&offset=100"
+        older_page = request(owner, older_page_route)[1]
+        self.assertEqual(reader.transactions.call_args.args, (ACCOUNT, date(2026, 8, 26), date(2026, 11, 23)))
+        self.assertEqual(reader.transactions.call_args.kwargs["offset"], 100)
+        self.assertEqual(older_page["pagination"], {"offset": 100, "previous_window_end": "2026-08-25"})
+        self.assertFalse(older_page["has_more"])
+        self.assertNotIn(older_page["transactions"][0]["id"], {row["id"] for row in default["transactions"]})
+
+        previous_window = request(owner, route + "&through=2026-08-25")[1]
+        self.assertEqual(previous_window["pagination"], {"offset": 0, "previous_window_end": None})
+        self.assertEqual(previous_window["end_date"], "2026-08-25")
+        self.assertEqual(previous_window["synchronization"]["synced_through"], "2026-11-22")
+        self.assertEqual(request(owner, older_page_route)[1], older_page)
+        self.assertEqual(reader.transactions.call_count, 3)
+        for suffix in ("&offset=100", "&through=2026-12-01", "&through=2026-09-31", "&through=0001-01-02",
+                       "&through=2026-08-25&offset=101", "&through=2026-08-25&offset=3000000000",
+                       "&through=2026-08-25&through=2026-07-25", "&through=2026-08-25&extra=1"):
+            with self.subTest(suffix=suffix):
+                self.assertEqual(request(owner, route + suffix)[0], 400)
+        self.assertEqual(reader.transactions.call_count, 3)
 
     def test_activity_rejects_duplicate_and_outside_window_rows_and_handles_absent_provider(self):
         reader = Mock()

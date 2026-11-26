@@ -205,6 +205,7 @@ flowchart TD
     PortfolioHome --> LinkedAccounts
     Today --> Portfolio
     Portfolio --> LinkedAccounts["Linked accounts · private holdings and cash"]
+    LinkedAccounts --> LinkedActivityPeriods["Brokerage activity · exact account, bounded 90-day request and 100-row pages"]
     LinkedAccounts --> CombinedBalances["Same-currency combined balances · exact shared UTC report date"]
     LinkedAccounts --> LinkedAllocation["Estimated allocation · positions sync time and separate currencies"]
     LinkedAccounts --> RecordedBalances["Optional on-device balance history · selected account, provider report dates"]
