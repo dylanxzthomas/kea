@@ -15,6 +15,7 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
+import conviction
 import model
 import scenarios
 
@@ -68,11 +69,14 @@ def freeze(setup: str, date: str) -> Path:
             "summary": final.get("summary"), "would_change_view": final.get("would_change_view"), "dissent": final.get("dissent"),
             "evidence_sha256": hashlib.sha256(evidence_path.read_bytes()).hexdigest(),
         })
+    add_rank_and_conviction(entries, setup)
     record = {
         "frozen_for_price_date": date, "setup": setup,
         "models": json.loads(next((LAB / "runs" / setup).glob("*-r1.json")).read_text())["models"],
         "what_this_is": "Ratings from the analyst lab on a hand-picked test set of thirty companies. A private research record, not advice. Prices are single-source closing prices.",
-        "rating_rule": "Three-year expected annual return minus the company's risk-adjusted required return: +6 points or more Strong Buy, +2 Buy, within 2 either way Hold, -2 Avoid, -6 or worse Strong Avoid.",
+        "label_rule": "The label comes from the company's rank in this set by three-year expected return minus its risk-adjusted required return: top 10% Strong Buy, next 20% Buy, middle 40% Hold, next 20% Avoid, bottom 10% Strong Avoid. It does not depend on the market calibration.",
+        "absolute_rating_rule": "Expected minus required return: +6 points or more Strong Buy, +2 Buy, within 2 either way Hold, -2 Avoid, -6 or worse Strong Avoid. This one moves with the market calibration.",
+        "conviction_rule": "High when every fixed check passes, medium when one fails, low when two fail or growth outruns the business's own returns.",
         "entries": entries,
     }
     RECORDS.mkdir(exist_ok=True)
@@ -83,15 +87,45 @@ def freeze(setup: str, date: str) -> Path:
     rated = [e for e in entries if e["rating"]]
     lines = [f"# Track record frozen for prices on {date}", "",
              f"Setup `{setup}`. {len(rated)} of {len(entries)} companies rated. Private research record, not advice.", "",
-             "| Company | Price | Rating (3 years) | Expected return a year | Required return | Buy below | Avoid above | 5 years | 10 years |",
-             "|---|---|---|---|---|---|---|---|---|"]
-    for e in sorted(rated, key=lambda e: -ORDER.index(e["rating"]) * 100 - e["expected_annual_return"]):
-        levels, hold = e["price_levels_for_a_three_year_hold"], e["by_holding_period"]
-        lines.append(f'| {e["company"]} | ${e["share_price_usd"]:.2f} | {e["rating"]} | {e["expected_annual_return"] * 100:+.1f}% | '
-                     f'{e["required_return"] * 100:.1f}% | {levels["buy_below"] or "n/a"} | {levels["avoid_above"] or "n/a"} | '
-                     f'{hold["5_year"]["rating"]} | {hold["10_year"]["rating"]} |')
+             "| Rank | Company | Price | Label (by rank) | Conviction | Expected return a year | Required return | Buy below | Avoid above | Absolute rating |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
+    for e in sorted(rated, key=lambda e: e["rank"]):
+        levels = e["price_levels_for_a_three_year_hold"]
+        lines.append(f'| {e["rank"]} | {e["company"]} | ${e["share_price_usd"]:.2f} | {e["label"]} | {e["conviction"]["level"]} | '
+                     f'{e["expected_annual_return"] * 100:+.1f}% | {e["required_return"] * 100:.1f}% | {levels["buy_below"] or "n/a"} | '
+                     f'{levels["avoid_above"] or "n/a"} | {e["absolute_rating"]} |')
     (RECORDS / f"{date}.md").write_text("\n".join(lines) + "\n")
     return out
+
+
+def add_rank_and_conviction(entries: list, setup: str) -> None:
+    """Give each rated entry a label from its rank in the set, under every market
+    calibration, and a conviction level from fixed checks."""
+    rated = [e for e in entries if e.get("rating")]
+    by_calibration = {}
+    for years in CALIBRATIONS:
+        key = f"market_priced_for_{years}_years"
+        gaps = {e["cik"]: e["rating_under_other_calibrations"][key]["expected_annual_return"]
+                - e["rating_under_other_calibrations"][key]["required_return"] for e in rated}
+        by_calibration[years] = conviction.relative_labels(gaps)
+    headline = {e["cik"]: e["expected_annual_return"] - e["required_return"] for e in rated}
+    labels = conviction.relative_labels(headline)
+    order = sorted(headline, key=lambda c: -headline[c])
+    for e in rated:
+        run = json.loads((LAB / "runs" / setup / f'{e["cik"]}-r1.json').read_text())
+        for case in e["cases"]:
+            case["annual_return_minus_required"] = round(case["annual_return"] - e["required_return"], 4)
+        problems = len((run.get("figure_check") or {}).get("problems", []))
+        lead = run.get("lead_rating")
+        e["absolute_rating"] = e["rating"]
+        e["label"] = labels[e["cik"]]
+        e["rank"] = order.index(e["cik"]) + 1
+        e["label_under_each_calibration"] = {f"{y}_years": by_calibration[y][e["cik"]] for y in CALIBRATIONS}
+        e["conviction"] = conviction.conviction(
+            labels_by_calibration=list(e["label_under_each_calibration"].values()), cases=e["cases"],
+            expected_minus_required=headline[e["cik"]], figure_problems=problems,
+            lead_label=lead if lead in conviction.LABELS else None,
+            label=e["absolute_rating"] if lead in conviction.LABELS else None)
 
 
 def score(record_path: str, prices_path: str, market_return: float) -> None:

@@ -4,8 +4,12 @@ Frozen ratings from the analyst lab. A private research record on a hand-picked 
 
 | File | Status |
 |---|---|
-| `2026-11-25-r2` | **Current.** The same analyst cases as the first record, recalculated after a correction to the value model. |
-| `2026-11-25` | Superseded. Kept unchanged so the correction is visible. |
+| `2026-11-25-r3` | **Current, tuning set.** Four-role team on the thirty companies the design was tuned on. Adds labels from rank and conviction by rule. |
+| `2026-11-25-holdout` | **Current, hold-out set.** One analyst on thirty companies drawn by rule and never used for tuning. Run once. |
+| `2026-11-25-r2` | Superseded by r3. Same cases, before rank labels and conviction. |
+| `2026-11-25` | Superseded. Kept unchanged so the model correction is visible. |
+
+The hold-out record is the one to judge the design by. The tuning-set record is biased toward looking sensible, because the design was adjusted while looking at those companies.
 
 **The correction.** The first version charged the company for reinvestment in the final year of its advantage, which buys no further growth. Unit tests written for the backend port caught it. Removing the charge raised expected returns by a median 0.7 points a year and changed three ratings: Shake Shack (Strong Avoid to Avoid), SoFi (Hold to Buy) and IREN (Strong Avoid to Buy).
 
