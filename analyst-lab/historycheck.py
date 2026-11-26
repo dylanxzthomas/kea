@@ -10,7 +10,10 @@ import json
 import statistics
 from pathlib import Path
 
+import sys
+
 import conviction
+import evidence
 import model
 
 LAB = Path(__file__).resolve().parent
@@ -38,14 +41,28 @@ def _premium(annual, ratios):
     return (min(points, 4.0) - 0.5) / 100
 
 
-def main() -> None:
-    history = json.loads((LAB / "multiples_history.json").read_text())
-    rows = []
+def companies(wide: bool) -> list:
+    """(name, ticker, annual rows, ratio rows) for the sixty test companies, plus every
+    other stored company with pulled ratios when `wide` is set."""
+    out = []
     for name in ("companies.json", "companies-holdout.json"):
         for c in json.loads((LAB / name).read_text())["companies"]:
             ev = json.loads((LAB / "evidence" / f'{c["cik"]}.json').read_text())
-            record = history.get(ev["company"].get("ticker") or "")
-            annual, ratios = ev["annual_figures"], ev["annual_ratios_calculated_by_code"]
+            out.append((c["name"], ev["company"].get("ticker") or "", ev["annual_figures"], ev["annual_ratios_calculated_by_code"]))
+    if wide:
+        for cik, meta in json.loads((LAB / "wider-set.json").read_text()).items():
+            annual = evidence.financials(cik)["annual"]
+            out.append((meta["name"], meta["ticker"], annual, evidence.derived(annual)))
+    return out
+
+
+def main(wide: bool = False) -> None:
+    history = json.loads((LAB / "multiples_history.json").read_text())
+    rows = []
+    for company, ticker, annual, ratios in companies(wide):
+        if True:
+            c = {"name": company}
+            record = history.get(ticker)
             if not record or len(annual) < 7 or len(record["ps"]) < 5:
                 continue
             ps_now, ps_then = record["ps"][1], record["ps"][4]
@@ -94,8 +111,8 @@ def main() -> None:
     print(json.dumps(out, indent=1))
     print("model top third:", [(r["company"], round(r["realized"], 2)) for r in ordered[:third]])
     print("model bottom third:", [(r["company"], round(r["realized"], 2)) for r in ordered[-third:]])
-    (LAB / "history-check.json").write_text(json.dumps({**out, "rows": rows}, indent=1))
+    (LAB / ("history-check-wide.json" if wide else "history-check.json")).write_text(json.dumps({**out, "rows": rows}, indent=1))
 
 
 if __name__ == "__main__":
-    main()
+    main("--wide" in sys.argv)

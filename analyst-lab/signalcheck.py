@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import statistics
+import sys
 from pathlib import Path
 
 import conviction
@@ -15,15 +16,14 @@ import model
 LAB = Path(__file__).resolve().parent
 
 
-def main() -> None:
+def main(wide: bool = False) -> None:
     history = json.loads((LAB / "multiples_history.json").read_text())
     windows = {k: {} for k in (5, 4, 3, 2)}      # start column index -> signal -> {company: value}
     outcome = {k: {} for k in windows}
-    for name in ("companies.json", "companies-holdout.json"):
-        for c in json.loads((LAB / name).read_text())["companies"]:
-            ev = json.loads((LAB / "evidence" / f'{c["cik"]}.json').read_text())
-            record = history.get(ev["company"].get("ticker") or "")
-            annual, ratios = ev["annual_figures"], ev["annual_ratios_calculated_by_code"]
+    for company, ticker, annual, ratios in historycheck.companies(wide):
+        if True:
+            c = {"name": company}
+            record = history.get(ticker)
             if not record or len(annual) < 8:
                 continue
             ps = record["ps"]
@@ -76,8 +76,8 @@ def main() -> None:
               + f'   {table[label]["average"]:+.3f}   {table[label]["positive_windows"]} of {len(present)}   {table[label]["companies"]}')
     med = [round(statistics.median(outcome[k].values()), 3) for k in (5, 4, 3, 2)]
     print("median one-year change in each window:", med)
-    (LAB / "signal-check.json").write_text(json.dumps({"signals": table, "median_change_by_window": med}, indent=1))
+    (LAB / ("signal-check-wide.json" if wide else "signal-check.json")).write_text(json.dumps({"signals": table, "median_change_by_window": med}, indent=1))
 
 
 if __name__ == "__main__":
-    main()
+    main("--wide" in sys.argv)
