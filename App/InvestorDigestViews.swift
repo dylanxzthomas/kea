@@ -1333,6 +1333,10 @@ struct InvestorDigestView: View {
         let session: UUID
         let listings: [HeldSECListing]
         let expectedIssuers: [String: String]
+
+        var holdings: PortfolioChangesScope {
+            .init(companies: [], listings: listings, expectedIssuers: expectedIssuers)
+        }
     }
     private struct MarketReadScope: Equatable {
         let session: UUID
@@ -1355,8 +1359,17 @@ struct InvestorDigestView: View {
         guard !isSample, owner.isConnected, portfolio == nil || listedScope != nil else { return nil }
         return owner.sessionID
     }
+    private var resolvedHoldings: [PortfolioChanges.ResolvedListing] {
+        guard let listedScope else { return [] }
+        return PortfolioChanges.resolvedListings(listedScope.holdings, listed: listed ?? [],
+                                                listingWatch: owner.currentListingWatch, now: .now)
+    }
+
     private var connectedListings: [HeldSECFilingReceipt.Entry]? {
-        if portfolio != nil { return listed }
+        if portfolio != nil {
+            let sources = resolvedHoldings.map(\.entry)
+            return listed != nil || !sources.isEmpty ? sources : nil
+        }
         return owner.currentListingWatch.map { InvestorDigest.explicitlyFollowedFilings($0) }
     }
     private var hasSelectedCompanies: Bool {
@@ -1580,8 +1593,8 @@ struct InvestorDigestView: View {
                     Text("Automatic source coverage unconfirmed for \(unconfirmedHoldings.joined(separator: ", ")).").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
                 if let listedScope {
-                    if let listed {
-                        let available = Set(listed.filter { $0.status == .available }.map(\.id))
+                    if listed != nil {
+                        let available = Set(resolvedHoldings.filter { $0.checkedThrough != nil }.map(\.entry.id))
                         let missing = listedScope.listings.filter { !available.contains($0.id) }.map(\.symbol)
                         if !missing.isEmpty {
                             Text("SEC filing lookup unavailable for \(missing.joined(separator: ", ")).")
@@ -1700,7 +1713,7 @@ struct InvestorDigestView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable {
             await refresh()
-            if listedWatchSession != nil { _ = try? await owner.readListingWatch() }
+            if portfolio == nil, listedWatchSession != nil { _ = try? await owner.readListingWatch() }
             if let listedScope { await readListedHoldings(listedScope) }
             if let marketReadScope { await readBriefingMoves(marketReadScope) }
             if let screenSession { await readBriefingIdeas(screenSession) }
@@ -1721,7 +1734,7 @@ struct InvestorDigestView: View {
             else { listedLookup = nil }
         }
         .task(id: listedWatchSession) {
-            guard let session = listedWatchSession, owner.currentListingWatch == nil else { return }
+            guard let session = listedWatchSession, portfolio == nil, owner.currentListingWatch == nil else { return }
             _ = try? await owner.readListingWatch()
             if !Task.isCancelled, session == listedWatchSession { listedWatchChecked = session }
         }
@@ -1817,15 +1830,12 @@ struct InvestorDigestView: View {
     @MainActor private func readListedHoldings(_ scope: ListedScope) async {
         let requestID = UUID()
         listedRequestID = requestID
+        if !owner.listingWatchUnsupported { _ = try? await owner.readListingWatch() }
+        let remaining = PortfolioChanges.holdingsNeedingLookup(scope.holdings, listingWatch: owner.currentListingWatch, now: .now)
         var entries: [HeldSECFilingReceipt.Entry] = []
-        for start in stride(from: 0, to: scope.listings.count, by: 10) {
+        for batch in LinkedAccountPricing.batches(remaining) {
             guard scope == listedScope, listedRequestID == requestID, !Task.isCancelled else { return }
-            let batch = Array(scope.listings[start..<min(start + 10, scope.listings.count)])
-            if let response = try? await owner.readHeldSECFilings(batch) {
-                entries += response.results.filter { result in
-                    scope.expectedIssuers[result.requested.id].map { result.listing?.cik == $0 } ?? true
-                }
-            }
+            if let response = try? await owner.readHeldSECFilings(batch) { entries += response.results }
         }
         guard scope == listedScope, listedRequestID == requestID, !Task.isCancelled else { return }
         listedLookup = (scope, entries)

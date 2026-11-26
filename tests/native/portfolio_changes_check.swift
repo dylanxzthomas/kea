@@ -159,10 +159,11 @@
 
         let quarter = try entry(pltr, form: "10-Q", document: "quarter.htm")
         let quarterFiling = quarter.filings[0]
-        func listingWatch(document: String) throws -> SECListingWatchReceipt {
+        func listingWatch(document: String, status: String = "watching",
+                          stamp: String = "2026-11-01T09:00:00Z") throws -> SECListingWatchReceipt {
             let wrapped: [String: Any] = ["schema_version": "sec-listing-watch-v1", "results": [[
                 "listing": ["symbol": pltr.symbol, "name": pltr.name, "cik": pltr.cik, "exchange": pltr.exchange],
-                "followed_at": "2026-10-27T10:00:00Z", "status": "watching", "filings_retrieved_at": "2026-11-01T09:00:00Z",
+                "followed_at": "2026-10-27T10:00:00Z", "status": status, "filings_retrieved_at": stamp,
                 "filings": [["form": quarterFiling.form, "accession": quarterFiling.accession,
                              "filed_at": quarterFiling.filedAt, "document_url": document]],
                 "statement_preview": ["financials_retrieved_at": "2026-11-01T09:00:00Z", "comparison": [
@@ -189,6 +190,35 @@
         check(select(manual, watch: nil, listed: [try entry(pltr)]).isEmpty, "a manual holding's saved issuer must match")
         check(PortfolioChanges.checkedThrough(watch: nil, scope: manual, listed: [available]) == nil,
               "another issuer's check cannot mark a saved holding as current")
+        let fresh = try listingWatch(document: quarterFiling.documentUrl, stamp: "2026-11-01T11:30:00Z")
+        let prior = try listingWatch(document: quarterFiling.documentUrl, status: "unavailable")
+        let invalidated = try listingWatch(document: quarterFiling.documentUrl, status: "unconfirmed")
+        let absent = try entry(nil, status: "unavailable")
+        let unconfirmed = try entry(nil, status: "unconfirmed")
+        let listedOnly = PortfolioChangesScope(companies: [], listings: firstOnly.listings, expectedIssuers: firstOnly.expectedIssuers)
+        let unknown = PortfolioChangesScope(companies: [], listings: firstOnly.listings, expectedIssuers: [:])
+        check(PortfolioChanges.holdingsNeedingLookup(listedOnly, listingWatch: fresh, now: now).isEmpty,
+              "a fresh exact monitor result avoids an on-demand lookup")
+        check(PortfolioChanges.holdingsNeedingLookup(listedOnly, listingWatch: figures, now: now) == firstOnly.listings,
+              "a monitor check older than one polling cycle plus grace needs a lookup")
+        check(select(listedOnly, watch: nil, listingWatch: fresh).first?.amounts.first?.current == 1000,
+              "the automatic monitor supplies the verified report without an on-demand receipt")
+        check(select(listedOnly, watch: nil, listed: [absent], listingWatch: prior).first?.amounts.first?.current == 1000,
+              "a retained verified report survives both lookup and monitor outages for its known exact issuer")
+        check(PortfolioChanges.checkedThrough(watch: nil, scope: listedOnly, listed: [absent], listingWatch: prior, now: now) == nil,
+              "a retained report never advances coverage through an outage")
+        check(PortfolioChanges.checkedThrough(watch: nil, scope: listedOnly, listed: [], listingWatch: fresh, now: now)
+                == OwnerFilingCheckValidator.timestamp("2026-11-01T11:30:00Z"),
+              "a fresh automatic check reports its actual check time")
+        check(select(listedOnly, watch: nil, listed: [unconfirmed], listingWatch: fresh).isEmpty,
+              "a current directory rejection takes precedence over a retained monitor record")
+        check(select(listedOnly, watch: nil, listingWatch: invalidated).isEmpty,
+              "an unconfirmed monitored identity cannot supply a portfolio update")
+        check(select(unknown, watch: nil, listingWatch: prior).isEmpty &&
+              select(unknown, watch: nil, listingWatch: fresh).first?.isVerified == true,
+              "a holding without an expected issuer can use only a current exact check")
+        check(select(manual, watch: nil, listingWatch: fresh).isEmpty,
+              "the automatic monitor never supplies another issuer's results for the same ticker")
         let brkA = SECListing(symbol: "BRK-A", name: "BERKSHIRE HATHAWAY INC", cik: "0001067983", exchange: "NYSE")
         let brkB = SECListing(symbol: "BRK-B", name: "BERKSHIRE HATHAWAY INC", cik: "0001067983", exchange: "NYSE")
         let berkshire = PortfolioChangesScope(companies: [], listings: [HeldSECListing(symbol: "BRK-A", exchange: "NYSE"), HeldSECListing(symbol: "BRK-B", exchange: "NYSE")], expectedIssuers: [:])

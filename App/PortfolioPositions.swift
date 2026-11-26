@@ -1870,9 +1870,63 @@ enum PortfolioChanges {
         return Array((verified + fallback + notices).prefix(limit))
     }
 
+    /// A recently checked subscription can serve this holding without another SEC lookup.
+    private static let followedFreshness: TimeInterval = 45 * 60
+
+    private static func followedEntry(_ holding: HeldSECListing, scope: PortfolioChangesScope,
+                                      watch: SECListingWatchReceipt?, now: Date) -> SECListingWatchReceipt.Entry? {
+        let expected = scope.expectedIssuers[holding.id]
+        let matches = watch?.results.filter { entry in
+            let listing = entry.listing
+            guard listing.symbol.replacingOccurrences(of: ".", with: "-") == holding.normalizedSymbol,
+                  listing.exchange == holding.exchange, expected.map({ $0 == listing.cik }) ?? true,
+                  let checked = entry.filingsRetrievedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
+                  checked <= now else { return false }
+            // Without a known CIK, reuse a monitored identity only while its verified check is fresh.
+            if expected == nil { return entry.status == .watching && now.timeIntervalSince(checked) <= followedFreshness }
+            return entry.status == .watching || entry.status == .unavailable
+        } ?? []
+        return matches.count == 1 ? matches.first : nil
+    }
+
+    private static func followedCheck(_ holding: HeldSECListing, scope: PortfolioChangesScope,
+                                      watch: SECListingWatchReceipt?, now: Date) -> Date? {
+        guard let entry = followedEntry(holding, scope: scope, watch: watch, now: now), entry.status == .watching,
+              let date = entry.filingsRetrievedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
+              now.timeIntervalSince(date) <= followedFreshness else { return nil }
+        return date
+    }
+
+    static func holdingsNeedingLookup(_ scope: PortfolioChangesScope, listingWatch: SECListingWatchReceipt?, now: Date) -> [HeldSECListing] {
+        scope.listings.filter { followedCheck($0, scope: scope, watch: listingWatch, now: now) == nil }
+    }
+
+    struct ResolvedListing {
+        let entry: HeldSECFilingReceipt.Entry
+        let checkedThrough: Date?
+    }
+
+    static func resolvedListings(_ scope: PortfolioChangesScope, listed: [HeldSECFilingReceipt.Entry],
+                                 listingWatch: SECListingWatchReceipt?, now: Date) -> [ResolvedListing] {
+        scope.listings.compactMap { holding in
+            if let checked = listed.first(where: { $0.requested == holding }), checked.status != .unavailable {
+                guard checked.status == .available, let listing = checked.listing,
+                      scope.expectedIssuers[holding.id].map({ $0 == listing.cik }) ?? true else { return nil }
+                let date = checked.filingsRetrievedAt.flatMap { OwnerFilingCheckValidator.timestamp($0) }
+                return .init(entry: checked, checkedThrough: date)
+            }
+            guard let followed = followedEntry(holding, scope: scope, watch: listingWatch, now: now) else { return nil }
+            let entry = HeldSECFilingReceipt.Entry(requestedSymbol: holding.symbol, exchange: holding.exchange,
+                                                   status: .available, listing: followed.listing,
+                                                   filingsRetrievedAt: followed.filingsRetrievedAt, filings: followed.filings)
+            return .init(entry: entry, checkedThrough: followedCheck(holding, scope: scope, watch: listingWatch, now: now))
+        }
+    }
+
     /// Full scope coverage ends at the oldest successful source check for any held issuer.
     static func checkedThrough(watch: OwnerFilingWatch?, scope: PortfolioChangesScope,
-                               listed: [HeldSECFilingReceipt.Entry]) -> Date? {
+                               listed: [HeldSECFilingReceipt.Entry], listingWatch: SECListingWatchReceipt? = nil,
+                               now: Date = .now) -> Date? {
         var checks: [Date] = []
         if !scope.companies.isEmpty {
             guard let watch, watch.status == .active else { return nil }
@@ -1882,12 +1936,9 @@ enum PortfolioChanges {
                 checks.append(date)
             }
         }
-        for holding in scope.listings {
-            guard let entry = listed.first(where: { $0.requested == holding }), entry.status == .available,
-                  let listing = entry.listing, scope.expectedIssuers[holding.id].map({ $0 == listing.cik }) ?? true,
-                  let stamp = entry.filingsRetrievedAt, let date = OwnerFilingCheckValidator.timestamp(stamp) else { return nil }
-            checks.append(date)
-        }
+        let listedChecks = resolvedListings(scope, listed: listed, listingWatch: listingWatch, now: now).compactMap(\.checkedThrough)
+        guard listedChecks.count == scope.listings.count else { return nil }
+        checks += listedChecks
         return checks.min()
     }
 
@@ -1904,10 +1955,10 @@ enum PortfolioChanges {
             PortfolioChange(source: .watch($0), issuer: $0.company.cik, day: String($0.item.publishedAt.prefix(10)))
         }
         let earliest = Calendar(identifier: .gregorian).date(byAdding: .day, value: -listingWindowDays, to: readAt) ?? readAt
-        let requested = Set(scope.listings.map(\.id))
-        let listingChanges = listed.compactMap { entry -> PortfolioChange? in
-            guard entry.status == .available, requested.contains(entry.id), let listing = entry.listing,
-                  scope.expectedIssuers[entry.id].map({ $0 == listing.cik }) ?? true else { return nil }
+        let sources = resolvedListings(scope, listed: listed, listingWatch: listingWatch, now: readAt)
+        let listingChanges = sources.compactMap { source -> PortfolioChange? in
+            let entry = source.entry
+            guard let listing = entry.listing else { return nil }
             let recent = entry.filings.filter { filing in
                 guard let day = OwnerFilingCheckValidator.timestamp(filing.filedAt, dateAllowed: true),
                       day >= earliest, day <= readAt else { return false }
@@ -1942,12 +1993,12 @@ enum PortfolioChanges {
 
     private static func archivedChanges(_ archive: ListedEarningsArchiveReceipt?, listings: [SECListing], scope: PortfolioChangesScope,
                                         after earliest: Date, now: Date) -> [PortfolioChange] {
-        guard let archive else { return [] }
         let eligible = Set(scope.listings.filter { scope.expectedIssuers[$0.id] != nil })
         return listings.flatMap { listing -> [PortfolioChange] in
             let held = HeldSECListing(symbol: listing.symbol, exchange: listing.exchange)
             guard eligible.contains(held), scope.expectedIssuers[held.id] == listing.cik else { return [] }
-            return archive.releases(for: listing, now: now).compactMap { item in
+            let retained = archive?.releases(for: listing, now: now) ?? []
+            return IncludedListedEarnings.forListing(listing, retained: retained, now: now).compactMap { item in
                 guard let filed = OwnerFilingCheckValidator.timestamp(item.publishedAt, dateAllowed: true),
                       filed >= earliest, filed <= now else { return nil }
                 let filing = SECListingDetailReceipt.Filing(form: item.form, accession: String(item.eventId.suffix(20)),
@@ -2296,7 +2347,14 @@ struct PortfolioChangesSection: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("portfolio.changes")
-        .task(id: Trigger(key: key, visible: visible)) { await read() }
+        .task(id: Trigger(key: key, visible: visible && owner.isConnected)) {
+            let requested = key
+            while !Task.isCancelled, requested == key, visible, owner.isConnected, !scope.isEmpty {
+                await read()
+                do { try await Task.sleep(for: .seconds(TodayFilingReadPolicy.spacing)) }
+                catch { return }
+            }
+        }
     }
 
     private func recentIncludedFilings(now: Date = .now) -> [InvestorDigest.Entry] {
@@ -2488,40 +2546,37 @@ struct PortfolioChangesSection: View {
         policy.began(session: requested.session, at: Date())
         let archiveListings = includedListings.filter(IncludedListedEarnings.supports)
         async let archiveRead: ListedEarningsArchiveReceipt? = archiveListings.isEmpty ? nil : try? owner.readListedEarningsArchive()
-        var watch: OwnerFilingWatch?
-        var listed: [HeldSECFilingReceipt.Entry] = []
-        var listingWatch: SECListingWatchReceipt?
-        if !requested.scope.companies.isEmpty {
-            do {
-                watch = try await owner.readFilingWatch()
-            }
-            catch is CancellationError { return }
-            catch { }
+        async let companyRead: OwnerFilingWatch? = requested.scope.companies.isEmpty ? nil : try? owner.readFilingWatch()
+        if !requested.scope.listings.isEmpty, !owner.listingWatchUnsupported {
+            _ = try? await owner.readListingWatch()
         }
-        let archive = await archiveRead
-        if newScope, !requested.scope.listings.isEmpty, !Task.isCancelled, visible, requested == key {
+        let listingWatch = owner.currentListingWatch
+        let watch = await companyRead
+        guard !Task.isCancelled, owner.isConnected, requested == key else { return }
+        let remaining = PortfolioChanges.holdingsNeedingLookup(requested.scope, listingWatch: listingWatch, now: .now)
+        if newScope, !remaining.isEmpty || !archiveListings.isEmpty {
             let changes = PortfolioChanges.select(watch: watch, directory: owner.companies, scope: requested.scope,
-                                                  listed: [], archive: archive, archiveListings: archiveListings,
-                                                  session: requested.session, readAt: Date())
+                                                  listed: [], listingWatch: listingWatch, session: requested.session, readAt: .now)
             if !changes.isEmpty { result = (requested, changes, nil, true) }
         }
-        for batch in LinkedAccountPricing.batches(requested.scope.listings) {
+        var listed: [HeldSECFilingReceipt.Entry] = []
+        for batch in LinkedAccountPricing.batches(remaining) {
             do {
-                if let receipt = try await owner.readHeldSECFilings(batch) {
-                    listed += receipt.results
-                }
-            }
-            catch is CancellationError { return }
-            catch { }
+                if let receipt = try await owner.readHeldSECFilings(batch) { listed += receipt.results }
+            } catch is CancellationError {
+                return
+            } catch { }
         }
-        if !listed.isEmpty {
-            listingWatch = try? await owner.readListingWatch()
-        }
+        let archive = await archiveRead
         guard !Task.isCancelled, owner.isConnected, requested == key else { return }
+        // A follow change or a newer watch read can arrive while other holdings are resolving.
+        let latestWatch = owner.currentListingWatch
+        let at = Date.now
         let changes = PortfolioChanges.select(watch: watch, directory: owner.companies, scope: requested.scope,
-                                              listed: listed, listingWatch: listingWatch, archive: archive,
-                                              archiveListings: archiveListings, session: requested.session, readAt: Date())
-        let coverage = PortfolioChanges.checkedThrough(watch: watch, scope: requested.scope, listed: listed)
+                                              listed: listed, listingWatch: latestWatch, archive: archive,
+                                              archiveListings: archiveListings, session: requested.session, readAt: at)
+        let coverage = PortfolioChanges.checkedThrough(watch: watch, scope: requested.scope, listed: listed,
+                                                       listingWatch: latestWatch, now: at)
         result = (requested, changes, coverage, false)
     }
 }
