@@ -5245,8 +5245,9 @@ private struct LinkedBrokerageAccounts: View {
     @State private var snapshotPass = 0
     @State private var connect: ConnectState = .idle
     @State private var portalAttempt: UUID?
-    /// The brokerage chooser sheet, and the choice to open once it closes (nil broker: SnapTrade's own picker).
+    /// The chooser keeps its session until the panel finishes closing.
     @State private var choosingBroker = false
+    @State private var chooserSession: UUID?
     @State private var chosen: (broker: BrokerageConnectionOptions.Broker?, picked: Bool) = (nil, false)
     @State private var attemptBroker: BrokerageConnectionOptions.Broker?
     @State private var portalSession: UUID?
@@ -5380,13 +5381,18 @@ private struct LinkedBrokerageAccounts: View {
             detailedHolding = nil
         }
         // Choose first; the portal opens only after the chooser has closed, so the two never overlap.
-        .sheet(isPresented: $choosingBroker, onDismiss: {
-            guard chosen.picked, owner.isConnected, portalAttempt == nil else { chosen = (nil, false); return }
+        .toolbar(chooserSession == nil ? .automatic : .hidden, for: .navigationBar, .tabBar)
+        .keaSidePanel(isPresented: $choosingBroker, onDismiss: {
+            defer { chooserSession = nil; chosen = (nil, false) }
+            guard chosen.picked, owner.isConnected, chooserSession == owner.sessionID, portalAttempt == nil else { return }
             attemptBroker = chosen.broker
-            chosen = (nil, false)
             portalAttempt = UUID()
-        }) {
-            BrokerageChooserSheet { broker in chosen = (broker, true); choosingBroker = false }
+        }) { close in
+            BrokerageChooserPanel(close: close) { broker in
+                guard choosingBroker else { return }
+                chosen = (broker, true)
+                close()
+            }
         }
         .onDisappear { if portal == nil { portalAttempt = nil } }
         .privacySensitive()
@@ -5679,7 +5685,11 @@ private struct LinkedBrokerageAccounts: View {
             if connect == .opening {
                 ProgressView("Opening SnapTrade").frame(minHeight: 44)
             } else {
-                Button(title) { if portalAttempt == nil { choosingBroker = true } }
+                Button(title) {
+                    guard portalAttempt == nil, chooserSession == nil else { return }
+                    chooserSession = owner.sessionID
+                    choosingBroker = true
+                }
                     .buttonStyle(SecondaryButtonStyle())
                     .disabled(portal != nil || portalAttempt != nil)
                     .accessibilityIdentifier("brokerage.connect")
@@ -6085,78 +6095,93 @@ private struct LinkedBrokerageAccounts: View {
 
 /// Robinhood, Charles Schwab and Fidelity first, then every supported brokerage. Choosing only opens SnapTrade's
 /// read-only flow, where the reader signs in to the broker and approves access; no account data is sent here.
-private struct BrokerageChooserSheet: View {
+private struct BrokerageChooserPanel: View {
+    let close: () -> Void
     let choose: (BrokerageConnectionOptions.Broker?) -> Void
     @EnvironmentObject private var owner: OwnerResearchStore
-    @Environment(\.dismiss) private var dismiss
     @State private var read: (key: String, options: BrokerageConnectionOptions?, failed: Bool)?
     @State private var attempt = 0
 
     private var key: String { "\(owner.sessionID)|\(owner.isConnected)|\(attempt)" }
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let read, read.key == key {
-                    if let status = BrokerageChooser.status(read.options, readFailed: read.failed) {
-                        Section {
-                            Text(status).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-                            if BrokerageChooser.canRetry(read.options, readFailed: read.failed) {
-                                Button("Try again") { attempt += 1 }
-                            }
-                        }
-                    }
-                    Section {
-                        ForEach(BrokerageChooser.rows(read.options)) { row in
-                            Button { choose(row.broker) } label: {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(row.title).font(.kea(.body, weight: .semibold))
-                                        .foregroundStyle(row.available ? Palette.ink : Palette.muted)
-                                    if let note = row.note {
-                                        Text(note).font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            }
-                            .disabled(!row.available)
-                            .accessibilityIdentifier("brokerage.choose.\(row.title)")
-                        }
-                    } header: { Text("Your brokerages") }
-                    if BrokerageChooser.canSeeAll(read.options) {
-                        Section {
-                            Button("See all supported brokerages") { choose(nil) }
-                                .frame(minHeight: 44, alignment: .leading)
-                                .accessibilityIdentifier("brokerage.choose.all")
-                        } footer: {
-                            Text("Opens SnapTrade’s list of supported brokerages.")
-                        }
-                    }
-                } else {
-                    ProgressView("Checking available brokerages")
-                }
-                Section {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text("Approve read-only access through SnapTrade. Kea can receive holdings, balances, and available account history. Your brokerage sign-in stays outside Kea.")
-                        .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.kea(.subheadline)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     Link("How SnapTrade handles your data", destination: URL(string: "https://snaptrade.com/personal-security")!)
-                        .font(.kea(.footnote, weight: .semibold))
+                        .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44, alignment: .leading)
+                }
+                if let read, read.key == key {
+                    brokerageChoices(read.options, failed: read.failed)
+                } else {
+                    ProgressView("Checking available brokerages").frame(minHeight: 44)
                 }
             }
-            .navigationTitle("Connect a brokerage").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            .task(id: key) {
-                let requested = key
-                guard owner.isConnected else { read = (requested, nil, true); return }
-                do {
-                    let options = try await owner.readBrokerageOptions()
-                    guard !Task.isCancelled, requested == key else { return }
-                    read = (requested, options, false)
-                } catch is CancellationError {
-                    return
-                } catch {
-                    guard !Task.isCancelled, requested == key else { return }
-                    read = (requested, nil, true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20).readableWidth()
+        }
+        .safeAreaInset(edge: .top, spacing: 0) { KeaPanelBar(title: "Connect a brokerage", close: close) }
+        .task(id: key) { await load(key) }
+    }
+
+    private func brokerageChoices(_ options: BrokerageConnectionOptions?, failed: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let status = BrokerageChooser.status(options, readFailed: failed) {
+                Text(status).font(.kea(.subheadline)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                if BrokerageChooser.canRetry(options, readFailed: failed) {
+                    Button("Try again") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
                 }
             }
+            Text("Your brokerages").font(.display(.title3, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            ForEach(BrokerageChooser.rows(options)) { row in
+                Button { choose(row.broker) } label: {
+                    choice(row.title, note: row.note, available: row.available)
+                }
+                .buttonStyle(RowPressStyle())
+                .disabled(!row.available)
+                .accessibilityIdentifier("brokerage.choose.\(row.title)")
+                Hairline()
+            }
+            if BrokerageChooser.canSeeAll(options) {
+                Button { choose(nil) } label: {
+                    choice("See all supported brokerages", note: "Opens SnapTrade’s list.", available: true)
+                }
+                .buttonStyle(RowPressStyle())
+                .accessibilityIdentifier("brokerage.choose.all")
+            }
+        }
+    }
+
+    private func choice(_ title: String, note: String?, available: Bool) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.kea(.body, weight: .semibold))
+                    .foregroundStyle(available ? Palette.ink : Palette.muted)
+                if let note {
+                    Text(note).font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+            if available {
+                Image(systemName: "chevron.right").foregroundStyle(Palette.faint).accessibilityHidden(true)
+            }
+        }
+        .padding(.vertical, 6).frame(minHeight: 48).contentShape(Rectangle())
+    }
+
+    @MainActor private func load(_ requested: String) async {
+        guard owner.isConnected else { read = (requested, nil, true); return }
+        do {
+            let options = try await owner.readBrokerageOptions()
+            guard !Task.isCancelled, requested == key else { return }
+            read = (requested, options, false)
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !Task.isCancelled, requested == key else { return }
+            read = (requested, nil, true)
         }
     }
 }

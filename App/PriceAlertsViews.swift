@@ -213,6 +213,7 @@ private struct PriceAlertDesk: View {
     @AppStorage("kea.price-alerts.sample.v1") private var demoData = Data()
     @AppStorage(StoredPriceAlerts.liveStorageKey) private var liveData = Data()
     @State private var editing: PriceAlertRule?
+    @State private var showsEditor = false
     @State private var checking = Set<String>()
     @State private var activeCheck: Task<Void, Never>?
     @State private var runID: UUID?
@@ -244,7 +245,7 @@ private struct PriceAlertDesk: View {
                     let visible = list.visible(symbol: initialSymbol, listing: initialListing)
                     if let symbol = firstSymbol, list.rules.count < StoredPriceAlerts.limit {
                         Button("Add price alert") {
-                            editing = .init(id: UUID(), symbol: symbol, direction: .above, threshold: 0, enabled: true, listing: initialListing)
+                            openEditor(.init(id: UUID(), symbol: symbol, direction: .above, threshold: 0, enabled: true, listing: initialListing))
                         }.buttonStyle(SecondaryButtonStyle())
                         if sample { Button("Try a matching sample rule") { trySample(symbol) }.font(.kea(.footnote, weight: .semibold)) }
                     }
@@ -270,12 +271,14 @@ private struct PriceAlertDesk: View {
         .canvasBackground()
         .navigationTitle("Price alerts")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $editing) { rule in
-            PriceRuleEditor(original: rule, directory: editableDirectory, fixedSymbol: initialSymbol != nil) { updated in
-                if put(updated) {
+        .toolbar(editing == nil ? .automatic : .hidden, for: .navigationBar, .tabBar)
+        .keaSidePanel(isPresented: $showsEditor, onDismiss: { editing = nil }) { close in
+            if let rule = editing {
+                PriceRuleEditor(original: rule, directory: editableDirectory, fixedSymbol: initialSymbol != nil, close: close) { updated in
+                    guard showsEditor, put(updated) else { return }
                     clearQuote(rule.quoteKey)
                     if updated.quoteKey != rule.quoteKey { clearQuote(updated.quoteKey) }
-                    editing = nil
+                    close()
                 }
             }
         }
@@ -293,6 +296,11 @@ private struct PriceAlertDesk: View {
         .onChange(of: checkScope) { _, _ in stopCheck() }
     }
 
+    private func openEditor(_ rule: PriceAlertRule) {
+        editing = rule
+        showsEditor = true
+    }
+
     @ViewBuilder private func ruleRow(_ rule: PriceAlertRule) -> some View {
         let key = rule.quoteKey
         HStack {
@@ -300,7 +308,7 @@ private struct PriceAlertDesk: View {
                 .font(.kea(.subheadline)).monospacedDigit()
             Spacer()
             Menu {
-                Button("Edit rule") { editing = rule }
+                Button("Edit rule") { openEditor(rule) }
                 Button(rule.enabled ? "Pause" : "Resume") {
                     var updated = rule
                     updated.enabled.toggle()
@@ -514,49 +522,80 @@ private struct PriceRuleEditor: View {
     let original: PriceAlertRule
     let directory: [ResearchCompany]
     let fixedSymbol: Bool
+    let close: () -> Void
     let save: (PriceAlertRule) -> Void
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
+    @FocusState private var amountFocused: Bool
     @State private var symbol = ""
     @State private var direction = PriceAlertRule.Direction.above
     @State private var amount = ""
 
+    private var threshold: Decimal? { PriceAlertRule.parseUSD(amount, locale: locale) }
+
     var body: some View {
-        NavigationStack {
-            Form {
-                if let listing = original.listing {
-                    LabeledContent("Company", value: "\(listing.symbol) · \(listing.exchange)")
-                } else if fixedSymbol {
-                    LabeledContent("Company", value: original.symbol)
-                } else {
-                    Picker("Company", selection: $symbol) {
-                        ForEach(directory) { Text("\($0.symbol) · \($0.displayName)").tag($0.symbol) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                companyField
+                Hairline()
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Trigger").font(.kea(.subheadline, weight: .semibold))
+                    TextTabs(options: PriceAlertRule.Direction.allCases.map { ($0, $0.label) }, selection: $direction)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Target price").font(.kea(.subheadline, weight: .semibold))
+                    HStack {
+                        Text("USD").font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
+                            .accessibilityHidden(true)
+                        TextField("Threshold in USD", text: $amount)
+                            .font(.kea(.body)).monospacedDigit()
+                            .keyboardType(.decimalPad).focused($amountFocused)
                     }
+                    .padding(12)
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
                 }
-                Picker("Condition", selection: $direction) {
-                    ForEach(PriceAlertRule.Direction.allCases, id: \.self) { Text($0.label).tag($0) }
-                }.pickerStyle(.segmented)
-                TextField("Threshold in USD", text: $amount).keyboardType(.decimalPad)
-            }
-            .navigationTitle(original.threshold > 0 ? "Edit price alert" : "New price alert")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        guard let threshold = PriceAlertRule.parseUSD(amount, locale: locale) else { return }
-                        save(.init(id: original.id, symbol: symbol, direction: direction, threshold: threshold,
-                                   enabled: original.enabled, listing: original.listing))
-                    }.disabled(PriceAlertRule.parseUSD(amount, locale: locale) == nil
-                               || (original.listing == nil && !directory.contains(where: { $0.symbol == symbol })))
+                Button("Save") {
+                    guard let threshold else { return }
+                    amountFocused = false
+                    save(.init(id: original.id, symbol: symbol, direction: direction, threshold: threshold,
+                               enabled: original.enabled, listing: original.listing))
                 }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(threshold == nil || (original.listing == nil && !directory.contains(where: { $0.symbol == symbol })))
             }
-            .onAppear {
-                symbol = original.symbol
-                direction = original.direction
-                if original.threshold > 0 {
-                    amount = original.threshold.formatted(.number.grouping(.never).precision(.fractionLength(0...6)).locale(locale))
-                }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20).readableWidth()
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            KeaPanelBar(title: original.threshold > 0 ? "Edit price alert" : "New price alert") {
+                amountFocused = false
+                close()
             }
+        }
+        .onAppear {
+            symbol = original.symbol
+            direction = original.direction
+            if original.threshold > 0 {
+                amount = original.threshold.formatted(.number.grouping(.never).precision(.fractionLength(0...6)).locale(locale))
+            }
+        }
+    }
+
+    @ViewBuilder private var companyField: some View {
+        if let listing = original.listing {
+            SettingsRow(title: "Company", trailing: .value("\(listing.symbol) · \(listing.exchange)"))
+                .accessibilityElement(children: .combine)
+        } else if fixedSymbol {
+            SettingsRow(title: "Company", trailing: .value(original.symbol))
+                .accessibilityElement(children: .combine)
+        } else {
+            Picker(selection: $symbol) {
+                ForEach(directory) { Text("\($0.symbol) · \($0.displayName)").tag($0.symbol) }
+            } label: {
+                Text("Company").font(.kea(.body, weight: .semibold))
+            }
+            .pickerStyle(.menu)
+            .frame(minHeight: 44)
         }
     }
 }

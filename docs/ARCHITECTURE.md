@@ -228,7 +228,9 @@ flowchart TD
     IncludedHoldingDisclosures --> ExactQuarter["Read this quarter · selected verified report, earnings history and original exhibit"]
     ListedExhibits --> IncludedHoldingDisclosures
     LinkedAccounts --> BrokerAdapter["SnapTrade Personal · separate server credentials"]
-    BrokerAdapter --> BrokerPortal["On explicit request · read-only provider consent"]
+    LinkedAccounts --> BrokerChooser["Brokerage panel · available brokers and privacy scope"]
+    BrokerChooser --> BrokerAdapter
+    BrokerAdapter --> BrokerPortal["After selection and panel exit · read-only provider consent"]
     LinkedAccounts --> LinkedPositions["Single-account holdings or all-account stock breakdown"]
     LinkedPositions --> LinkedHoldingDetails["Selected account and position · shares, cost and quote"]
     LinkedHoldingDetails --> PositionUpdates
@@ -347,6 +349,7 @@ flowchart TD
     FollowHoldings --> ListedFilingFeed
     Hub --> PriceAlerts["Price alerts · saved USD targets and manual checks"]
     ManualHoldings --> PriceAlerts
+    PriceAlerts --> AlertEditor["Price target panel · company, condition and USD amount"]
     PriceAlerts --> AlertQuoteReview["Check active alerts · batches grouped by exact quote identity"]
     AlertQuoteReview --> AlertCheckCache["Latest trade, source and time seen · current connection only"]
     Quotes --> SeenTrades["Fresh trades already read in the foreground"]
