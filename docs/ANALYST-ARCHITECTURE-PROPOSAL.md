@@ -162,6 +162,15 @@ What follows from the checks: the ranking is stable and transparent, but on the 
 - **Prices and past multiples came from one public web page** for private testing. The product needs a licensed feed.
 - **The hold-out set is sixty companies' worth of one market on one day.** It says nothing about other market conditions.
 
+### The researched memo, three companies (November 26)
+
+The figures-only analyst was given the company's own documents, read once into notes with quotes that code confirms word for word, plus a capped news search whose sources code checks against the search results. Companies, pass conditions and a stop rule were fixed in `docs/ANALYST-BUILD-PLAN.md` before the run: Nvidia, Wingstop and Rivian.
+
+- Quotes, figures, sources and memo structure passed on all three in the first run. No quote was missing and none of 88 cited figures was wrong.
+- Cost failed: $0.77 to $0.99 a company against a $0.75 limit. The one permitted fix was tried, rerun once, and did not help; it is not adopted.
+- Ratings and conviction were the same in both runs for all three companies.
+- Not shown: that the memos are right about the stocks, or that a reader would act on them. The second is the user's judgment and is pending.
+
 ## How this avoids the earlier project's failures
 
 Taken from that project's own post-mortems.

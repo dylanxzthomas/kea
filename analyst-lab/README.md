@@ -44,6 +44,16 @@ Fill in the keys, then:
 
 Every call is logged to `ledger.jsonl` with its tokens, cost and time. Runs stop when `LAB_BUDGET_USD` is reached.
 
+## The researched memo
+
+`documents.py` fetches a company's latest annual report, quarterly report, results release and earnings call once. `reader.py` turns each into notes and keeps only notes whose quote is found word for word. `news.py` runs a capped web search and drops any cited source the search did not return. `memo.py` joins these with the figures into one company file, runs the four roles, and scores the result against the pass conditions in the build plan.
+
+    python documents.py 0001045810 NVDA
+    python memo.py          # the three test companies
+    python memo.py score
+
+`memos-v1/` holds the first run, which is the configuration that stands. `memos-v2/` holds the rerun after a cost fix that did not help. Stored document text and notes are private and git-ignored. `.env` needs `SEC_USER_AGENT` and `ALPHAVANTAGE_API_KEY`.
+
 ## Limits
 
 - **Prices and past multiples come from one public web page**, not a licensed feed, and were not cross-checked. Private test data only.

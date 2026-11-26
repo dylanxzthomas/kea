@@ -28,8 +28,8 @@ import scenarios
 from check import check_figures
 
 LAB = Path(__file__).resolve().parent
-MEMOS = LAB / "memos"
-SETUP = "memo-v2"   # v1 passed conditions 1 to 4 and failed cost; v2 is the single cost fix, see README
+MEMOS = LAB / "memos-v1"   # the first run; memos-v2 holds the cost-fix rerun, which did not help
+SETUP = "memo-v1"
 TODAY = "2026-11-26"
 COMPANIES = [("0001045810", "NVDA"), ("0001636222", "WING"), ("0001874178", "RIVN")]
 COST_LIMIT_USD = 0.75
@@ -75,19 +75,7 @@ assert '"build"' in MEMO_SCHEMA and '"memo"' in MEMO_SCHEMA
 LEAD = roles.LEAD.replace(roles.CASE_SCHEMA, MEMO_SCHEMA) + "\n\nThe memo block is what a reader sees first, so write it in plain words. Every reason and every risk needs at least one citation."
 FORENSIC = roles.FORENSIC.replace("\n\nTHE LEAD ANALYST'S CASE", " Also test whether each cited note or news item says what the lead claims it says, and flag any claim that rests on single-source news without saying so.\n\nTHE LEAD ANALYST'S CASE")
 SKEPTIC = roles.SKEPTIC
-CHAIR_SCHEMA = """{
- "rating": the rating you expect your final cases to produce,
- "summary": "three or four plain sentences",
- "changes_from_lead": [{"what": "which number or sentence changed", "from": "...", "to": "...", "why": "..."}],
- "dissent": "the strongest objection you did not accept",
- "scenarios": the final scenarios object, in the same shape as the lead's, complete,
- "memo": the final memo object, in the same shape as the lead's, complete and corrected,
- "figures_cited": [{"field": "...", "period": "...", "value": number}],
- "would_change_view": ["measurable conditions"]
-}"""
-CHAIR = roles.CHAIR.split("Reply in the shape below")[0] + (
-    "Reply in the shape below. Return the scenarios and the memo in full as they should be published, corrected for any challenge you accept. "
-    "Do not repeat the lead's other sections; they are kept as written.\n" + CHAIR_SCHEMA)
+CHAIR = roles.CHAIR.replace(roles.CASE_SCHEMA, MEMO_SCHEMA) + "\n\nReturn the complete memo block as it should be published, corrected for any challenge you accept."
 
 
 def rules() -> str:
@@ -109,12 +97,11 @@ def company_file(cik: str, ticker: str) -> tuple[dict, dict]:
     docs = documents.fetch_all(cik, ticker)
     read = reader.read_all(cik, docs, "haiku", SETUP)
     release = next((d for d in docs if d["kind"] == "results-release"), None)
-    found = news_step.gather(cik, evidence["company"]["short_name"], ticker, TODAY, release and release["filed"], SETUP, model="haiku")
+    found = news_step.gather(cik, evidence["company"]["short_name"], ticker, TODAY, release and release["filed"], SETUP)
     file = {
         "figures": evidence,
         "documents": [{k: d.get(k) for k in ("doc_id", "kind", "period", "filed", "publisher")} for d in docs],
-        "document_notes": [{k: note[k] for k in ("id", "point", "quote")} for r in read for note in r["notes"]],
-        "_note_docs": {note["id"]: note["doc"] for r in read for note in r["notes"]},
+        "document_notes": [note for r in read for note in r["notes"]],
         "news": found["items"], "consensus": found["consensus"], "competitors": found["competitors"],
     }
     last_quarter = evidence["trailing_twelve_months"]["four_quarters_ending"]
@@ -167,7 +154,7 @@ def checks(cik: str, final: dict, file: dict) -> dict:
     """The pass conditions that code can decide."""
     memo = final.get("memo") or {}
     folded = {d["doc_id"]: reader.fold(documents.text_of(cik, d["doc_id"])) for d in file["documents"]}
-    notes = {n["id"]: {**n, "doc": file["_note_docs"][n["id"]]} for n in file["document_notes"]}
+    notes = {n["id"]: n for n in file["document_notes"]}
     news = {n["id"]: n for n in file["news"] + file["competitors"] + [file["consensus"]]}
 
     # 1. Quotes: the ones declared, plus any passage of six or more words inside
@@ -226,7 +213,7 @@ def checks(cik: str, final: dict, file: dict) -> dict:
 
 def cost_of(cik: str) -> dict:
     rows = [json.loads(line) for line in providers.LEDGER.read_text().splitlines() if line.strip()]
-    rows = [r for r in rows if r.get("cik") == cik and (r.get("setup") == SETUP or (r.get("setup") == "memo-v1" and str(r.get("role")).startswith("read:")))]
+    rows = [r for r in rows if r.get("setup") == SETUP and r.get("cik") == cik]
     stage = lambda r: "reading" if str(r["role"]).startswith("read:") else "news" if r["role"] == "news" else "memo roles"
     out = {"reading": 0.0, "news": 0.0, "memo roles": 0.0}
     for r in rows:
@@ -257,9 +244,7 @@ def run(cik: str, ticker: str) -> dict:
     started = time.time()
     file, parts = company_file(cik, ticker)
     evidence = file["figures"]
-    note_docs = file.pop("_note_docs")
     shared = rules() + json.dumps(file, separators=(",", ":"))
-    file["_note_docs"] = note_docs
     dump = lambda obj: json.dumps(obj, indent=1)
     lead = _ask(cik, shared, evidence, "lead", LEAD, "high")
     with ThreadPoolExecutor(2) as pool:
@@ -279,7 +264,7 @@ def run(cik: str, ticker: str) -> dict:
         "news_summary": {"items": len(file["news"]), "corroborated": sum(n["corroboration"] == "corroborated" for n in file["news"]),
                          "sources_dropped": parts["news"]["sources_cited_but_never_returned_and_dropped"]},
         "final": final, "lead": lead, "challenges": challenges,
-        "sources": {"notes": {n["id"]: {"doc": file["_note_docs"][n["id"]], "quote": n["quote"]} for n in file["document_notes"]},
+        "sources": {"notes": {n["id"]: {"doc": n["doc"], "quote": n["quote"]} for n in file["document_notes"]},
                     "news": {n["id"]: {"claim": n.get("claim") or n.get("summary") or n.get("what_matters"), "corroboration": n["corroboration"],
                                        "urls": [s["url"] for s in n["sources"]]} for n in file["news"] + file["competitors"] + [file["consensus"]]}},
     }

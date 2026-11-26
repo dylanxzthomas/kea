@@ -1,6 +1,6 @@
 # Kea analyst: build plan
 
-**Status:** rewritten November 26, 2026 in the Claude lane, which the user has put in charge of the analyst redesign. It replaces the earlier plan in this file. The calculation layer is in `backend/analyst/` with tests; no existing backend file has been changed. Test evidence is in `docs/ANALYST-ARCHITECTURE-PROPOSAL.md`. Costs below are estimates until the three-memo test measures them. This is not legal advice.
+**Status:** rewritten November 26, 2026 in the Claude lane, which the user has put in charge of the analyst redesign. It replaces the earlier plan in this file. The calculation layer is in `backend/analyst/` with tests; no existing backend file has been changed. Test evidence is in `docs/ANALYST-ARCHITECTURE-PROPOSAL.md`. The three-memo test has been run; its result and measured costs are under "Test result". This is not legal advice.
 
 ## What changed and why
 
@@ -65,7 +65,7 @@ One research memo per company, shared by every user, refreshed when something ch
 | No top-tier model | Opus 5.5 costs twice Sonnet 5.5. Earlier tests found two Claude models within one rating step on 29 of 30 companies. |
 | DeepSeek and Qwen are dropped | Haiku 5.5 is cheaper than DeepSeek's small model, and DeepSeek was slow with peak-hour pricing. Qwen was never connected. |
 
-**Estimated cost of one full refresh**, at list prices as of November 2026. Document sizes are estimates: about 80,000 tokens for a quarterly report, 150,000 for an annual report, 15,000 for a call transcript, 7,000 for a results release.
+**Estimated cost of one full refresh, before the test** (the measured figures are under "Test result" and are higher), at list prices as of November 2026. Document sizes are estimates: about 80,000 tokens for a quarterly report, 150,000 for an annual report, 15,000 for a call transcript, 7,000 for a results release.
 
 | Stage | Live | Batched |
 |---|---|---|
@@ -78,13 +78,13 @@ The same work done naively, with each of four Sonnet roles reading the raw docum
 
 If Haiku's reading proves too inaccurate, Sonnet reads instead: about $0.26 live or $0.13 batched per quarter's documents, which takes a refresh to about $0.50 batched.
 
-**At scale**, batched, assuming six refreshes per company a year:
+**At scale**, at the measured batched cost of about $0.55 a refresh and six refreshes per company a year:
 
 | Companies covered | A year | A month |
 |---|---|---|
-| 220 (held today) | about $460 | about $40 |
-| 1,000 | about $2,100 | about $175 |
-| 6,000 | about $12,600 | about $1,050 |
+| 220 (held today) | about $730 | about $60 |
+| 1,000 | about $3,300 | about $275 |
+| 6,000 | about $19,800 | about $1,650 |
 
 First-time setup for a new company reads one annual report and four quarters, about $0.07 on Haiku.
 
@@ -104,6 +104,27 @@ First-time setup for a new company reads one annual report and four quarters, ab
 **Stop rule.** If conditions 1 to 5 pass and the user approves, the design is wired into the product. If a condition fails, that one thing is fixed once and the same three companies are rerun. No new kinds of test are added, and the design is not tuned on these three beyond that single fix.
 
 **Test budget:** about $10, covering the three memos, a Haiku-against-Sonnet reading comparison on the same documents, and reruns. $98.61 of the $100 cap is spent.
+
+## Test result, November 26, 2026
+
+The three memos were run once, then rerun once after the single permitted fix. Memos are in `analyst-lab/memos-v1/`.
+
+| Condition | First run | After the cost fix |
+|---|---|---|
+| 1. Every quote found word for word | Pass, 3 of 3 | Pass, 3 of 3 |
+| 2. No figure wrong or untraceable | Pass: 88 figures, none wrong | Pass: 53 figures, none wrong |
+| 3. Sources: every id real, single-source claims declared | Pass, 3 of 3 | Pass, 3 of 3 |
+| 4. Every part of the memo present | Pass, 3 of 3 | Fail on Wingstop (four reasons given, three allowed) |
+| 5. Cost of $0.75 or less, live | **Fail: $0.90, $0.77, $0.99** | **Fail on two: $0.83, $0.67, $0.81** |
+| 6. The user would act on them | Awaiting the user | |
+
+- **Ratings repeated.** Both runs gave Nvidia Strong Buy with high conviction, Wingstop Avoid with medium, Rivian Strong Avoid with low.
+- **The cheapest model reads accurately.** Haiku produced 31 to 115 notes per document and code dropped at most 3 per document for a quote it could not find. Reading cost 3 to 5 cents a company.
+- **The cost estimate was wrong.** It assumed a 25,000-token company file and 6,000 tokens of output per role. Measured: a 46,000 to 60,000-token file, and 13,000 to 30,000 tokens written by the lead and the chair each.
+- **The cost fix did not work and is not adopted.** Moving news to the cheapest model cut that step from 20 cents to 6, but its reply was cut off on Wingstop and all of that company's news was lost, and it corroborated far fewer items on Nvidia (6 of 22 against 16 of 29). Trimming the chair's reply saved nothing.
+- **Under the stop rule nothing further is tuned.** The first-run configuration stands: Haiku reads, Sonnet gathers news and writes.
+
+**Measured cost of the configuration that stands:** $0.77 to $0.99 a refresh live. With batch pricing on reading and the four roles, about $0.48 to $0.60.
 
 ## Data sources
 
