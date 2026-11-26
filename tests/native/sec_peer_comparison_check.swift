@@ -67,6 +67,15 @@
         precondition(independentGrowth.count > 1 && independentGrowth[0].firstChange == 0 && independentGrowth[0].secondChange == 0)
         precondition(independentGrowth.last?.first.periodEnd == "2026-09-30" && independentGrowth.last?.second.periodEnd == "2026-09-30")
         precondition(SECPeerComparison.revenueGrowth(crossCurrency, independentBases: .annual).isEmpty)
+        let antRates = SECPeerComparison.yearOverYearRevenue(ant[0], listing: anthropic, period: .quarterly)
+        let tsmRates = SECPeerComparison.yearOverYearRevenue(tsmQuarter[0], listing: tsm, period: .quarterly)
+        precondition(antRates["2026-09-30"]?.current.decimal == 16_956_000_000 && antRates["2026-09-30"]?.prior.decimal == 1_382_000_000)
+        precondition(tsmRates["2026-09-30"]?.current.decimal == 1_494_243_284_000 && tsmRates["2026-09-30"]?.prior.decimal == 989_918_318_000)
+        precondition((antRates["2026-09-30"]?.percent ?? 0) > 1_126 && (tsmRates["2026-09-30"]?.percent ?? 0) > 50)
+        precondition(tsmRates["2026-09-30"]?.current.accession == tsmRates["2026-09-30"]?.prior.accession)
+        precondition(SECPeerComparison.yearOverYearRevenue(tsmQuarter[0], listing: tsm, period: .annual).isEmpty)
+        precondition(SECPeerComparison.yearOverYearRevenue(tsmQuarter[0], listing: nvda, period: .quarterly).isEmpty)
+        precondition(SECPeerComparison.yearOverYearRevenue(tsmQuarter[1], listing: tsm, period: .quarterly).isEmpty)
         func quarterlyRevenue(_ receipt: SECListingDetailReceipt) -> Metric {
             receipt.validatedQuarterlyMetrics(now: now).first { $0.id == "revenue" }!
         }
@@ -102,6 +111,9 @@
         precondition(SECPeerComparison.revenueGrowth(differentRevenue + rows).map(\.id) == growth.map(\.id))
         let zero = metric("revenue", [point("400", "2025-01-01", "2025-12-31", issuer: "2488"), point("0", "2024-01-01", "2024-12-31", issuer: "2488")])
         precondition(SECPeerComparison.revenueGrowth(SECPeerComparison.rows(first: calendarA, second: zero, firstListing: nvda, secondListing: amd)).isEmpty)
+        precondition(SECPeerComparison.yearOverYearRevenue(calendarA, listing: nvda, period: .annual)["2025-12-31"]?.percent == 40)
+        precondition(SECPeerComparison.yearOverYearRevenue(calendarB, listing: amd, period: .annual)["2025-12-31"]?.percent == -20)
+        precondition(SECPeerComparison.yearOverYearRevenue(zero, listing: amd, period: .annual).isEmpty)
         let marginA = SECPeerComparison.includingMargins([calendarA, metric("operating_income", [
             point("140", "2025-01-01", "2025-12-31"), point("-50", "2024-01-01", "2024-12-31")
         ])]).first { $0.id == "operating_margin" }!
@@ -160,6 +172,8 @@
         let quarter = SECPeerComparison.rows(first: sameQuarterA, second: sameQuarterB, firstListing: nvda, secondListing: amd, period: .quarterly)
         precondition(quarter.first?.status == .comparable(difference: 200, higher: nvda))
         let cumulative = metric("revenue", [point("1600", "2026-01-01", "2026-09-30", issuer: "2488", form: "10-Q")])
+        let unmatched = metric("revenue", sameQuarterB.points + [point("250", "2025-01-01", "2025-09-26", issuer: "2488", form: "10-Q")])
+        precondition(SECPeerComparison.yearOverYearRevenue(unmatched, listing: amd, period: .quarterly).isEmpty)
         precondition(SECPeerComparison.rows(first: sameQuarterA, second: cumulative, firstListing: nvda, secondListing: amd,
                                              period: .quarterly).first?.status == .differentLength)
         let offsetQuarter = metric("revenue", [point("400", "2026-07-27", "2026-10-25", issuer: "2488", form: "10-Q")])

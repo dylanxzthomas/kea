@@ -447,6 +447,45 @@ enum SECPeerComparison {
         }
     }
 
+    struct RevenueYearOverYear {
+        let current: OwnerFinancialHistory.Point
+        let prior: OwnerFinancialHistory.Point
+        let date: Date
+        let percent: Decimal
+    }
+
+    /// Each rate compares one issuer's reported amounts from matching fiscal periods a year apart.
+    static func yearOverYearRevenue(_ metric: SECListingDetailReceipt.Metric, listing: SECListing,
+                                    period: ReportedScreenPeriod) -> [String: RevenueYearOverYear] {
+        guard metric.id == "revenue" else { return [:] }
+        let points = metric.points.compactMap { point -> (point: OwnerFinancialHistory.Point, start: Date, end: Date)? in
+            guard let start = day(point.periodStart), let end = day(point.periodEnd),
+                  period.window.contains(Int(end.timeIntervalSince(start) / 86_400) + 1),
+                  listing.originalURL(point.filingUrl, accession: point.accession) != nil else { return nil }
+            return (point, start, end)
+        }
+        var results: [String: RevenueYearOverYear] = [:]
+        for current in points {
+            guard let amount = current.point.decimal, amount >= 0 else { continue }
+            let candidates = points.filter { candidate in
+                let startGap = Int(current.start.timeIntervalSince(candidate.start) / 86_400)
+                let endGap = Int(current.end.timeIntervalSince(candidate.end) / 86_400)
+                return (349...381).contains(startGap) && (349...381).contains(endGap)
+                    && matchingPeriods(start: current.start, end: current.end, other: candidate.point, period: period)
+            }
+            let prior = candidates.min { lhs, rhs in
+                let left = (lhs.point.accession == current.point.accession ? 0 : 1, abs(current.end.timeIntervalSince(lhs.end) - 365 * 86_400), lhs.point.periodEnd)
+                let right = (rhs.point.accession == current.point.accession ? 0 : 1, abs(current.end.timeIntervalSince(rhs.end) - 365 * 86_400), rhs.point.periodEnd)
+                return left < right
+            }
+            guard let prior, let base = prior.point.decimal, base > 0 else { continue }
+            let percent = (amount - base) / base * 100
+            guard !percent.isNaN else { continue }
+            results[current.point.periodEnd] = .init(current: current.point, prior: prior.point, date: current.end, percent: percent)
+        }
+        return results
+    }
+
     private static let marginMetrics: [(String, ReportedMarginSeries.Kind)] = [
         ("gross_margin", .gross), ("operating_margin", .operating), ("net_margin", .net),
     ]
@@ -1980,7 +2019,7 @@ private struct SECPeerComparisonSection: View {
     @State private var peerRead: PeerRead = .loading
     @State private var metricID: String?
     @State private var period: ReportedScreenPeriod
-    @State private var chartScale = ChartScale.reported
+    @State private var chartScale: ChartScale?
     @State private var selectedEnd: Date?
     @State private var showsEarlierPeriods = false
     @State private var attempt = 0
@@ -1988,7 +2027,11 @@ private struct SECPeerComparisonSection: View {
     @State private var updatedPeer = false
 
     private enum Search { case idle, searching, unsupported, unavailable, found([SECListing]) }
-    private enum ChartScale: String, CaseIterable { case reported = "Reported", growth = "Growth since start" }
+    private enum ChartScale: String {
+        case reported = "Reported"
+        case growth = "Since start"
+        case yearOverYear = "Year over year"
+    }
     private enum PeerRead {
         case loading, missing, failed
         case loaded(listingID: String, figures: [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]])
@@ -2030,7 +2073,7 @@ private struct SECPeerComparisonSection: View {
         updatedPeer = true
         peerRead = .loading
         metricID = nil
-        chartScale = .reported
+        chartScale = nil
         selectedEnd = nil
         showsEarlierPeriods = false
         peerSearchFocused = false
@@ -2180,7 +2223,7 @@ private struct SECPeerComparisonSection: View {
         if let id = shared.contains(metricID ?? "") ? metricID : shared.first,
            let lhs = firstMetrics.first(where: { $0.id == id }), let rhs = peerMetrics.first(where: { $0.id == id }) {
             if shared.count > 1 {
-                Picker("Metric", selection: Binding(get: { id }, set: { metricID = $0; selectedEnd = nil; chartScale = .reported; showsEarlierPeriods = false })) {
+                Picker("Metric", selection: Binding(get: { id }, set: { metricID = $0; selectedEnd = nil; chartScale = nil; showsEarlierPeriods = false })) {
                     ForEach(shared, id: \.self) { key in Text(firstMetrics.first { $0.id == key }?.displayLabel ?? key).tag(key) }
                 }
                 .pickerStyle(.menu).tint(Palette.accent).accessibilityIdentifier("sec.peer.metric")
@@ -2198,14 +2241,22 @@ private struct SECPeerComparisonSection: View {
                 && (!included || (lhs.points.count > 1 && rhs.points.count > 1))
             let growth = id == "revenue" && commonDefinition
                 ? SECPeerComparison.revenueGrowth(rows, independentBases: period) : []
-            if canPlotAmounts, growth.count > 1 {
-                Picker("Revenue chart", selection: $chartScale) {
-                    ForEach(ChartScale.allCases, id: \.self) { scale in Text(scale.rawValue).tag(scale) }
+            let firstRates = id == "revenue" ? SECPeerComparison.yearOverYearRevenue(lhs, listing: first, period: period) : [:]
+            let peerRates = id == "revenue" ? SECPeerComparison.yearOverYearRevenue(rhs, listing: peer, period: period) : [:]
+            let modes: [ChartScale] = [.reported] + (growth.count > 1 ? [.growth] : [])
+                + (!firstRates.isEmpty && !peerRates.isEmpty ? [.yearOverYear] : [])
+            let defaultScale: ChartScale = !canPlotAmounts && growth.count > 1 ? .growth : .reported
+            let scale = chartScale.flatMap { modes.contains($0) ? $0 : nil } ?? defaultScale
+            if modes.count > 1 {
+                Picker("Revenue chart", selection: Binding(get: { scale }, set: { chartScale = $0 })) {
+                    ForEach(modes, id: \.self) { choice in Text(choice.rawValue).tag(choice) }
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("sec.peer.chartScale")
             }
-            if growth.count > 1 && (chartScale == .growth || !canPlotAmounts) {
+            if scale == .yearOverYear {
+                yearOverYearChart(firstRates, peerRates, rows: rows, lhs: lhs, rhs: rhs, peer: peer)
+            } else if scale == .growth {
                 if !canPlotAmounts {
                     Text("Revenue growth · each company’s reported currency and accounting basis")
                         .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
@@ -2356,6 +2407,91 @@ private struct SECPeerComparisonSection: View {
                 .font(.mono(.subheadline, weight: .semibold))
                 .accessibilityIdentifier("sec.peer.growth." + listing.symbol)
             side(listing, point, metric, period: period)
+        }
+    }
+
+    private func yearOverYearChart(_ firstRates: [String: SECPeerComparison.RevenueYearOverYear],
+                                   _ peerRates: [String: SECPeerComparison.RevenueYearOverYear],
+                                   rows: [SECPeerComparison.Row], lhs: SECListingDetailReceipt.Metric,
+                                   rhs: SECListingDetailReceipt.Metric, peer: SECListing) -> some View {
+        let available = rows.filter { firstRates[$0.first?.periodEnd ?? ""] != nil || peerRates[$0.second?.periodEnd ?? ""] != nil }
+        let selected = SECPeerComparison.selectedRow(in: available, near: selectedEnd)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Each company compared with the same fiscal period one year earlier, in its reported currency.")
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+            Chart {
+                ForEach([first, peer], id: \.id) { listing in
+                    let rates = listing.id == first.id ? firstRates : peerRates
+                    ForEach(rates.values.sorted { $0.date < $1.date }, id: \.date) { rate in
+                        let change = NSDecimalNumber(decimal: rate.percent).doubleValue
+                        LineMark(x: .value("Fiscal period ended", rate.date), y: .value("Year-over-year revenue change", change),
+                                 series: .value("Company", listing.symbol)).foregroundStyle(by: .value("Company", listing.symbol))
+                        PointMark(x: .value("Fiscal period ended", rate.date), y: .value("Year-over-year revenue change", change))
+                            .foregroundStyle(by: .value("Company", listing.symbol))
+                    }
+                }
+                if let end = selected.flatMap({ OwnerFinancialHistory.calendarDay($0.periodEnd) }) {
+                    RuleMark(x: .value("Selected period", end)).foregroundStyle(Palette.faint)
+                }
+            }
+            .chartForegroundStyleScale(domain: [first.symbol, peer.symbol], range: [Palette.focus, Palette.caution])
+            .chartYAxis {
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { tick in
+                    AxisGridLine().foregroundStyle(Palette.hairline)
+                    AxisValueLabel {
+                        if let change = tick.as(Double.self) {
+                            Text((change / 100).formatted(.percent.precision(.fractionLength(0...1)).locale(locale)))
+                        }
+                    }.foregroundStyle(Palette.muted)
+                }
+            }
+            .chartLegend(position: .top, alignment: .leading)
+            .chartXSelection(value: $selectedEnd)
+            .frame(height: 180)
+            .accessibilityHidden(true)
+            if let selected {
+                if available.count > 1 {
+                    Picker("Fiscal period shown", selection: Binding(get: { selected.id }, set: { id in
+                        selectedEnd = available.first { $0.id == id }.flatMap { OwnerFinancialHistory.calendarDay($0.periodEnd) }
+                    })) {
+                        ForEach(available) { row in Text(ResearchDate.display(row.periodEnd)).tag(row.id) }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("sec.peer.yoyPeriod")
+                }
+                yearOverYearFigure(first, rate: firstRates[selected.first?.periodEnd ?? ""], metric: lhs)
+                Hairline()
+                yearOverYearFigure(peer, rate: peerRates[selected.second?.periodEnd ?? ""], metric: rhs)
+            }
+        }
+    }
+
+    private func yearOverYearFigure(_ listing: SECListing, rate: SECPeerComparison.RevenueYearOverYear?,
+                                   metric: SECListingDetailReceipt.Metric) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("\(listing.symbol) · \(metric.displayLabel) · \(metric.accountingBasis)")
+                .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+            if let rate {
+                Text("\(EarningsCalendarResult.percentText(rate.percent, locale: locale)) year over year")
+                    .font(.display(.title2)).monospacedDigit()
+                    .accessibilityIdentifier("sec.peer.yoy.\(listing.symbol)")
+                Text("\(value(rate.current, metric)) · Ended \(ResearchDate.display(rate.current.periodEnd))")
+                    .font(.kea(.subheadline, weight: .semibold))
+                Text("\(value(rate.prior, metric)) · Ended \(ResearchDate.display(rate.prior.periodEnd))")
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                if let url = listing.originalURL(rate.current.filingUrl, accession: rate.current.accession) {
+                    CompactSECFilingLink(title: rate.current.filingUrl == rate.prior.filingUrl ? "Original SEC filing" : "Current period filing", url: url)
+                        .accessibilityIdentifier("sec.peer.yoy.source.\(listing.symbol).current")
+                }
+                if rate.prior.filingUrl != rate.current.filingUrl,
+                   let url = listing.originalURL(rate.prior.filingUrl, accession: rate.prior.accession) {
+                    CompactSECFilingLink(title: "Prior period filing", url: url)
+                        .accessibilityIdentifier("sec.peer.yoy.source.\(listing.symbol).prior")
+                }
+            } else {
+                Text("No comparable prior-year period for this selection.")
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            }
         }
     }
 
