@@ -19,7 +19,7 @@ struct UpdatesView: View {
     @AppStorage(IncludedListingWatchlist.storageKey) private var includedWatchlist = Data()
 
     private enum FilingScope: String, CaseIterable {
-        case watchlist = "My watchlist", monitored = "All monitored"
+        case watchlist = "My watchlist", holdings = "Linked holdings", monitored = "All monitored"
     }
 
     private struct FilingReadScope: Hashable {
@@ -237,21 +237,26 @@ struct UpdatesView: View {
                         .labelsHidden()
                         .accessibilityIdentifier("updates.filingScope")
                     }
-                    CorporateTransactionEntry(issuers: transactionScope)
-                    let issuers = watchedIssuers
-                    if issuers?.isEmpty == true {
-                        Text("Follow a company to see its filings here.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                        Button("Open Today") { router.show(.today) }.buttonStyle(SecondaryButtonStyle())
+                    if FilingScope(rawValue: filingScopeRaw) == .holdings {
+                        LinkedHoldingsFilingUpdates(visible: listingReadSession != nil)
+                            .id(owner.sessionID)
                     } else {
-                        AutomatedFilingUpdates(issuerScope: issuers,
-                                               archiveCompanies: issuers == nil ? owner.priorityCompanies : connectedWatchlist,
-                                               archiveListings: issuers == nil ? [] : exactWatchlist,
-                                               archiveScope: issuers == nil ? .desk : .watchlist,
-                                               listingReadFailed: listingReadFailed,
-                                               open: { workspace = OwnerWorkspaceStart(route: $0) })
-                            .id(FilingReadScope(session: owner.sessionID, issuers: issuers))
+                        CorporateTransactionEntry(issuers: transactionScope)
+                        let issuers = watchedIssuers
+                        if issuers?.isEmpty == true {
+                            Text("Follow a company to see its filings here.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                            Button("Open Today") { router.show(.today) }.buttonStyle(SecondaryButtonStyle())
+                        } else {
+                            AutomatedFilingUpdates(issuerScope: issuers,
+                                                   archiveCompanies: issuers == nil ? owner.priorityCompanies : connectedWatchlist,
+                                                   archiveListings: issuers == nil ? [] : exactWatchlist,
+                                                   archiveScope: issuers == nil ? .desk : .watchlist,
+                                                   listingReadFailed: listingReadFailed,
+                                                   open: { workspace = OwnerWorkspaceStart(route: $0) })
+                                .id(FilingReadScope(session: owner.sessionID, issuers: issuers))
+                        }
+                        companyNews(transactionScope, detail: "From issuers on your watchlist")
                     }
-                    companyNews(transactionScope, detail: "From issuers on your watchlist")
                 case .connecting, .disconnected, .failed:
                     let lead = signedOutLead(transactionScope)
                     SectionHeader(title: "What changed", detail: lead == .discover ? nil : "Companies you follow")
@@ -371,6 +376,88 @@ struct UpdatesView: View {
             if feedItems.count > 8 {
                 Button("Open Today") { router.show(.today) }.buttonStyle(SecondaryButtonStyle())
             }
+        }
+    }
+}
+
+/// The linked-portfolio feed is read only when explicitly selected in Updates.
+private struct LinkedHoldingsFilingUpdates: View {
+    let visible: Bool
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var router: AppRouter
+    @State private var previous: HoldingsScope?
+    @State private var readAt: Date?
+    @State private var failed = false
+    @State private var retries = 0
+
+    private struct HoldingsScope {
+        let scope: PortfolioChangesScope
+        let accountCount: Int
+        let unreadable: Int
+    }
+
+    private struct Trigger: Equatable {
+        let visible: Bool
+        let retries: Int
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if failed {
+                NoticeView(text: previous == nil ? "Couldn’t read linked holdings."
+                                                  : "Couldn’t refresh linked holdings. Updates still use the last account read.",
+                           symbol: "exclamationmark.triangle", tone: .caution)
+                Button("Retry holdings") { retries += 1 }.buttonStyle(SecondaryButtonStyle())
+            }
+            if let previous {
+                holdings(previous)
+            } else if !failed {
+                ProgressView("Reading linked holdings").font(.kea(.footnote))
+            }
+        }
+        .accessibilityIdentifier("updates.linkedHoldings")
+        .task(id: Trigger(visible: visible, retries: retries)) { await read() }
+    }
+
+    @ViewBuilder private func holdings(_ snapshot: HoldingsScope) -> some View {
+        if snapshot.accountCount == 0 {
+            Text("Link a brokerage in Portfolio to see its holdings here.")
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            Button("Open Portfolio") {
+                router.portfolio = []
+                router.show(.portfolio)
+            }.buttonStyle(SecondaryButtonStyle())
+        } else if snapshot.scope.isEmpty {
+            Text(snapshot.unreadable > 0 ? "No linked stock holdings could be verified."
+                                        : "Linked accounts have no supported stock holdings.")
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+        } else {
+            Text(snapshot.accountCount == 1 ? "Filings for stocks in your linked account"
+                                            : "Filings for stocks across \(snapshot.accountCount) linked accounts")
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            PortfolioChangesSection(scope: snapshot.scope, unreadableAccounts: snapshot.unreadable, origin: .updates)
+        }
+    }
+
+    @MainActor private func read() async {
+        guard visible, owner.isConnected else { return }
+        if !failed, let readAt, Date.now.timeIntervalSince(readAt) < 120 { return }
+        let session = owner.sessionID
+        do {
+            guard let result = try await owner.readBrokeragePortfolio(), result.status != .unavailable else {
+                if !Task.isCancelled, session == owner.sessionID { failed = true }
+                return
+            }
+            guard !Task.isCancelled, session == owner.sessionID else { return }
+            previous = .init(scope: .linked(result.accounts, directory: owner.companies),
+                             accountCount: result.accounts.count,
+                             unreadable: result.accounts.filter { $0.positions == nil }.count)
+            readAt = .now
+            failed = false
+        } catch is CancellationError {
+            return
+        } catch {
+            if !Task.isCancelled, session == owner.sessionID { failed = true }
         }
     }
 }

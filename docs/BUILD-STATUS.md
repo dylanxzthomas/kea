@@ -1,5 +1,7 @@
 # Kea build status
 
+Updates → Now offers Linked holdings beside My watchlist and All monitored. A read of linked accounts identifies eligible stocks and supplies the same scoped SEC filings and original issuer news used by Portfolio. Updates keeps only the scope for that view. The simulator verified that Dell and NVIDIA were in scope for two authored accounts, an unrelated monitored stock stayed out, the NVIDIA card opened its exact original filing, and Back preserved the linked scope. A separate check opened the same filing from Portfolio and returned to the holding’s portfolio. The watchlist feed also passed regression testing.
+
 Linked Portfolio adds Holdings allocation to a selected account. It derives estimated position weights from the brokerage snapshot and shows long and short exposure separately for each currency. It shows how many reported positions had usable estimates and the holdings sync time. The native calculation check covered missing marks, short positions and multiple currencies. The iPhone simulator verified Apple's position weight and source time without an independent quote. The screen is queued for the next combined device build.
 
 ## November 26 development

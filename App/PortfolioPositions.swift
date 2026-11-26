@@ -2152,6 +2152,7 @@ enum BrokerageChooser {
 struct PortfolioChangesSection: View {
     let scope: PortfolioChangesScope
     var unreadableAccounts = 0
+    var origin: AppTab = .portfolio
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @Environment(\.scenePhase) private var scenePhase
@@ -2169,7 +2170,7 @@ struct PortfolioChangesSection: View {
     }
 
     private var key: Key { .init(session: owner.sessionID, scope: scope) }
-    private var visible: Bool { router.tab == .portfolio && router.portfolio.isEmpty && scenePhase == .active }
+    private var visible: Bool { router.tab == origin && router.currentRoute(in: origin) == nil && scenePhase == .active }
     private var includedListings: [SECListing] {
         scope.listings.compactMap { holding in
             guard let cik = scope.expectedIssuers[holding.id] else { return nil }
@@ -2214,7 +2215,7 @@ struct PortfolioChangesSection: View {
                     includedRows(included)
                 }
             } else if owner.isConnected, !scope.isEmpty, visible || result?.key == key {
-                SectionHeader(title: "What changed")
+                if origin == .portfolio { SectionHeader(title: "What changed") }
                 CorporateTransactionEntry(issuers: transactionIssuers)
                 if let result, result.key == key {
                     let included = recentIncludedFilings()
@@ -2341,7 +2342,7 @@ struct PortfolioChangesSection: View {
                 TodayFilingCard(filing: filing, briefTitle: nil, notRefreshed: false, compact: compact,
                                 eyebrow: filing.figure == nil ? "Holding filing" : "Reported change",
                                 featured: featured) {
-                    router.push(.filingUpdate(symbol: filing.item.symbol, eventID: filing.item.id), in: .portfolio)
+                    router.push(.filingUpdate(symbol: filing.item.symbol, eventID: filing.item.id), in: origin)
                 }
                 if case .quarter? = filing.figure, IssuerEarningsRelease.supports(filing.company) {
                     quarterButton(filing.company.symbol) {
@@ -2355,7 +2356,7 @@ struct PortfolioChangesSection: View {
                 if !compact {
                     Text(featured ? "Reported change" : "Holding filing").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
                 }
-                Button { router.push(.secListing(listing), in: .portfolio) } label: {
+                Button { router.push(.secListing(listing), in: origin) } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("\(listing.name) \(SECListingWatchText.label(filing).lowercased())")
@@ -2448,7 +2449,7 @@ struct PortfolioChangesSection: View {
         .accessibilityIdentifier("portfolio.change.quarter.\(symbol)")
     }
 
-    /// Only while the Portfolio root is visible and connected; a new session or scope always reads once.
+    /// Only while the originating tab root is visible and connected; a new session or scope always reads once.
     @MainActor private func read() async {
         let requested = key
         guard visible, owner.isConnected, !scope.isEmpty else { return }
