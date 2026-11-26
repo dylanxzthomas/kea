@@ -47,6 +47,8 @@ struct CompaniesView: View {
     var body: some View {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let exactStatement = store.mode == .demo ? nil : FinancialHistorySelection.Statement.search(query, companies: watchlist.directory)
+        // A company name such as Realty Income is also a normal listing query.
+        let wantedStatement = store.mode == .demo ? nil : FinancialHistorySelection.Statement.parseSearch(query, allowBareIncome: false)
         let searchesSEC = !query.isEmpty && store.mode != .demo && exactStatement == nil
         let selected = watchlist.followedSymbols
         let matches = exactStatement?.companies ?? watchlist.directory.filter { $0.matchesDirectoryQuery(search) }
@@ -104,7 +106,8 @@ struct CompaniesView: View {
                     }
                 }
                 if searchesSEC {
-                    SECListingSearchSection(query: query, curated: watchlist.directory, included: !watchlist.usesPrivateDesk)
+                    SECListingSearchSection(query: wantedStatement?.company ?? query, curated: watchlist.directory,
+                                            included: !watchlist.usesPrivateDesk, requestedStatement: wantedStatement?.statement)
                         .id(SECListingSearchSection.Key(session: owner.sessionID, query: query))
                 }
             }
@@ -216,6 +219,7 @@ private struct SECListingSearchSection: View {
     let included: Bool
     var excluding: String? = nil
     var choose: ((SECListing) -> Void)? = nil
+    var requestedStatement: FinancialHistorySelection.Statement? = nil
     @State private var state: SearchState = .searching
     @State private var attempt = 0
 
@@ -229,7 +233,7 @@ private struct SECListingSearchSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if SECListing.validQuery(query) {
-                let funds = FundResearch.localMatches(query).filter { $0.id != excluding }
+                let funds = requestedStatement == nil ? FundResearch.localMatches(query).filter { $0.id != excluding } : []
                 let archived = IncludedReportedScreens.listings(matching: query)
                 let listings = visibleListings(archived: archived, funds: funds)
                 let hasMatch = !listings.isEmpty || !funds.isEmpty || curated.contains { $0.matchesDirectoryQuery(query) }
@@ -241,10 +245,10 @@ private struct SECListingSearchSection: View {
                     }
                 }
                 if !listings.isEmpty {
-                    SectionHeader(title: included ? "Included SEC listings" : "SEC listings")
+                    SectionHeader(title: requestedStatement?.rawValue ?? (included ? "Included SEC listings" : "SEC listings"))
                     ForEach(listings) { listing in
                         ListingNavigationRow(listing: listing) { open(listing) }
-                            .accessibilityIdentifier("companies.sec." + listing.id)
+                            .accessibilityIdentifier((requestedStatement == nil ? "companies.sec." : "companies.sec.statement.") + listing.id)
                         Hairline()
                     }
                 }
@@ -275,6 +279,7 @@ private struct SECListingSearchSection: View {
         var seen = Set(funds.map(\.id))
         let combined = (archived + connectedMatches).filter { listing in
             listing.id != excluding
+                && (requestedStatement == nil || FundResearch.matches(listing) == nil)
                 && !curated.contains { $0.symbol == listing.symbol && $0.cik == listing.cik && $0.matchesDirectoryQuery(query) }
                 && seen.insert(listing.id).inserted
         }
@@ -285,6 +290,8 @@ private struct SECListingSearchSection: View {
     private func open(_ listing: SECListing) {
         if let choose {
             choose(listing)
+        } else if let requestedStatement {
+            router.push(.listingFinancialStatement(listing, statement: requestedStatement), in: .companies)
         } else if FundResearch.matches(listing) != nil {
             router.push(.includedSECListing(listing), in: .companies)
         } else if let local = curated.first(where: { $0.symbol == listing.symbol && $0.cik == listing.cik }) {
@@ -1278,6 +1285,170 @@ private struct IncludedListingSourcesScreen: View {
     }
 }
 
+/// Direct financial-statement entry from a confirmed SEC search result.
+struct ListedCompanyStatementPage: View {
+    let listing: SECListing
+    let statement: FinancialHistorySelection.Statement
+    let originTab: AppTab
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var store: ResearchStore
+    @State private var included: SECListingDetailReceipt?
+    @State private var connected: (session: UUID, receipt: SECListingDetailReceipt?)?
+    @State private var checkedIncluded = false
+    @State private var failed = false
+    @State private var attempt = 0
+
+    private var online: SECListingDetailReceipt? { owner.isConnected && connected?.session == owner.sessionID ? connected?.receipt : nil }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if store.mode == .demo || !listing.valid {
+                    SectionHeader(title: "Statement unavailable")
+                } else {
+                    SectionHeader(title: listing.name, detail: "\(listing.symbol) · \(listing.exchange)")
+                    if !checkedIncluded || (owner.isConnected && connected?.session != owner.sessionID && !failed) {
+                        ProgressView("Checking SEC statements").font(.kea(.footnote))
+                    }
+                    statementContent(now: .now)
+                    if failed {
+                        Text("Kea couldn’t check for newer SEC statements.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                        Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
+                    }
+                    Button("Open \(listing.symbol) research") { router.push(.secListing(listing), in: originTab) }
+                        .buttonStyle(SecondaryButtonStyle())
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
+        }
+        .canvasBackground()
+        .navigationTitle("\(listing.symbol) \(statement.rawValue.lowercased())")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(store.mode == .demo)|\(attempt)") { await read() }
+    }
+
+    @ViewBuilder private func statementContent(now: Date) -> some View {
+        let bundledEnd = latestReportEnd(in: included, now: now)
+        let connectedEnd = latestReportEnd(in: online, now: now)
+        let useIncluded = bundledEnd.map { $0 > (connectedEnd ?? "") } ?? false
+        if let receipt = useIncluded ? included : online ?? included,
+           latestReportEnd(in: receipt, now: now) != nil {
+            let fromArchive = useIncluded || online == nil
+            if statement == .income {
+                ListedIncomeStatementView(receipt: receipt, included: fromArchive)
+            } else {
+                SECListingStatements(listing: listing, receipt: receipt, included: fromArchive, requested: statement)
+            }
+        } else if checkedIncluded {
+            SectionHeader(title: "\(statement.rawValue) figures unavailable", detail: "Look for the statement in the original SEC report.")
+            if let filing = (online?.filings ?? []).first(where: Self.isFinancialReport)
+                ?? included?.filings.first(where: Self.isFinancialReport),
+               let url = listing.originalURL(filing.documentUrl, accession: filing.accession) {
+                CompactSECFilingLink(title: "Open \(filing.form) · Filed \(ResearchDate.display(filing.filedAt))", url: url)
+            } else if let indexed = ReportedScreenPeriod.allCases.compactMap({ IncludedReportedScreens.latestFact(for: listing, period: $0)?.result })
+                .max(by: { ($0.periodEnd, $0.filedAt) < ($1.periodEnd, $1.filedAt) }), let url = indexed.filing {
+                CompactSECFilingLink(title: "Open \(indexed.form) index · Filed \(ResearchDate.display(indexed.filedAt))", url: url)
+            } else if let url = ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik).edgarURL {
+                CompactSECFilingLink(title: "Browse original SEC filings", url: url)
+            }
+        }
+    }
+
+    private static func isFinancialReport(_ filing: SECListingDetailReceipt.Filing) -> Bool {
+        SECListingStatementReceipt.comparisonPeriod(filing.form) != nil
+            || (filing.form == "6-K" && filing.noticeKind == .earningsRelease)
+    }
+
+    private func latestReportEnd(in receipt: SECListingDetailReceipt?, now: Date) -> String? {
+        guard let receipt else { return nil }
+        switch statement {
+        case .income:
+            return [true, false].compactMap { quarterly in ListedIncomeStatement.reports(in: receipt, quarterly: quarterly, now: now).first?.period.end }.max()
+        case .balance:
+            let reports = receipt.validatedBalanceSheets(now: now)
+            return [reports.annual.first?.asOf, reports.interim.first?.asOf].compactMap { $0 }.max()
+        case .cashFlow:
+            let reports = receipt.validatedCashFlows(now: now)
+            return [reports.annual.first?.periodEnd, reports.interim.first?.periodEnd].compactMap { $0 }.max()
+        }
+    }
+
+    private func read() async {
+        guard store.mode != .demo, listing.valid else { return }
+        if !checkedIncluded {
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            included = IncludedListedFinancialHistory.history(for: listing)
+            checkedIncluded = true
+        }
+        guard owner.isConnected else { failed = false; return }
+        let session = owner.sessionID
+        failed = false
+        do {
+            let result = try await owner.readSECListing(listing)
+            guard !Task.isCancelled, owner.sessionID == session else { return }
+            connected = (session, result)
+        } catch is CancellationError { return }
+        catch { if !Task.isCancelled, owner.sessionID == session { failed = true } }
+    }
+}
+
+private struct ListedIncomeStatementView: View {
+    let receipt: SECListingDetailReceipt
+    let included: Bool
+    @Environment(\.locale) private var locale
+    @State private var preferred: FinancialHistorySelection.Period = .quarterly
+    @State private var selected: ListedIncomeStatement.Period?
+
+    var body: some View {
+        let now = Date.now
+        let annual = ListedIncomeStatement.reports(in: receipt, quarterly: false, now: now)
+        let quarterly = ListedIncomeStatement.reports(in: receipt, quarterly: true, now: now)
+        let period: FinancialHistorySelection.Period = quarterly.isEmpty ? .annual : (annual.isEmpty ? .quarterly : preferred)
+        let reports = period == .annual ? annual : quarterly
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "Reported income statement figures")
+            if included, let checked = receipt.financialsRetrievedAt { IncludedSECSourceLabel(retrievedAt: checked) }
+            if !annual.isEmpty && !quarterly.isEmpty {
+                Picker("Reporting period", selection: Binding(get: { period }, set: { preferred = $0; selected = nil })) {
+                    ForEach(FinancialHistorySelection.Period.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("sec.listing.income.period")
+            }
+            if let report = reports.first(where: { $0.id == selected }) ?? reports.first {
+                if reports.count > 1 {
+                    Picker("Filed period", selection: Binding(get: { report.id }, set: { selected = $0 })) {
+                        ForEach(reports) { row in
+                            Text("\(StatementPresentation.chip(row.period.end)) · Filed \(ResearchDate.display(row.period.filed))").tag(row.id)
+                        }
+                    }
+                    .accessibilityIdentifier("sec.listing.income.filing")
+                }
+                figures(report)
+            }
+        }
+    }
+
+    private func figures(_ report: ListedIncomeStatement) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(StatementPresentation.periodTitle(start: report.period.start, end: report.period.end))
+                .font(.kea(.headline)).accessibilityIdentifier("sec.listing.income.interval")
+            Text("\(report.period.currency) · \(report.period.basis)").font(.kea(.caption)).foregroundStyle(Palette.muted)
+            CompactSECFilingLink(title: "Original \(report.period.form) · Filed \(ResearchDate.display(report.period.filed))", url: report.source)
+                .accessibilityIdentifier("sec.listing.statement.original")
+            ForEach(report.figures) { figure in
+                LabeledContent(figure.label, value: SECListingSeries.valueText(figure.point, unit: figure.unit, locale: locale))
+                    .font(.kea(.subheadline)).monospacedDigit()
+                    .accessibilityIdentifier("sec.listing.income.\(figure.id.rawValue)")
+            }
+        }
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
 /// A listed company's financials: Annual or Quarterly, one metric at a time (revenue first), on a chart
 /// with real period-end dates. The selected figure shows its exact interval, unit, basis and original filing.
 private struct SECListingFinancials: View {
@@ -1509,6 +1680,8 @@ private struct SECListingStatements: View {
     let listing: SECListing
     let receipt: SECListingDetailReceipt
     var included = false
+    var requested: FinancialHistorySelection.Statement? = nil
+    @State private var enteredChoice: Choice?
     @Environment(\.locale) private var locale
     @EnvironmentObject private var owner: OwnerResearchStore
     @State private var selectedSource: OriginalSource?
@@ -1520,9 +1693,12 @@ private struct SECListingStatements: View {
     private struct OriginalSource: Identifiable { let url: URL; var id: URL { url } }
 
     private var choice: Choice {
-        ((try? JSONDecoder().decode([String: Choice].self, from: stored)) ?? [:])[listing.id] ?? .init()
+        if let enteredChoice { return enteredChoice }
+        if let requested { return .init(kind: requested == .cashFlow ? .cashFlow : .balance, interim: true) }
+        return ((try? JSONDecoder().decode([String: Choice].self, from: stored)) ?? [:])[listing.id] ?? .init()
     }
     private func save(_ next: Choice) {
+        if requested != nil { enteredChoice = next; return }
         var all = (try? JSONDecoder().decode([String: Choice].self, from: stored)) ?? [:]
         all[listing.id] = next
         if let data = try? JSONEncoder().encode(all) { stored = data }
@@ -1541,11 +1717,14 @@ private struct SECListingStatements: View {
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             } else {
                 let current = choice
-                let kind: Kind = current.kind == .balance ? (sheets.isEmpty ? .cashFlow : .balance) : (flows.isEmpty ? .balance : .cashFlow)
-                Picker("Statement", selection: Binding(get: { kind }, set: { save(.init(kind: $0, interim: current.interim)) })) {
-                    ForEach(Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                let kind: Kind = requested != nil ? current.kind
+                    : (current.kind == .balance ? (sheets.isEmpty ? .cashFlow : .balance) : (flows.isEmpty ? .balance : .cashFlow))
+                if requested == nil {
+                    Picker("Statement", selection: Binding(get: { kind }, set: { save(.init(kind: $0, interim: current.interim)) })) {
+                        ForEach(Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
                 if kind == .balance { balance(sheets, choice: current) } else { cash(flows, choice: current) }
             }
         }
@@ -1575,6 +1754,7 @@ private struct SECListingStatements: View {
             chips(reports.map { ($0.accession + $0.asOf, ResearchDate.display($0.asOf)) }, selected: selected.accession + selected.asOf, choice: choice)
             VStack(alignment: .leading, spacing: 6) {
                 Text("As of \(ResearchDate.display(selected.asOf))").font(.kea(.subheadline, weight: .semibold))
+                    .accessibilityIdentifier("sec.listing.statement.interval")
                 ForEach(OwnerFinancialHistory.BalanceSheets.Balance.Field.allCases, id: \.self) { field in
                     if let raw = selected.values[field.rawValue] { line(field.label, raw: raw, unit: selected.unit) }
                 }
@@ -1601,6 +1781,7 @@ private struct SECListingStatements: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(SECListingStatementText.period(start: selected.periodStart, end: selected.periodEnd, interim: interim))
                     .font(.kea(.subheadline, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("sec.listing.statement.interval")
                 ForEach(OwnerFinancialHistory.CashFlowStatements.Report.Field.allCases, id: \.self) { field in
                     if let raw = selected.values[field.rawValue] {
                         line(field.label + (field.isOutlay ? " (outflow)" : ""), raw: raw, unit: selected.unit)

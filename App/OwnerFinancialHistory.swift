@@ -84,14 +84,21 @@ struct FinancialHistorySelection: Codable, Hashable {
         case income = "Income statement", balance = "Balance sheet", cashFlow = "Cash flow"
         var id: Self { self }
 
-        static func search(_ value: String, companies: [ResearchCompany]) -> (companies: [ResearchCompany], statement: Self)? {
-            let query = value.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
+        static func parseSearch(_ value: String, allowBareIncome: Bool = true) -> (company: String, statement: Self)? {
+            let query = value.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            let lower = query.lowercased()
             let phrases: [(String, Self)] = [
                 ("cash flow statement", .cashFlow), ("income statement", .income), ("balance sheet", .balance),
                 ("cash flows", .cashFlow), ("cash flow", .cashFlow), ("income", .income),
             ]
-            guard let (phrase, statement) = phrases.first(where: { query.hasSuffix(" " + $0.0) }) else { return nil }
-            let name = String(query.dropLast(phrase.count + 1))
+            guard let (phrase, statement) = phrases.first(where: { lower.hasSuffix(" " + $0.0) }),
+                  allowBareIncome || phrase != "income" else { return nil }
+            return (String(query.dropLast(phrase.count + 1)), statement)
+        }
+
+        static func search(_ value: String, companies: [ResearchCompany]) -> (companies: [ResearchCompany], statement: Self)? {
+            guard let parsed = parseSearch(value) else { return nil }
+            let name = parsed.company.lowercased(), statement = parsed.statement
             let directory = companies.filter { !$0.cik.isEmpty }
             if let ticker = directory.first(where: { $0.symbol.lowercased() == name }) { return ([ticker], statement) }
             let names = directory.filter { $0.displayName.lowercased() == name }

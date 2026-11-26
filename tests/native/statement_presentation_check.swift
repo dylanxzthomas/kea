@@ -32,6 +32,21 @@
         check(P.amount(42, scale: .units, exact: false, locale: en) == "42", "unscaled values are never divided")
         check(P.unitLine(currency: "USD", basis: "US GAAP", scale: .billions, exact: false) == "USD · US GAAP · in billions", "unit names the scale")
         check(P.unitLine(currency: "TWD", basis: "IFRS", scale: .billions, exact: true) == "TWD · IFRS", "exact drops the scale word")
+        check(Statement.parseSearch("  Dell   INCOME Statement ")?.company == "Dell", "wider search preserves the residual legal-name query")
+        check(Statement.parseSearch("  Dell   INCOME Statement ")?.statement == .income, "wider search preserves the requested statement")
+        check(Statement.parseSearch("balance sheet") == nil && Statement.parseSearch("Dell") == nil, "plain and statement-only searches stay unchanged")
+        check(Statement.parseSearch("Realty Income", allowBareIncome: false) == nil, "an actual company name stays a normal listing query")
+        let archived = try! Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/Listed-histories.json"))
+        let dell = IncludedListedFinancialHistory.decode(archived)["0001571996:DELL:NYSE"]!
+        let captured = OwnerFilingCheckValidator.timestamp("2026-11-26T00:00:00Z")!
+        check(IncludedListedFinancialHistory.valid(dell, for: dell.listing, now: captured), "included Dell history passes identity and source validation")
+        let filed = ListedIncomeStatement.reports(in: dell, quarterly: true, now: captured)
+        check(filed.first?.period.end == "2026-07-31" && filed.first?.figures.contains { $0.id == .revenue && $0.point.decimal == 46_971_000_000 } == true,
+              "latest standalone Dell quarter carries its exact reported revenue")
+        check(filed.allSatisfy { table in table.figures.allSatisfy { $0.point.accession == table.period.accession
+            && $0.point.periodEnd == table.period.end && $0.point.periodStart == table.period.start } }, "no cross-filing or cross-interval figures in one table")
+        check(filed.first?.period.form == "10-Q" && filed.first?.source.host == "www.sec.gov", "standalone income information has its exact original filing")
+        check(ListedIncomeStatement.reports(in: dell, quarterly: false, now: captured).first?.period.form == "10-K", "annual report stays separate")
         // Period wording from filed dates.
         check(P.periodTitle(start: "2025-09-28", end: "2026-09-26").hasPrefix("Year ended "), "fiscal year")
         check(P.periodTitle(start: "2026-04-27", end: "2026-07-26").hasPrefix("Three months ended "), "standalone quarter")

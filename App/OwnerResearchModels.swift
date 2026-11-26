@@ -658,6 +658,54 @@ struct SECListing: Codable, Hashable, Identifiable {
     }
 }
 
+/// Selected income-statement figures that share an exact SEC filing, interval, currency and basis.
+struct ListedIncomeStatement: Identifiable {
+    struct Figure: Identifiable {
+        let id: OwnerFinancialHistory.Metric.ID
+        let label: String
+        let unit: String
+        let point: OwnerFinancialHistory.Point
+    }
+
+    struct Period: Hashable {
+        let start: String
+        let end: String
+        let accession: String
+        let form: String
+        let filed: String
+        let currency: String
+        let basis: String
+    }
+
+    let period: Period
+    let figures: [Figure]
+    let source: URL
+    var id: Period { period }
+
+    static func reports(in receipt: SECListingDetailReceipt, quarterly: Bool, now: Date) -> [Self] {
+        let series = quarterly ? receipt.validatedQuarterlyMetrics(now: now) : receipt.annualMetrics
+        let fields: [OwnerFinancialHistory.Metric.ID] = [.revenue, .grossProfit, .operatingIncome, .netIncome, .dilutedEPS]
+        var grouped: [Period: [Figure]] = [:]
+        for field in fields {
+            guard let metric = series.first(where: { $0.id == field.rawValue }) else { continue }
+            let currency = field == .dilutedEPS ? String(metric.unit.dropLast("/shares".count)) : metric.unit
+            for point in metric.points {
+                guard point.decimal != nil, receipt.listing.originalURL(point.filingUrl, accession: point.accession) != nil else { continue }
+                let key = Period(start: point.periodStart, end: point.periodEnd, accession: point.accession, form: point.form,
+                                 filed: point.filedAt, currency: currency, basis: metric.accountingBasis)
+                grouped[key, default: []].append(.init(id: field, label: metric.displayLabel, unit: metric.unit, point: point))
+            }
+        }
+        return grouped.compactMap { key, figures -> Self? in
+            let primary = receipt.filings.first { $0.accession == key.accession && $0.form == key.form && $0.filedAt == key.filed }
+            let original = primary?.documentUrl ?? figures[0].point.filingUrl
+            guard let url = receipt.listing.originalURL(original, accession: key.accession) else { return nil }
+            return .init(period: key, figures: figures, source: url)
+        }.sorted { ($0.period.end, $0.period.filed, $0.figures.count, $0.period.accession, $0.period.basis)
+                 > ($1.period.end, $1.period.filed, $1.figures.count, $1.period.accession, $1.period.basis) }
+    }
+}
+
 struct SECListingSearchReceipt: Decodable {
     enum Status: String, Decodable { case available, unavailable }
     let schemaVersion: String

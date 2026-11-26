@@ -118,6 +118,9 @@ flowchart TD
     Directory --> SearchSEC["Search · immediate included matches and connected SEC listings"]
     SearchSEC --> IncludedStock
     SearchSEC --> SECCompany
+    SearchSEC --> StatementSearch["Statement queries · issuer name or ticker and requested statement"]
+    StatementSearch --> ListedStatement["Exact listing and statement · included and connected SEC records"]
+    ListedStatement --> Evidence
     Directory --> ETFResearch["ETF research · fund objective, expenses and dated holdings"]
     ETFResearch --> FundSources["Original SEC prospectus and N-PORT · issuer’s newer holding weights"]
     ETFResearch --> IncludedStock
