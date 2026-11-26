@@ -1,0 +1,125 @@
+{
+ "note": "Regular-session close on 2026-11-25 from stockanalysis.com, fetched 2026-11-26. One source, not cross-checked. Private test use only.",
+ "prices": {
+  "0000320193": {
+   "ticker": "AAPL",
+   "price": 355.58
+  },
+  "0000789019": {
+   "ticker": "MSFT",
+   "price": 489.93
+  },
+  "0000104169": {
+   "ticker": "WMT",
+   "price": 131.94
+  },
+  "0000019617": {
+   "ticker": "JPM",
+   "price": 316.74
+  },
+  "0000731766": {
+   "ticker": "UNH",
+   "price": 346.19
+  },
+  "0000093410": {
+   "ticker": "CVX",
+   "price": 210.95
+  },
+  "0001045810": {
+   "ticker": "NVDA",
+   "price": 149.3
+  },
+  "0000909832": {
+   "ticker": "COST",
+   "price": 1086.81
+  },
+  "0000037996": {
+   "ticker": "F",
+   "price": 12.17
+  },
+  "0001326801": {
+   "ticker": "META",
+   "price": 609.89
+  },
+  "0001108524": {
+   "ticker": "CRM",
+   "price": 197.21
+  },
+  "0000320187": {
+   "ticker": "NKE",
+   "price": 36.66
+  },
+  "0000050863": {
+   "ticker": "INTC",
+   "price": 54.47
+  },
+  "0000012927": {
+   "ticker": "BA",
+   "price": 164.53
+  },
+  "0000829224": {
+   "ticker": "SBUX",
+   "price": 107.74
+  },
+  "0001543151": {
+   "ticker": "UBER",
+   "price": 66.35
+  },
+  "0000027904": {
+   "ticker": "DAL",
+   "price": 82.95
+  },
+  "0000092122": {
+   "ticker": "SO",
+   "price": 95.0
+  },
+  "0000078003": {
+   "ticker": "PFE",
+   "price": 28.46
+  },
+  "0001792789": {
+   "ticker": "DASH",
+   "price": 166.4
+  },
+  "0001640147": {
+   "ticker": "SNOW",
+   "price": 267.72
+  },
+  "0001783879": {
+   "ticker": "HOOD",
+   "price": 65.78
+  },
+  "0001671933": {
+   "ticker": "TTD",
+   "price": 14.09
+  },
+  "0001874178": {
+   "ticker": "RIVN",
+   "price": 11.71
+  },
+  "0001477333": {
+   "ticker": "NET",
+   "price": 283.3
+  },
+  "0001682852": {
+   "ticker": "MRNA",
+   "price": 220.84
+  },
+  "0001620533": {
+   "ticker": "SHAK",
+   "price": 76.52
+  },
+  "0001818874": {
+   "ticker": "SOFI",
+   "price": 13.07
+  },
+  "0001878848": {
+   "ticker": "IREN",
+   "price": 12.85
+  },
+  "0001636222": {
+   "ticker": "WING",
+   "price": 148.82
+  }
+ }
+}

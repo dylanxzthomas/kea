@@ -1,0 +1,1147 @@
+{
+ "frozen_on": "2026-11-26",
+ "company": {
+  "cik": "0000829224",
+  "name": "Starbucks Corporation",
+  "industry_code": "5810",
+  "industry": "Retail-Eating & Drinking Places",
+  "short_name": "Starbucks",
+  "ticker": "SBUX"
+ },
+ "units": "USD unless a field name says otherwise; ratios, growth rates and yields are fractions (0.25 = 25%)",
+ "share_price": {
+  "usd": 107.74,
+  "close_date": "2026-11-25"
+ },
+ "valuation_calculated_by_code": {
+  "share_price_usd": 107.74,
+  "diluted_shares_used": 1143800000.0,
+  "market_value": 123233012000,
+  "total_debt_latest": 13276900000.0,
+  "debt_caveat": "Debt uses the standard long-term and current debt tags only. It can understate debt for lenders and for companies with a finance arm, which also makes enterprise value unreliable for them.",
+  "cash_and_short_term_investments_latest": 3361800000.0,
+  "enterprise_value": 133148112000,
+  "price_to_earnings_latest_fiscal_year": 48.7511,
+  "price_to_earnings_trailing_twelve_months": 48.7511,
+  "market_value_to_revenue": 3.2506,
+  "market_value_to_book_equity": null,
+  "enterprise_value_to_operating_income": 36.0727,
+  "free_cash_flow_yield": 0.0302,
+  "free_cash_flow_after_stock_pay_yield": 0.0272,
+  "earnings_yield": 0.0205,
+  "buyback_and_dividend_yield": 0.0229,
+  "growth_the_price_requires": {
+   "meaning": "Annual growth in the named figure for ten years that justifies today's market value at a 9% required return, for four different assumptions about what multiple of that figure the company is worth in year ten. The answer depends heavily on that ending multiple, which is a judgment. This lens does not fit lenders or companies with no profit.",
+   "free_cash_flow": {
+    "if_worth_15_times_it_in_ten_years": 0.1273,
+    "if_worth_20_times_it_in_ten_years": 0.1026,
+    "if_worth_25_times_it_in_ten_years": 0.083,
+    "if_worth_30_times_it_in_ten_years": 0.0668
+   },
+   "free_cash_flow_after_stock_pay": {
+    "if_worth_15_times_it_in_ten_years": 0.1412,
+    "if_worth_20_times_it_in_ten_years": 0.116,
+    "if_worth_25_times_it_in_ten_years": 0.096,
+    "if_worth_30_times_it_in_ten_years": 0.0795
+   },
+   "net_income": {
+    "if_worth_15_times_it_in_ten_years": 0.1793,
+    "if_worth_20_times_it_in_ten_years": 0.1527,
+    "if_worth_25_times_it_in_ten_years": 0.1317,
+    "if_worth_30_times_it_in_ten_years": 0.1145
+   }
+  },
+  "scenario_inputs": {
+   "share_price_usd": 107.74,
+   "per_share": {
+    "earnings_per_share": {
+     "value": 2.21,
+     "current_multiple": 48.7511
+    },
+    "free_cash_flow_per_share": {
+     "value": 3.2565,
+     "current_multiple": 33.0846
+    },
+    "free_cash_flow_after_stock_pay_per_share": {
+     "value": 2.9343,
+     "current_multiple": 36.7174
+    },
+    "revenue_per_share": {
+     "value": 33.1444,
+     "current_multiple": 3.2506
+    },
+    "book_value_per_share": {
+     "value": -6.7049,
+     "current_multiple": null
+    }
+   },
+   "priced_in": {
+    "meaning": "The annual per-share growth over three years at which this stock returns the same as the market from today's price, for different outcomes on the multiple. It is the same for every basis. This is what the market is already paying for.",
+    "per_share_growth_for_a_market_return": {
+     "if_the_multiple_ends_at_130pct_of_today": -0.0223,
+     "if_the_multiple_ends_at_120pct_of_today": 0.0042,
+     "if_the_multiple_ends_at_110pct_of_today": 0.0337,
+     "if_the_multiple_ends_at_100pct_of_today": 0.0671,
+     "if_the_multiple_ends_at_90pct_of_today": 0.1052,
+     "if_the_multiple_ends_at_80pct_of_today": 0.1495,
+     "if_the_multiple_ends_at_70pct_of_today": 0.2018,
+     "if_the_multiple_ends_at_60pct_of_today": 0.2652
+    }
+   },
+   "dividend_yield": 0.0229,
+   "market_return_assumption": 0.09,
+   "market_return_note": "9% a year is a round long-run convention for U.S. stocks, used as the yardstick for every company. It is not a forecast."
+  },
+  "growth_actually_delivered": {
+   "revenue_annual_growth_last_5_years": 0.0546,
+   "net_income_annual_growth_last_5_years": -0.0966,
+   "free_cash_flow_annual_growth_last_5_years": -0.0379,
+   "revenue_annual_growth_last_9_years": 0.0603
+  }
+ },
+ "annual_figures": [
+  {
+   "fiscal_year_end": "2017-10-01",
+   "revenue": 22386800000.0,
+   "gross_profit": null,
+   "research_and_development": null,
+   "operating_income": 4134700000.0,
+   "income_tax": 1432600000.0,
+   "net_income": 2884700000.0,
+   "eps_diluted": 1.97,
+   "diluted_shares": 1461500000.0,
+   "operating_cash_flow": 4251800000.0,
+   "capital_expenditure": 1519400000.0,
+   "depreciation_and_amortization": 1067100000.0,
+   "stock_based_compensation": 176000000.0,
+   "acquisitions": 0.0,
+   "investing_cash_flow": -850000000.0,
+   "financing_cash_flow": -3079100000.0,
+   "buybacks": 2042500000.0,
+   "dividends_paid": 1450400000.0,
+   "dividends_per_share": 1.05,
+   "total_assets": 14365600000.0,
+   "total_liabilities": 8908600000.0,
+   "equity": 5450100000.0,
+   "cash": 2462300000.0,
+   "short_term_investments": 228600000.0,
+   "long_term_debt": 3932600000.0,
+   "current_debt": 0.0,
+   "receivables": 870400000.0,
+   "inventory": 1364000000.0,
+   "goodwill": 1539200000.0,
+   "deferred_revenue_current": null
+  },
+  {
+   "fiscal_year_end": "2018-09-30",
+   "revenue": 24719500000.0,
+   "gross_profit": null,
+   "research_and_development": null,
+   "operating_income": 3883300000.0,
+   "income_tax": 1262000000.0,
+   "net_income": 4518300000.0,
+   "eps_diluted": 3.24,
+   "diluted_shares": 1394600000.0,
+   "operating_cash_flow": 11937800000.0,
+   "capital_expenditure": 1976400000.0,
+   "depreciation_and_amortization": 1305900000.0,
+   "stock_based_compensation": 250300000.0,
+   "acquisitions": 1311300000.0,
+   "investing_cash_flow": -2361500000.0,
+   "financing_cash_flow": -3242800000.0,
+   "buybacks": 7133500000.0,
+   "dividends_paid": 1743400000.0,
+   "dividends_per_share": 1.32,
+   "total_assets": 24156400000.0,
+   "total_liabilities": 22980600000.0,
+   "equity": 1169500000.0,
+   "cash": 8756300000.0,
+   "short_term_investments": 181500000.0,
+   "long_term_debt": 9090200000.0,
+   "current_debt": 349900000.0,
+   "receivables": 693100000.0,
+   "inventory": 1400500000.0,
+   "goodwill": 3541600000.0,
+   "deferred_revenue_current": null
+  },
+  {
+   "fiscal_year_end": "2019-09-29",
+   "revenue": 26508600000.0,
+   "gross_profit": null,
+   "research_and_development": null,
+   "operating_income": 4077900000.0,
+   "income_tax": 871600000.0,
+   "net_income": 3599200000.0,
+   "eps_diluted": 2.92,
+   "diluted_shares": 1233200000.0,
+   "operating_cash_flow": 5047000000.0,
+   "capital_expenditure": 1806600000.0,
+   "depreciation_and_amortization": 1449300000.0,
+   "stock_based_compensation": 308000000.0,
+   "acquisitions": 0.0,
+   "investing_cash_flow": -1010800000.0,
+   "financing_cash_flow": -10056900000.0,
+   "buybacks": 10222300000.0,
+   "dividends_paid": 1761300000.0,
+   "dividends_per_share": 1.49,
+   "total_assets": 19219600000.0,
+   "total_liabilities": 25450600000.0,
+   "equity": -6232200000.0,
+   "cash": 2686600000.0,
+   "short_term_investments": 70500000.0,
+   "long_term_debt": 11167000000.0,
+   "current_debt": 0.0,
+   "receivables": 879200000.0,
+   "inventory": 1529400000.0,
+   "goodwill": 3490800000.0,
+   "deferred_revenue_current": null
+  },
+  {
+   "fiscal_year_end": "2020-09-27",
+   "revenue": 23518000000.0,
+   "gross_profit": null,
+   "research_and_development": null,
+   "operating_income": 1561700000.0,
+   "income_tax": 239700000.0,
+   "net_income": 928300000.0,
+   "eps_diluted": 0.79,
+   "diluted_shares": 1181800000.0,
+   "operating_cash_flow": 1597800000.0,
+   "capital_expenditure": 1483600000.0,
+   "depreciation_and_amortization": 1503200000.0,
+   "stock_based_compensation": 248600000.0,
+   "acquisitions": 0.0,
+   "investing_cash_flow": -1711500000.0,
+   "financing_cash_flow": 1713300000.0,
+   "buybacks": 1698900000.0,
+   "dividends_paid": 1923500000.0,
+   "dividends_per_share": 1.23,
+   "total_assets": 29374500000.0,
+   "total_liabilities": 37173900000.0,
+   "equity": -7805100000.0,
+   "cash": 4350900000.0,
+   "short_term_investments": 281200000.0,
+   "long_term_debt": 14659600000.0,
+   "current_debt": 1249900000.0,
+   "receivables": 883400000.0,
+   "inventory": 1551400000.0,
+   "goodwill": 3597200000.0,
+   "deferred_revenue_current": null
+  },
+  {
+   "fiscal_year_end": "2021-10-03",
+   "revenue": 29060600000.0,
+   "gross_profit": null,
+   "research_and_development": null,
+   "operating_income": 4872100000.0,
+   "income_tax": 1156600000.0,
+   "net_income": 4199300000.0,
+   "eps_diluted": 3.54,
+   "diluted_shares": 1185500000.0,
+   "operating_cash_flow": 5989100000.0,
+   "capital_expenditure": 1470000000.0,
+   "depreciation_and_amortization": 1524100000.0,
+   "stock_based_compensation": 319100000.0,
+   "acquisitions": null,
+   "investing_cash_flow": -319500000.0,
+   "financing_cash_flow": -3651000000.0,
+   "buybacks": 0.0,
+   "dividends_paid": 2119000000.0,
+   "dividends_per_share": 2.29,
+   "total_assets": 31392600000.0,
+   "total_liabilities": 36707100000.0,
+   "equity": -5321200000.0,
+   "cash": 6455700000.0,
+   "short_term_investments": 162200000.0,
+   "long_term_debt": 13616900000.0,
+   "current_debt": 998900000.0,
+   "receivables": 940000000.0,
+   "inventory": 1603900000.0,
+   "goodwill": 3677300000.0,
+   "deferred_revenue_current": null
+  },
+  {
+   "fiscal_year_end": "2022-10-02",
+   "revenue": 32250300000.0,
+   "gross_profit": null,
+   "research_and_development": null,
+   "operating_income": 4617800000.0,
+   "income_tax": 948500000.0,
+   "net_income": 3281600000.0,
+   "eps_diluted": 2.83,
+   "diluted_shares": 1158500000.0,
+   "operating_cash_flow": 4397300000.0,
+   "capital_expenditure": 1841300000.0,
+   "depreciation_and_amortization": 1529400000.0,
+   "stock_based_compensation": 271500000.0,
+   "acquisitions": null,
+   "investing_cash_flow": -2146300000.0,
+   "financing_cash_flow": -5638000000.0,
+   "buybacks": 4013000000.0,
+   "dividends_paid": 2263300000.0,
+   "dividends_per_share": 2.0,
+   "total_assets": 27978400000.0,
+   "total_liabilities": 36677100000.0,
+   "equity": -8706600000.0,
+   "cash": null,
+   "short_term_investments": 364500000.0,
+   "long_term_debt": 13119900000.0,
+   "current_debt": 1749000000.0,
+   "receivables": 1175500000.0,
+   "inventory": 2176600000.0,
+   "goodwill": 3283500000.0,
+   "deferred_revenue_current": null
+  },
+  {
+   "fiscal_year_end": "2023-10-01",
+   "revenue": 35975600000.0,
+   "gross_profit": null,
+   "research_and_development": null,
+   "operating_income": 5870800000.0,
+   "income_tax": 1277200000.0,
+   "net_income": 4124500000.0,
+   "eps_diluted": 3.58,
+   "diluted_shares": 1151300000.0,
+   "operating_cash_flow": 6008700000.0,
+   "capital_expenditure": 2333600000.0,
+   "depreciation_and_amortization": 1450300000.0,
+   "stock_based_compensation": 302700000.0,
+   "acquisitions": 0.0,
+   "investing_cash_flow": -2270800000.0,
+   "financing_cash_flow": -2990600000.0,
+   "buybacks": 984400000.0,
+   "dividends_paid": 2431800000.0,
+   "dividends_per_share": 2.16,
+   "total_assets": 29445500000.0,
+   "total_liabilities": 37433300000.0,
+   "equity": -7994800000.0,
+   "cash": null,
+   "short_term_investments": 401500000.0,
+   "long_term_debt": 13547600000.0,
+   "current_debt": 1818600000.0,
+   "receivables": 1184100000.0,
+   "inventory": 1806400000.0,
+   "goodwill": 3218300000.0,
+   "deferred_revenue_current": null
+  },
+  {
+   "fiscal_year_end": "2024-09-29",
+   "revenue": 36176200000.0,
+   "gross_profit": null,
+   "research_and_development": null,
+   "operating_income": 5408800000.0,
+   "income_tax": 1207300000.0,
+   "net_income": 3760900000.0,
+   "eps_diluted": 3.31,
+   "diluted_shares": 1137300000.0,
+   "operating_cash_flow": 6095600000.0,
+   "capital_expenditure": 2777500000.0,
+   "depreciation_and_amortization": 1592400000.0,
+   "stock_based_compensation": 308300000.0,
+   "acquisitions": 0.0,
+   "investing_cash_flow": -2699200000.0,
+   "financing_cash_flow": -3718200000.0,
+   "buybacks": 1266700000.0,
+   "dividends_paid": 2585000000.0,
+   "dividends_per_share": 2.32,
+   "total_assets": 31339300000.0,
+   "total_liabilities": 38780900000.0,
+   "equity": -7448900000.0,
+   "cash": null,
+   "short_term_investments": 257000000.0,
+   "long_term_debt": 14319500000.0,
+   "current_debt": 1248900000.0,
+   "receivables": 1213800000.0,
+   "inventory": 1777300000.0,
+   "goodwill": 3315700000.0,
+   "deferred_revenue_current": null
+  },
+  {
+   "fiscal_year_end": "2025-09-28",
+   "revenue": 37184400000.0,
+   "gross_profit": null,
+   "research_and_development": null,
+   "operating_income": 2936600000.0,
+   "income_tax": 650600000.0,
+   "net_income": 1856400000.0,
+   "eps_diluted": 1.63,
+   "diluted_shares": 1139800000.0,
+   "operating_cash_flow": 4747500000.0,
+   "capital_expenditure": 2305500000.0,
+   "depreciation_and_amortization": 1771500000.0,
+   "stock_based_compensation": 318300000.0,
+   "acquisitions": 177100000.0,
+   "investing_cash_flow": -2485400000.0,
+   "financing_cash_flow": -2298000000.0,
+   "buybacks": 0.0,
+   "dividends_paid": 2771400000.0,
+   "dividends_per_share": 2.45,
+   "total_assets": 32019700000.0,
+   "total_liabilities": 40108900000.0,
+   "equity": -8096600000.0,
+   "cash": null,
+   "short_term_investments": 247200000.0,
+   "long_term_debt": 14575900000.0,
+   "current_debt": 1498900000.0,
+   "receivables": 1277500000.0,
+   "inventory": 2185600000.0,
+   "goodwill": 3368900000.0,
+   "deferred_revenue_current": null
+  },
+  {
+   "fiscal_year_end": "2026-09-27",
+   "revenue": 37910600000.0,
+   "gross_profit": null,
+   "research_and_development": null,
+   "operating_income": 3691100000.0,
+   "income_tax": 1315000000.0,
+   "net_income": 2526700000.0,
+   "eps_diluted": 2.21,
+   "diluted_shares": 1143400000.0,
+   "operating_cash_flow": 4988400000.0,
+   "capital_expenditure": 1263600000.0,
+   "depreciation_and_amortization": 1595000000.0,
+   "stock_based_compensation": 368600000.0,
+   "acquisitions": 0.0,
+   "investing_cash_flow": 1112600000.0,
+   "financing_cash_flow": -5644700000.0,
+   "buybacks": 0.0,
+   "dividends_paid": 2824700000.0,
+   "dividends_per_share": 2.49,
+   "total_assets": 28389900000.0,
+   "total_liabilities": 36051700000.0,
+   "equity": -7669100000.0,
+   "cash": null,
+   "short_term_investments": 184300000.0,
+   "long_term_debt": 11777900000.0,
+   "current_debt": 1499000000.0,
+   "receivables": 1177500000.0,
+   "inventory": 2243400000.0,
+   "goodwill": 1249200000.0,
+   "deferred_revenue_current": null
+  }
+ ],
+ "annual_ratios_calculated_by_code": [
+  {
+   "fiscal_year_end": "2017-10-01",
+   "revenue_growth": null,
+   "gross_margin": null,
+   "operating_margin": 0.1847,
+   "net_margin": 0.1289,
+   "research_and_development_over_revenue": null,
+   "stock_based_compensation_over_revenue": 0.0079,
+   "cash_conversion_ocf_over_net_income": 1.4739,
+   "free_cash_flow": 2732400000.0,
+   "free_cash_flow_after_stock_based_compensation": 2556400000.0,
+   "capex_over_revenue": 0.0679,
+   "capex_over_depreciation": 1.4239,
+   "return_on_equity": 0.5293,
+   "liabilities_over_assets": 0.6201,
+   "total_debt": 3932600000.0,
+   "receivables_over_revenue": 0.0389,
+   "inventory_over_revenue": 0.0609,
+   "diluted_share_count_change": null,
+   "buybacks_plus_dividends": 3492900000.0
+  },
+  {
+   "fiscal_year_end": "2018-09-30",
+   "revenue_growth": 0.1042,
+   "gross_margin": null,
+   "operating_margin": 0.1571,
+   "net_margin": 0.1828,
+   "research_and_development_over_revenue": null,
+   "stock_based_compensation_over_revenue": 0.0101,
+   "cash_conversion_ocf_over_net_income": 2.6421,
+   "free_cash_flow": 9961400000.0,
+   "free_cash_flow_after_stock_based_compensation": 9711100000.0,
+   "capex_over_revenue": 0.08,
+   "capex_over_depreciation": 1.5134,
+   "return_on_equity": 3.8634,
+   "liabilities_over_assets": 0.9513,
+   "total_debt": 9440100000.0,
+   "receivables_over_revenue": 0.028,
+   "inventory_over_revenue": 0.0567,
+   "diluted_share_count_change": -0.0458,
+   "buybacks_plus_dividends": 8876900000.0
+  },
+  {
+   "fiscal_year_end": "2019-09-29",
+   "revenue_growth": 0.0724,
+   "gross_margin": null,
+   "operating_margin": 0.1538,
+   "net_margin": 0.1358,
+   "research_and_development_over_revenue": null,
+   "stock_based_compensation_over_revenue": 0.0116,
+   "cash_conversion_ocf_over_net_income": 1.4023,
+   "free_cash_flow": 3240400000.0,
+   "free_cash_flow_after_stock_based_compensation": 2932400000.0,
+   "capex_over_revenue": 0.0682,
+   "capex_over_depreciation": 1.2465,
+   "return_on_equity": null,
+   "liabilities_over_assets": 1.3242,
+   "total_debt": 11167000000.0,
+   "receivables_over_revenue": 0.0332,
+   "inventory_over_revenue": 0.0577,
+   "diluted_share_count_change": -0.1157,
+   "buybacks_plus_dividends": 11983600000.0
+  },
+  {
+   "fiscal_year_end": "2020-09-27",
+   "revenue_growth": -0.1128,
+   "gross_margin": null,
+   "operating_margin": 0.0664,
+   "net_margin": 0.0395,
+   "research_and_development_over_revenue": null,
+   "stock_based_compensation_over_revenue": 0.0106,
+   "cash_conversion_ocf_over_net_income": 1.7212,
+   "free_cash_flow": 114200000.0,
+   "free_cash_flow_after_stock_based_compensation": -134400000.0,
+   "capex_over_revenue": 0.0631,
+   "capex_over_depreciation": 0.987,
+   "return_on_equity": null,
+   "liabilities_over_assets": 1.2655,
+   "total_debt": 15909500000.0,
+   "receivables_over_revenue": 0.0376,
+   "inventory_over_revenue": 0.066,
+   "diluted_share_count_change": -0.0417,
+   "buybacks_plus_dividends": 3622400000.0
+  },
+  {
+   "fiscal_year_end": "2021-10-03",
+   "revenue_growth": 0.2357,
+   "gross_margin": null,
+   "operating_margin": 0.1677,
+   "net_margin": 0.1445,
+   "research_and_development_over_revenue": null,
+   "stock_based_compensation_over_revenue": 0.011,
+   "cash_conversion_ocf_over_net_income": 1.4262,
+   "free_cash_flow": 4519100000.0,
+   "free_cash_flow_after_stock_based_compensation": 4200000000.0,
+   "capex_over_revenue": 0.0506,
+   "capex_over_depreciation": 0.9645,
+   "return_on_equity": null,
+   "liabilities_over_assets": 1.1693,
+   "total_debt": 14615800000.0,
+   "receivables_over_revenue": 0.0323,
+   "inventory_over_revenue": 0.0552,
+   "diluted_share_count_change": 0.0031,
+   "buybacks_plus_dividends": 2119000000.0
+  },
+  {
+   "fiscal_year_end": "2022-10-02",
+   "revenue_growth": 0.1098,
+   "gross_margin": null,
+   "operating_margin": 0.1432,
+   "net_margin": 0.1018,
+   "research_and_development_over_revenue": null,
+   "stock_based_compensation_over_revenue": 0.0084,
+   "cash_conversion_ocf_over_net_income": 1.34,
+   "free_cash_flow": 2556000000.0,
+   "free_cash_flow_after_stock_based_compensation": 2284500000.0,
+   "capex_over_revenue": 0.0571,
+   "capex_over_depreciation": 1.2039,
+   "return_on_equity": null,
+   "liabilities_over_assets": 1.3109,
+   "total_debt": 14868900000.0,
+   "receivables_over_revenue": 0.0364,
+   "inventory_over_revenue": 0.0675,
+   "diluted_share_count_change": -0.0228,
+   "buybacks_plus_dividends": 6276300000.0
+  },
+  {
+   "fiscal_year_end": "2023-10-01",
+   "revenue_growth": 0.1155,
+   "gross_margin": null,
+   "operating_margin": 0.1632,
+   "net_margin": 0.1146,
+   "research_and_development_over_revenue": null,
+   "stock_based_compensation_over_revenue": 0.0084,
+   "cash_conversion_ocf_over_net_income": 1.4568,
+   "free_cash_flow": 3675100000.0,
+   "free_cash_flow_after_stock_based_compensation": 3372400000.0,
+   "capex_over_revenue": 0.0649,
+   "capex_over_depreciation": 1.609,
+   "return_on_equity": null,
+   "liabilities_over_assets": 1.2713,
+   "total_debt": 15366200000.0,
+   "receivables_over_revenue": 0.0329,
+   "inventory_over_revenue": 0.0502,
+   "diluted_share_count_change": -0.0062,
+   "buybacks_plus_dividends": 3416200000.0
+  },
+  {
+   "fiscal_year_end": "2024-09-29",
+   "revenue_growth": 0.0056,
+   "gross_margin": null,
+   "operating_margin": 0.1495,
+   "net_margin": 0.104,
+   "research_and_development_over_revenue": null,
+   "stock_based_compensation_over_revenue": 0.0085,
+   "cash_conversion_ocf_over_net_income": 1.6208,
+   "free_cash_flow": 3318100000.0,
+   "free_cash_flow_after_stock_based_compensation": 3009800000.0,
+   "capex_over_revenue": 0.0768,
+   "capex_over_depreciation": 1.7442,
+   "return_on_equity": null,
+   "liabilities_over_assets": 1.2375,
+   "total_debt": 15568400000.0,
+   "receivables_over_revenue": 0.0336,
+   "inventory_over_revenue": 0.0491,
+   "diluted_share_count_change": -0.0122,
+   "buybacks_plus_dividends": 3851700000.0
+  },
+  {
+   "fiscal_year_end": "2025-09-28",
+   "revenue_growth": 0.0279,
+   "gross_margin": null,
+   "operating_margin": 0.079,
+   "net_margin": 0.0499,
+   "research_and_development_over_revenue": null,
+   "stock_based_compensation_over_revenue": 0.0086,
+   "cash_conversion_ocf_over_net_income": 2.5574,
+   "free_cash_flow": 2442000000.0,
+   "free_cash_flow_after_stock_based_compensation": 2123700000.0,
+   "capex_over_revenue": 0.062,
+   "capex_over_depreciation": 1.3014,
+   "return_on_equity": null,
+   "liabilities_over_assets": 1.2526,
+   "total_debt": 16074800000.0,
+   "receivables_over_revenue": 0.0344,
+   "inventory_over_revenue": 0.0588,
+   "diluted_share_count_change": 0.0022,
+   "buybacks_plus_dividends": 2771400000.0
+  },
+  {
+   "fiscal_year_end": "2026-09-27",
+   "revenue_growth": 0.0195,
+   "gross_margin": null,
+   "operating_margin": 0.0974,
+   "net_margin": 0.0666,
+   "research_and_development_over_revenue": null,
+   "stock_based_compensation_over_revenue": 0.0097,
+   "cash_conversion_ocf_over_net_income": 1.9743,
+   "free_cash_flow": 3724800000.0,
+   "free_cash_flow_after_stock_based_compensation": 3356200000.0,
+   "capex_over_revenue": 0.0333,
+   "capex_over_depreciation": 0.7922,
+   "return_on_equity": null,
+   "liabilities_over_assets": 1.2699,
+   "total_debt": 13276900000.0,
+   "receivables_over_revenue": 0.0311,
+   "inventory_over_revenue": 0.0592,
+   "diluted_share_count_change": 0.0032,
+   "buybacks_plus_dividends": 2824700000.0
+  }
+ ],
+ "quarters": [
+  {
+   "quarter_end": "2024-09-29",
+   "revenue": 9074000000.0,
+   "gross_profit": null,
+   "operating_income": 1307000000.0,
+   "net_income": 909300000.0,
+   "eps_diluted": 0.8,
+   "diluted_shares": null,
+   "derived_as_year_minus_three_quarters": true,
+   "revenue_growth_vs_year_ago": -0.032,
+   "operating_income_growth_vs_year_ago": -0.234,
+   "net_income_growth_vs_year_ago": -0.2542
+  },
+  {
+   "quarter_end": "2024-12-29",
+   "revenue": 9397800000.0,
+   "gross_profit": null,
+   "operating_income": 1121700000.0,
+   "net_income": 780800000.0,
+   "eps_diluted": 0.69,
+   "diluted_shares": 1138400000.0,
+   "revenue_growth_vs_year_ago": -0.0029,
+   "operating_income_growth_vs_year_ago": -0.2448,
+   "net_income_growth_vs_year_ago": -0.2378
+  },
+  {
+   "quarter_end": "2025-03-30",
+   "revenue": 8761600000.0,
+   "gross_profit": null,
+   "operating_income": 601000000.0,
+   "net_income": 384200000.0,
+   "eps_diluted": 0.34,
+   "diluted_shares": 1140000000.0,
+   "revenue_growth_vs_year_ago": 0.0232,
+   "operating_income_growth_vs_year_ago": -0.4531,
+   "net_income_growth_vs_year_ago": -0.5026
+  },
+  {
+   "quarter_end": "2025-06-29",
+   "revenue": 9456000000.0,
+   "gross_profit": null,
+   "operating_income": 935600000.0,
+   "net_income": 558300000.0,
+   "eps_diluted": 0.49,
+   "diluted_shares": 1139800000.0,
+   "revenue_growth_vs_year_ago": 0.0375,
+   "operating_income_growth_vs_year_ago": -0.3835,
+   "net_income_growth_vs_year_ago": -0.4707
+  },
+  {
+   "quarter_end": "2025-09-28",
+   "revenue": 9569000000.0,
+   "gross_profit": null,
+   "operating_income": 278300000.0,
+   "net_income": 133100000.0,
+   "eps_diluted": 0.11,
+   "diluted_shares": null,
+   "derived_as_year_minus_three_quarters": true,
+   "revenue_growth_vs_year_ago": 0.0546,
+   "operating_income_growth_vs_year_ago": -0.7871,
+   "net_income_growth_vs_year_ago": -0.8536
+  },
+  {
+   "quarter_end": "2025-12-28",
+   "revenue": 9915100000.0,
+   "gross_profit": null,
+   "operating_income": 890800000.0,
+   "net_income": 293300000.0,
+   "eps_diluted": 0.26,
+   "diluted_shares": 1141900000.0,
+   "revenue_growth_vs_year_ago": 0.055,
+   "operating_income_growth_vs_year_ago": -0.2058,
+   "net_income_growth_vs_year_ago": -0.6244
+  },
+  {
+   "quarter_end": "2026-03-29",
+   "revenue": 9531500000.0,
+   "gross_profit": null,
+   "operating_income": 828100000.0,
+   "net_income": 510900000.0,
+   "eps_diluted": 0.45,
+   "diluted_shares": 1143200000.0,
+   "revenue_growth_vs_year_ago": 0.0879,
+   "operating_income_growth_vs_year_ago": 0.3779,
+   "net_income_growth_vs_year_ago": 0.3298
+  },
+  {
+   "quarter_end": "2026-06-28",
+   "revenue": 9322700000.0,
+   "gross_profit": null,
+   "operating_income": 980400000.0,
+   "net_income": 1045300000.0,
+   "eps_diluted": 0.91,
+   "diluted_shares": 1143800000.0,
+   "revenue_growth_vs_year_ago": -0.0141,
+   "operating_income_growth_vs_year_ago": 0.0479,
+   "net_income_growth_vs_year_ago": 0.8723
+  },
+  {
+   "quarter_end": "2026-09-27",
+   "revenue": 9141300000.0,
+   "gross_profit": null,
+   "operating_income": 991800000.0,
+   "net_income": 677200000.0,
+   "eps_diluted": 0.59,
+   "diluted_shares": null,
+   "derived_as_year_minus_three_quarters": true,
+   "revenue_growth_vs_year_ago": -0.0447,
+   "operating_income_growth_vs_year_ago": 2.5638,
+   "net_income_growth_vs_year_ago": 4.0879
+  }
+ ],
+ "trailing_twelve_months": {
+  "four_quarters_ending": "2026-09-27",
+  "revenue": 37910600000.0,
+  "operating_income": 3691100000.0,
+  "net_income": 2526700000.0,
+  "eps_diluted": 2.21
+ },
+ "latest_balance_sheet_items": {
+  "total_assets": {
+   "as_of": "2026-09-27",
+   "value": 28389900000.0
+  },
+  "total_liabilities": {
+   "as_of": "2026-09-27",
+   "value": 36051700000.0
+  },
+  "equity": {
+   "as_of": "2026-09-27",
+   "value": -7669100000.0
+  },
+  "cash": {
+   "as_of": "2022-07-03",
+   "value": 3177500000.0
+  },
+  "short_term_investments": {
+   "as_of": "2026-09-27",
+   "value": 184300000.0
+  },
+  "long_term_debt": {
+   "as_of": "2026-09-27",
+   "value": 11777900000.0
+  },
+  "current_debt": {
+   "as_of": "2026-09-27",
+   "value": 1499000000.0
+  },
+  "receivables": {
+   "as_of": "2026-09-27",
+   "value": 1177500000.0
+  },
+  "inventory": {
+   "as_of": "2026-09-27",
+   "value": 2243400000.0
+  },
+  "goodwill": {
+   "as_of": "2026-09-27",
+   "value": 1249200000.0
+  }
+ },
+ "amended_filings_since_2025": [],
+ "insider_trades": {
+  "window": "filings from 2025-10-01 to 2026-09-30",
+  "open_market_purchases": {
+   "count": 1,
+   "total_usd": 994500,
+   "under_scheduled_plan": 0,
+   "largest": [
+    {
+     "date": "2025-11-10",
+     "who": "KNUDSTORP JORGEN VIG",
+     "roles": [
+      "Director"
+     ],
+     "title": null,
+     "shares": 11700.0,
+     "price": 85.0,
+     "value_usd": 994500,
+     "scheduled_plan": false
+    }
+   ]
+  },
+  "open_market_sales": {
+   "count": 12,
+   "total_usd": 2028131,
+   "under_scheduled_plan": 12,
+   "largest": [
+    {
+     "date": "2026-03-05",
+     "who": "KELLY SARA",
+     "roles": [
+      "Officer"
+     ],
+     "title": "evp, chief partner officer",
+     "shares": 2500.0,
+     "price": 97.12,
+     "value_usd": 242800,
+     "scheduled_plan": true
+    },
+    {
+     "date": "2026-08-05",
+     "who": "BREWER BRADY",
+     "roles": [
+      "Officer"
+     ],
+     "title": "ceo, International",
+     "shares": 2229.0,
+     "price": 105.99,
+     "value_usd": 236252,
+     "scheduled_plan": true
+    },
+    {
+     "date": "2026-09-04",
+     "who": "BREWER BRADY",
+     "roles": [
+      "Officer"
+     ],
+     "title": "ceo, International",
+     "shares": 2229.0,
+     "price": 105.6,
+     "value_usd": 235382,
+     "scheduled_plan": true
+    },
+    {
+     "date": "2026-05-05",
+     "who": "BREWER BRADY",
+     "roles": [
+      "Officer"
+     ],
+     "title": "ceo, International",
+     "shares": 2229.0,
+     "price": 104.81,
+     "value_usd": 233621,
+     "scheduled_plan": true
+    },
+    {
+     "date": "2026-07-06",
+     "who": "BREWER BRADY",
+     "roles": [
+      "Officer"
+     ],
+     "title": "ceo, International",
+     "shares": 2229.0,
+     "price": 104.0,
+     "value_usd": 231816,
+     "scheduled_plan": true
+    },
+    {
+     "date": "2026-04-29",
+     "who": "KELLY SARA",
+     "roles": [
+      "Officer"
+     ],
+     "title": "evp, chief partner officer",
+     "shares": 2000.0,
+     "price": 105.0,
+     "value_usd": 210000,
+     "scheduled_plan": true
+    },
+    {
+     "date": "2026-03-05",
+     "who": "BREWER BRADY",
+     "roles": [
+      "Officer"
+     ],
+     "title": "ceo, International",
+     "shares": 1641.0,
+     "price": 97.12,
+     "value_usd": 159374,
+     "scheduled_plan": true
+    },
+    {
+     "date": "2026-06-05",
+     "who": "BREWER BRADY",
+     "roles": [
+      "Officer"
+     ],
+     "title": "ceo, International",
+     "shares": 1641.0,
+     "price": 94.33,
+     "value_usd": 154796,
+     "scheduled_plan": true
+    }
+   ]
+  },
+  "other_transaction_codes": {}
+ },
+ "not_available": [
+  "analyst estimates",
+  "earnings call transcripts",
+  "news",
+  "fund holdings (13F)",
+  "short interest",
+  "filing text and footnotes",
+  "segment figures",
+  "peer multiples",
+  "the stock's price history"
+ ],
+ "own_multiple_history": {
+  "note": "This company's own multiples at each of its last five fiscal year ends, from one public data site. Today's figure is that site's and can differ slightly from the multiples calculated above. A measure is left out when fewer than three past years had a positive value.",
+  "price_to_earnings": {
+   "by_fiscal_year_end": {
+    "FY 2026": 42.79,
+    "FY 2025": 51.06,
+    "FY 2024": 29.34,
+    "FY 2023": 25.35,
+    "FY 2022": 29.46
+   },
+   "today": 48.75,
+   "five_year_low": 25.35,
+   "five_year_median": 29.46,
+   "five_year_high": 51.06,
+   "today_over_five_year_median": 1.65
+  },
+  "price_to_free_cash_flow": {
+   "by_fiscal_year_end": {
+    "FY 2026": 29.03,
+    "FY 2025": 38.82,
+    "FY 2024": 33.25,
+    "FY 2023": 28.45,
+    "FY 2022": 37.83
+   },
+   "today": 32.98,
+   "five_year_low": 28.45,
+   "five_year_median": 33.25,
+   "five_year_high": 38.82,
+   "today_over_five_year_median": 0.99
+  },
+  "price_to_revenue": {
+   "by_fiscal_year_end": {
+    "FY 2026": 2.85,
+    "FY 2025": 2.55,
+    "FY 2024": 3.05,
+    "FY 2023": 2.91,
+    "FY 2022": 3.0
+   },
+   "today": 3.24,
+   "five_year_low": 2.55,
+   "five_year_median": 2.91,
+   "five_year_high": 3.05,
+   "today_over_five_year_median": 1.11
+  }
+ },
+ "multiple_model": {
+  "what_this_is": "A multiple stands for growth, the return on reinvested money, and how many years the advantage lasts; after that the company is worth the steady-state multiple of its earnings. Code applies this to turn your cases into a value.",
+  "required_return": 0.0722,
+  "market_required_return": 0.0672,
+  "risk_adjustment": {
+   "premium": 0.005,
+   "reasons": [
+    "operating margin has moved 4 points standard deviation (+0.5)",
+    "revenue fell more than 10% in at least one year (+0.5)"
+   ],
+   "how_it_works": "Points are added for losses, unstable margins, falling revenue and heavy debt, capped at 4, then half a point is taken off so an ordinary large company gets no premium. The scale is a convention."
+  },
+  "dividend_yield": 0.0229,
+  "how_the_market_required_return_was_set": "It is the return at which the U.S. market's own multiple (25.4 times trailing earnings) is justified by 6% growth and an 18% return on new investment sustained for 20 years. So an average company at the market's multiple is priced for 20 years of advantage and comes out as a Hold. These three market inputs are conventions, not measurements. This company's own required return adds the risk adjustment below.",
+  "steady_state_multiple": 13.9,
+  "share_price_usd": 107.74,
+  "reported_earnings_per_share": 2.21,
+  "revenue_per_share": 33.1444,
+  "multiple_of_reported_earnings_today": 48.75,
+  "years_of_advantage_the_price_pays_for": {
+   "earnings_growth_4pct": {
+    "return_on_new_investment_12pct": "more than 60",
+    "return_on_new_investment_20pct": "more than 60",
+    "return_on_new_investment_35pct": "more than 60",
+    "return_on_new_investment_50pct": "more than 60"
+   },
+   "earnings_growth_6pct": {
+    "return_on_new_investment_12pct": "more than 60",
+    "return_on_new_investment_20pct": "more than 60",
+    "return_on_new_investment_35pct": "more than 60",
+    "return_on_new_investment_50pct": "more than 60"
+   },
+   "earnings_growth_8pct": {
+    "return_on_new_investment_12pct": "more than 60",
+    "return_on_new_investment_20pct": 42.4,
+    "return_on_new_investment_35pct": 35.0,
+    "return_on_new_investment_50pct": 32.8
+   },
+   "earnings_growth_10pct": {
+    "return_on_new_investment_12pct": 38.9,
+    "return_on_new_investment_20pct": 27.8,
+    "return_on_new_investment_35pct": 23.6,
+    "return_on_new_investment_50pct": 22.2
+   },
+   "earnings_growth_12pct": {
+    "return_on_new_investment_12pct": 28.8,
+    "return_on_new_investment_20pct": 21.0,
+    "return_on_new_investment_35pct": 18.0,
+    "return_on_new_investment_50pct": 17.0
+   },
+   "earnings_growth_15pct": {
+    "return_on_new_investment_12pct": 21.3,
+    "return_on_new_investment_20pct": 15.6,
+    "return_on_new_investment_35pct": 13.4,
+    "return_on_new_investment_50pct": 12.7
+   },
+   "earnings_growth_20pct": {
+    "return_on_new_investment_12pct": 15.3,
+    "return_on_new_investment_20pct": 11.2,
+    "return_on_new_investment_35pct": 9.6,
+    "return_on_new_investment_50pct": 9.1
+   },
+   "earnings_growth_25pct": {
+    "return_on_new_investment_12pct": 12.3,
+    "return_on_new_investment_20pct": 8.8,
+    "return_on_new_investment_35pct": 7.6,
+    "return_on_new_investment_50pct": 7.2
+   },
+   "earnings_growth_30pct": {
+    "return_on_new_investment_12pct": 10.5,
+    "return_on_new_investment_20pct": 7.4,
+    "return_on_new_investment_35pct": 6.3,
+    "return_on_new_investment_50pct": 6.0
+   }
+  },
+  "us_market_for_comparison": {
+   "multiple": 25.4,
+   "years_of_advantage_paid_for": 20,
+   "at_growth": 0.06,
+   "at_return_on_new_investment": 0.18
+  },
+  "this_company_record": {
+   "return_on_equity_by_year": {
+    "2021-10-03": null,
+    "2022-10-02": null,
+    "2023-10-01": null,
+    "2024-09-29": null,
+    "2025-09-28": null,
+    "2026-09-27": null
+   },
+   "net_margin_by_year": {
+    "2021-10-03": 0.1445,
+    "2022-10-02": 0.1018,
+    "2023-10-01": 0.1146,
+    "2024-09-29": 0.104,
+    "2025-09-28": 0.0499,
+    "2026-09-27": 0.0666
+   },
+   "growth_delivered": {
+    "revenue_annual_growth_last_5_years": 0.0546,
+    "net_income_annual_growth_last_5_years": -0.0966,
+    "free_cash_flow_annual_growth_last_5_years": -0.0379,
+    "revenue_annual_growth_last_9_years": 0.0603
+   },
+   "years_of_positive_net_income_in_last_ten": 10,
+   "note": "Return on equity is the nearest figure in the file to return on new investment. It overstates it where buybacks have shrunk equity and is not meaningful where equity is negative."
+  },
+  "how_multiples_moved_in_this_test_set": {
+   "companies": 15,
+   "multiple_fell": 5,
+   "multiple_rose": 8,
+   "started_above_30_times": {
+    "companies": 6,
+    "median_change": -0.31
+   },
+   "started_at_or_below_30_times": {
+    "companies": 9,
+    "median_change": 0.44
+   },
+   "note": "Three-year change in the earnings multiple between fiscal year ends, for the test companies with positive earnings at both dates. A small sample of survivors, shown to make one point: multiples moved in both directions."
+  }
+ },
+ "reference_multiples": {
+  "us_market": {
+   "s_and_p_500_trailing_price_to_earnings": 25.4,
+   "its_ten_year_average": 23.7,
+   "s_and_p_500_forward_price_to_earnings": 18.3,
+   "its_ten_year_average_forward": 19.1,
+   "source": "FactSet Earnings Insight, 13 November 2026 (forward ten-year average from its 5 November report)"
+  },
+  "thirty_test_companies": {
+   "price_to_earnings_per_share": {
+    "companies_with_a_positive_value": 23,
+    "lower_quartile": 17.9936,
+    "median": 24.2967,
+    "upper_quartile": 40.6571,
+    "this_company": 48.7511,
+    "this_company_rank_from_cheapest": 20
+   },
+   "price_to_free_cash_flow_per_share": {
+    "companies_with_a_positive_value": 21,
+    "lower_quartile": 18.0355,
+    "median": 33.7019,
+    "upper_quartile": 51.4827,
+    "this_company": 33.0846,
+    "this_company_rank_from_cheapest": 10
+   },
+   "price_to_revenue_per_share": {
+    "companies_with_a_positive_value": 30,
+    "lower_quartile": 1.7746,
+    "median": 3.6849,
+    "upper_quartile": 10.5299,
+    "this_company": 3.2506,
+    "this_company_rank_from_cheapest": 14
+   },
+   "price_to_book_value_per_share": {
+    "companies_with_a_positive_value": 28,
+    "lower_quartile": 2.4515,
+    "median": 4.9184,
+    "upper_quartile": 13.4908,
+    "this_company": null,
+    "this_company_rank_from_cheapest": null
+   }
+  },
+  "note": "The thirty are a hand-picked test set weighted toward large and difficult companies, not the market."
+ }
+}
