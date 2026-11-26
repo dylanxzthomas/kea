@@ -66,6 +66,26 @@ class MarketRuntimeTests(unittest.TestCase):
         with self.assertRaises(runtime.RuntimeConfigurationError):
             runtime.load_runtime_config(self.path)
 
+    def test_commercial_brokerage_runtime_requires_one_registered_user(self):
+        configuration = {"provider": "snaptrade_commercial", "client_id_env": "BROKER_ID", "consumer_key_env": "BROKER_KEY",
+                         "user_id_env": "BROKER_USER", "user_secret_env": "BROKER_USER_SECRET"}
+        self.value["brokerage"] = configuration
+        self.write()
+        settings = runtime.load_runtime_config(self.path).brokerage_settings
+        credentials = {"BROKER_ID": "client", "BROKER_KEY": "key", "BROKER_USER": "kea-owner",
+                       "BROKER_USER_SECRET": "owner-secret"}
+        with patch.object(runtime, "SnapTradeCommercialReader") as reader:
+            self.assertIsNotNone(settings.owner_brokerage(credentials, other_credentials=("model-key",)))
+            reader.assert_called_once_with("client", "key", "kea-owner", "owner-secret")
+        self.assertIsNone(settings.owner_brokerage({**credentials, "BROKER_USER_SECRET": ""}, other_credentials=()))
+        self.assertIsNone(settings.owner_brokerage(credentials, other_credentials=("owner-secret",)))
+        for invalid in ({**configuration, "user_secret_env": None}, {**configuration, "user_id_env": "BROKER_KEY"},
+                        {name: value for name, value in configuration.items() if name != "user_secret_env"}):
+            self.value["brokerage"] = invalid
+            self.write()
+            with self.assertRaises(runtime.RuntimeConfigurationError):
+                runtime.load_runtime_config(self.path)
+
     def test_brokerage_runtime_credentials_are_separate_and_read_on_request(self):
         self.value["brokerage"] = {"provider": "snaptrade_personal", "client_id_env": "AUTHORED_BROKER_ID",
                                    "consumer_key_env": "AUTHORED_BROKER_KEY"}

@@ -227,7 +227,7 @@ flowchart TD
     IncludedHoldingDisclosures --> IncludedStock
     IncludedHoldingDisclosures --> ExactQuarter["Read this quarter · selected verified report, earnings history and original exhibit"]
     ListedExhibits --> IncludedHoldingDisclosures
-    LinkedAccounts --> BrokerAdapter["SnapTrade Personal · separate server credentials"]
+    LinkedAccounts --> BrokerAdapter["SnapTrade Personal or Commercial · one private user"]
     LinkedAccounts --> BrokerChooser["Brokerage panel · available brokers and privacy scope"]
     BrokerChooser --> BrokerAdapter
     BrokerAdapter --> BrokerPortal["After selection and panel exit · read-only provider consent"]
@@ -650,6 +650,6 @@ Test the branding/reading hypothesis against the tasks and same accessible infor
 
 ## Later authorized holdings connection
 
-Manual follows and device-local portfolios work independently. The development app also has a read-only SnapTrade Personal adapter for positions and cash, with digest scoping by selected account. Actual accounts require the owner to authorize a brokerage through SnapTrade and supply private server credentials. Market data and its entitlements are configured separately.
+Manual follows and device-local portfolios work independently. The development app also has a read-only SnapTrade adapter for Personal or one pre-registered Commercial user, with digest scoping by selected account. Actual accounts require the owner to authorize a brokerage through SnapTrade and supply private server credentials. Market data and its entitlements are configured separately.
 
 [Plaid Investments](https://plaid.com/docs/investments/) documents consent through Link, server-side token exchange, holdings retrieval and update webhooks. Its documented cadence is periodic, commonly detecting changes after market hours, rather than continuous real-time completeness. Evaluate supported brokers, commercial access and costs before choosing a provider. Keep provider tokens server-side; request only the actual feature scope. Show each account's last successful sync, stale/relink state, disconnection and consent revocation. Do not infer ownership from a follow or represent a disconnected account as current. Accounts, deletion/retention, consent and secure token lifecycle are additional product work, not a prerequisite for reading research.

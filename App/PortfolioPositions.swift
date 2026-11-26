@@ -5328,8 +5328,8 @@ private struct LinkedBrokerageAccounts: View {
                         ProgressView(sample == nil ? "Reading linked accounts" : "Opening sample accounts")
                     case .notConfigured:
                         SectionStatusView(status: .empty, title: "SnapTrade setup required",
-                                          message: "Set a SnapTrade Personal key on your private Kea server, then refresh here.")
-                        Link("Set up SnapTrade Personal", destination: URL(string: "https://snaptrade.com/personal-account-setup")!)
+                                          message: "Finish setting up SnapTrade on your private Kea server, then refresh here.")
+                        Link("See SnapTrade setup options", destination: URL(string: "https://docs.snaptrade.com/docs/authentication-methods")!)
                             .buttonStyle(SecondaryButtonStyle())
                         manualEntry
                         watchlistRoute

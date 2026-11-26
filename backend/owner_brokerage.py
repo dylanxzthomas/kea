@@ -33,6 +33,7 @@ _PORTAL_PATH = "/snapTrade/redeemToken"
 _PORTAL_TOKEN = re.compile(r"[A-Za-z0-9+/=_-]{1,2048}\Z", re.ASCII)
 _KINDS = {"stock", "adr", "etf"}
 _CREDENTIAL = re.compile(r"[!-~]{1,512}\Z", re.ASCII)
+_COMMERCIAL_USER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}\Z", re.ASCII)
 _TICKER = re.compile(r"[A-Z0-9][A-Z0-9.\-]{0,19}\Z", re.ASCII)
 _CURRENCY = re.compile(r"[A-Z]{3}\Z", re.ASCII)
 _EXCHANGE = re.compile(r"[A-Z0-9]{4}\Z", re.ASCII)
@@ -189,11 +190,12 @@ def _connection_portal_url(value, broker=None):
     if not isinstance(value, str) or re.fullmatch(r"[!-~]{1,3072}", value) is None or "#" in value:
         raise ValueError("Unexpected brokerage portal URL.")
     url = urlsplit(value)
-    fields = parse_qs(url.query.replace("+", "%2B"), strict_parsing=True, keep_blank_values=True, max_num_fields=5)
+    fields = parse_qs(url.query.replace("+", "%2B"), strict_parsing=True, keep_blank_values=True, max_num_fields=6)
     token = fields.get("token", [])
     if (url.scheme != "https" or url.netloc != "app.snaptrade.com" or url.path != _PORTAL_PATH
-            or not fields.keys() <= {"token", "clientId", "broker", "connectionPortalVersion", "sessionId"}
+            or not fields.keys() <= {"token", "clientId", "broker", "connectionPortalVersion", "sessionId", "connectionType"}
             or (broker is not None and fields.get("broker") != [broker])
+            or fields.get("connectionType", ["read"]) != ["read"]
             or len(token) != 1 or not _PORTAL_TOKEN.fullmatch(token[0])
             or any(len(values) != 1 or _CREDENTIAL.fullmatch(values[0]) is None
                    for key, values in fields.items() if key != "token")):
@@ -204,6 +206,9 @@ def _connection_portal_url(value, broker=None):
 class SnapTradePersonalReader:
     """Read-only account data and a portal that requests read-only consent."""
 
+    _user_parameters = ()
+    _opaque_scope = ""
+
     def __init__(self, client_id, consumer_key, *, monotonic=time.monotonic, unix_time=time.time):
         if (not all(isinstance(s, str) and _CREDENTIAL.fullmatch(s) for s in (client_id, consumer_key))
                 or hmac.compare_digest(client_id, consumer_key)):
@@ -213,7 +218,7 @@ class SnapTradePersonalReader:
         self._opener = request.build_opener(request.ProxyHandler({}), NoRedirect())
 
     def account_id(self, raw_id):
-        return hmac.digest(self._consumer_key.encode(), ("account:" + raw_id).encode(), "sha256").hex()
+        return hmac.digest(self._consumer_key.encode(), (self._opaque_scope + "account:" + raw_id).encode(), "sha256").hex()
 
     def _get(self, path, deadline):
         return self._fetch(path, deadline)
@@ -222,7 +227,8 @@ class SnapTradePersonalReader:
         remaining = deadline - self._monotonic()
         if remaining <= 0:
             raise ValueError("Brokerage read deadline passed.")
-        query = urlencode((("clientId", self._client_id), ("timestamp", int(self._unix_time())), *params))
+        user = self._user_parameters if path.startswith("/accounts/") or path == "/snapTrade/login" else ()
+        query = urlencode((("clientId", self._client_id), ("timestamp", int(self._unix_time())), *user, *params))
         data = None if content is None else json.dumps(content, separators=(",", ":"), sort_keys=True).encode()
         req = request.Request(_HOST + path + "?" + query, headers={
             "Accept": "application/json", "Accept-Encoding": "identity",
@@ -278,7 +284,8 @@ class SnapTradePersonalReader:
         return rows, total > _ACTIVITY_LIMIT
 
     def activity_id(self, account, raw_id):
-        return hmac.digest(self._consumer_key.encode(), ("activity:" + account + ":" + raw_id).encode(), "sha256").hex()
+        identity = self._opaque_scope + "activity:" + account + ":" + raw_id
+        return hmac.digest(self._consumer_key.encode(), identity.encode(), "sha256").hex()
 
     def priority_brokers(self, *, deadline):
         return _priority_broker_slugs(_object(self._get("/snapTrade/partners", deadline)))
@@ -291,6 +298,31 @@ class SnapTradePersonalReader:
             content["broker"] = broker
         result = _object(self._fetch("/snapTrade/login", deadline, content=content))
         return _connection_portal_url(result.get("redirectURI"), broker)
+
+
+class SnapTradeCommercialReader(SnapTradePersonalReader):
+    """Read-only operations for one previously registered Commercial user."""
+
+    def __init__(self, client_id, consumer_key, user_id, user_secret, **clock):
+        super().__init__(client_id, consumer_key, **clock)
+        if (_code(user_id, _COMMERCIAL_USER_ID) is None or _code(user_secret, _CREDENTIAL) is None
+                or len({client_id, consumer_key, user_id, user_secret}) != 4):
+            raise ValueError("Dedicated Commercial user credentials are required.")
+        self._user_parameters = (("userId", user_id), ("userSecret", user_secret))
+        self._opaque_scope = f"commercial:{user_id}:"
+
+
+def register_snaptrade_commercial_user(client_id, consumer_key, user_id):
+    """Explicit operator provisioning. The owner HTTP service never registers a user."""
+    if _code(user_id, _COMMERCIAL_USER_ID) is None:
+        raise ValueError("Choose a stable non-email SnapTrade user identity.")
+    transport = SnapTradePersonalReader(client_id, consumer_key)
+    registered = _object(transport._fetch("/snapTrade/registerUser", time.monotonic() + _READ_DEADLINE_SECONDS,
+                                          content={"userId": user_id}))
+    secret = _code(registered.get("userSecret"), _CREDENTIAL)
+    if registered.get("userId") != user_id or secret is None or secret in {client_id, consumer_key, user_id}:
+        raise ValueError("Registration did not return the expected user credential.")
+    return secret
 
 
 def _position(row):

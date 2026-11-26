@@ -34,7 +34,7 @@ from .model_provider import OpenAIResearchProvider, RateCard, REASONING_EFFORTS
 from .owner_annual_report import OwnerAnnualReport
 from .owner_analyst import OwnerAnalystCoverage
 from .owner_api import DatabaseOwnerReader, OwnerResearchService
-from .owner_brokerage import OwnerBrokerage, SnapTradePersonalReader
+from .owner_brokerage import OwnerBrokerage, SnapTradeCommercialReader, SnapTradePersonalReader
 from .owner_listing_watch import OwnerListingWatch
 from .owner_listings import OwnerSECListings
 from .export_listed_earnings import refresh_listed_earnings
@@ -150,32 +150,44 @@ def _market_settings(value):
 class BrokerageSettings:
     client_id_env: str
     consumer_key_env: str
+    user_id_env: str | None = None
+    user_secret_env: str | None = None
 
     @property
     def credential_names(self):
-        return self.client_id_env, self.consumer_key_env
+        base = self.client_id_env, self.consumer_key_env
+        return base if self.user_id_env is None else (*base, self.user_id_env, self.user_secret_env)
 
     def __post_init__(self):
-        if (not all(isinstance(name, str) and re.fullmatch(r"[A-Z_][A-Z0-9_]{0,99}", name)
-                    for name in self.credential_names)
-                or self.client_id_env == self.consumer_key_env or "OWNER_RESEARCH_TOKEN" in self.credential_names):
+        names = self.credential_names
+        if ((self.user_id_env is None) != (self.user_secret_env is None)
+                or not all(isinstance(name, str) and re.fullmatch(r"[A-Z_][A-Z0-9_]{0,99}", name) for name in names)
+                or len(set(names)) != len(names) or "OWNER_RESEARCH_TOKEN" in names):
             raise RuntimeConfigurationError("Brokerage reads require dedicated credential names.")
 
     def owner_brokerage(self, environment, *, other_credentials):
-        client_id, key = (environment.get(name, "") for name in self.credential_names)
-        if any(credential in other_credentials for credential in (client_id, key)):
+        credentials = tuple(environment.get(name, "") for name in self.credential_names)
+        if any(credential in other_credentials for credential in credentials):
             return None
         try:
-            return OwnerBrokerage(SnapTradePersonalReader(client_id, key))
+            reader = SnapTradePersonalReader if self.user_id_env is None else SnapTradeCommercialReader
+            return OwnerBrokerage(reader(*credentials))
         except ValueError:
             return None
 
 
 def _brokerage_settings(value):
-    _shape(value, {"provider", "client_id_env", "consumer_key_env"})
-    if value["provider"] != "snaptrade_personal":
-        raise RuntimeConfigurationError("Use the supported read-only personal brokerage provider.")
-    return BrokerageSettings(value["client_id_env"], value["consumer_key_env"])
+    base = {"provider", "client_id_env", "consumer_key_env"}
+    provider = value.get("provider") if isinstance(value, dict) else None
+    if provider == "snaptrade_personal":
+        _shape(value, base)
+        return BrokerageSettings(value["client_id_env"], value["consumer_key_env"])
+    if provider == "snaptrade_commercial":
+        _shape(value, base | {"user_id_env", "user_secret_env"})
+        if value["user_id_env"] is None or value["user_secret_env"] is None:
+            raise RuntimeConfigurationError("Commercial brokerage reads require a registered user.")
+        return BrokerageSettings(value["client_id_env"], value["consumer_key_env"], value["user_id_env"], value["user_secret_env"])
+    raise RuntimeConfigurationError("Use a supported read-only SnapTrade provider.")
 
 
 @dataclass(frozen=True)

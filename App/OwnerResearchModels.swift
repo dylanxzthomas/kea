@@ -1430,17 +1430,18 @@ struct BrokerageConnectReceipt: Decodable {
     }
 
     static let portalPrefix = "https://app.snaptrade.com/snapTrade/redeemToken?"
-    static let optionalKeys: Set<String> = ["clientId", "broker", "connectionPortalVersion", "sessionId"]
+    static let optionalKeys: Set<String> = ["clientId", "broker", "connectionPortalVersion", "sessionId", "connectionType"]
 
     /// Only the provider's exact token-redemption page: HTTPS `app.snaptrade.com` with no credentials or port,
     /// path `/snapTrade/redeemToken`, no fragment, one nonempty base64 or base64url `token` of at most 2,048
-    /// characters, and only distinct known optional keys. A raw `+` in a value is a literal `+`.
+    /// characters, and only distinct known optional keys. An explicit connection type must be read-only.
+    /// A raw `+` in a value is a literal `+`.
     static func portalURL(_ text: String) -> URL? {
         guard (1...3072).contains(text.utf8.count), text.utf8.allSatisfy({ (0x21...0x7E).contains($0) }),
               !text.contains("#"), text.hasPrefix(portalPrefix) else { return nil }
         let query = text.dropFirst(portalPrefix.count)
         let fields = query.split(separator: "&", omittingEmptySubsequences: false)
-        guard (1...5).contains(fields.count) else { return nil }
+        guard (1...6).contains(fields.count) else { return nil }
         var seen = Set<String>()
         var token: String?
         for field in fields {
@@ -1455,7 +1456,8 @@ struct BrokerageConnectReceipt: Decodable {
                       value.range(of: #"\A[A-Za-z0-9+/=_-]+\z"#, options: .regularExpression) != nil else { return nil }
                 token = value
             } else {
-                guard optionalKeys.contains(key), value.utf8.count <= 512 else { return nil }
+                guard optionalKeys.contains(key), value.utf8.count <= 512,
+                      key != "connectionType" || value == "read" else { return nil }
             }
         }
         guard token != nil, let url = URL(string: text), url.scheme == "https", url.host == "app.snaptrade.com",

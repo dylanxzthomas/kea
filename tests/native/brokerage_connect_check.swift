@@ -52,6 +52,7 @@ final class ConnectStubProtocol: URLProtocol {
             portal,
             "https://app.snaptrade.com/snapTrade/redeemToken?token=abc-_DEF0123",
             "https://app.snaptrade.com/snapTrade/redeemToken?clientId=KEA-PERSONAL&token=a/b%2Bc==&broker=ALPACA&connectionPortalVersion=v4&sessionId=s-1",
+            portal + "&clientId=KEA-COMMERCIAL&broker=ROBINHOOD&connectionPortalVersion=v4&connectionType=read",
             "https://app.snaptrade.com/snapTrade/redeemToken?token=" + token,
         ]
         for text in accepted { precondition(BrokerageConnectReceipt.portalURL(text) != nil, "rejected a valid portal: \(text.prefix(80))") }
@@ -60,6 +61,8 @@ final class ConnectStubProtocol: URLProtocol {
         // MARK: Portal URL: negative cases.
         let base = "https://app.snaptrade.com/snapTrade/redeemToken?token=abc"
         let rejected: [(String, String)] = [
+            ("trade access", base + "&connectionType=trade"),
+            ("duplicate access", base + "&connectionType=read&connectionType=trade"),
             ("not HTTPS", portal.replacingOccurrences(of: "https://", with: "http://")),
             ("uppercase scheme", portal.replacingOccurrences(of: "https://", with: "HTTPS://")),
             ("other host", portal.replacingOccurrences(of: ".com/", with: ".com.example/")),

@@ -7,14 +7,15 @@ import json
 from types import SimpleNamespace
 from threading import Event
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
 from backend.assistant_runtime import BrokerageSettings, RuntimeConfigurationError
 from backend.owner_api import OwnerResearchService
 from backend.owner_brokerage import (BROKERAGE_ACTIVITY_ROUTE, BROKERAGE_CONNECT_ROUTE, BROKERAGE_HISTORY_ROUTE,
-                                     BROKERAGE_OPTIONS_ROUTE, BROKERAGE_ROUTE, OwnerBrokerage, SnapTradePersonalReader,
-                                     _connection_portal_url, _priority_broker_slugs, _signature)
+                                     BROKERAGE_OPTIONS_ROUTE, BROKERAGE_ROUTE, OwnerBrokerage, SnapTradeCommercialReader,
+                                     SnapTradePersonalReader, _connection_portal_url, _priority_broker_slugs, _signature,
+                                     register_snaptrade_commercial_user)
 from tests.test_assistant_api import request as assistant_request
 from tests.test_owner_api import TOKEN, request
 
@@ -41,6 +42,50 @@ def position(**extras):
 
 
 class BrokerReadChecks(unittest.TestCase):
+    def test_commercial_user_credentials_only_reach_scoped_requests(self):
+        class Response(BytesIO):
+            status = 200
+            headers = Message()
+        Response.headers["Content-Type"] = "application/json"
+        client = SnapTradeCommercialReader("authored-client", SIGNING_KEY, "kea-owner", "user-secret+value=",
+                                           monotonic=lambda: 1, unix_time=lambda: 123)
+
+        def receive(req, timeout):
+            parsed = urlsplit(req.full_url)
+            query = parse_qs(parsed.query)
+            self.assertEqual(parsed.hostname, "api.snaptrade.com")
+            content = json.loads(req.data) if req.data else None
+            self.assertEqual(req.headers["Signature"], _signature(parsed.path, parsed.query, SIGNING_KEY, content=content))
+            if parsed.path == "/snapTrade/partners":
+                self.assertNotIn("userId", query)
+                self.assertNotIn("userSecret", query)
+                return Response(b"{}")
+            self.assertEqual(query["userId"], ["kea-owner"])
+            self.assertEqual(query["userSecret"], ["user-secret+value="])
+            if parsed.path == "/accounts/all":
+                self.assertEqual((req.method, content), ("GET", None))
+                return Response(b'{"results":[]}')
+            self.assertEqual((req.method, parsed.path, content), ("POST", "/snapTrade/login", {"connectionType": "read"}))
+            return Response(json.dumps({"redirectURI": PORTAL}).encode())
+
+        client._opener = Mock()
+        client._opener.open.side_effect = receive
+        self.assertEqual(client.accounts(deadline=3), [])
+        self.assertEqual(client._get("/snapTrade/partners", 3), {})
+        self.assertEqual(client.connection_portal(deadline=3), PORTAL)
+        self.assertNotEqual(client.account_id(ACCOUNT), SnapTradePersonalReader("authored-client", SIGNING_KEY).account_id(ACCOUNT))
+        with self.assertRaises(ValueError):
+            SnapTradeCommercialReader("authored-client", SIGNING_KEY, "mail@example.com", "user-secret")
+
+    def test_commercial_registration_is_an_explicit_operator_call(self):
+        with patch.object(SnapTradePersonalReader, "_fetch", return_value={"userId": "kea-owner", "userSecret": "authored-owner-secret"}) as send:
+            self.assertEqual(register_snaptrade_commercial_user("client", SIGNING_KEY, "kea-owner"), "authored-owner-secret")
+            self.assertEqual(send.call_args.args[0], "/snapTrade/registerUser")
+            self.assertEqual(send.call_args.kwargs["content"], {"userId": "kea-owner"})
+            send.return_value["userId"] = "different-user"
+            with self.assertRaises(ValueError):
+                register_snaptrade_commercial_user("client", SIGNING_KEY, "kea-owner")
+
     def test_signed_requests_match_the_official_sdk_and_only_reach_reads(self):
         class Response(BytesIO):
             status = 200
@@ -95,11 +140,14 @@ class BrokerReadChecks(unittest.TestCase):
         client._opener = Mock()
         client._opener.open.side_effect = receive
         self.assertEqual(client.connection_portal(deadline=3), PORTAL)
+        commercial_portal = PORTAL + "&clientId=Authored&broker=ROBINHOOD&connectionPortalVersion=v4&connectionType=read"
+        self.assertEqual(_connection_portal_url(commercial_portal, "ROBINHOOD"), commercial_portal)
         for unsafe in (PORTAL.replace("https://", "http://"), PORTAL.replace(".com/", ".com.example/"),
                        PORTAL.replace(".com/", ".com@other.net/"), PORTAL.replace(".com/", ".com:443/"),
                        PORTAL.replace("redeemToken", "forward"), PORTAL + "#", PORTAL + "&token=duplicate",
                        PORTAL + "&customRedirect=https://other.net", PORTAL.replace("Value", "%0A"),
-                       PORTAL.replace("+", "%20")):
+                       PORTAL.replace("+", "%20"), commercial_portal.replace("connectionType=read", "connectionType=trade"),
+                       PORTAL + "&connectionType=read&connectionType=trade"):
             with self.assertRaises(ValueError):
                 _connection_portal_url(unsafe)
 
