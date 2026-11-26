@@ -8,6 +8,17 @@ import Foundation
         try verifyActivity(files: ResearchFileStore(directory: dir.appendingPathComponent("activity")))
         try verifyAccountImport(files: ResearchFileStore(directory: dir.appendingPathComponent("multi-account")))
         try verifyImportedValues(files: ResearchFileStore(directory: dir.appendingPathComponent("imported-values")))
+        let statementNow = OwnerFilingCheckValidator.timestamp("2026-11-26T12:00:00Z")!
+        let statementCSV = Data("\u{FEFF}date,currency,balance\r\n\"2026-10-30\",USD,-100.50\r\n2026-09-30,USD,200\r\n".utf8)
+        let statements = try RecordedBrokerageBalances.decodeStatementCSV(statementCSV, now: statementNow)
+        precondition(statements.map(\.day) == ["2026-09-30", "2026-10-30"])
+        precondition(statements[1].point.amount == Decimal(string: "-100.50"))
+        for invalid in ["date,type,amount\n2026-10-30,BUY,100\n",
+                        "date,currency,balance,account\n2026-10-30,USD,100,Other\n",
+                        "date,currency,balance\n2026-10-30,USD,100\n2026-10-30,USD,100\n",
+                        "date,currency,balance\n2026-10-30,USD,100,unexpected\n"] {
+            precondition((try? RecordedBrokerageBalances.decodeStatementCSV(Data(invalid.utf8), now: statementNow)) == nil)
+        }
         var book = PositionBook(files: files)
         precondition(book.positions.isEmpty && !book.loadError)
         let fractional = PortfolioPosition(symbol: "AAPL", shares: 2.5, averageCost: 100, currency: "USD")

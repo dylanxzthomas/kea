@@ -264,6 +264,7 @@ flowchart TD
     LinkedAccounts --> ValueHistory["Account value · optional dated estimates from SnapTrade"]
     ValueHistory --> RecordedHistory["Recorded on this iPhone · opt in per account"]
     RecordedHistory --> RecordedTotals["All accounts · same-currency balances on shared report dates"]
+    ValueHistory --> StatementHistory["Statement balances · review dated totals and save to one linked account on the iPhone"]
     LinkedAccounts --> AccountActivity["Activity · recent transactions for the selected account"]
     AccountActivity --> BrokerAdapter
     ValueHistory --> CombinedValue["All accounts · combine shared dates within each reported currency"]

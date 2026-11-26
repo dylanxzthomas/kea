@@ -249,27 +249,33 @@ struct SettingsRow: View {
 // MARK: - Settings
 
 private struct RecordedBalancesSettings: View {
+    var statements = false
     @State private var hasRecordings = false
     @State private var confirm = false
     @State private var result: String?
-    private let journal = RecordedBrokerageBalances.onDevice
+    private var journal: RecordedBrokerageBalances {
+        statements ? .statementsOnDevice : .onDevice
+    }
+    private var kind: String { statements ? "statement balances" : "recorded balances" }
+    private var identifier: String { statements ? "settings.statementBalances" : "settings.recordedBalances" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if hasRecordings {
                 if confirm {
-                    Text("Delete the recorded balances for every account on this iPhone and stop future recording?")
+                    Text(statements ? "Delete the statement balances for every account on this iPhone?"
+                                    : "Delete the recorded balances for every account on this iPhone and stop future recording?")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                    Button("Delete all recorded balances", role: .destructive) { remove() }
+                    Button("Delete all \(kind)", role: .destructive) { remove() }
                         .buttonStyle(SecondaryButtonStyle())
-                        .accessibilityIdentifier("settings.recordedBalances.confirm")
+                        .accessibilityIdentifier("\(identifier).confirm")
                     Button("Cancel") { confirm = false }.buttonStyle(SecondaryButtonStyle())
                 } else {
                     Button { confirm = true } label: {
-                        SettingsRow(title: "Remove recorded balances", symbol: "trash", tint: Palette.caution)
+                        SettingsRow(title: "Remove \(kind)", symbol: "trash", tint: Palette.caution)
                     }
                     .buttonStyle(RowPressStyle())
-                    .accessibilityIdentifier("settings.recordedBalances.remove")
+                    .accessibilityIdentifier("\(identifier).remove")
                 }
             }
             if let result { Text(result).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
@@ -282,10 +288,11 @@ private struct RecordedBalancesSettings: View {
             try journal.eraseAll()
             hasRecordings = false
             confirm = false
-            result = "Recorded balances were removed from this iPhone."
-            NotificationCenter.default.post(name: RecordedBrokerageBalances.recordingsChanged, object: nil)
+            result = statements ? "Statement balances were removed from this iPhone." : "Recorded balances were removed from this iPhone."
+            let change = statements ? RecordedBrokerageBalances.statementsChanged : RecordedBrokerageBalances.recordingsChanged
+            NotificationCenter.default.post(name: change, object: nil)
         } catch {
-            result = "Some recorded balances couldn’t be removed. Try again."
+            result = "Some \(kind) couldn’t be removed. Try again."
         }
     }
 }
@@ -338,6 +345,7 @@ struct SettingsView: View {
                         note("Reading preferences and saved snapshots are stored locally. Connected requests send selected company symbols to the research service. Asking a private question sends its text and selected excerpts to that service and its AI provider. Sample mode works without a server.")
                         note("No app account is created. Device backups and copies you previously exported are outside these local controls.")
                         RecordedBalancesSettings()
+                        RecordedBalancesSettings(statements: true)
                     }
                     readingData
                     #if DEBUG

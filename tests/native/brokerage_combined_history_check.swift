@@ -156,6 +156,33 @@ import Foundation
         precondition(!journal.hasRecordings && FileManager.default.fileExists(atPath: unrelated.path))
         precondition(journal.combined([a, b], origin: "https://test.invalid", now: today)?.groups.isEmpty == true)
 
+        let statements = RecordedBrokerageBalances(directory: journalDirectory.appendingPathComponent("statements"))
+        let march = try RecordedBrokerageBalances.statementBalance(day: "2026-03-31", currency: "usd", amount: "850.00", now: today)
+        let april = try RecordedBrokerageBalances.statementBalance(day: "2026-04-30", currency: "USD", amount: "-10.50", now: today)
+        let incorrect = try RecordedBrokerageBalances.statementBalance(day: "2026-04-30", currency: "USD", amount: "100", now: today)
+        let imported = try statements.saveStatementBalances([april, march], scope: scope, now: today)
+        precondition(imported.snapshots.map(\.day) == ["2026-03-31", "2026-04-30"])
+        precondition(imported.snapshots.map { $0.point.amount! } == [850, Decimal(string: "-10.5")!])
+        let replay = try statements.saveStatementBalances([march], scope: scope, now: today)
+        precondition(replay == imported)
+        precondition((try? statements.saveStatementBalances([incorrect], scope: scope, now: today)) == nil)
+        let afterConflict = try statements.read(scope)
+        let otherStatementAccount = try statements.read(secondAccount)
+        let otherStatementOrigin = try statements.read(anotherOrigin)
+        let recordedInstead = try journal.read(scope)
+        precondition(afterConflict == imported && otherStatementAccount == nil && otherStatementOrigin == nil && recordedInstead == nil)
+        let removed = try statements.removeStatementBalance(day: april.day, scope: scope, now: today)
+        precondition(removed?.snapshots == [march])
+        let replaced = try statements.saveStatementBalances([incorrect], scope: scope, now: today)
+        precondition(replaced.snapshots == [march, incorrect])
+        for day in ["2026-02-30", "2026-11-27", "2020-01-01", "2026-04-30T10:00:00Z"] {
+            precondition((try? RecordedBrokerageBalances.statementBalance(day: day, currency: "USD", amount: "100", now: today)) == nil)
+        }
+        precondition((try? RecordedBrokerageBalances.statementBalance(day: "2026-03-31", currency: "ZZZ", amount: "100", now: today)) == nil)
+        precondition((try? RecordedBrokerageBalances.statementBalance(day: "2026-03-31", currency: "USD", amount: "100 dollars", now: today)) == nil)
+        try statements.eraseAll()
+        precondition(!statements.hasRecordings)
+
         // MARK: Bounded, exact and cancellable reads.
         let many = (0..<7).map { Combined.Account(id: id(Character(String($0))), name: "Account \($0)") }
         var inFlight = 0, peak = 0

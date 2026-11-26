@@ -301,6 +301,12 @@ struct RecordedBrokerageBalances {
     let directory: URL
 
     static let recordingsChanged = Notification.Name("kea.brokerage.recordedBalancesChanged")
+    static let statementsChanged = Notification.Name("kea.brokerage.statementBalancesChanged")
+
+    struct StatementIssue: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+    }
 
     var hasRecordings: Bool { (try? managedFiles().isEmpty) == false }
 
@@ -324,6 +330,60 @@ struct RecordedBrokerageBalances {
 
     static var onDevice: Self {
         .init(directory: ResearchFileStore.privateOwner.directory.appendingPathComponent("LinkedBalanceHistory", isDirectory: true))
+    }
+
+    static var statementsOnDevice: Self {
+        .init(directory: ResearchFileStore.privateOwner.directory.appendingPathComponent("LinkedStatementBalances", isDirectory: true))
+    }
+
+    static func statementBalance(day: String, currency: String, amount: String, now: Date) throws -> Snapshot {
+        let date = day.trimmingCharacters(in: .whitespacesAndNewlines)
+        let unit = currency.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard date.count == 10, let asOf = OwnerFilingCheckValidator.timestamp(date, dateAllowed: true),
+              CombinedBrokerageHistory.knownCurrencies.contains(unit) else {
+            throw StatementIssue(message: "Enter a date as YYYY-MM-DD and a currency such as USD.")
+        }
+        let row = Snapshot(asOf: asOf, currency: unit, amount: amount.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard row.day == date, retained(row, now: now) else {
+            throw StatementIssue(message: "Choose a statement date within the past year.")
+        }
+        guard row.isValid else {
+            throw StatementIssue(message: "Enter the statement’s closing account value, such as 12450.67 or -100.00.")
+        }
+        return row
+    }
+
+    /// Import only after review, never changing the opt-in recorder in the other folder.
+    func saveStatementBalances(_ rows: [Snapshot], scope: Scope, now: Date) throws -> History {
+        guard !rows.isEmpty, rows.count <= 366,
+              rows.allSatisfy({ $0.isValid && CombinedBrokerageHistory.knownCurrencies.contains($0.currency) && Self.retained($0, now: now) }) else {
+            throw StatementIssue(message: "Choose up to 366 dated statement balances from the past year.")
+        }
+        let existing = try read(scope)
+        var byDate = Dictionary(uniqueKeysWithValues: (existing?.visible(now: now) ?? []).map { ($0.day, $0) })
+        for row in rows {
+            if let saved = byDate[row.day] {
+                guard saved.currency == row.currency, saved.point.amount == row.point.amount else {
+                    throw StatementIssue(message: "There are different totals for \(row.day). Review the statement before saving.")
+                }
+            } else {
+                byDate[row.day] = row
+            }
+        }
+        let result = History(snapshots: byDate.values.sorted { $0.day < $1.day })
+        if result != existing { try save(result, scope: scope) }
+        return result
+    }
+
+    func removeStatementBalance(day: String, scope: Scope, now: Date) throws -> History? {
+        guard let history = try read(scope) else { return nil }
+        let remaining = History(snapshots: history.visible(now: now).filter { $0.day != day })
+        if remaining.snapshots.isEmpty {
+            try erase(scope)
+            return nil
+        }
+        if remaining != history { try save(remaining, scope: scope) }
+        return remaining
     }
 
     func read(_ scope: Scope) throws -> History? {
@@ -435,6 +495,7 @@ struct RecordedBrokerageBalances {
 #if os(iOS)
 import Charts
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// One dated estimated value on the chart. A gap of more than four days starts a new line segment.
 struct ValueHistorySample: Identifiable {
@@ -783,6 +844,7 @@ struct CombinedBrokerageHistoryView: View {
                                               canRecord: recordedAccount.connectionStatus != .disconnected
                                                 && recordedAccount.connectionStatus != .needsReconnect)
                     .id(scope)
+                StatementBalancesLink(account: recordedAccount, scope: scope, session: owner.sessionID)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1041,6 +1103,203 @@ private struct RecordedBrokerageBalancesView: View {
     }
 }
 
+private struct StatementBalancesLink: View {
+    let account: BrokeragePortfolioReceipt.Account
+    let scope: RecordedBrokerageBalances.Scope
+    let session: UUID
+
+    var body: some View {
+        NavigationLink {
+            StatementBalancesView(account: account, scope: scope, session: session)
+        } label: {
+            Label("Statement balances", systemImage: "doc.text")
+                .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+        }
+        .accessibilityIdentifier("brokerage.statements.open")
+    }
+}
+
+private struct StatementBalancesView: View {
+    typealias Snapshot = RecordedBrokerageBalances.Snapshot
+
+    let account: BrokeragePortfolioReceipt.Account
+    let scope: RecordedBrokerageBalances.Scope
+    let session: UUID
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.locale) private var locale
+    @State private var rows: [Snapshot] = []
+    @State private var reviewed: [Snapshot] = []
+    @State private var filePicker = false
+    @State private var editing = false
+    @State private var day = ""
+    @State private var currency = ""
+    @State private var amount = ""
+    @State private var chartCurrency: String?
+    @State private var picked: Date?
+    @State private var confirmingRemoval: String?
+    @State private var issue: String?
+    private let journal = RecordedBrokerageBalances.statementsOnDevice
+
+    private var current: Bool { owner.isConnected && owner.sessionID == session }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if current {
+                    SectionHeader(title: account.name, detail: "Use the closing account value and date from your brokerage statement.")
+                    series
+                    if reviewed.isEmpty {
+                        if editing { editor }
+                        else { Button("Add a statement balance") { editing = true }.buttonStyle(SecondaryButtonStyle()) }
+                        Button("Import balance CSV") { filePicker = true }.buttonStyle(SecondaryButtonStyle())
+                        Text("CSV columns in order: date, currency, balance. Use dates within the past year.")
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    } else {
+                        review
+                    }
+                    if let issue { Text(issue).font(.kea(.footnote)).foregroundStyle(Palette.caution) }
+                } else {
+                    Text("Reconnect to open this account’s statement balances.").foregroundStyle(Palette.muted)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
+        }
+        .privacySensitive().scrollDismissesKeyboard(.interactively).canvasBackground()
+        .navigationTitle("Statement balances").navigationBarTitleDisplayMode(.inline)
+        .task { currency = account.reportedNetValue?.currency ?? ""; load() }
+        .onChange(of: owner.sessionID) { _, _ in rows = []; reviewed = []; amount = "" }
+        .onReceive(NotificationCenter.default.publisher(for: RecordedBrokerageBalances.statementsChanged)) { _ in load() }
+        .fileImporter(isPresented: $filePicker, allowedContentTypes: [.commaSeparatedText], onCompletion: readFile)
+    }
+
+    @ViewBuilder private var series: some View {
+        let currencies = Set(rows.map(\.currency)).sorted()
+        if let unit = currencies.first(where: { $0 == chartCurrency }) ?? rows.last?.currency,
+           let latest = rows.last(where: { $0.currency == unit })?.point.day {
+            if currencies.count > 1 {
+                Picker("Statement currency", selection: Binding(get: { unit }, set: { chartCurrency = $0; picked = nil })) {
+                    ForEach(currencies, id: \.self) { Text($0).tag($0) }
+                }.pickerStyle(.segmented)
+            }
+            let points = rows.compactMap { row -> (String, Date, Decimal)? in
+                guard row.currency == unit, let date = row.point.day, let value = row.point.amount else { return nil }
+                return (row.day, date, value)
+            }
+            let visible = ValueHistoryRange.year.samples(points, latest: latest)
+            if let selected = picked.flatMap({ target in visible.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) } }) ?? visible.last {
+                VStack(alignment: .leading, spacing: 8) {
+                    PortfolioValueReadout(value: selected, baseline: visible.first, currency: unit,
+                                          formattedValue: selected.amount.formatted(.currency(code: unit).locale(locale)),
+                                          context: "statement-balances|\(unit)|\(selected.date)")
+                    Text("Statement date \(ResearchDate.display(selected.date))")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    if points.count > 1 {
+                        ValueHistoryChart(values: visible, selected: selected, picked: $picked,
+                                          accessibilityText: "Statement balances by date", amountLabel: "Statement balance", pointsOnly: true)
+                    } else {
+                        Text("Add another statement date to chart the change.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    }
+                }
+                .padding(14).keaFeaturedSurface(points.count > 1)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("brokerage.statements.balance")
+                if confirmingRemoval == selected.date {
+                    Button("Delete \(ResearchDate.display(selected.date)) balance", role: .destructive) { remove(selected.date) }
+                    Button("Cancel") { confirmingRemoval = nil }
+                } else {
+                    Button("Remove this balance") { confirmingRemoval = selected.date }.font(.kea(.footnote))
+                }
+            }
+        }
+    }
+
+    private var editor: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            field("Statement end date", placeholder: "YYYY-MM-DD", text: $day).keyboardType(.numbersAndPunctuation)
+            field("Currency", placeholder: "USD", text: $currency).textInputAutocapitalization(.characters)
+            field("Closing account value", placeholder: "12450.67", text: $amount).keyboardType(.numbersAndPunctuation)
+            Button("Review balance") { reviewEnteredBalance() }.buttonStyle(SecondaryButtonStyle())
+        }
+    }
+
+    private func field(_ title: String, placeholder: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+            TextField(placeholder, text: text).autocorrectionDisabled()
+                .accessibilityLabel(title)
+                .font(.kea(.body)).padding(10)
+                .background(Palette.raised, in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    private var review: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "Review statement balances", detail: "Save these dates and closing totals to \(account.name) on this iPhone.")
+            ForEach(Array(reviewed.prefix(5).enumerated()), id: \.offset) { _, row in
+                LabeledContent(ResearchDate.display(row.day), value: "\(row.currency) \(row.amount)").font(.kea(.subheadline))
+            }
+            if reviewed.count > 5 {
+                DisclosureGroup("Show all \(reviewed.count) balances") {
+                    ForEach(Array(reviewed.dropFirst(5).enumerated()), id: \.offset) { _, row in
+                        LabeledContent(ResearchDate.display(row.day), value: "\(row.currency) \(row.amount)").font(.kea(.subheadline))
+                    }
+                }
+            }
+            Button(reviewed.count == 1 ? "Save balance" : "Save \(reviewed.count) balances") { save() }
+                .buttonStyle(PrimaryButtonStyle())
+            Button("Cancel") { reviewed = []; issue = nil }
+        }
+    }
+
+    private func reviewEnteredBalance() {
+        do {
+            reviewed = [try RecordedBrokerageBalances.statementBalance(day: day, currency: currency, amount: amount, now: .now)]
+            issue = nil
+        } catch { issue = error.localizedDescription }
+    }
+
+    private func readFile(_ result: Result<URL, Error>) {
+        guard current else { return }
+        do {
+            let data = try PortfolioPositionsView.readCSV(result.get())
+            reviewed = try RecordedBrokerageBalances.decodeStatementCSV(data, now: .now)
+            issue = nil
+        } catch let error as CocoaError where error.code == .userCancelled { }
+        catch { issue = error.localizedDescription }
+    }
+
+    private func load() {
+        guard current else { return }
+        do { rows = try journal.read(scope)?.visible(now: .now) ?? [] }
+        catch { issue = "Couldn’t read the saved statement balances." }
+    }
+
+    private func save() {
+        guard current else { return }
+        do {
+            let now = Date.now
+            rows = try journal.saveStatementBalances(reviewed, scope: scope, now: now).visible(now: now)
+            reviewed = []
+            editing = false
+            day = ""
+            amount = ""
+            picked = nil
+            issue = nil
+        } catch { issue = error.localizedDescription }
+    }
+
+    private func remove(_ date: String) {
+        guard current else { return }
+        do {
+            let now = Date.now
+            rows = try journal.removeStatementBalance(day: date, scope: scope, now: now)?.visible(now: now) ?? []
+            confirmingRemoval = nil
+            picked = nil
+            issue = nil
+        } catch { issue = "Couldn’t remove this statement balance." }
+    }
+}
+
 struct BrokerageValueHistoryView: View {
     let account: BrokeragePortfolioReceipt.Account
     /// Fictional sample balances read locally; labeled at the chart, and no connection is needed.
@@ -1079,6 +1338,7 @@ struct BrokerageValueHistoryView: View {
                                                   canRecord: account.connectionStatus != .disconnected
                                                     && account.connectionStatus != .needsReconnect)
                         .id(scope)
+                    StatementBalancesLink(account: account, scope: scope, session: owner.sessionID)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()

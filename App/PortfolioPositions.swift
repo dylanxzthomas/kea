@@ -669,6 +669,26 @@ enum HoldingsCSVMapping {
     }
 }
 
+extension RecordedBrokerageBalances {
+    static func decodeStatementCSV(_ data: Data, now: Date) throws -> [Snapshot] {
+        let table = try HoldingsCSVMapping.parse(data)
+        guard table.header.map({ $0.lowercased() }) == ["date", "currency", "balance"],
+              !table.rows.isEmpty, table.rows.count <= 366, table.rows.allSatisfy({ $0.count == 3 }) else {
+            throw StatementIssue(message: "Use a CSV with up to 366 rows and the columns date, currency, balance.")
+        }
+        var seen = Set<String>()
+        return try zip(table.rows, table.lines).map { row, line in
+            let balance: Snapshot
+            do { balance = try statementBalance(day: row[0], currency: row[1], amount: row[2], now: now) }
+            catch { throw StatementIssue(message: "Row \(line). \(error.localizedDescription)") }
+            guard seen.insert(balance.day).inserted else {
+                throw StatementIssue(message: "Row \(line). Include one closing balance per statement date.")
+            }
+            return balance
+        }.sorted { $0.day < $1.day }
+    }
+}
+
 struct NamedPortfolio: Codable, Equatable, Identifiable {
     let id: String
     var name: String
