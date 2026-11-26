@@ -157,6 +157,7 @@ struct InvestorDigest {
         var transactionID: String? = nil
         var earningsReceipt: OwnerFilingWatch.Item? = nil
         var isIncludedReport = false
+        var managementNote: SECListingStatementReceipt.ManagementContext.Note? = nil
     }
     struct Group: Identifiable {
         let company: ResearchCompany
@@ -307,6 +308,7 @@ struct InvestorDigest {
         return entries.filter { (since...today).contains($0.day) }.sorted { left, right in
             if left.day != right.day { return left.day > right.day }
             if (left.figures != nil) != (right.figures != nil) { return left.figures != nil }
+            if (left.managementNote != nil) != (right.managementNote != nil) { return left.managementNote != nil }
             return (left.priority, left.company.symbol, left.id) < (right.priority, right.company.symbol, right.id)
         }
     }
@@ -349,7 +351,7 @@ struct InvestorDigest {
             return .init(id: live.id, day: live.day, company: live.company, title: copy.title,
                          detail: figures.period, priority: min(live.priority, copy.priority),
                          filing: live.filing, source: figures.source, figures: figures,
-                         earningsReceipt: copy.earningsReceipt, isIncludedReport: true)
+                         earningsReceipt: copy.earningsReceipt, isIncludedReport: true, managementNote: live.managementNote)
         }
         return .init(entries: merged + included.entries.filter { !connectedIDs.contains($0.id) })
     }
@@ -377,10 +379,13 @@ struct InvestorDigest {
                    let reported = Self.includedRelease([release], company: company, periodFrom: nil, now: now,
                                                        dilutedEPSLabel: "GAAP diluted EPS") { return reported }
                 let classification = Self.noticeTitle(filing.noticeKind) ?? Self.filingTitle(filing.form)
-                if let report = watched?.verifiedStatementPreview(for: filing, now: now),
-                   let figures = DigestReportedFigures.statement(report, source: url) {
+                let figures = watched?.verifiedStatementPreview(for: filing, now: now)
+                    .flatMap { DigestReportedFigures.statement($0, source: url) }
+                let note = watched?.verifiedManagementNotes(for: filing, now: now).first
+                if figures != nil || note != nil {
                     return Entry(id: id, day: day, company: company, title: classification.0,
-                                 detail: nil, priority: 0, filing: nil, source: url, figures: figures)
+                                 detail: nil, priority: 0, filing: nil, source: url, figures: figures,
+                                 managementNote: note)
                 }
                 return Entry(id: id, day: day, company: company, title: classification.0,
                              detail: "Filed \(filing.form)", priority: classification.1, filing: nil, source: url)
@@ -745,6 +750,10 @@ struct DigestBriefingScript: Equatable {
                 text += " \(detail)"
                 speech += " \(detail)"
             }
+            if !isSample, let note = entry.managementNote {
+                text += " Management’s explanation \(note.quote)"
+                speech += " Management said, \(note.quote)"
+            }
             segments.append(Segment(id: entry.id, text: text, speech: speech, source: isSample ? nil : entry.source))
         }
         if !moves.isEmpty {
@@ -875,6 +884,19 @@ struct PortfolioFilingLookup {
 
 #if os(iOS)
 import SwiftUI
+
+struct FilingManagementExcerpt: View {
+    let note: SECListingStatementReceipt.ManagementContext.Note
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Management’s explanation").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+            Text(note.quote).font(.kea(.subheadline)).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("filing.management.excerpt")
+    }
+}
 import AVFoundation
 import MediaPlayer
 
@@ -2003,6 +2025,7 @@ struct InvestorDigestView: View {
             }
             .padding(.leading, 2)
         }
+        if !isSample, let note = row.managementNote { FilingManagementExcerpt(note: note) }
         if !isSample, let id = row.transactionID {
             Button("Open transaction") { router.push(.corporateTransaction(id)) }.font(.kea(.footnote, weight: .semibold))
         } else if portfolio != nil, isSample, let brief = ResearchSamples.briefs(for: row.company).first(where: { $0.id == row.id }) {

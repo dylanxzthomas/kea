@@ -110,6 +110,42 @@ class ListingWatchTests(unittest.TestCase):
         entry = self.watch.snapshot()["results"][0]
         self.assertEqual((entry["status"], entry["filings"]), ("starting", []))
 
+    def test_new_statement_reuses_exact_management_context_on_read_and_during_outage(self):
+        self.watch.set_followed({**LISTING, "followed": True})
+        self.watch.documents = Mock()
+        self.watch.financial_preview = Mock(return_value={"comparison": {"accession": BASELINE["accession"]}})
+        retained = {"filing": BASELINE, "notes": [{"topic": "revenue", "text": "Authored test excerpt"}]}
+        self.watch.read_management = Mock(return_value=None)
+
+        def retain(cik, filing, documents):
+            self.assertEqual((cik, filing, documents), (LISTING["cik"], BASELINE, self.watch.documents))
+            self.assertEqual(self.watch.snapshot()["results"][0]["filings"], [BASELINE])
+            self.watch.read_management.side_effect = lambda issuer, original: retained if (issuer, original) == (cik, filing) else None
+
+        self.watch.management = Mock(side_effect=retain)
+        self.listings.watched_filings.return_value = (self.now, [BASELINE])
+        self.watch.tick()
+        initial = self.watch.snapshot()["results"][0]
+        self.assertEqual(initial["management_context"], retained)
+        self.assertIn("statement_preview", initial)
+        self.watch.financial_preview.assert_called_once()
+        self.watch.management.assert_called_once()
+        self.watch.documents._acquire.assert_not_called()
+
+        self.now = "2026-11-23T20:30:00Z"
+        self.listings.watched_filings.side_effect = ResearchError("SEC temporarily unavailable")
+        old = self.watch.snapshot()["results"][0]
+        self.watch.tick()
+        unavailable = self.watch.snapshot()["results"][0]
+        self.assertEqual(unavailable["status"], "unavailable")
+        self.assertEqual(unavailable["filings_retrieved_at"], old["filings_retrieved_at"])
+        self.assertEqual(unavailable["management_context"], retained)
+
+        self.now = "2026-11-23T20:35:00Z"
+        self.listings.watched_filings.side_effect = ListingNotFound()
+        self.watch.tick()
+        self.assertNotIn("management_context", self.watch.snapshot()["results"][0])
+
     def _exhibit_index(self, *, url=EXHIBIT_URL, extra=""):
         path = url.removeprefix("https://www.sec.gov")
         rows = row(1, "results.htm", "8-K", href=NEW_REPORT["document_url"].removeprefix("https://www.sec.gov"))

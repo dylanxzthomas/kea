@@ -24,6 +24,7 @@ _TOPICS = {
 _CHANGED = re.compile(r"\b(?:increas\w+|decreas\w+|grew|rose|fell|declin\w+|improv\w+|narrow\w+|widen\w+)\b", re.I)
 _DRIVER = re.compile(r"\b(?:driven (?:in part )?by|attributable to|due to|as a result of|because of|reflecting)\b", re.I)
 _WRONG_CONTEXT = re.compile(r"\b(?:expect\w*|anticipat\w*|may|could|will|would|guidance|nine months ended|six months ended)\b", re.I)
+_REVENUE_EXPENSE = re.compile(r"\b(?:costs? of (?:total |net )?revenues?|cost of (?:net )?sales|revenue costs?)\b", re.I)
 _QUARTER = re.compile(r"\b(?:(?:the )?three months|(?:first|second|third|fourth|current) quarter|q[1-4])\b", re.I)
 _QUARTER_HEADING = re.compile(r"^\s*three months ended\s+[^\t]{1,90}\s+compared (?:with|to)\s+[^\t]{1,80}\s*$", re.I)
 _HEAD_MAX = 220_000
@@ -75,6 +76,8 @@ def management_passages(text, form):
                 if len(excerpt) > 420:
                     continue
                 for topic, label in _TOPICS.items():
+                    if topic == "revenue" and _REVENUE_EXPENSE.search(leading):
+                        continue
                     if topic not in notes and re.search(rf"\b(?:{label})\b", leading, re.I):
                         notes[topic] = {"topic": topic, "text": excerpt,
                                         "truncated": last < len(words), "leading_omitted": first > 0}
@@ -85,7 +88,8 @@ def management_passages(text, form):
 
 class ListedReportContext:
     def __init__(self, cache_dir):
-        self.directory = Path(cache_dir) / "report-management"
+        # Rebuild legacy excerpts with the narrower revenue topic filter. The wire format is unchanged.
+        self.directory = Path(cache_dir) / "report-management-v2"
 
     def _path(self, cik, filing):
         accession, form, filed, original = (filing[key] for key in ("accession", "form", "filed_at", "document_url"))

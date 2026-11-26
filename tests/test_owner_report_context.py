@@ -27,7 +27,8 @@ class ManagementPassageTests(unittest.TestCase):
     def test_exact_reason_is_from_body_not_the_contents_or_forecast(self):
         accepted = "Revenue increased during the third quarter due to higher paid subscriptions and renewal rates."
         lines = report_lines("10-Q", "Revenue could increase next year due to faster subscription growth and market demand.",
-                             "Revenue increased in the nine months ended September 30 due to higher ancillary sales.", accepted)
+                             "Revenue increased in the nine months ended September 30 due to higher ancillary sales.",
+                             "Cost of revenues increased during the third quarter due to higher packaging and supplier costs.", accepted)
         self.assertEqual(management_passages("\n".join(lines), "10-Q"), [
             {"topic":"revenue", "text":accepted, "truncated":False, "leading_omitted":False},
         ])

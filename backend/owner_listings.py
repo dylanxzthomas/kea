@@ -536,7 +536,7 @@ class OwnerSECListings:
         result = {"schema_version": "sec-listing-report-v1", "listing": listing, "filing": filing,
                   "financials_retrieved_at": checked, "comparison": report,
                   "status": "available" if report is not None else "no_comparable_period" if checked is not None else "unavailable"}
-        if (management := self._management.read(cik, filing, now=self._now())) is not None:
+        if (management := self.read_report_context(cik, filing)) is not None:
             result["management_context"] = management
         return result
 
@@ -611,7 +611,10 @@ class OwnerSECListings:
         return self._business.acquire(listing["cik"], report, documents)
 
     def retain_report_context(self, cik, filing, documents):
-        return self._management.read(cik, filing, now=self._now()) or self._management.acquire(cik, filing, documents)
+        return self.read_report_context(cik, filing) or self._management.acquire(cik, filing, documents)
+
+    def read_report_context(self, cik, filing):
+        return self._management.read(cik, filing, now=self._now())
 
     def holdings_filings(self, identities):
         result = holdings_response(identities)

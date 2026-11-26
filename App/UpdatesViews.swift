@@ -561,6 +561,7 @@ struct IncludedFilingUpdates: View {
                 }
                 Text(figures.period).font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
+            if let note = entry.managementNote { FilingManagementExcerpt(note: note) }
             if let (checked, filing) = watched {
                 let listing = checked.listing
                 if checked.status == .unavailable, let lastCheck = checked.filingsRetrievedAt {

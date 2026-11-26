@@ -476,19 +476,38 @@ import Foundation
         precondition(operatingMargins.current < 0 && operatingMargins.previous < operatingMargins.current
                      && (Decimal(49) / 10...Decimal(51) / 10).contains(operatingMargins.percentagePointChange))
         let compare = SECListingWatchReceipt.StatementPreview(financialsRetrievedAt: "2026-11-24T14:00:00Z", comparison: statement)
+        let authoredExcerpt = "Revenue rose in the authored quarter because paid test subscriptions increased."
+        let context: [String: Any] = ["schema_version": "sec-report-management-v1", "parser_version": "sec-mda-quoted-reasons/1",
+            "cik": crwd.cik, "retrieved_at": "2026-11-24T14:00:00Z", "source_sha256": String(repeating: "b", count: 64),
+            "filing": ["form": originalFiling.form, "accession": reportAccession, "filed_at": originalFiling.filedAt, "document_url": original],
+            "notes": [["topic": "revenue", "text": authoredExcerpt, "leading_omitted": false, "truncated": false]]]
+        let note = try ResearchJSON.decoder.decode(SECListingStatementReceipt.OptionalManagementContext.self,
+            from: JSONSerialization.data(withJSONObject: context))
         let crwdEntry = SECListingWatchReceipt.Entry(listing: crwd, followedAt: "2026-11-24T10:00:00Z",
-            filingsRetrievedAt: "2026-11-24T14:00:00Z", status: .watching, filings: [originalFiling], statementPreview: .init(compare))
+            filingsRetrievedAt: "2026-11-24T14:00:00Z", status: .watching, filings: [originalFiling], statementPreview: .init(compare),
+            managementContext: note)
         let crwdWatch = SECListingWatchReceipt(schemaVersion: "sec-listing-watch-v1", results: [crwdEntry])
         try crwdWatch.validate(now: latest)
         let crwdDigest = empty.addingListedFilings(InvestorDigest.explicitlyFollowedFilings(crwdWatch), listingWatch: crwdWatch, now: latest)
         precondition(crwdDigest.entries.count == 1 && crwdDigest.entries[0].priority == 0
                      && crwdDigest.entries[0].figures?.source.absoluteString == original)
         precondition(crwdDigest.entries[0].figures?.lines.map(\.label) == ["Revenue", "Operating income", "US GAAP diluted EPS"])
+        precondition(crwdDigest.entries[0].managementNote?.text == authoredExcerpt)
         let briefing = DigestBriefingScript.make(groups: crwdDigest.groups(on: "2026-11-23"), day: "2026-11-23",
                                                   scope: "watchlist", isSample: false, locale: locale)!
         precondition(briefing.segments[1].text.contains("0.02 per diluted share") && briefing.segments[1].source?.absoluteString == original)
+        precondition(briefing.segments[1].speech.contains("Management said, “\(authoredExcerpt)”"))
+        var quoteOnly = crwdDigest.entries[0]
+        quoteOnly.figures = nil
+        var includedFigures = crwdDigest.entries[0]
+        includedFigures.managementNote = nil
+        includedFigures.isIncludedReport = true
+        let joined = InvestorDigest(entries: [quoteOnly]).addingIncludedTimeline(.init(entries: [includedFigures]))
+        precondition(joined.entries.count == 1 && joined.entries[0].figures != nil
+                     && joined.entries[0].managementNote?.text == authoredExcerpt)
         let wrongFile = SECListingDetailReceipt.Filing(form: originalFiling.form, accession: originalFiling.accession,
             filedAt: originalFiling.filedAt, documentUrl: original.replacingOccurrences(of: "crwd-20261031.htm", with: "other-report.htm"))
         precondition(crwdEntry.verifiedStatementPreview(for: wrongFile, now: latest) == nil)
+        precondition(crwdEntry.verifiedManagementNotes(for: wrongFile, now: latest).isEmpty)
     }
 }

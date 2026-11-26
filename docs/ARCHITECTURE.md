@@ -409,6 +409,8 @@ flowchart TD
     HoldingsDigest --> HeldFilingSelection
     HeldFilingSelection --> RetainedEarnings["Verified earnings archive · included or private, exact SEC accession"]
     RetainedEarnings --> Evidence
+    HeldFilingSelection --> RetainedStatement["Newest verified statement · comparable figures and attributed management excerpts"]
+    RetainedStatement --> Evidence
     Updates --> UpdatesUpcoming["Upcoming · followed stocks, confirmed dates and last releases"]
     UpdatesNow --> Events["Automatic SEC filing changes"]
     UpdatesNow --> PriceAlerts

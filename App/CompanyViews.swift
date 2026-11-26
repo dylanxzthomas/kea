@@ -2752,8 +2752,10 @@ struct SECListingStatementView: View {
 
     var body: some View {
         let active = result?.session == owner.sessionID && owner.isConnected ? result?.receipt : nil
-        let comparison = active?.comparison ?? checkedPreview
-        let notes = active?.verifiedManagementNotes(now: .now) ?? []
+        let watched = owner.currentListingWatch?.entry(for: listing)
+        let comparison = active?.comparison ?? watched?.verifiedStatementPreview(for: filing, now: .now)
+        let readNotes = active?.verifiedManagementNotes(now: .now) ?? []
+        let notes = readNotes.isEmpty ? watched?.verifiedManagementNotes(for: filing, now: .now) ?? [] : readNotes
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: "\(listing.symbol) · \(filing.form)", detail: "Filed \(ResearchDate.display(filing.filedAt))")
@@ -2809,10 +2811,6 @@ struct SECListingStatementView: View {
             } catch is CancellationError { return }
             catch { if !Task.isCancelled && owner.sessionID == session { failed = true } }
         }
-    }
-
-    private var checkedPreview: SECListingDetailReceipt.ReportedChanges.Report? {
-        owner.currentListingWatch?.entry(for: listing)?.verifiedStatementPreview(for: filing, now: .now)
     }
 
     @ViewBuilder private func headline(_ comparison: SECListingDetailReceipt.ReportedChanges.Report) -> some View {

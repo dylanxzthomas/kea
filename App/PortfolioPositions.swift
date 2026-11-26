@@ -1826,6 +1826,7 @@ struct PortfolioChange: Identifiable, Equatable {
     var amounts: [ReportedAmount] = []
     var earningsExhibit: URL? = nil
     var earningsRelease: OwnerFilingWatch.Item? = nil
+    var managementNote: SECListingStatementReceipt.ManagementContext.Note? = nil
 
     var id: String {
         switch source {
@@ -1836,7 +1837,7 @@ struct PortfolioChange: Identifiable, Equatable {
 
     /// A verified reported figure or a ready brief, ahead of a plain filing notice.
     var isVerified: Bool {
-        guard case .watch(let filing) = source else { return !amounts.isEmpty }
+        guard case .watch(let filing) = source else { return !amounts.isEmpty || managementNote != nil }
         return filing.figure != nil || filing.item.status == .ready
     }
 }
@@ -1971,13 +1972,15 @@ enum PortfolioChanges {
                        let change = earningsChange(item, listing: listing, filing: filing, now: readAt) {
                         return change
                     }
-                    guard let report = watched.verifiedStatementPreview(for: filing, now: readAt) else { continue }
-                    let amounts: [PortfolioChange.ReportedAmount] = report.headlineMetrics.compactMap { line in
+                    let report = watched.verifiedStatementPreview(for: filing, now: readAt)
+                    let note = watched.verifiedManagementNotes(for: filing, now: readAt).first
+                    let amounts: [PortfolioChange.ReportedAmount] = (report?.headlineMetrics ?? []).compactMap { line in
                         guard let figures = line.amounts else { return nil }
                         return .init(id: line.id, label: line.displayLabel, currency: line.unit, current: figures.current, prior: figures.prior)
                     }
-                    if !amounts.isEmpty {
-                        return PortfolioChange(source: .listing(listing, filing), issuer: listing.cik, day: filing.filedAt, amounts: amounts)
+                    if !amounts.isEmpty || note != nil {
+                        return PortfolioChange(source: .listing(listing, filing), issuer: listing.cik, day: filing.filedAt,
+                                               amounts: amounts, managementNote: note)
                     }
                 }
             }
@@ -2473,16 +2476,18 @@ struct PortfolioChangesSection: View {
                     reportedAmount(value, change: percent, featured: primary)
                     Text("\(prior) a year earlier").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
+                if let note = change.managementNote { FilingManagementExcerpt(note: note) }
                 if let exhibit = change.earningsExhibit {
                     if let release = change.earningsRelease { quarterButton(listing, release) }
                     CompactSECFilingLink(title: "Original SEC earnings exhibit", url: exhibit)
                         .accessibilityIdentifier("portfolio.checkedEarnings.\(listing.symbol)")
-                } else if !change.amounts.isEmpty {
+                } else if change.isVerified {
                     NavigationLink {
                         SECListingStatementView(listing: listing, filing: filing)
                     } label: {
                         Text("Read what changed").font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
                     }
+                    .accessibilityIdentifier("portfolio.change.statement.\(listing.id)")
                 }
                 if let url = listing.originalURL(filing.documentUrl, accession: filing.accession) {
                     CompactSECFilingLink(title: "Original \(filing.form)", url: url)

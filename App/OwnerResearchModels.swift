@@ -2179,6 +2179,7 @@ struct SECListingWatchReceipt: Decodable {
         let filings: [SECListingDetailReceipt.Filing]
         var statementPreview: SECListingDetailReceipt.LossyStatements<StatementPreview>? = nil
         var earningsRelease: SECListingDetailReceipt.LossyStatements<OwnerFilingWatch.Item>? = nil
+        var managementContext: SECListingStatementReceipt.OptionalManagementContext? = nil
         var id: String { listing.id }
 
         func verifiedStatementPreview(for filing: SECListingDetailReceipt.Filing, now: Date) -> SECListingDetailReceipt.ReportedChanges.Report? {
@@ -2200,6 +2201,12 @@ struct SECListingWatchReceipt: Decodable {
                   let exhibit = listing.earningsExhibitURL(for: filing),
                   exhibit.absoluteString == item.reportedRevenue?.exhibitUrl else { return nil }
             return item
+        }
+
+        func verifiedManagementNotes(for filing: SECListingDetailReceipt.Filing, now: Date) -> [SECListingStatementReceipt.ManagementContext.Note] {
+            guard status != .unconfirmed, filingsRetrievedAt != nil,
+                  filings.contains(where: { $0.namesSameDocument(as: filing) }) else { return [] }
+            return managementContext?.value?.verifiedNotes(listing: listing, filing: filing, now: now) ?? []
         }
     }
 
@@ -2263,7 +2270,7 @@ struct SECListingStatementReceipt: Decodable {
     }
 
     struct ManagementContext: Decodable {
-        struct Note: Decodable, Identifiable {
+        struct Note: Decodable, Identifiable, Equatable {
             enum Topic: String, Decodable { case revenue, operatingIncome = "operating_income" }
             let topic: Topic
             let text: String
@@ -2287,18 +2294,22 @@ struct SECListingStatementReceipt: Decodable {
         let retrievedAt: String
         let sourceSha256: String
         let notes: [Note]
+
+        func verifiedNotes(listing: SECListing, filing requested: SECListingDetailReceipt.Filing, now: Date) -> [Note] {
+            guard schemaVersion == "sec-report-management-v1", parserVersion == "sec-mda-quoted-reasons/1",
+                  cik == listing.cik, filing == requested, ["10-K", "10-Q"].contains(filing.form),
+                  listing.originalURL(filing.documentUrl, accession: filing.accession) != nil,
+                  sourceSha256.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil,
+                  let checked = OwnerFilingCheckValidator.timestamp(retrievedAt), checked <= now.addingTimeInterval(60),
+                  let filed = OwnerFilingCheckValidator.timestamp(filing.filedAt, dateAllowed: true), filed <= checked,
+                  (1...2).contains(notes.count), Set(notes.map(\.id)).count == notes.count,
+                  notes.allSatisfy(\.valid) else { return [] }
+            return notes
+        }
     }
 
     func verifiedManagementNotes(now: Date) -> [ManagementContext.Note] {
-        guard let context = managementContext?.value, context.schemaVersion == "sec-report-management-v1",
-              context.parserVersion == "sec-mda-quoted-reasons/1", context.cik == listing.cik, context.filing == filing,
-              ["10-K", "10-Q"].contains(filing.form),
-              context.sourceSha256.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil,
-              let checked = OwnerFilingCheckValidator.timestamp(context.retrievedAt), checked <= now.addingTimeInterval(60),
-              let filed = OwnerFilingCheckValidator.timestamp(filing.filedAt, dateAllowed: true), filed <= checked,
-              (1...2).contains(context.notes.count), Set(context.notes.map(\.id)).count == context.notes.count,
-              context.notes.allSatisfy(\.valid) else { return [] }
-        return context.notes
+        managementContext?.value?.verifiedNotes(listing: listing, filing: filing, now: now) ?? []
     }
 
     static func comparisonPeriod(_ form: String) -> SECListingDetailReceipt.ReportedChanges.Period? {

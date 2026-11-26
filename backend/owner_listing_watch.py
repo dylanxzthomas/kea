@@ -31,6 +31,7 @@ _EARNINGS_RELEASE = "_verified_earnings_release"
 _PREVIEW_RETRY = timedelta(hours=2)
 _PRIVATE_FILING_FIELDS = {_EXHIBIT_CHECK, _MANAGEMENT_CHECK, _PREVIEW_CHECK, _PREVIEW, _EARNINGS_RELEASE}
 _STATEMENT_FORMS = {"10-K", "10-K/A", "10-Q", "10-Q/A", "20-F", "20-F/A", "40-F", "40-F/A"}
+_MANAGEMENT_FORMS = {"10-K", "10-Q"}
 
 
 class ListingWatchFull(ValueError):
@@ -38,9 +39,11 @@ class ListingWatchFull(ValueError):
 
 
 class OwnerListingWatch:
-    def __init__(self, path, listings, *, documents=None, management=None, insider=None, financial_preview=None, now=utc_now):
+    def __init__(self, path, listings, *, documents=None, management=None, read_management=None, insider=None,
+                 financial_preview=None, now=utc_now):
         self.path, self.listings, self.documents, self.now = Path(path), listings, documents, now
         self.management = management
+        self.read_management = read_management
         self.insider = insider
         self.financial_preview = financial_preview
 
@@ -135,6 +138,11 @@ class OwnerListingWatch:
                                       for item in retained]}
                 if _PREVIEW in newest:
                     result["statement_preview"] = newest[_PREVIEW]
+                if (state != "unconfirmed" and checked is not None and self.read_management is not None
+                        and newest.get("form") in _MANAGEMENT_FORMS):
+                    original = {key: value for key, value in newest.items() if key not in _PRIVATE_FILING_FIELDS}
+                    if (management := self.read_management(cik, original)) is not None:
+                        result["management_context"] = management
                 release = self._latest_earnings(symbol, cik, exchange, retained)
                 if release is not None:
                     result["earnings_release"] = release
@@ -198,7 +206,7 @@ class OwnerListingWatch:
                 item[_EXHIBIT_CHECK] = attempt
                 self._read_earnings_exhibit(symbol, cik, item, verify_figures=supports_figures)
                 return True
-            if (self.management is not None and item["form"] in {"10-K", "10-Q"}
+            if (self.management is not None and item["form"] in _MANAGEMENT_FORMS
                     and (_MANAGEMENT_CHECK not in item or _clock(item[_MANAGEMENT_CHECK]) <= earliest)):
                 item[_MANAGEMENT_CHECK] = attempt
                 try:
@@ -261,10 +269,9 @@ class OwnerListingWatch:
             """, (checked, state, next_check, previous, symbol, cik, exchange, enrollment)).rowcount
         if not written or recent is None:
             return
-        changed = self._enrich_preview(symbol, cik, exchange, recent)
-        if not changed and self.documents is not None:
-            changed = self._enrich_report(symbol, cik, exchange, recent)
-        if changed:
+        preview_changed = self._enrich_preview(symbol, cik, exchange, recent)
+        document_changed = self.documents is not None and self._enrich_report(symbol, cik, exchange, recent)
+        if preview_changed or document_changed:
             with closing(self._connect()) as database, database:
                 database.execute("""
                     UPDATE followed_listing SET filings=?

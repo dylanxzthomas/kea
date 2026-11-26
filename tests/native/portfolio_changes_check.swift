@@ -159,18 +159,24 @@
 
         let quarter = try entry(pltr, form: "10-Q", document: "quarter.htm")
         let quarterFiling = quarter.filings[0]
+        let wording = "Revenue rose during the fourth quarter due to higher test subscription demand."
         func listingWatch(document: String, status: String = "watching",
-                          stamp: String = "2026-11-01T09:00:00Z") throws -> SECListingWatchReceipt {
+                          stamp: String = "2026-11-01T09:00:00Z", context: Bool = false,
+                          figures: Bool = true) throws -> SECListingWatchReceipt {
+            let filing: [String: Any] = ["form": quarterFiling.form, "accession": quarterFiling.accession,
+                                          "filed_at": quarterFiling.filedAt, "document_url": document]
             let wrapped: [String: Any] = ["schema_version": "sec-listing-watch-v1", "results": [[
                 "listing": ["symbol": pltr.symbol, "name": pltr.name, "cik": pltr.cik, "exchange": pltr.exchange],
                 "followed_at": "2026-10-27T10:00:00Z", "status": status, "filings_retrieved_at": stamp,
-                "filings": [["form": quarterFiling.form, "accession": quarterFiling.accession,
-                             "filed_at": quarterFiling.filedAt, "document_url": document]],
-                "statement_preview": ["financials_retrieved_at": "2026-11-01T09:00:00Z", "comparison": [
+                "filings": [filing],
+                "statement_preview": figures ? ["financials_retrieved_at": "2026-11-01T09:00:00Z", "comparison": [
                     "period_end": "2026-09-30", "period_start": "2026-07-01", "previous_end": "2025-09-30", "previous_start": "2025-07-01",
                     "filed_at": quarterFiling.filedAt, "accession": quarterFiling.accession, "form": quarterFiling.form, "filing_url": quarterFiling.documentUrl,
                     "metrics": [["id": "revenue", "label": "Revenue", "unit": "USD", "accounting_basis": "US GAAP", "current": "1000", "previous": "900"]]
-                ]]
+                ]] as Any : NSNull(),
+                "management_context": context ? ["schema_version": "sec-report-management-v1", "parser_version": "sec-mda-quoted-reasons/1",
+                    "cik": pltr.cik, "filing": filing, "retrieved_at": "2026-11-01T09:00:00Z", "source_sha256": String(repeating: "f", count: 64),
+                    "notes": [["topic": "revenue", "text": wording, "truncated": false, "leading_omitted": false]]] as Any : NSNull()
             ]]]
             let value = try ResearchJSON.decoder.decode(SECListingWatchReceipt.self, from: JSONSerialization.data(withJSONObject: wrapped))
             try value.validate(now: now)
@@ -197,6 +203,16 @@
         let unconfirmed = try entry(nil, status: "unconfirmed")
         let listedOnly = PortfolioChangesScope(companies: [], listings: firstOnly.listings, expectedIssuers: firstOnly.expectedIssuers)
         let unknown = PortfolioChangesScope(companies: [], listings: firstOnly.listings, expectedIssuers: [:])
+        let reasonOnly = try listingWatch(document: quarterFiling.documentUrl, stamp: "2026-11-01T11:30:00Z",
+                                          context: true, figures: false)
+        let driver = select(listedOnly, watch: nil, listingWatch: reasonOnly).first
+        check(driver?.isVerified == true && driver?.managementNote?.text == wording && driver?.amounts.isEmpty == true,
+              "an original attributed quote can explain a held filing even while verified figures are unavailable")
+        let wrongSource = try listingWatch(document: quarterFiling.documentUrl.replacingOccurrences(of: "quarter.htm", with: "other.htm"),
+                                           context: true, figures: false)
+        check(select(listedOnly, watch: nil, listed: [quarter], listingWatch: wrongSource).first?.managementNote == nil,
+              "management context cannot cross an original document boundary")
+        check(select(secondOnly, watch: nil, listingWatch: reasonOnly).isEmpty, "quotes stay in the selected holdings scope")
         check(PortfolioChanges.holdingsNeedingLookup(listedOnly, listingWatch: fresh, now: now).isEmpty,
               "a fresh exact monitor result avoids an on-demand lookup")
         check(PortfolioChanges.holdingsNeedingLookup(listedOnly, listingWatch: figures, now: now) == firstOnly.listings,
