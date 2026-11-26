@@ -2289,9 +2289,10 @@ private struct SECPeerComparisonSection: View {
     }
 
     private func series(_ listing: SECListing, verified: [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]]) -> [ReportedScreenPeriod: Series] {
-        Dictionary(uniqueKeysWithValues: ReportedScreenPeriod.allCases.map { period in
+        let archivedListing = IncludedSECComparisonPage.canonicalListing(listing) ?? listing
+        return Dictionary(uniqueKeysWithValues: ReportedScreenPeriod.allCases.map { period in
             let figures = verified[period] ?? []
-            let included = SECListingSeries.includedMetrics(listing, period: period, includePeerStatements: true)
+            let included = SECListingSeries.includedMetrics(archivedListing, period: period, includePeerStatements: true)
             let fallback = SECPeerComparison.includedFallbacks(verified: figures, included: included)
             return (period, Series(figures: figures + fallback, includedIDs: Set(fallback.map(\.id))))
         })
