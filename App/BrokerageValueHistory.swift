@@ -72,7 +72,7 @@ struct CombinedBrokerageHistory: Equatable {
 
     enum Reason: String, Equatable {
         case failed, unavailable, noHistory, accountUnavailable, notConfigured, unknownCurrency, unsupported
-        case notRecording, noRecordedBalance, recordedReadFailed
+        case notRecording, noRecordedBalance, recordedReadFailed, noStatementBalance
 
         var text: String {
             switch self {
@@ -86,6 +86,7 @@ struct CombinedBrokerageHistory: Equatable {
             case .notRecording: "recording is off"
             case .noRecordedBalance: "waiting for a dated balance"
             case .recordedReadFailed: "saved balances couldn’t be read"
+            case .noStatementBalance: "no statement balances saved"
             }
         }
     }
@@ -397,7 +398,8 @@ struct RecordedBrokerageBalances {
         return history
     }
 
-    func combined(_ requested: [CombinedBrokerageHistory.Account], origin: String?, now: Date) -> CombinedBrokerageHistory? {
+    func combined(_ requested: [CombinedBrokerageHistory.Account], origin: String?, now: Date,
+                  usesStatements: Bool = false) -> CombinedBrokerageHistory? {
         guard let origin else { return nil }
         var seen = Set<String>()
         let accounts = requested.filter { seen.insert($0.id).inserted }
@@ -410,12 +412,12 @@ struct RecordedBrokerageBalances {
             }
             do {
                 guard let history = try read(scope) else {
-                    omitted.append(.init(account: account, reason: .notRecording))
+                    omitted.append(.init(account: account, reason: usesStatements ? .noStatementBalance : .notRecording))
                     continue
                 }
                 let snapshots = history.visible(now: now)
                 guard let latest = snapshots.last else {
-                    omitted.append(.init(account: account, reason: .noRecordedBalance))
+                    omitted.append(.init(account: account, reason: usesStatements ? .noStatementBalance : .noRecordedBalance))
                     continue
                 }
                 guard CombinedBrokerageHistory.knownCurrencies.contains(latest.currency) else {
@@ -687,8 +689,24 @@ struct CombinedBrokerageHistoryView: View {
     @State private var currency: String?
     @State private var attempt = 0
     @State private var result: (request: Request, state: LoadState)?
-    @State private var recordings: (request: LocalRequest, history: CombinedBrokerageHistory?)?
-    @State private var prefersRecorded = false
+    @State private var localHistories: LocalHistories?
+    @State private var preferredSource: Source?
+
+    private enum Source: String, CaseIterable, Identifiable {
+        case snapTrade = "SnapTrade"
+        case recorded = "On this iPhone"
+        case statements = "Statements"
+
+        var id: Self { self }
+
+        var chartLabel: String {
+            switch self {
+            case .snapTrade: "Estimated account value"
+            case .recorded: "Recorded account balances"
+            case .statements: "Statement closing balances"
+            }
+        }
+    }
 
     private struct Request: Equatable {
         let session: UUID
@@ -706,6 +724,12 @@ struct CombinedBrokerageHistoryView: View {
         let request: Request
         let origin: String
         let balances: [BrokeragePortfolioReceipt.ReportedNetValue?]
+    }
+
+    private struct LocalHistories {
+        let request: LocalRequest
+        let recorded: CombinedBrokerageHistory?
+        let statements: CombinedBrokerageHistory?
     }
 
     private enum LoadState {
@@ -726,12 +750,12 @@ struct CombinedBrokerageHistoryView: View {
               ids: accounts.map(\.id), attempt: attempt, portfolioRefresh: portfolioRefresh)
     }
     private var localRequest: LocalRequest? {
-        guard owner.isConnected, sampleRead == nil, recordedAccounts.count > 1, let origin = owner.returnOrigin else { return nil }
+        guard owner.isConnected, sampleRead == nil, !recordedAccounts.isEmpty, let origin = owner.returnOrigin else { return nil }
         return .init(request: request, origin: origin, balances: recordedAccounts.map(\.reportedNetValue))
     }
-    private var recorded: CombinedBrokerageHistory? {
-        guard let key = localRequest, let recordings, recordings.request == key else { return nil }
-        return recordings.history
+    private var currentLocalHistories: LocalHistories? {
+        guard let localHistories, localHistories.request == localRequest else { return nil }
+        return localHistories
     }
     private var state: LoadState? {
         guard let result else { return nil }
@@ -740,6 +764,26 @@ struct CombinedBrokerageHistoryView: View {
             return .loaded(history)
         }
         return nil
+    }
+
+    private func history(for source: Source) -> CombinedBrokerageHistory? {
+        switch source {
+        case .snapTrade: state?.chartableHistory
+        case .recorded: currentLocalHistories?.recorded
+        case .statements: currentLocalHistories?.statements
+        }
+    }
+
+    private var availableSources: [Source] {
+        Source.allCases.filter { history(for: $0)?.groups.isEmpty == false }
+    }
+
+    private var selectedSource: Source? {
+        let available = availableSources
+        if let preferredSource, available.contains(preferredSource) { return preferredSource }
+        return available.first { history(for: $0)?.groups.contains { $0.points.count > 1 } == true }
+            ?? available.first { history(for: $0)?.groups.contains { !$0.points.isEmpty } == true }
+            ?? available.first
     }
 
     var body: some View {
@@ -757,7 +801,7 @@ struct CombinedBrokerageHistoryView: View {
         .task(id: request) {
             let key = request
             let previous = state?.chartableHistory
-            if previous == nil && recordings?.request.request.hasSameScope(as: key) != true { picked = nil }
+            if previous == nil && localHistories?.request.request.hasSameScope(as: key) != true { picked = nil }
             guard key.connected else { return }
             do {
                 let store = owner
@@ -773,7 +817,6 @@ struct CombinedBrokerageHistoryView: View {
                     result = (key, .retained(previous))
                     return
                 }
-                if let combined, !combined.groups.contains(where: { $0.currency == currency }) { currency = combined.groups.first?.currency }
                 result = (key, combined.map(LoadState.loaded) ?? .unsupported)
             } catch is CancellationError {
                 return
@@ -782,18 +825,26 @@ struct CombinedBrokerageHistoryView: View {
                 result = (key, previous.map(LoadState.retained) ?? .failed)
             }
         }
-        .task(id: localRequest) { readRecordings() }
-        .onReceive(NotificationCenter.default.publisher(for: RecordedBrokerageBalances.recordingsChanged)) { _ in
-            prefersRecorded = false
+        .task(id: localRequest) { readLocalHistories() }
+        .onChange(of: selectedSource) { _, _ in
             picked = nil
-            readRecordings()
+            currency = nil
+        }
+        .onReceive(NotificationCenter.default.publisher(for: RecordedBrokerageBalances.recordingsChanged)) { _ in
+            readLocalHistories()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: RecordedBrokerageBalances.statementsChanged)) { _ in
+            readLocalHistories()
         }
     }
 
-    private func readRecordings() {
-        guard let key = localRequest else { recordings = nil; return }
-        let history = RecordedBrokerageBalances.onDevice.combined(accounts, origin: key.origin, now: .now)
-        recordings = (key, history)
+    private func readLocalHistories() {
+        guard let key = localRequest else { localHistories = nil; return }
+        let now = Date.now
+        localHistories = .init(request: key,
+            recorded: RecordedBrokerageBalances.onDevice.combined(accounts, origin: key.origin, now: now),
+            statements: RecordedBrokerageBalances.statementsOnDevice.combined(accounts, origin: key.origin, now: now,
+                                                                               usesStatements: true))
     }
 
     private var historyContent: some View {
@@ -806,32 +857,28 @@ struct CombinedBrokerageHistoryView: View {
             }
             if !owner.isConnected && sampleRead == nil {
                 Text("Connect Kea to read linked account history.").foregroundStyle(Palette.muted)
-            } else if let recorded, !recorded.groups.isEmpty {
-                if state?.chartableHistory != nil {
-                    Picker("Balance history source", selection: Binding(get: { prefersRecorded }, set: { value in
-                        prefersRecorded = value
-                        picked = nil
-                    })) {
-                        Text("SnapTrade").tag(false)
-                        Text("On this iPhone").tag(true)
+            } else {
+                if let source = selectedSource, availableSources.count > 1 {
+                    Picker("Balance history source", selection: Binding(get: { selectedSource ?? source }, set: { preferredSource = $0 })) {
+                        ForEach(availableSources) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("brokerage.history.source")
                 }
-                if prefersRecorded || state?.chartableHistory == nil {
-                    VStack(alignment: .leading, spacing: inline ? 10 : 16) {
-                        content(recorded, isRecorded: true)
+                if let source = selectedSource, source != .snapTrade, let history = history(for: source) {
+                    if source == .statements || accounts.count > 1 {
+                        VStack(alignment: .leading, spacing: inline ? 10 : 16) {
+                            content(history, source: source)
+                        }
+                        .privacySensitive()
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier(source == .statements ? "brokerage.statements.history" : "brokerage.recordedBalances.combined")
                     }
-                    .privacySensitive()
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("brokerage.recordedBalances.combined")
                 } else {
                     providerContent
                 }
-            } else {
-                providerContent
-                if let recorded, state != nil, state?.chartableHistory == nil {
-                    Text("Select an individual account in Portfolio to start recording balances on this iPhone.")
+                if selectedSource == nil, accounts.count > 1, let recorded = currentLocalHistories?.recorded, state != nil {
+                    Text("Select an account to enter statement balances or record future reported balances on this iPhone.")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     if !inline { coverage(recorded, group: nil) }
                 }
@@ -839,8 +886,8 @@ struct CombinedBrokerageHistoryView: View {
             if owner.isConnected, sampleRead == nil, recordedAccounts.count == 1, let recordedAccount = recordedAccounts.first,
                let scope = RecordedBrokerageBalances.Scope(origin: owner.returnOrigin, account: recordedAccount.id) {
                 RecordedBrokerageBalancesView(scope: scope, balance: recordedAccount.reportedNetValue,
-                                              refreshed: portfolioRefresh, showChart: state?.chartableHistory == nil,
-                                              showSetup: state != nil,
+                                              refreshed: portfolioRefresh, showChart: selectedSource == .recorded || selectedSource == nil,
+                                              showSetup: state != nil && state?.chartableHistory == nil,
                                               canRecord: recordedAccount.connectionStatus != .disconnected
                                                 && recordedAccount.connectionStatus != .needsReconnect)
                     .id(scope)
@@ -867,7 +914,7 @@ struct CombinedBrokerageHistoryView: View {
         }
     }
 
-    @ViewBuilder private func content(_ combined: CombinedBrokerageHistory, isRecorded: Bool = false) -> some View {
+    @ViewBuilder private func content(_ combined: CombinedBrokerageHistory, source: Source = .snapTrade) -> some View {
         if combined.groups.isEmpty {
             if combined.omitted.allSatisfy({ $0.reason == .notConfigured }) {
                 Text("Connect a brokerage to see account value history.").foregroundStyle(Palette.muted)
@@ -880,7 +927,8 @@ struct CombinedBrokerageHistoryView: View {
             }
             if !inline { coverage(combined, group: nil) }
         } else {
-            let group = combined.groups.first(where: { $0.currency == currency }) ?? combined.groups[0]
+            let group = combined.groups.first { $0.currency == currency }
+                ?? combined.groups.first { !$0.points.isEmpty } ?? combined.groups[0]
             if combined.groups.count > 1 {
                 // Each reported currency stays its own series; there is no conversion between them.
                 Picker("Reported currency", selection: Binding(get: { group.currency }, set: { currency = $0; picked = nil })) {
@@ -890,7 +938,7 @@ struct CombinedBrokerageHistoryView: View {
             if inline, !group.points.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("\(combined.title(group)) · \(group.currency)").font(.kea(.caption)).foregroundStyle(Palette.muted)
-                    series(group, isRecorded: isRecorded)
+                    series(group, source: source)
                     if !combined.isTotal(group) {
                         Text("\(group.accounts.count) of \(combined.accounts.count) accounts in this series")
                             .font(.kea(.caption)).foregroundStyle(Palette.muted)
@@ -898,37 +946,46 @@ struct CombinedBrokerageHistoryView: View {
                 }.padding(14).keaFluidField()
             } else {
                 Text("\(combined.title(group)) · \(group.currency)").font(.kea(.subheadline, weight: .semibold))
-                series(group, isRecorded: isRecorded)
+                series(group, source: source)
             }
             if !inline {
-                if !isRecorded {
+                if source == .snapTrade {
                     Text(CombinedBrokerageHistory.checkedRange(group, display: { ResearchDate.displayWithTimeZone($0) }))
                         .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
                 coverage(combined, group: group)
             }
         }
-        Text(isRecorded ? "Recorded on this iPhone · matching report dates and currency · includes cash and transfers"
-             : inline ? (sampleRead == nil ? "SnapTrade estimates · includes cash and transfers" : "Fictional sample balances")
-                      : "Estimated balances. Includes cash and transfers. Combined only within one reported currency, on dates every included account reported.")
+        Text(historyAttribution(source))
             .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
     }
 
-    @ViewBuilder private func series(_ group: CombinedBrokerageHistory.Group, isRecorded: Bool) -> some View {
+    private func historyAttribution(_ source: Source) -> String {
+        switch source {
+        case .snapTrade:
+            inline ? (sampleRead == nil ? "SnapTrade estimates · includes cash and transfers" : "Fictional sample balances")
+                : "Estimated balances. Includes cash and transfers. Combined only within one reported currency, on dates every included account reported."
+        case .recorded: "Recorded on this iPhone · matching report dates and currency · includes cash and transfers"
+        case .statements: "Statement closing balances saved on this iPhone. Totals use matching statement dates and currency."
+        }
+    }
+
+    @ViewBuilder private func series(_ group: CombinedBrokerageHistory.Group, source: Source) -> some View {
         if let latest = group.points.last?.day {
             let visible = range.samples(group.points.map { ($0.date, $0.day, $0.amount) }, latest: latest)
             if let selected = picked.flatMap({ target in visible.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) } }) ?? visible.last {
                 PortfolioValueReadout(value: selected, baseline: visible.first, currency: group.currency,
                                       formattedValue: selected.amount.formatted(.currency(code: group.currency).locale(locale)),
-                                      context: "combined-history|\(isRecorded)|\(group.currency)|\(range.rawValue)|\(selected.date)")
+                                      context: "combined-history|\(source.rawValue)|\(group.currency)|\(range.rawValue)|\(selected.date)")
                 Text(ResearchDate.display(selected.date)).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-                if !isRecorded || group.points.count > 1 {
+                if source == .snapTrade || group.points.count > 1 {
                     ValueHistoryChart(values: visible, selected: selected, picked: $picked,
-                                      accessibilityText: isRecorded ? "Recorded account balances in \(group.currency) by date"
-                                                                     : "Estimated combined value in \(group.currency) by date",
-                                      pointsOnly: isRecorded)
+                                      accessibilityText: "\(source.chartLabel) in \(group.currency) by date",
+                                      pointsOnly: source != .snapTrade)
                 } else {
-                    Text("One shared reporting date. The chart appears after another shared date.")
+                    Text(group.accounts.count > 1
+                         ? "One shared reporting date. The chart appears after another shared date."
+                         : "The chart needs two dates in this currency.")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
             }
@@ -994,7 +1051,7 @@ private struct RecordedBrokerageBalancesView: View {
             if let history {
                 Text("Recorded on this iPhone").font(.kea(.subheadline, weight: .semibold))
                 if showChart { chart(history) }
-            } else if loaded, showChart, showSetup, canRecord, !failed {
+            } else if loaded, showSetup, canRecord, !failed {
                 Text("Record a balance when you open linked Portfolio and SnapTrade reports a newer balance date. The chart starts with the first recording.")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 Button("Record on this iPhone") { changeRecording(enabled: true) }
@@ -1285,6 +1342,7 @@ private struct StatementBalancesView: View {
             amount = ""
             picked = nil
             issue = nil
+            NotificationCenter.default.post(name: RecordedBrokerageBalances.statementsChanged, object: nil)
         } catch { issue = error.localizedDescription }
     }
 
@@ -1296,6 +1354,7 @@ private struct StatementBalancesView: View {
             confirmingRemoval = nil
             picked = nil
             issue = nil
+            NotificationCenter.default.post(name: RecordedBrokerageBalances.statementsChanged, object: nil)
         } catch { issue = "Couldn’t remove this statement balance." }
     }
 }

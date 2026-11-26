@@ -171,6 +171,19 @@ import Foundation
         let otherStatementOrigin = try statements.read(anotherOrigin)
         let recordedInstead = try journal.read(scope)
         precondition(afterConflict == imported && otherStatementAccount == nil && otherStatementOrigin == nil && recordedInstead == nil)
+
+        let partialStatements = statements.combined([a, b], origin: "https://test.invalid", now: today, usesStatements: true)!
+        precondition(partialStatements.groups[0].accounts == [a])
+        precondition(partialStatements.omitted == [.init(account: b, reason: .noStatementBalance)])
+        let secondMarch = try RecordedBrokerageBalances.statementBalance(day: "2026-03-31", currency: "USD", amount: "250.00", now: today)
+        _ = try statements.saveStatementBalances([secondMarch], scope: secondAccount, now: today)
+        let combinedStatements = statements.combined([a, b], origin: "https://test.invalid", now: today, usesStatements: true)!
+        precondition(combinedStatements.isTotal(combinedStatements.groups[0]))
+        precondition(combinedStatements.groups[0].points.map(\.date) == [secondMarch.day])
+        precondition(combinedStatements.groups[0].points.map(\.amount) == [1100])
+        let otherStatementDesk = statements.combined([a, b], origin: "https://other.invalid", now: today, usesStatements: true)!
+        precondition(otherStatementDesk.groups.isEmpty)
+
         let removed = try statements.removeStatementBalance(day: april.day, scope: scope, now: today)
         precondition(removed?.snapshots == [march])
         let replaced = try statements.saveStatementBalances([incorrect], scope: scope, now: today)
