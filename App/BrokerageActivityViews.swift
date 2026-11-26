@@ -18,6 +18,7 @@ struct BrokerageActivityView: View {
 
     @State private var attempt = 0
     @State private var result: (Request, Phase)?
+    @State private var filter: ImportedBrokerageActivity.Filter = .all
 
     private var request: Request? {
         guard !isSample, owner.isConnected else { return nil }
@@ -31,7 +32,7 @@ struct BrokerageActivityView: View {
                     .accessibilityAddTraits(.isHeader)
                 if isSample {
                     SampleBanner(text: "Fictional transactions from a sample account.")
-                    transactions(Self.sample)
+                    filteredTransactions(Self.sample)
                 } else if let request {
                     if let result, result.0 == request {
                         activity(result.1)
@@ -78,7 +79,7 @@ struct BrokerageActivityView: View {
                 if receipt.transactions.isEmpty {
                     Text("No transactions were reported for this period.").font(.kea(.subheadline))
                 } else {
-                    transactions(receipt.transactions)
+                    filteredTransactions(receipt.transactions)
                 }
                 if receipt.hasMore {
                     Text("Showing the 100 most recent transactions reported for this period.")
@@ -109,6 +110,35 @@ struct BrokerageActivityView: View {
 
     private func status(_ title: String, _ message: String) -> some View {
         SectionStatusView(status: .unavailable, title: title, message: message)
+    }
+
+    @ViewBuilder private func filteredTransactions(_ rows: [BrokerageActivity.Transaction]) -> some View {
+        Picker("Activity type", selection: $filter) {
+            ForEach(ImportedBrokerageActivity.Filter.allCases) { Text($0.rawValue).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("brokerage.activity.filter")
+        let filtered = rows.filter(matches)
+        if filtered.isEmpty {
+            Text("No matching transactions in this list.").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+            Button("Show all activity") { filter = .all }.buttonStyle(SecondaryButtonStyle())
+        } else {
+            transactions(filtered)
+        }
+    }
+
+    private func matches(_ row: BrokerageActivity.Transaction) -> Bool {
+        switch (filter, row.kind) {
+        case (.all, _), (.trades, .buy), (.trades, .sell),
+             (.dividends, .dividend), (.dividends, .substituteDividend), (.dividends, .stockDividend),
+             (.dividends, .reinvestment), (.dividends, .capitalGainDistribution),
+             (.cash, .deposit), (.cash, .withdrawal), (.cash, .interest), (.cash, .fee), (.cash, .tax):
+            return true
+        case (.cash, .transfer):
+            return row.ticker == nil && row.amountValue != nil && (row.unitsValue ?? 0) == 0
+        default:
+            return false
+        }
     }
 
     private func transactions(_ rows: [BrokerageActivity.Transaction]) -> some View {
