@@ -280,6 +280,8 @@ flowchart TD
     AccountActivity --> ActivityRefresh["Refresh activity · exact account, date window and page · retain earlier receipt through temporary failures"]
     ValueHistory --> CombinedValue["All accounts · combine shared dates within each reported currency"]
     ValueHistory --> PortfolioHomeChart["Portfolio home chart · selected scope, dates and currency"]
+    PortfolioHomeChart --> LinkedHistoryDetail["Account or Total value · carry source, range, currency and selected date"]
+    LinkedHistoryDetail --> BalanceActivity
     PortfolioHomeChart --> BalanceActivity["Activity between balances · exact account, chart values and reported funding"]
     StatementHistory --> BalanceActivity
     BalanceActivity --> AccountActivity

@@ -6431,7 +6431,7 @@ private struct LinkedBrokerageAccounts: View {
             reportedAccountValues(selected)
             if embedded, !selected.isEmpty {
                 CombinedBrokerageHistoryView(accounts: selected.map { .init(id: $0.id, name: $0.name) },
-                                             sampleRead: sample.map { sample in { sample.history($0) } }, inline: true,
+                                             sampleRead: sample.map { sample in { sample.history($0) } }, presentation: .inline,
                                              portfolioRefresh: pass, recordedAccounts: selected)
                     .id(scope)
             }
@@ -6454,18 +6454,19 @@ private struct LinkedBrokerageAccounts: View {
                 accountActivity(account)
                 if let allocated { holdingsAllocation(allocated, account: account) }
             }
-            if scope == "all" && receipt.accounts.count > 1 {
-                NavigationLink {
-                    CombinedBrokerageHistoryView(accounts: receipt.accounts.map { .init(id: $0.id, name: $0.name) },
-                                                 sampleRead: sample.map { sample in { sample.history($0) } },
-                                                 recordedAccounts: receipt.accounts)
-                } label: {
-                    Label("Total value over time", systemImage: "chart.line.uptrend.xyaxis")
-                        .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+            if !embedded {
+                if scope == "all" && receipt.accounts.count > 1 {
+                    NavigationLink {
+                        CombinedBrokerageHistoryView(accounts: selected.map { .init(id: $0.id, name: $0.name) },
+                                                     sampleRead: sample.map { sample in { sample.history($0) } }, recordedAccounts: selected)
+                    } label: {
+                        Label("Total value over time", systemImage: "chart.line.uptrend.xyaxis")
+                            .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("brokerage.history.all")
+                } else if let account = selected.first {
+                    accountHistory(account)
                 }
-                .accessibilityIdentifier("brokerage.history.all")
-            } else if let account = selected.first {
-                accountHistory(account)
             }
             if sample == nil {
                 PortfolioFilingFollowEntry(scope: changesScope,
@@ -6976,10 +6977,9 @@ private struct LinkedBrokerageAccounts: View {
 
     private func accountHistory(_ account: BrokeragePortfolioReceipt.Account) -> some View {
         NavigationLink {
-            BrokerageValueHistoryView(account: account, isSample: sample != nil) {
-                if let sample { return sample.history(account.id) }
-                return try await owner.readBrokerageHistory(account: account.id)
-            }
+            CombinedBrokerageHistoryView(accounts: [.init(id: account.id, name: account.name)],
+                                         sampleRead: sample.map { sample in { sample.history($0) } },
+                                         presentation: .account, recordedAccounts: [account])
         } label: {
             Label("Account value over time", systemImage: "chart.line.uptrend.xyaxis")
                 .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)

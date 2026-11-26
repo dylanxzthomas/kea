@@ -696,26 +696,43 @@ struct ValueHistoryChart: View {
     }
 }
 
-/// All accounts → Total value over time. Reads each confirmed account's estimated history on open and on
+/// Shows linked balance history inline or in the account reader. Reads each confirmed account on open and on
 /// Retry or pull to refresh only, never on a timer. Each currency is combined on its own shared dates.
 struct CombinedBrokerageHistoryView: View {
+    enum Presentation { case inline, account, total }
+
     let accounts: [CombinedBrokerageHistory.Account]
     /// Fictional sample histories, read locally instead of the private server; the view is labeled as such.
-    var sampleRead: ((String) async throws -> BrokerageValueHistory?)? = nil
-    var inline = false
-    var portfolioRefresh = 0
-    var recordedAccounts: [BrokeragePortfolioReceipt.Account] = []
+    let sampleRead: ((String) async throws -> BrokerageValueHistory?)?
+    let presentation: Presentation
+    let portfolioRefresh: Int
+    let recordedAccounts: [BrokeragePortfolioReceipt.Account]
 
     @Environment(\.locale) private var locale
     @EnvironmentObject private var owner: OwnerResearchStore
-    @State private var range = ValueHistoryRange.threeMonths
-    @State private var picked: Date?
-    @State private var currency: String?
     @State private var attempt = 0
     @State private var result: (request: Request, state: LoadState)?
     @State private var localHistories: LocalHistories?
-    @State private var preferredSource: Source?
-    @State private var showLatestBrokerageBalance: Bool?
+    @State private var selection = Selection()
+
+    private struct Selection {
+        var range = ValueHistoryRange.threeMonths
+        var picked: Date?
+        var currency: String?
+        var source: Source?
+        var showLatestBrokerageBalance: Bool?
+    }
+
+    init(accounts: [CombinedBrokerageHistory.Account], sampleRead: ((String) async throws -> BrokerageValueHistory?)? = nil,
+         presentation: Presentation = .total, portfolioRefresh: Int = 0, recordedAccounts: [BrokeragePortfolioReceipt.Account] = []) {
+        self.accounts = accounts
+        self.sampleRead = sampleRead
+        self.presentation = presentation
+        self.portfolioRefresh = portfolioRefresh
+        self.recordedAccounts = recordedAccounts
+    }
+
+    private var inline: Bool { presentation == .inline }
 
     private enum Source: String, CaseIterable, Identifiable {
         case snapTrade = "SnapTrade"
@@ -813,7 +830,7 @@ struct CombinedBrokerageHistoryView: View {
 
     private var selectedSource: Source? {
         let available = availableSources
-        if let preferredSource, available.contains(preferredSource) { return preferredSource }
+        if let source = selection.source, available.contains(source) { return source }
         return available.first { source in
             history(for: source)?.groups.contains { group in
                 group.points.count > 1 || displayedBalances(group, source: source).points.count > 1
@@ -824,26 +841,29 @@ struct CombinedBrokerageHistoryView: View {
     }
 
     private func displayedBalances(_ group: CombinedBrokerageHistory.Group, source: Source) -> CombinedBrokerageHistory.Group {
-        guard source == .statements, showLatestBrokerageBalance ?? (group.points.count == 1) else { return group }
+        guard source == .statements, selection.showLatestBrokerageBalance ?? (group.points.count == 1) else { return group }
         return group.includingLatestBalances(recordedAccounts, now: .now)
     }
 
     var body: some View {
         Group {
             if inline {
-                historyContent
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("portfolio.home.linkedHistory")
+                VStack(alignment: .leading, spacing: 10) {
+                    historyContent
+                    fullHistoryLink
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("portfolio.home.linkedHistory")
             } else {
                 ScrollView { historyContent.padding(20).readableWidth() }
-                    .canvasBackground().navigationTitle("Total value").navigationBarTitleDisplayMode(.inline)
+                    .canvasBackground().navigationTitle(presentation == .account ? "Account value" : "Total value").navigationBarTitleDisplayMode(.inline)
                     .refreshable { attempt += 1 }
             }
         }
         .task(id: request) {
             let key = request
             let previous = state?.chartableHistory
-            if previous == nil && localHistories?.request.request.hasSameScope(as: key) != true { picked = nil }
+            if let result, !result.request.hasSameScope(as: key) { selection = .init() }
             guard key.connected else { return }
             do {
                 let store = owner
@@ -868,16 +888,34 @@ struct CombinedBrokerageHistoryView: View {
             }
         }
         .task(id: localRequest) { readLocalHistories() }
-        .onChange(of: selectedSource) { _, _ in
-            picked = nil
-            currency = nil
-        }
         .onReceive(NotificationCenter.default.publisher(for: RecordedBrokerageBalances.recordingsChanged)) { _ in
             readLocalHistories()
         }
         .onReceive(NotificationCenter.default.publisher(for: RecordedBrokerageBalances.statementsChanged)) { _ in
             readLocalHistories()
         }
+    }
+
+    @ViewBuilder private var fullHistoryLink: some View {
+        if let first = accounts.first {
+            let single = accounts.count == 1
+            NavigationLink { fullHistory(single: single) } label: {
+                Label(single ? "Account value over time" : "Total value over time", systemImage: "chart.line.uptrend.xyaxis")
+                    .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+            }
+            .accessibilityIdentifier(single ? "brokerage.history.\(first.id)" : "brokerage.history.all")
+        }
+    }
+
+    private func fullHistory(single: Bool) -> Self {
+        var view = Self(accounts: accounts, sampleRead: sampleRead, presentation: single ? .account : .total,
+                        portfolioRefresh: portfolioRefresh, recordedAccounts: recordedAccounts)
+        var opening = selection
+        opening.source = selectedSource
+        view._selection = State(initialValue: opening)
+        view._result = State(initialValue: result)
+        view._localHistories = State(initialValue: localHistories)
+        return view
     }
 
     private func readLocalHistories() {
@@ -894,28 +932,31 @@ struct CombinedBrokerageHistoryView: View {
             if inline {
                 Text("Value over time").font(.kea(.subheadline, weight: .semibold))
             } else {
-                Text("All accounts").font(.display(.title2))
+                Text(presentation == .account ? (accounts.first?.name ?? "Linked account") : "All accounts").font(.display(.title2))
                 if sampleRead != nil { SampleBanner(text: "Fictional sample accounts and balances, dated as shown.") }
             }
             if !owner.isConnected && sampleRead == nil {
                 Text("Connect Kea to read linked account history.").foregroundStyle(Palette.muted)
             } else {
                 if let source = selectedSource, availableSources.count > 1 {
-                    Picker("Balance history source", selection: Binding(get: { selectedSource ?? source }, set: { preferredSource = $0 })) {
+                    Picker("Balance history source", selection: Binding(get: { selectedSource ?? source }, set: {
+                        selection.source = $0
+                        selection.picked = nil
+                        selection.currency = nil
+                    })) {
                         ForEach(availableSources) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("brokerage.history.source")
                 }
                 if let source = selectedSource, source != .snapTrade, let history = history(for: source) {
-                    if source == .statements || accounts.count > 1 {
-                        VStack(alignment: .leading, spacing: inline ? 10 : 16) {
-                            content(history, source: source)
-                        }
-                        .privacySensitive()
-                        .accessibilityElement(children: .contain)
-                        .accessibilityIdentifier(source == .statements ? "brokerage.statements.history" : "brokerage.recordedBalances.combined")
+                    VStack(alignment: .leading, spacing: inline ? 10 : 16) {
+                        content(history, source: source)
                     }
+                    .privacySensitive()
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier(source == .statements ? "brokerage.statements.history"
+                                             : accounts.count > 1 ? "brokerage.recordedBalances.combined" : "brokerage.recordedBalances.series")
                 } else {
                     providerContent
                 }
@@ -932,8 +973,8 @@ struct CombinedBrokerageHistoryView: View {
                     Text("Add an earlier statement balance to chart it alongside your latest dated brokerage balance.")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
-                RecordedBrokerageBalancesView(scope: scope, account: recordedAccount, balance: recordedAccount.reportedNetValue,
-                                              refreshed: portfolioRefresh, showChart: selectedSource == .recorded || selectedSource == nil,
+                RecordedBrokerageBalancesView(scope: scope, balance: recordedAccount.reportedNetValue,
+                                              refreshed: portfolioRefresh + attempt,
                                               showSetup: state != nil && state?.chartableHistory == nil,
                                               canRecord: recordedAccount.connectionStatus != .disconnected
                                                 && recordedAccount.connectionStatus != .needsReconnect)
@@ -965,6 +1006,8 @@ struct CombinedBrokerageHistoryView: View {
         if combined.groups.isEmpty {
             if combined.omitted.allSatisfy({ $0.reason == .notConfigured }) {
                 Text("Connect a brokerage to see account value history.").foregroundStyle(Palette.muted)
+            } else if presentation == .account, combined.omitted.first?.reason == .accountUnavailable {
+                Text("This account is no longer available. Return to Portfolio and select an account.").foregroundStyle(Palette.muted)
             } else if combined.omitted.allSatisfy({ $0.reason == .noHistory }) {
                 Text("SnapTrade hasn’t reported any historical balances yet.").foregroundStyle(Palette.muted)
                 Button("Check again") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
@@ -974,7 +1017,7 @@ struct CombinedBrokerageHistoryView: View {
             }
             if !inline { coverage(combined, group: nil) }
         } else {
-            let statementsOrProvider = combined.groups.first { $0.currency == currency }
+            let statementsOrProvider = combined.groups.first { $0.currency == selection.currency }
                 ?? combined.groups.first { !$0.points.isEmpty } ?? combined.groups[0]
             let extended = source == .statements ? statementsOrProvider.includingLatestBalances(recordedAccounts, now: .now) : statementsOrProvider
             let canShowLatest = extended.points.last?.isBrokerageSnapshot == true
@@ -982,15 +1025,15 @@ struct CombinedBrokerageHistoryView: View {
             let showsLatest = group.points.last?.isBrokerageSnapshot == true
             if combined.groups.count > 1 {
                 // Each reported currency stays its own series; there is no conversion between them.
-                Picker("Reported currency", selection: Binding(get: { group.currency }, set: { currency = $0; picked = nil })) {
+                Picker("Reported currency", selection: Binding(get: { group.currency }, set: { selection.currency = $0; selection.picked = nil })) {
                     ForEach(combined.groups) { Text($0.currency).tag($0.currency) }
                 }.pickerStyle(.segmented)
             }
             if canShowLatest {
                 FilterChip(title: "Include latest brokerage balance", isSelected: showsLatest) {
-                    preferredSource = .statements
-                    showLatestBrokerageBalance = !showsLatest
-                    picked = nil
+                    selection.source = .statements
+                    selection.showLatestBrokerageBalance = !showsLatest
+                    selection.picked = nil
                 }
                     .accessibilityIdentifier("brokerage.statements.includeSnapshot")
             }
@@ -1004,7 +1047,8 @@ struct CombinedBrokerageHistoryView: View {
                     }
                 }.padding(14).keaFluidField()
             } else {
-                Text("\(combined.title(group)) · \(group.currency)").font(.kea(.subheadline, weight: .semibold))
+                let title = presentation == .account ? "Account value" : combined.title(group)
+                Text("\(title) · \(group.currency)").font(.kea(.subheadline, weight: .semibold))
                 series(group, source: source)
             }
             if !inline {
@@ -1012,7 +1056,7 @@ struct CombinedBrokerageHistoryView: View {
                     Text(CombinedBrokerageHistory.checkedRange(group, display: { ResearchDate.displayWithTimeZone($0) }))
                         .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
-                coverage(combined, group: group)
+                if presentation != .account { coverage(combined, group: group) }
             }
         }
         Text(historyAttribution(source))
@@ -1031,12 +1075,14 @@ struct CombinedBrokerageHistoryView: View {
 
     @ViewBuilder private func series(_ group: CombinedBrokerageHistory.Group, source: Source) -> some View {
         if let latest = group.points.last?.day {
-            let visible = range.samples(group.points.map { ($0.date, $0.day, $0.amount) }, latest: latest)
-            let selected = picked.flatMap { target in visible.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) } } ?? visible.last
+            let visible = selection.range.samples(group.points.map { ($0.date, $0.day, $0.amount) }, latest: latest)
+            let selected = selection.picked.flatMap { target in
+                visible.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) }
+            } ?? visible.last
             if let selected {
                 PortfolioValueReadout(value: selected, baseline: visible.first, currency: group.currency,
                                       formattedValue: selected.amount.formatted(.currency(code: group.currency).locale(locale)),
-                                      context: "combined-history|\(source.rawValue)|\(group.currency)|\(range.rawValue)|\(selected.date)")
+                                      context: "combined-history|\(source.rawValue)|\(group.currency)|\(selection.range.rawValue)|\(selected.date)")
                 if source == .statements {
                     let fromBroker = group.includesBrokerageSnapshot(on: selected.date)
                     Text("\(fromBroker ? "SnapTrade balance" : "Statement close") · \(ResearchDate.display(selected.date))")
@@ -1047,10 +1093,11 @@ struct CombinedBrokerageHistoryView: View {
                             .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
                 } else {
-                    Text(ResearchDate.display(selected.date)).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                    Text(source == .recorded ? "Reported \(ResearchDate.display(selected.date))" : ResearchDate.display(selected.date))
+                        .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 }
                 if source == .snapTrade || visible.count > 1 {
-                    ValueHistoryChart(values: visible, selected: selected, picked: $picked,
+                    ValueHistoryChart(values: visible, selected: selected, picked: $selection.picked,
                                       accessibilityText: group.points.last?.isBrokerageSnapshot == true
                                         ? "Statement and brokerage balances in \(group.currency) by date"
                                         : "\(source.chartLabel) in \(group.currency) by date",
@@ -1058,15 +1105,13 @@ struct CombinedBrokerageHistoryView: View {
                                       pointsOnly: source != .snapTrade,
                                       brokeragePoint: group.points.last.flatMap { $0.isBrokerageSnapshot ? $0.day : nil })
                 } else {
-                    Text(group.points.count > 1 ? "Choose a longer range to see earlier balances."
-                         : group.accounts.count > 1 ? "One shared reporting date. The chart appears after another shared date."
-                         : "The chart needs two dates in this currency.")
+                    Text(singleDateMessage(group, source: source))
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
             }
-            Picker("Value history range", selection: $range) {
+            Picker("Value history range", selection: $selection.range) {
                 ForEach(ValueHistoryRange.allCases, id: \.self) { range in Text(range.rawValue).tag(range) }
-            }.pickerStyle(.segmented).onChange(of: range) { _, _ in picked = nil }
+            }.pickerStyle(.segmented).onChange(of: selection.range) { _, _ in selection.picked = nil }
             if let selected, sampleRead == nil, accounts.count == 1, let account = recordedAccounts.first,
                group.accounts.first?.id == account.id {
                 BalanceActivityLink(account: account, baseline: visible.first, selected: selected, currency: group.currency,
@@ -1076,6 +1121,13 @@ struct CombinedBrokerageHistoryView: View {
             Text("These accounts reported no dates in common, so no combined value can be shown.")
                 .foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private func singleDateMessage(_ group: CombinedBrokerageHistory.Group, source: Source) -> String {
+        if group.points.count > 1 { return "Choose a longer range to see earlier balances." }
+        if group.accounts.count > 1 { return "One shared reporting date. The chart appears after another shared date." }
+        if source == .recorded { return "One recorded reporting date. The chart appears after the next dated balance." }
+        return "The chart needs two dates in this currency."
     }
 
     @ViewBuilder private func coverage(_ combined: CombinedBrokerageHistory, group: CombinedBrokerageHistory.Group?) -> some View {
@@ -1129,19 +1181,14 @@ private struct BalanceActivityLink: View {
 
 private struct RecordedBrokerageBalancesView: View {
     let scope: RecordedBrokerageBalances.Scope
-    let account: BrokeragePortfolioReceipt.Account
     let balance: BrokeragePortfolioReceipt.ReportedNetValue?
     let refreshed: Int
-    let showChart: Bool
     let showSetup: Bool
     let canRecord: Bool
-    @Environment(\.locale) private var locale
     @State private var history: RecordedBrokerageBalances.History?
     @State private var loaded = false
     @State private var failed = false
     @State private var confirmingRemoval = false
-    @State private var picked: Date?
-    @State private var range: ValueHistoryRange = .threeMonths
 
     private let journal = RecordedBrokerageBalances.onDevice
 
@@ -1157,7 +1204,10 @@ private struct RecordedBrokerageBalancesView: View {
         VStack(alignment: .leading, spacing: 10) {
             if let history {
                 Text("Recorded on this iPhone").font(.kea(.subheadline, weight: .semibold))
-                if showChart { chart(history) }
+                if history.visible(now: .now).isEmpty {
+                    Text("Recording is on. Kea is waiting for a dated balance from SnapTrade.")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                }
             } else if loaded, showSetup, canRecord, !failed {
                 Text("Record a balance when you open linked Portfolio and SnapTrade reports a newer balance date. The chart starts with the first recording.")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
@@ -1190,57 +1240,13 @@ private struct RecordedBrokerageBalancesView: View {
                        currency: balance?.currency, canRecord: canRecord)) { load() }
         .onReceive(NotificationCenter.default.publisher(for: RecordedBrokerageBalances.recordingsChanged)) { _ in
             confirmingRemoval = false
-            picked = nil
             load()
-        }
-    }
-
-    @ViewBuilder private func chart(_ history: RecordedBrokerageBalances.History) -> some View {
-        let dated = history.visible(now: .now)
-        if let latest = dated.last, let latestDay = latest.point.day {
-            let sameCurrency = dated.filter { $0.currency == latest.currency }
-            let series = sameCurrency.compactMap { row -> (String, Date, Decimal)? in
-                guard let date = row.point.day, let amount = row.point.amount else { return nil }
-                return (row.day, date, amount)
-            }
-            let values = range.samples(series, latest: latestDay)
-            if let selected = picked.flatMap({ target in values.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) } }) ?? values.last {
-                VStack(alignment: .leading, spacing: 8) {
-                    PortfolioValueReadout(value: selected, baseline: values.first, currency: latest.currency,
-                                          formattedValue: selected.amount.formatted(.currency(code: latest.currency).locale(locale)),
-                                          context: "local-balance-history|\(latest.currency)|\(range.rawValue)|\(selected.date)")
-                    Text("Reported \(ResearchDate.display(selected.date))").font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                    if series.count > 1 {
-                        ValueHistoryChart(values: values, selected: selected, picked: $picked,
-                                          accessibilityText: "Recorded account balances by report date", amountLabel: "Reported balance",
-                                          pointsOnly: true)
-                        Picker("Recorded history range", selection: $range) {
-                            ForEach(ValueHistoryRange.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        .onChange(of: range) { _, _ in picked = nil }
-                    } else {
-                        Text("One recorded reporting date. The chart appears after the next dated balance.")
-                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                    }
-                    BalanceActivityLink(account: account, baseline: values.first, selected: selected, currency: latest.currency)
-                    Text("SnapTrade balances · Includes cash and transfers")
-                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                }
-                .padding(14)
-                .keaFeaturedSurface(series.count > 1)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("brokerage.recordedBalances.series")
-            }
-        } else {
-            Text("Recording is on. Kea is waiting for a dated balance from SnapTrade.")
-                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
         }
     }
 
     private func load() {
         do {
-            history = try journal.record(scope, value: canRecord ? balance : nil, now: .now)
+            history = try journal.read(scope)
             loaded = true
             failed = false
         } catch {
@@ -1256,7 +1262,6 @@ private struct RecordedBrokerageBalancesView: View {
             } else {
                 try journal.erase(scope)
                 history = nil
-                picked = nil
             }
             loaded = true
             confirmingRemoval = false
@@ -1465,128 +1470,6 @@ private struct StatementBalancesView: View {
             issue = nil
             NotificationCenter.default.post(name: RecordedBrokerageBalances.statementsChanged, object: nil)
         } catch { issue = "Couldn’t remove this statement balance." }
-    }
-}
-
-struct BrokerageValueHistoryView: View {
-    let account: BrokeragePortfolioReceipt.Account
-    /// Fictional sample balances read locally; labeled at the chart, and no connection is needed.
-    var isSample = false
-    let load: () async throws -> BrokerageValueHistory?
-
-    @Environment(\.locale) private var locale
-    @EnvironmentObject private var owner: OwnerResearchStore
-    @State private var range = ValueHistoryRange.threeMonths
-    @State private var picked: Date?
-    @State private var attempt = 0
-    @State private var state = LoadState.loading
-
-    private enum LoadState { case loading, unsupported, failed, loaded(UUID, BrokerageValueHistory) }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(account.name).font(.display(.title2))
-                switch state {
-                case .loading:
-                    ProgressView("Reading account value history")
-                case .unsupported:
-                    Text("Account value history isn’t available on this private desk.").foregroundStyle(Palette.muted)
-                case .failed:
-                    Text("Account value history couldn’t be read.")
-                    Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
-                case .loaded(let session, let receipt) where isSample || (owner.isConnected && session == owner.sessionID):
-                    history(receipt)
-                case .loaded:
-                    ProgressView("Reading account value history")
-                }
-                if !isSample, owner.isConnected, let scope = RecordedBrokerageBalances.Scope(origin: owner.returnOrigin, account: account.id) {
-                    RecordedBrokerageBalancesView(scope: scope, account: account, balance: account.reportedNetValue, refreshed: attempt,
-                                                  showChart: !hasProviderHistory, showSetup: !awaitingProvider,
-                                                  canRecord: account.connectionStatus != .disconnected
-                                                    && account.connectionStatus != .needsReconnect)
-                        .id(scope)
-                    StatementBalancesLink(account: account, scope: scope, session: owner.sessionID)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
-        }
-        .canvasBackground().navigationTitle("Account value").navigationBarTitleDisplayMode(.inline)
-        .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(account.id)|\(attempt)") {
-            state = .loading
-            picked = nil
-            guard owner.isConnected || isSample else { state = .unsupported; return }
-            let session = owner.sessionID
-            do {
-                let receipt = try await load()
-                try Task.checkCancellation()
-                if let receipt {
-                    try receipt.validate(account: account.id, now: Date())
-                    guard isSample || (owner.isConnected && session == owner.sessionID) else { return }
-                    state = .loaded(session, receipt)
-                } else { state = .unsupported }
-            } catch is CancellationError { return }
-            catch { if !Task.isCancelled { state = .failed } }
-        }
-    }
-
-    private var awaitingProvider: Bool {
-        if case .loading = state { return true }
-        return false
-    }
-
-    private var hasProviderHistory: Bool {
-        if case .loaded(let session, let receipt) = state, session == owner.sessionID {
-            return receipt.status == .available
-        }
-        return false
-    }
-
-    @ViewBuilder private func history(_ receipt: BrokerageValueHistory) -> some View {
-        switch receipt.status {
-        case .available:
-            if let currency = receipt.currency, let latest = receipt.points.last?.day {
-                let visible = samples(in: receipt, latest: latest)
-                let selected = picked.flatMap { target in visible.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) } } ?? visible.last
-                if let selected {
-                    PortfolioValueReadout(value: selected, baseline: visible.first, currency: currency,
-                                          formattedValue: selected.amount.formatted(.currency(code: currency).locale(locale)),
-                                          context: "account-history|\(account.id)|\(currency)|\(range.rawValue)|\(selected.date)")
-                    Text(ResearchDate.display(selected.date))
-                        .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-                    ValueHistoryChart(values: visible, selected: selected, picked: $picked,
-                                      accessibilityText: "Estimated account value in \(currency) by date")
-                }
-                Picker("Value history range", selection: $range) {
-                    ForEach(ValueHistoryRange.allCases, id: \.self) { range in Text(range.rawValue).tag(range) }
-                }.pickerStyle(.segmented).onChange(of: range) { _, _ in picked = nil }
-                if let selected, !isSample {
-                    BalanceActivityLink(account: account, baseline: visible.first, selected: selected, currency: currency)
-                }
-                Text(isSample ? "Fictional sample balances, dated as shown. Not a linked account or its performance."
-                              : "Estimated account value from SnapTrade. Includes cash and movements from account transfers.")
-                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                if let read = receipt.retrievedAt {
-                    Text("Checked " + ResearchDate.displayWithTimeZone(read)).font(.kea(.caption)).foregroundStyle(Palette.muted)
-                }
-            }
-        case .empty:
-            Text("SnapTrade reported no estimated history for this account.").foregroundStyle(Palette.muted)
-        case .accountUnavailable:
-            Text("This account is no longer available. Return to Portfolio and select an account.").foregroundStyle(Palette.muted)
-        case .unavailable:
-            Text("SnapTrade couldn’t supply history for this account.").foregroundStyle(Palette.muted)
-            Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
-        case .notConfigured:
-            Text("Connect a brokerage to see account value history.").foregroundStyle(Palette.muted)
-        }
-    }
-
-    private func samples(in receipt: BrokerageValueHistory, latest: Date) -> [ValueHistorySample] {
-        range.samples(receipt.points.compactMap { point in
-            guard let day = point.day, let amount = point.amount else { return nil }
-            return (point.date, day, amount)
-        }, latest: latest)
     }
 }
 

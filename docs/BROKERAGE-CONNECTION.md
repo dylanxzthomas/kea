@@ -64,6 +64,8 @@ Portfolio’s **Value over time** shows those balances for the selected account 
 
 When SnapTrade reports a newer dated balance, **Statements** can include it beside the saved statement closes. Kea includes the brokerage point by default when there is one statement date in that series and offers a switch to view statements alone. The point has a separate marker and source label. For a combined chart, every account in the series must report a balance on the same newer UTC date in the matching currency. Kea displays the balance in memory and saves only the statement closes you reviewed. Brokerage snapshots can arrive during the day.
 
+Open **Account value over time** or **Total value over time** directly below the Portfolio chart. The full screen starts with the same balance source, range, currency and selected date. It offers the same statement and recording controls for an individual account.
+
 For one linked account with two dated balances, **Activity between balances** carries the opening and closing values and their change into the account’s transaction view. The opening date is excluded and the closing date is included, in UTC. Longer intervals can link to earlier 90-day windows and additional pages while the filters keep the list inside those dates. Net deposits and withdrawals use the amounts and currencies reported on the currently loaded page. Transfers, market moves and other activity can also affect the balance. Kea shows the provider’s transaction sync coverage.
 
 If the selected end point is a brokerage snapshot, Activity labels it by source. The transaction list includes the whole selected UTC date, so it can contain activity that occurred after that snapshot.
