@@ -233,8 +233,12 @@ flowchart TD
     BrokerChooser --> BrokerAdapter
     BrokerAdapter --> BrokerPortal["After selection and panel exit · read-only provider consent"]
     LinkedAccounts --> LinkedPositions["Single-account holdings or all-account stock breakdown"]
-    LinkedPositions --> LinkedHoldingDetails["Selected account and position · shares, cost and quote"]
+    LinkedPositions --> LinkedHoldingDetails["Selected account and position · shares, cost and available value"]
+    LinkedPositions --> HeldFund["Verified held ETF · fund research and exact position"]
+    HeldFund --> StockPositions
     LinkedHoldingDetails --> PositionUpdates
+    LinkedHoldingDetails --> HoldingActivity["Activity by reported ticker · selected account"]
+    HoldingActivity --> AccountActivity
     LinkedHoldingDetails --> LinkedAlertIdentity["USD stock or ADR · verified directory or SEC ticker and venue"]
     LinkedAlertIdentity --> PriceAlerts
     LinkedAccounts --> LinkedHistory["Account history · selected accounts and original currencies"]

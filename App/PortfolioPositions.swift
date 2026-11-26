@@ -6170,6 +6170,15 @@ private struct LinkedBrokerageAccounts: View {
                         } else {
                             LabeledContent("Market value", value: "Price unavailable")
                         }
+                        if sample == nil, account.positions?.filter({ $0.ticker == position.ticker }).count == 1 {
+                            NavigationLink {
+                                BrokerageActivityView(accountName: account.name, accountID: account.id, isSample: false,
+                                                      holdingTicker: position.ticker)
+                            } label: {
+                                Label("\(position.ticker) activity", systemImage: "clock.arrow.circlepath").frame(minHeight: 44)
+                            }
+                            .accessibilityIdentifier("brokerage.holding.activity")
+                        }
                         if sample == nil {
                             if let company = position.researchCompany(in: owner.companies) {
                                 HoldingUpdatesEntry(symbol: company.symbol, company: company)

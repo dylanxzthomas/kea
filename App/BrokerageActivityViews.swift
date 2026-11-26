@@ -7,6 +7,7 @@ struct BrokerageActivityView: View {
     let accountName: String
     let accountID: String
     let isSample: Bool
+    var holdingTicker: String? = nil
 
     private struct Request: Hashable {
         let session: UUID
@@ -19,17 +20,30 @@ struct BrokerageActivityView: View {
     @State private var attempt = 0
     @State private var result: (Request, Phase)?
     @State private var filter: ImportedBrokerageActivity.Filter = .all
+    @State private var showsWholeAccount = false
 
     private var request: Request? {
         guard !isSample, owner.isConnected else { return nil }
         return .init(session: owner.sessionID, account: accountID, attempt: attempt)
     }
 
+    private var scopedTicker: String? { request != nil && !showsWholeAccount ? holdingTicker : nil }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(accountName).font(.display(.title2, weight: .semibold)).foregroundStyle(Palette.ink)
-                    .accessibilityAddTraits(.isHeader)
+                if isSample || request != nil {
+                    Text(accountName).font(.display(.title2, weight: .semibold)).foregroundStyle(Palette.ink)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                if let scopedTicker {
+                    Text("Reported activity for \(scopedTicker)").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                    Button("Show all account activity") {
+                        filter = .all
+                        showsWholeAccount = true
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                }
                 if isSample {
                     SampleBanner(text: "Fictional transactions from a sample account.")
                     filteredTransactions(Self.sample)
@@ -47,7 +61,9 @@ struct BrokerageActivityView: View {
             .padding(20).readableWidth()
         }
         .canvasBackground()
-        .navigationTitle("Activity").navigationBarTitleDisplayMode(.inline)
+        .privacySensitive()
+        .navigationTitle(scopedTicker.map { "\($0) activity" } ?? "Activity")
+        .navigationBarTitleDisplayMode(.inline)
         .task(id: request) { if let request { await load(request) } }
     }
 
@@ -76,10 +92,13 @@ struct BrokerageActivityView: View {
                 if let start = receipt.startDate, let end = receipt.endDate {
                     Kicker(text: "\(ResearchDate.display(start)) – \(ResearchDate.display(end))")
                 }
-                if receipt.transactions.isEmpty {
-                    Text("No transactions were reported for this period.").font(.kea(.subheadline))
+                let scoped = rowsInScope(receipt.transactions)
+                if scoped.isEmpty {
+                    Text(receipt.transactions.isEmpty ? "No transactions were reported for this period."
+                         : "No transactions for this ticker were reported in this list.")
+                        .font(.kea(.subheadline))
                 } else {
-                    filteredTransactions(receipt.transactions)
+                    filteredTransactions(scoped)
                 }
                 if receipt.hasMore {
                     Text("Showing the 100 most recent transactions reported for this period.")
@@ -110,6 +129,11 @@ struct BrokerageActivityView: View {
 
     private func status(_ title: String, _ message: String) -> some View {
         SectionStatusView(status: .unavailable, title: title, message: message)
+    }
+
+    private func rowsInScope(_ rows: [BrokerageActivity.Transaction]) -> [BrokerageActivity.Transaction] {
+        guard let scopedTicker else { return rows }
+        return rows.filter { !$0.isOption && $0.ticker == scopedTicker }
     }
 
     @ViewBuilder private func filteredTransactions(_ rows: [BrokerageActivity.Transaction]) -> some View {
