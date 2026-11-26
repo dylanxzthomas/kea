@@ -2,6 +2,8 @@
 
 ## November 26 development
 
+The requested overnight development window extends through Saturday, November 28, 2026 at 8:48 AM Pacific. The current goal tracker still lists 1:35 AM Pacific on November 28 and declined to replace the unfinished goal.
+
 **Activity between balances** opens the exact linked account’s dated transactions from the chart’s change interval. The simulator verified the main provider chart, the dedicated account chart, an earlier window from the one-year range, Cash filtering and return navigation. A separate simulator test saved two statement balances with provider history unavailable and opened the corresponding activity. The private Robinhood HTTPS route also returned a native-validated pinned receipt with two dated transactions in the checked interval. Native brokerage connection and combined-history tests passed. The change follows staged build 34.
 
 Combined iPhone build 34 compiled from `0fcb6d6` and is staged unsigned at `.cache/kea-device-build-34-ready/derived/Build/Products/Release-iphoneos/Kea.app`. The arm64 binary retains Kea's app identity and includes the brokerage estimates and the latest-aligned peer comparison. The native calculation also processed a real private Robinhood receipt through the same HTTPS route the iPhone uses. It found one account with 15 of 15 returned positions in a single same-date currency group and complete cost coverage for that group. The live check reported coverage counts only. Build 25 remains the latest confirmed physical installation.

@@ -325,7 +325,8 @@ flowchart TD
     ListedExhibits --> HoldingsDigest
     HoldingsDigest --> Audio["Listen · dated briefing and original-source transcript"]
     HoldingsDigest --> DigestCompany["Company filter · separate selected date per issuer"]
-    HoldingsDigest --> DigestSourceMerge["Included reports plus connected updates · original filing identity and attribution"]
+    HoldingsDigest --> DigestSourceMerge["Included reports plus connected updates · merge by original filing identity"]
+    DigestSourceMerge -->|Verified figures and management excerpts| ExactHoldingWatch
     DigestCompany --> Audio
     Audio --> MiniPlayer["Bottom playback controls · same script across tabs"]
     MiniPlayer --> Evidence

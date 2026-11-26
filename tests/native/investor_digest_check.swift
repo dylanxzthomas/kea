@@ -488,6 +488,12 @@ import Foundation
             managementContext: note)
         let crwdWatch = SECListingWatchReceipt(schemaVersion: "sec-listing-watch-v1", results: [crwdEntry])
         try crwdWatch.validate(now: latest)
+        let heldCompany = ResearchCompany(symbol: crwd.symbol, name: crwd.name, cik: crwd.cik)
+        let wrongIssuer = ResearchCompany(symbol: crwd.symbol, name: "Other issuer", cik: "0000000001")
+        let scoped = InvestorDigest.explicitlyFollowedFilings(crwdWatch, holdings: [wrongIssuer, heldCompany], now: latest)
+        precondition(scoped.count == 1 && scoped.first?.listing == crwd)
+        precondition(InvestorDigest.explicitlyFollowedFilings(crwdWatch, holdings: [], now: latest).isEmpty)
+        precondition(InvestorDigest.explicitlyFollowedFilings(crwdWatch, holdings: [wrongIssuer], now: latest).isEmpty)
         let crwdDigest = empty.addingListedFilings(InvestorDigest.explicitlyFollowedFilings(crwdWatch), listingWatch: crwdWatch, now: latest)
         precondition(crwdDigest.entries.count == 1 && crwdDigest.entries[0].priority == 0
                      && crwdDigest.entries[0].figures?.source.absoluteString == original)
@@ -497,6 +503,23 @@ import Foundation
                                                   scope: "watchlist", isSample: false, locale: locale)!
         precondition(briefing.segments[1].text.contains("0.02 per diluted share") && briefing.segments[1].source?.absoluteString == original)
         precondition(briefing.segments[1].speech.contains("Management said, “\(authoredExcerpt)”"))
+        let ready = OwnerFilingWatch.Item(symbol: crwd.symbol, eventId: "sec:\(crwd.cik):\(reportAccession)", form: "10-Q",
+                                          publishedAt: "2026-11-23", sourceUrl: original, status: .ready,
+                                          versionId: String(repeating: "c", count: 64))
+        let existing = InvestorDigest.Entry(id: ready.eventId, day: "2026-11-23", company: heldCompany, title: "Quarterly report",
+                                             detail: nil, priority: 2, filing: ready, source: URL(string: original))
+        let merged = InvestorDigest(entries: [existing]).addingListedFilings(scoped, listingWatch: crwdWatch, now: latest)
+        precondition(merged.entries.count == 1 && merged.entries[0].filing?.versionId == ready.versionId)
+        precondition(merged.entries[0].figures == crwdDigest.entries[0].figures && merged.entries[0].managementNote?.text == authoredExcerpt)
+        let readout = DigestBriefingScript.make(groups: merged.groups(on: "2026-11-23"), day: "2026-11-23",
+                                                 scope: "linked holdings", isSample: false, locale: locale)
+        precondition(readout?.segments[1].speech.contains(authoredExcerpt) == true)
+        let otherOriginal = original.replacingOccurrences(of: "crwd-20261031.htm", with: "other-report.htm")
+        let conflicting = InvestorDigest.Entry(id: ready.eventId, day: "2026-11-23", company: heldCompany, title: "Other report",
+                                                detail: nil, priority: 2, filing: nil, source: URL(string: otherOriginal))
+        let unmatchedDocument = InvestorDigest(entries: [conflicting]).addingListedFilings(scoped, listingWatch: crwdWatch, now: latest).entries
+        precondition(unmatchedDocument.count == 1 && unmatchedDocument[0].source == conflicting.source)
+        precondition(unmatchedDocument[0].figures == nil && unmatchedDocument[0].managementNote == nil)
         var quoteOnly = crwdDigest.entries[0]
         quoteOnly.figures = nil
         var includedFigures = crwdDigest.entries[0]
