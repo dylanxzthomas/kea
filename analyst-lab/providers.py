@@ -178,3 +178,59 @@ def parse_json(text: str) -> dict:
     if start < 0 or end <= start:
         raise ValueError("No JSON object in the reply.")
     return json.loads(text[start:end + 1])
+
+
+SEARCH_FEE_USD = 0.01   # per web search, on top of tokens
+
+
+def call_with_search(model: str, system: str, task: str, *, tag: dict, max_searches: int = 5,
+                     effort: str = "medium", max_tokens: int = 16000) -> tuple[str, list[dict]]:
+    """One Claude call that may search the web, capped at `max_searches`.
+
+    Returns the reply text and every search result the tool actually returned
+    (url and title), so cited sources can be checked against them by code.
+    """
+    import anthropic
+
+    spec = MODELS[model]
+    with _lock:
+        if spent() >= budget():
+            raise BudgetExceeded(f"Spent ${spent():.2f} of the ${budget():.2f} cap. Raise LAB_BUDGET_USD to continue.")
+    client = anthropic.Anthropic()
+    started = time.time()
+    messages = [{"role": "user", "content": task}]
+    fresh = written = cached = out = searches = 0
+    results, text, stop = [], "", None
+    for _ in range(6):   # a paused turn is resumed by sending the partial reply back
+        with client.messages.stream(
+            model=spec["id"], max_tokens=max_tokens, output_config={"effort": effort},
+            system=system, messages=messages,
+            tools=[{"type": "web_search_20250305", "name": "web_search", "max_uses": max_searches}],
+        ) as stream:
+            message = stream.get_final_message()
+        usage = message.usage
+        fresh += usage.input_tokens
+        written += usage.cache_creation_input_tokens or 0
+        cached += usage.cache_read_input_tokens or 0
+        out += usage.output_tokens
+        searches += getattr(getattr(usage, "server_tool_use", None), "web_search_requests", 0) or 0
+        for block in message.content:
+            if block.type == "web_search_tool_result" and isinstance(block.content, list):
+                results += [{"url": item.url, "title": item.title} for item in block.content if getattr(item, "url", None)]
+            elif block.type == "text":
+                text += block.text
+        stop = message.stop_reason
+        if stop != "pause_turn":
+            break
+        messages.append({"role": "assistant", "content": message.content})
+    if stop == "refusal":
+        raise ProviderError("The model declined this request.")
+    p_in, p_cached, p_out = spec["price"]
+    cost = (fresh * p_in + written * p_in * 1.25 + cached * p_cached + out * p_out) / 1_000_000 + searches * SEARCH_FEE_USD
+    row = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **tag, "model": model, "model_id": spec["id"],
+           "input_tokens": fresh + written, "cached_input_tokens": cached, "output_tokens": out, "searches": searches,
+           "cost_usd": round(cost, 6), "seconds": round(time.time() - started, 1), "stop": stop}
+    with _lock:
+        with LEDGER.open("a") as handle:
+            handle.write(json.dumps(row) + "\n")
+    return text, results

@@ -1,0 +1,346 @@
+"""The researched memo: documents read once, a capped news search, a company
+file shared by four roles, and checks done by code.
+
+  python memo.py            # the three test companies, once each
+  python memo.py score      # score stored memos against the pass conditions
+
+The companies, the pass conditions and the stop rule were fixed in
+docs/ANALYST-BUILD-PLAN.md before this was run. Each memo is written to
+memos/<ticker>.json and memos/<ticker>.md and is not redone if it exists.
+"""
+from __future__ import annotations
+
+import json
+import re
+import sys
+import time
+from datetime import date
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import conviction
+import documents
+import news as news_step
+import providers
+import reader
+import roles
+import scenarios
+from check import check_figures
+
+LAB = Path(__file__).resolve().parent
+MEMOS = LAB / "memos"
+SETUP = "memo-v1"
+TODAY = "2026-11-26"
+COMPANIES = [("0001045810", "NVDA"), ("0001636222", "WING"), ("0001874178", "RIVN")]
+COST_LIMIT_USD = 0.75
+# The market calibrations already used in the track record: the market's multiple
+# read as paying for 10, 15 or 20 years of advantage. Offsets from the 20-year one.
+CALIBRATION_OFFSETS = (-0.0112, -0.0050, 0.0)
+
+INTRO = """THE COMPANY FILE HAS FOUR PARTS.
+
+"figures" is the evidence file described below: reported numbers and ratios calculated by code.
+
+"document_notes" are notes taken from the company's own documents, listed under "documents": its latest annual report, quarterly report, results release and earnings call. Each note has an id, a point, and a quote that code has confirmed appears word for word in the document. These are primary sources.
+
+"news" holds recent items found by web search, each with an id, its sources and a "corroboration" label set by code: "corroborated" means two or more different sites reported it, "single source" means one. "consensus" and "competitors" come from the same search.
+
+"figures_note", when present, says the figures are older than the latest results release. Then take the newest numbers from the release and the call, cite them by note id, and consider "normal_margin" as the earnings basis so the cases start from current earnings.
+
+How to cite. A number from "figures" goes in "figures_cited" as before. Anything from a document or from news is cited by its id (for example "RR-4", "EC-12", "N-3") in the "citations" list beside the claim; do not put those numbers in "figures_cited". A claim that rests only on single-source news must be listed in "single_source_claims". If you quote a document, use the note's quote exactly and list it in "quotes_used". Do not use company-specific facts from memory: if it is not in the file, it is a data gap.
+
+"""
+
+MEMO_SCHEMA = roles.CASE_SCHEMA.replace(
+    '"reasoning": "why this growth, this return and this many years"}]},',
+    '"reasoning": "why this growth, this return and this many years",\n'
+    '                          "build": {"revenue": "what revenue does over the advantage period and why: volumes, prices, customers, market share",\n'
+    '                                    "margin": "where the margin goes and why",\n'
+    '                                    "share_count": "buybacks or dilution",\n'
+    '                                    "how_this_gives_the_earnings_growth": "the arithmetic in words, from revenue and margin to earnings per share"},\n'
+    '                          "citations": ["ids"]}]},'
+).rstrip().rstrip("}") + """ "memo": {
+   "what_the_price_assumes": "one or two plain sentences a non-specialist can follow",
+   "reasons": [{"reason": "one plain sentence on why you disagree with the price, or agree with it", "citations": ["ids"]}],   // at most three
+   "risks": [{"risk": "one plain sentence", "citations": ["ids"]}],   // what could make the call wrong
+   "change_conditions": [{"condition": "what would change the call", "measure": "the reported number or event to watch", "threshold": "the level that triggers it", "check_by": "YYYY-MM-DD", "where_it_will_be_reported": "..."}],   // at least three, each checkable on a date
+   "competitors": {"summary": "who competes and how the company stands against them", "citations": ["ids"]},
+   "versus_consensus": {"consensus_view": "what analysts expect", "differs": true or false, "how": "where this memo differs, or a plain statement that it does not", "citations": ["ids"]},
+   "quotes_used": [{"note_id": "id", "quote": "the note's quote, exactly"}],
+   "single_source_claims": ["ids of single-source news items this memo relies on"]
+ }
+}"""
+assert '"build"' in MEMO_SCHEMA and '"memo"' in MEMO_SCHEMA
+
+LEAD = roles.LEAD.replace(roles.CASE_SCHEMA, MEMO_SCHEMA) + "\n\nThe memo block is what a reader sees first, so write it in plain words. Every reason and every risk needs at least one citation."
+FORENSIC = roles.FORENSIC.replace("\n\nTHE LEAD ANALYST'S CASE", " Also test whether each cited note or news item says what the lead claims it says, and flag any claim that rests on single-source news without saying so.\n\nTHE LEAD ANALYST'S CASE")
+SKEPTIC = roles.SKEPTIC
+CHAIR = roles.CHAIR.replace(roles.CASE_SCHEMA, MEMO_SCHEMA) + "\n\nReturn the complete memo block as it should be published, corrected for any challenge you accept."
+
+
+def rules() -> str:
+    text = roles.SHARED_RULES
+    for old, new in (
+        ("The evidence file below is everything known for this exercise. It was built",
+         "The company file below is everything known for this exercise. Its figures part was built"),
+        ("- Do not use facts about this company from memory that are dated after the latest period in the file. General knowledge of the business and its industry is fine and should be labelled as such.",
+         "- Do not use facts about this company from memory. General knowledge of the industry is fine and should be labelled as such."),
+        ("EVIDENCE FILE\n", "COMPANY FILE\n"),
+    ):
+        assert old in text
+        text = text.replace(old, new)
+    return INTRO + text
+
+
+def company_file(cik: str, ticker: str) -> tuple[dict, dict]:
+    evidence = json.loads((LAB / "evidence" / f"{cik}.json").read_text())
+    docs = documents.fetch_all(cik, ticker)
+    read = reader.read_all(cik, docs, "haiku", SETUP)
+    release = next((d for d in docs if d["kind"] == "results-release"), None)
+    found = news_step.gather(cik, evidence["company"]["short_name"], ticker, TODAY, release and release["filed"], SETUP)
+    file = {
+        "figures": evidence,
+        "documents": [{k: d.get(k) for k in ("doc_id", "kind", "period", "filed", "publisher")} for d in docs],
+        "document_notes": [note for r in read for note in r["notes"]],
+        "news": found["items"], "consensus": found["consensus"], "competitors": found["competitors"],
+    }
+    last_quarter = evidence["trailing_twelve_months"]["four_quarters_ending"]
+    # A release reports the quarter that ended shortly before it was filed. If the
+    # figures stop more than 75 days before the release, that quarter is missing from them.
+    if release and release["filed"] and (date.fromisoformat(release["filed"]) - date.fromisoformat(last_quarter)).days > 75:
+        file["figures_note"] = (f"The figures run to {last_quarter}. A results release filed {release['filed']} reports a later quarter "
+                                "that is not yet in the figures. Take that quarter's numbers from the release and the call.")
+    return file, {"docs": docs, "read": read, "news": found}
+
+
+def _ask(cik: str, shared: str, evidence: dict, role: str, task: str, effort: str) -> dict:
+    for attempt in (1, 2):
+        text = providers.call("sonnet", shared, task, tag={"setup": SETUP, "cik": cik, "repeat": 1, "role": role, "attempt": attempt}, effort=effort)
+        try:
+            parsed = providers.parse_json(text)
+        except ValueError:
+            continue
+        if "scenarios" in parsed:
+            parsed["calculated_by_code"] = scenarios.evaluate(parsed["scenarios"], evidence)
+        return parsed
+    raise providers.ProviderError(f"{role} did not return valid JSON twice.")
+
+
+def _strings(node) -> list[str]:
+    if isinstance(node, str):
+        return [node]
+    if isinstance(node, dict):
+        return [s for value in node.values() for s in _strings(value)]
+    if isinstance(node, list):
+        return [s for value in node for s in _strings(value)]
+    return []
+
+
+def _citations(node) -> list[str]:
+    out = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "citations" and isinstance(value, list):
+                out += [str(v) for v in value]
+            else:
+                out += _citations(value)
+    elif isinstance(node, list):
+        for value in node:
+            out += _citations(value)
+    return out
+
+
+def checks(cik: str, final: dict, file: dict) -> dict:
+    """The pass conditions that code can decide."""
+    memo = final.get("memo") or {}
+    folded = {d["doc_id"]: reader.fold(documents.text_of(cik, d["doc_id"])) for d in file["documents"]}
+    notes = {n["id"]: n for n in file["document_notes"]}
+    news = {n["id"]: n for n in file["news"] + file["competitors"] + [file["consensus"]]}
+
+    # 1. Quotes: the ones declared, plus any passage of six or more words inside
+    # quotation marks anywhere in the published memo.
+    quotes = [(q.get("note_id"), str(q.get("quote", ""))) for q in memo.get("quotes_used") or [] if isinstance(q, dict)]
+    for text in _strings(memo) + _strings((final.get("scenarios") or {})):
+        for passage in re.findall(r'[“"]([^”"]{30,})[”"]', text):
+            if len(passage.split()) >= 6:
+                quotes.append((None, passage))
+    bad_quotes = []
+    for note_id, quote in quotes:
+        doc = notes.get(note_id, {}).get("doc")
+        pool = [folded[doc]] if doc in folded else list(folded.values())
+        if not any(reader.quote_found(quote, text) for text in pool):
+            bad_quotes.append({"note_id": note_id, "quote": quote})
+
+    # 2. Figures.
+    figure_check = check_figures(final.get("figures_cited"), {**file["figures"], "_calculated": [final.get("calculated_by_code")]})
+
+    # 3. Sources: every id exists; every reason and risk is cited; a claim resting
+    # only on single-source news is declared as such.
+    cited = _citations(final.get("memo")) + _citations(final.get("scenarios"))
+    unknown = sorted({c for c in cited if c not in notes and c not in news})
+    uncited = [item for key in ("reasons", "risks") for item in memo.get(key) or [] if not (isinstance(item, dict) and item.get("citations"))]
+    declared = set(memo.get("single_source_claims") or [])
+    undeclared = []
+    for holder in (memo.get("reasons") or []) + (memo.get("risks") or []) + [memo.get("competitors") or {}, memo.get("versus_consensus") or {}]:
+        ids = [c for c in (holder.get("citations") or []) if c in notes or c in news] if isinstance(holder, dict) else []
+        if ids and all(c in news and news[c]["corroboration"] != "corroborated" for c in ids) and not all(c in declared for c in ids):
+            undeclared.append(ids)
+
+    # 4. Structure.
+    cases = (final.get("scenarios") or {}).get("cases") or []
+    dated = [c for c in memo.get("change_conditions") or [] if isinstance(c, dict) and re.match(r"\d{4}-\d{2}-\d{2}$", str(c.get("check_by", "")))
+             and c.get("measure") and c.get("threshold")]
+    structure = {
+        "what the price assumes": bool(memo.get("what_the_price_assumes")),
+        "one to three reasons": 1 <= len(memo.get("reasons") or []) <= 3,
+        "at least one risk": bool(memo.get("risks")),
+        "three dated change conditions": len(dated) >= 3,
+        "competitors": bool((memo.get("competitors") or {}).get("summary")),
+        "versus consensus": isinstance((memo.get("versus_consensus") or {}).get("differs"), bool) and bool((memo.get("versus_consensus") or {}).get("how")),
+        "three cases, each with a build": len(cases) == 3 and all(
+            isinstance(c.get("build"), dict) and all(c["build"].get(k) for k in ("revenue", "margin", "how_this_gives_the_earnings_growth")) for c in cases),
+        "a calculated rating": bool((final.get("calculated_by_code") or {}).get("rating")),
+    }
+    return {
+        "1_quotes": {"checked": len(quotes), "not_found": bad_quotes, "pass": not bad_quotes},
+        "2_figures": {**figure_check["counts"], "total": figure_check["total"], "problems": figure_check["problems"],
+                      "pass": figure_check["counts"]["wrong"] == 0 and figure_check["counts"]["untraceable"] == 0},
+        "3_sources": {"citations": len(cited), "unknown_ids": unknown, "reasons_or_risks_without_citation": len(uncited),
+                      "single_source_claims_not_declared": undeclared, "pass": not unknown and not uncited and not undeclared},
+        "4_structure": {**structure, "pass": all(structure.values())},
+    }
+
+
+def cost_of(cik: str) -> dict:
+    rows = [json.loads(line) for line in providers.LEDGER.read_text().splitlines() if line.strip()]
+    rows = [r for r in rows if r.get("setup") == SETUP and r.get("cik") == cik]
+    stage = lambda r: "reading" if str(r["role"]).startswith("read:") else "news" if r["role"] == "news" else "memo roles"
+    out = {"reading": 0.0, "news": 0.0, "memo roles": 0.0}
+    for r in rows:
+        out[stage(r)] += r["cost_usd"]
+    out = {k: round(v, 4) for k, v in out.items()}
+    out["total"] = round(sum(out.values()), 4)
+    out["input_tokens"] = sum(r["input_tokens"] for r in rows)
+    out["cached_input_tokens"] = sum(r["cached_input_tokens"] for r in rows)
+    out["output_tokens"] = sum(r["output_tokens"] for r in rows)
+    out["searches"] = sum(r.get("searches", 0) for r in rows)
+    return out
+
+
+def _conviction(final: dict, evidence: dict, figure_problems: int, lead_label: str | None) -> dict:
+    calc = final["calculated_by_code"]
+    k = calc["required_return"]
+    labels = [scenarios.evaluate(final["scenarios"], evidence, required_return=k + offset)["rating"] for offset in CALIBRATION_OFFSETS]
+    cases = [{**c, "annual_return_minus_required": c["annual_return"] - k} for c in calc["cases"]]
+    return {**conviction.conviction(labels_by_calibration=labels, cases=cases, expected_minus_required=calc["expected_return_minus_required"],
+                                    figure_problems=figure_problems, lead_label=lead_label, label=calc["rating"]),
+            "labels_under_the_three_calibrations": labels}
+
+
+def run(cik: str, ticker: str) -> dict:
+    path = MEMOS / f"{ticker}.json"
+    if path.exists():
+        return json.loads(path.read_text())
+    started = time.time()
+    file, parts = company_file(cik, ticker)
+    evidence = file["figures"]
+    shared = rules() + json.dumps(file, separators=(",", ":"))
+    dump = lambda obj: json.dumps(obj, indent=1)
+    lead = _ask(cik, shared, evidence, "lead", LEAD, "high")
+    with ThreadPoolExecutor(2) as pool:
+        f1 = pool.submit(_ask, cik, shared, evidence, "forensic", FORENSIC.replace("{case}", dump(lead)), "medium")
+        f2 = pool.submit(_ask, cik, shared, evidence, "skeptic", SKEPTIC.replace("{case}", dump(lead)), "medium")
+        challenges = {"forensic": f1.result(), "skeptic": f2.result()}
+    final = _ask(cik, shared, evidence, "chair", CHAIR.replace("{case}", dump(lead)).replace("{challenges}", dump(challenges)), "high")
+    result = checks(cik, final, file)
+    calc = final.get("calculated_by_code") or {}
+    record = {
+        "setup": SETUP, "cik": cik, "ticker": ticker, "company": evidence["company"]["short_name"], "written_on": TODAY,
+        "share_price": evidence["share_price"], "rating": calc.get("rating"), "calculated": calc,
+        "conviction": _conviction(final, evidence, len(result["2_figures"]["problems"]), (lead.get("calculated_by_code") or {}).get("rating")) if calc.get("rating") else None,
+        "checks": result, "cost_usd": cost_of(cik), "seconds": round(time.time() - started, 1),
+        "documents": [{**{k: d.get(k) for k in ("doc_id", "kind", "period", "filed", "approx_tokens")},
+                       "notes_kept": len(r["notes"]), "quotes_dropped": r["quotes_not_found_and_dropped"]} for d, r in zip(parts["docs"], parts["read"])],
+        "news_summary": {"items": len(file["news"]), "corroborated": sum(n["corroboration"] == "corroborated" for n in file["news"]),
+                         "sources_dropped": parts["news"]["sources_cited_but_never_returned_and_dropped"]},
+        "final": final, "lead": lead, "challenges": challenges,
+        "sources": {"notes": {n["id"]: {"doc": n["doc"], "quote": n["quote"]} for n in file["document_notes"]},
+                    "news": {n["id"]: {"claim": n.get("claim") or n.get("summary") or n.get("what_matters"), "corroboration": n["corroboration"],
+                                       "urls": [s["url"] for s in n["sources"]]} for n in file["news"] + file["competitors"] + [file["consensus"]]}},
+    }
+    MEMOS.mkdir(exist_ok=True)
+    path.write_text(json.dumps(record, indent=1))
+    (MEMOS / f"{ticker}.md").write_text(render(record))
+    return record
+
+
+def _pct(x) -> str:
+    return f"{x * 100:+.0f}%" if isinstance(x, (int, float)) else "n/a"
+
+
+def render(r: dict) -> str:
+    """The memo as a reader would see it: one screen first, detail after."""
+    final, calc, memo = r["final"], r["calculated"], r["final"].get("memo") or {}
+    levels = calc.get("price_levels_for_a_three_year_hold") or {}
+    cite = lambda item: (" [" + ", ".join(item.get("citations") or []) + "]") if isinstance(item, dict) and item.get("citations") else ""
+    lines = [f'# {r["company"]} ({r["ticker"]}): {r["rating"]}, {(r["conviction"] or {}).get("level", "n/a")} conviction', "",
+             f'**${r["share_price"]["usd"]} at the {r["share_price"]["close_date"]} close · three-year view · buy below ${levels.get("buy_below")}**', "",
+             f'**What the price assumes.** {memo.get("what_the_price_assumes", "")}', "", "**Why**", ""]
+    lines += [f'{i}. {item.get("reason")}{cite(item)}' for i, item in enumerate(memo.get("reasons") or [], 1)]
+    lines += ["", "**What could make this wrong**", ""] + [f'- {item.get("risk")}{cite(item)}' for item in memo.get("risks") or []]
+    lines += ["", "**The call changes if**", ""]
+    lines += [f'- {c.get("condition")} Watch: {c.get("measure")}; trigger: {c.get("threshold")}; by {c.get("check_by")}.' for c in memo.get("change_conditions") or []]
+    lines += ["", "## The three cases", "", "| Case | Odds | Earnings growth a year | Return a year over three years |", "|---|---|---|---|"]
+    builds = {c.get("name"): c for c in (final.get("scenarios") or {}).get("cases") or []}
+    for c in calc.get("cases") or []:
+        lines.append(f'| {c["name"]} | {c["weight"] * 100:.0f}% | {_pct(c["earnings_growth"])} | {_pct(c["annual_return"])} |')
+    lines += ["", f'Weighted return {_pct(calc.get("expected_annual_return"))} a year against {calc.get("required_return", 0) * 100:.1f}% required. '
+              f'Earnings basis: {calc.get("earnings_basis")}, ${calc.get("earnings_per_share_used")} a share.', ""]
+    for name, c in builds.items():
+        b = c.get("build") or {}
+        lines += [f'**{name}.** Revenue: {b.get("revenue")} Margin: {b.get("margin")} Shares: {b.get("share_count")} So: {b.get("how_this_gives_the_earnings_growth")}', ""]
+    comp, cons = memo.get("competitors") or {}, memo.get("versus_consensus") or {}
+    lines += ["## Competitors", "", f'{comp.get("summary")}{cite(comp)}', "", "## Against consensus", "",
+              f'{cons.get("consensus_view")} {"Differs" if cons.get("differs") else "Does not differ"}: {cons.get("how")}{cite(cons)}', ""]
+    if memo.get("single_source_claims"):
+        lines += [f'Single-source items relied on: {", ".join(memo["single_source_claims"])}.', ""]
+    lines += ["## Sources cited", ""]
+    used = sorted(set(_citations(final.get("memo")) + _citations(final.get("scenarios"))))
+    for cid in used:
+        if cid in r["sources"]["notes"]:
+            n = r["sources"]["notes"][cid]
+            lines.append(f'- **{cid}** ({n["doc"].rsplit("-", 3)[0] if n["doc"].count("-") > 3 else n["doc"]}): "{n["quote"]}"')
+        elif cid in r["sources"]["news"]:
+            n = r["sources"]["news"][cid]
+            lines.append(f'- **{cid}** ({n["corroboration"]}): {n["claim"]} ' + " ".join(f"<{u}>" for u in n["urls"]))
+        else:
+            lines.append(f"- **{cid}**: not found")
+    return "\n".join(lines) + "\n"
+
+
+def score() -> None:
+    for cik, ticker in COMPANIES:
+        path = MEMOS / f"{ticker}.json"
+        if not path.exists():
+            print(f"{ticker}: no memo")
+            continue
+        r = json.loads(path.read_text())
+        c, cost = r["checks"], r["cost_usd"]
+        print(f'{ticker}: {r["rating"]}, {(r["conviction"] or {}).get("level")} conviction, ${cost["total"]:.2f}, {r["seconds"]}s')
+        print(f'  1 quotes     {"pass" if c["1_quotes"]["pass"] else "FAIL"}  checked {c["1_quotes"]["checked"]}, not found {len(c["1_quotes"]["not_found"])}')
+        print(f'  2 figures    {"pass" if c["2_figures"]["pass"] else "FAIL"}  total {c["2_figures"]["total"]}, wrong {c["2_figures"]["wrong"]}, untraceable {c["2_figures"]["untraceable"]}')
+        print(f'  3 sources    {"pass" if c["3_sources"]["pass"] else "FAIL"}  citations {c["3_sources"]["citations"]}, unknown {len(c["3_sources"]["unknown_ids"])}, '
+              f'uncited {c["3_sources"]["reasons_or_risks_without_citation"]}, undeclared single-source {len(c["3_sources"]["single_source_claims_not_declared"])}')
+        failed = [k for k, v in c["4_structure"].items() if k != "pass" and not v]
+        print(f'  4 structure  {"pass" if c["4_structure"]["pass"] else "FAIL"}  {"missing: " + ", ".join(failed) if failed else "all parts present"}')
+        print(f'  5 cost       {"pass" if cost["total"] <= COST_LIMIT_USD else "FAIL"}  reading ${cost["reading"]:.3f}, news ${cost["news"]:.3f}, roles ${cost["memo roles"]:.3f}')
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["score"]:
+        score()
+    else:
+        with ThreadPoolExecutor(3) as pool:
+            list(pool.map(lambda pair: run(*pair), COMPANIES))
+        score()
+        print(f"total spent ${providers.spent():.2f} of ${providers.budget():.2f}")

@@ -7,3 +7,6 @@ ledger.jsonl
 survey.json
 *.log
 duels/
+docs/
+notes/
+memos-work/
