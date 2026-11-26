@@ -2223,6 +2223,10 @@ struct SECListingWatchReceipt: Decodable {
     static let forms: Set<String> = ["10-K", "10-K/A", "10-Q", "10-Q/A", "20-F", "20-F/A", "40-F", "40-F/A", "6-K", "6-K/A", "8-K", "8-K/A"]
 
     func entry(for listing: SECListing) -> Entry? { results.first { $0.listing.id == listing.id } }
+    func entry(for company: ResearchCompany) -> Entry? {
+        let matches = results.filter { $0.listing.symbol == company.symbol && $0.listing.cik == company.cik }
+        return matches.count == 1 ? matches.first : nil
+    }
     func isFollowing(_ listing: SECListing) -> Bool { entry(for: listing) != nil }
 
     func validate(now: Date) throws {

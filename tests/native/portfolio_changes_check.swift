@@ -121,11 +121,11 @@
         let pltr = SECListing(symbol: "PLTR", name: "Palantir Technologies Inc.", cik: "0001321655", exchange: "Nasdaq")
         func entry(_ listing: SECListing?, requested: String = "PLTR", exchange: String = "Nasdaq", status: String = "available",
                    filed: String = "2026-10-28", accession: String = "0001321655-26-000088", form: String = "8-K",
-                   document: String = "release.htm") throws -> HeldSECFilingReceipt.Entry {
+                   document: String = "release.htm", noticeKind: String? = "earnings_release") throws -> HeldSECFilingReceipt.Entry {
             var filings: [[String: Any]] = []
             if status == "available", let listing {
                 filings = [["form": form, "accession": accession, "filed_at": filed,
-                            "notice_kind": form == "8-K" ? "earnings_release" : NSNull(),
+                            "notice_kind": form == "8-K" ? noticeKind.map { $0 as Any } ?? NSNull() : NSNull(),
                             "document_url": "https://www.sec.gov/Archives/edgar/data/\(UInt64(listing.cik)!)/\(accession.replacingOccurrences(of: "-", with: ""))/\(document)"]]
             }
             let object: [String: Any] = ["requested_symbol": requested, "exchange": exchange, "status": status,
@@ -162,20 +162,21 @@
         let wording = "Revenue rose during the fourth quarter due to higher test subscription demand."
         func listingWatch(document: String, status: String = "watching",
                           stamp: String = "2026-11-01T09:00:00Z", context: Bool = false,
-                          figures: Bool = true) throws -> SECListingWatchReceipt {
-            let filing: [String: Any] = ["form": quarterFiling.form, "accession": quarterFiling.accession,
-                                          "filed_at": quarterFiling.filedAt, "document_url": document]
+                          figures: Bool = true, watched: SECListing = pltr,
+                          details: SECListingDetailReceipt.Filing = quarterFiling) throws -> SECListingWatchReceipt {
+            let filing: [String: Any] = ["form": details.form, "accession": details.accession,
+                                          "filed_at": details.filedAt, "document_url": document]
             let wrapped: [String: Any] = ["schema_version": "sec-listing-watch-v1", "results": [[
-                "listing": ["symbol": pltr.symbol, "name": pltr.name, "cik": pltr.cik, "exchange": pltr.exchange],
+                "listing": ["symbol": watched.symbol, "name": watched.name, "cik": watched.cik, "exchange": watched.exchange],
                 "followed_at": "2026-10-27T10:00:00Z", "status": status, "filings_retrieved_at": stamp,
                 "filings": [filing],
                 "statement_preview": figures ? ["financials_retrieved_at": "2026-11-01T09:00:00Z", "comparison": [
                     "period_end": "2026-09-30", "period_start": "2026-07-01", "previous_end": "2025-09-30", "previous_start": "2025-07-01",
-                    "filed_at": quarterFiling.filedAt, "accession": quarterFiling.accession, "form": quarterFiling.form, "filing_url": quarterFiling.documentUrl,
+                    "filed_at": details.filedAt, "accession": details.accession, "form": details.form, "filing_url": details.documentUrl,
                     "metrics": [["id": "revenue", "label": "Revenue", "unit": "USD", "accounting_basis": "US GAAP", "current": "1000", "previous": "900"]]
                 ]] as Any : NSNull(),
                 "management_context": context ? ["schema_version": "sec-report-management-v1", "parser_version": "sec-mda-quoted-reasons/1",
-                    "cik": pltr.cik, "filing": filing, "retrieved_at": "2026-11-01T09:00:00Z", "source_sha256": String(repeating: "f", count: 64),
+                    "cik": watched.cik, "filing": filing, "retrieved_at": "2026-11-01T09:00:00Z", "source_sha256": String(repeating: "f", count: 64),
                     "notes": [["topic": "revenue", "text": wording, "truncated": false, "leading_omitted": false]]] as Any : NSNull()
             ]]]
             let value = try ResearchJSON.decoder.decode(SECListingWatchReceipt.self, from: JSONSerialization.data(withJSONObject: wrapped))
@@ -183,6 +184,28 @@
             return value
         }
         let figures = try listingWatch(document: quarterFiling.documentUrl)
+        let appleListing = SECListing(symbol: apple.symbol, name: apple.name, cik: apple.cik, exchange: "Nasdaq")
+        let appleReport = try entry(appleListing, requested: "AAPL", filed: "2026-10-31",
+                                    accession: "0000320193-26-000110", form: "10-Q", document: "apple-quarter.htm").filings[0]
+        let appleOnly = PortfolioChangesScope(companies: [apple], listings: [], expectedIssuers: [:])
+        let freshApple = try listingWatch(document: appleReport.documentUrl, stamp: "2026-11-01T11:30:00Z",
+                                          context: true, watched: appleListing, details: appleReport)
+        let curatedChange = select(appleOnly, watch: nil, listingWatch: freshApple).first
+        check(curatedChange?.amounts.first?.current == 1000 && curatedChange?.managementNote?.text == wording,
+              "a subscribed directory company uses figures and management notes from its exact watch")
+        check(select(appleOnly, listingWatch: freshApple).count == 1 &&
+              select(appleOnly, listingWatch: freshApple).first?.day == appleReport.filedAt,
+              "the newer verified exact filing replaces the older issuer highlight")
+        check(PortfolioChanges.checkedThrough(watch: nil, scope: appleOnly, listed: [], listingWatch: freshApple, now: now)
+                == OwnerFilingCheckValidator.timestamp("2026-11-01T11:30:00Z"),
+              "a recent exact receipt covers a directory issuer when its broad watch has no check")
+        let retainedApple = try listingWatch(document: appleReport.documentUrl, status: "unavailable",
+                                             watched: appleListing, details: appleReport)
+        check(select(appleOnly, watch: nil, listingWatch: retainedApple).first?.isVerified == true &&
+              PortfolioChanges.checkedThrough(watch: nil, scope: appleOnly, listed: [], listingWatch: retainedApple, now: now) == nil,
+              "retained directory figures survive an outage while coverage waits for a fresh check")
+        check(select(secondOnly, watch: nil, listingWatch: freshApple).isEmpty,
+              "an exact curated follow cannot show up in a portfolio without that holding")
         let verified = select(firstOnly, listed: [quarter], listingWatch: figures)
         check(symbols(verified) == ["AAPL", "PLTR", "GOOG"] && verified[1].amounts.first?.current == 1000,
               "a verified wider statement carries exact numbers and precedes ordinary notices")
@@ -277,6 +300,16 @@
         let knownRocketLab = HeldSECListing(symbol: rocketLab.symbol, exchange: rocketLab.exchange)
         let rocketRead = "2026-11-26T12:00:00Z"
         let rocketRelease = archiveChanges(knownRocketLab, cik: rocketLab.cik, date: rocketRead).first
+        let newAgreement = try entry(rocketLab, requested: rocketLab.symbol, filed: "2026-11-25",
+                                     accession: "0001819994-26-000099", document: "agreement.htm", noticeKind: "material_agreement")
+        let shownAgreement = archiveChanges(knownRocketLab, cik: rocketLab.cik, checked: [newAgreement], date: rocketRead)
+        check(shownAgreement.count == 1 && shownAgreement.first?.day == "2026-11-25" &&
+              shownAgreement.first?.isMaterialListingNotice == true && shownAgreement.first?.isVerified == false,
+              "a fresh material agreement surfaces ahead of a previous earnings release from the same issuer")
+        let otherReport = try entry(rocketLab, requested: rocketLab.symbol, filed: "2026-11-25",
+                                    accession: "0001819994-26-000098", document: "other.htm", noticeKind: nil)
+        check(archiveChanges(knownRocketLab, cik: rocketLab.cik, checked: [otherReport], date: rocketRead).first == rocketRelease,
+              "an unclassified current report does not displace a recent verified result")
         check(rocketRelease?.amounts.map(\.current) == [267_834_000, Decimal(string: "-0.12")!]
               && rocketRelease?.amounts.map(\.prior) == [155_080_000, Decimal(string: "-0.03")!],
               "Rocket Lab supplies the original September quarter revenue and GAAP losses per share")

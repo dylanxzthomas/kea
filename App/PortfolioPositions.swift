@@ -1860,6 +1860,12 @@ struct PortfolioChange: Identifiable, Equatable {
         guard case .watch(let filing) = source else { return !amounts.isEmpty || managementNote != nil }
         return filing.figure != nil || filing.item.status == .ready
     }
+
+    var isMaterialListingNotice: Bool {
+        guard case .listing(_, let filing) = source else { return false }
+        let form = filing.form.replacingOccurrences(of: "/A", with: "")
+        return ["10-K", "10-Q", "20-F", "40-F"].contains(form) || filing.noticeKind != nil
+    }
 }
 
 enum PortfolioChanges {
@@ -1944,17 +1950,36 @@ enum PortfolioChanges {
         }
     }
 
+    private static func curatedFollowedEntries(_ scope: PortfolioChangesScope, watch: SECListingWatchReceipt?,
+                                               now: Date) -> [SECListingWatchReceipt.Entry] {
+        scope.companies.compactMap { company in
+            guard let entry = watch?.entry(for: company), entry.status == .watching || entry.status == .unavailable,
+                  let checked = entry.filingsRetrievedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
+                  checked <= now else { return nil }
+            return entry
+        }
+    }
+
     /// Full scope coverage ends at the oldest successful source check for any held issuer.
     static func checkedThrough(watch: OwnerFilingWatch?, scope: PortfolioChangesScope,
                                listed: [HeldSECFilingReceipt.Entry], listingWatch: SECListingWatchReceipt? = nil,
                                now: Date = .now) -> Date? {
         var checks: [Date] = []
         if !scope.companies.isEmpty {
-            guard let watch, watch.status == .active else { return nil }
+            let followed = curatedFollowedEntries(scope, watch: listingWatch, now: now)
             for cik in Set(scope.companies.map(\.cik)) {
-                guard let issuer = watch.issuers.first(where: { $0.cik == cik }),
-                      let stamp = issuer.checkedAt, let date = OwnerFilingCheckValidator.timestamp(stamp) else { return nil }
-                checks.append(date)
+                let archiveCheck = watch.flatMap { receipt -> Date? in
+                    guard receipt.status == .active else { return nil }
+                    return receipt.issuers.first { $0.cik == cik }?.checkedAt.flatMap { OwnerFilingCheckValidator.timestamp($0) }
+                }
+                let exactChecks = followed.compactMap { entry -> Date? in
+                    guard entry.listing.cik == cik, entry.status == .watching,
+                          let date = entry.filingsRetrievedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
+                          now.timeIntervalSince(date) <= followedFreshness else { return nil }
+                    return date
+                }
+                guard let latest = (exactChecks + [archiveCheck].compactMap { $0 }).max() else { return nil }
+                checks.append(latest)
             }
         }
         let listedChecks = resolvedListings(scope, listed: listed, listingWatch: listingWatch, now: now).compactMap(\.checkedThrough)
@@ -1964,7 +1989,8 @@ enum PortfolioChanges {
     }
 
     /// Up to three disclosures, at most one per issuer, so two share classes of one company count once.
-    /// Verified changes and ready briefs lead, then original notices from either source, newest first.
+    /// For each issuer, an identified newer material filing supersedes its older highlight.
+    /// Across issuers, verified changes and ready briefs lead.
     static func select(watch: OwnerFilingWatch?, directory: [ResearchCompany], scope: PortfolioChangesScope,
                        listed: [HeldSECFilingReceipt.Entry], listingWatch: SECListingWatchReceipt? = nil,
                        archive: ListedEarningsArchiveReceipt? = nil, archiveListings: [SECListing] = [],
@@ -1976,18 +2002,20 @@ enum PortfolioChanges {
             PortfolioChange(source: .watch($0), issuer: $0.company.cik, day: String($0.item.publishedAt.prefix(10)))
         }
         let earliest = Calendar(identifier: .gregorian).date(byAdding: .day, value: -listingWindowDays, to: readAt) ?? readAt
-        let sources = resolvedListings(scope, listed: listed, listingWatch: listingWatch, now: readAt)
-        let listingChanges = sources.compactMap { source -> PortfolioChange? in
-            let entry = source.entry
-            guard let listing = entry.listing else { return nil }
-            let recent = entry.filings.filter { filing in
+        let sources = resolvedListings(scope, listed: listed, listingWatch: listingWatch, now: readAt).compactMap { source in
+            source.entry.listing.map { (listing: $0, filings: source.entry.filings) }
+        } + curatedFollowedEntries(scope, watch: listingWatch, now: readAt).map { ($0.listing, $0.filings) }
+        let listingChanges = sources.compactMap { listing, filings -> PortfolioChange? in
+            let recent = filings.filter { filing in
                 guard let day = OwnerFilingCheckValidator.timestamp(filing.filedAt, dateAllowed: true),
                       day >= earliest, day <= readAt else { return false }
                 return listing.originalURL(filing.documentUrl, accession: filing.accession) != nil
             }.sorted { ($0.filedAt, $0.accession) > ($1.filedAt, $1.accession) }
             guard let latest = recent.first else { return nil }
+            let latestNotice = PortfolioChange(source: .listing(listing, latest), issuer: listing.cik, day: latest.filedAt)
             if let watched = listingWatch?.entry(for: listing) {
                 for filing in recent where watched.filings.contains(where: { $0.namesSameDocument(as: filing) }) {
+                    if latestNotice.isMaterialListingNotice, filing.filedAt < latest.filedAt { return latestNotice }
                     if let item = watched.verifiedEarningsRelease(for: filing, now: readAt),
                        let change = earningsChange(item, listing: listing, filing: filing, now: readAt) {
                         return change
@@ -2004,11 +2032,15 @@ enum PortfolioChanges {
                     }
                 }
             }
-            return PortfolioChange(source: .listing(listing, latest), issuer: listing.cik, day: latest.filedAt)
+            return latestNotice
         }
         let archived = archivedChanges(archive, listings: archiveListings, scope: scope, after: earliest, now: readAt)
         let exact = (listingChanges + archived).filter(\.isVerified).sorted { ($0.day, $0.id) > ($1.day, $1.id) }
-        let verified = watchChanges.filter(\.isVerified) + exact
+        let latestExact = Dictionary((exact + listingChanges.filter(\.isMaterialListingNotice)).map { ($0.issuer, $0.day) },
+                                     uniquingKeysWith: max)
+        let verified = (watchChanges.filter(\.isVerified) + exact).filter { change in
+            change.day >= (latestExact[change.issuer] ?? change.day)
+        }
         let notices = (watchChanges + listingChanges).filter { !$0.isVerified }.sorted { ($0.day, $0.id) > ($1.day, $1.id) }
         var seen = Set<String>()
         return Array((verified + notices).filter { seen.insert($0.issuer).inserted }.prefix(limit))
@@ -2153,10 +2185,7 @@ enum PortfolioFilingFollow {
     static func followedHoldings(companies: [ResearchCompany], listings: [HeldSECListing], expectedIssuers: [String: String],
                                  watch: SECListingWatchReceipt) -> [SECListingWatchReceipt.Entry] {
         let candidates = watch.results.map(\.listing)
-        let curated = companies.compactMap { company -> SECListing? in
-            let matches = candidates.filter { $0.symbol == company.symbol && $0.cik == company.cik }
-            return matches.count == 1 ? matches.first : nil
-        }
+        let curated = companies.compactMap { watch.entry(for: $0)?.listing }
         let wider = listings.compactMap { held in
             let issuer = expectedIssuers[held.id]
             return held.exactListing(in: candidates.filter { issuer == nil || $0.cik == issuer })
