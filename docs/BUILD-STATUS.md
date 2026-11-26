@@ -2,6 +2,8 @@
 
 ## November 26 development
 
+The private service now uses SnapTrade’s supported account-transactions endpoint. The existing iPhone activity route still projects signed amounts, dates, currencies and sync coverage. A direct signed Robinhood read passed before the change, and the private iPhone HTTPS route verified activity and coverage after restart. The filing monitor responded with the existing spending ledger. All 1,078 backend tests passed with four optional skips. [SnapTrade transactions](https://docs.snaptrade.com/reference/Account%20Information/AccountInformation_getAccountTransactions)
+
 The development branch opens an exact-company comparison from Position details. The simulator started with an Apple brokerage position, selected Microsoft, displayed both quarterly histories and returned to the same position. The existing multi-holding comparison passed too. All accounts can sum the same currency once accounts have eligible balances on the same UTC date. The simulator verified a USD total with a negative balance, kept a CAD account separate, and cleared the total after selecting only the CAD account. These changes come after the compiled build 27.
 
 The combined unsigned iPhone build 27 compiled from `70e65cc`. The app package reports the Kea name, build 27 and the existing iPhone bundle identifier, with an arm64 executable. This build includes linked-holdings Updates, exact in-tab filing navigation, transaction sync coverage, reconnect, holdings allocation and on-device balance recording. Build 25 remains the latest confirmed physical installation. The November 26 backend suite passed 1,077 tests with four optional skips.
