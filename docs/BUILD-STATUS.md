@@ -2,6 +2,8 @@
 
 ## November 26 development
 
+The development branch adds Follow portfolio filings directly in Updates → Now → Linked holdings. The picker by default has no checked rows. The simulator selected Apple, submitted exactly its ticker, SEC issuer and exchange through the existing follow contract, and returned to the same feed. Rows can be selected across their full width. This change follows the compiled build 28.
+
 The combined unsigned iPhone build 28 compiled from `ff87cd0`. Its package has the existing Kea app identity and an arm64 executable. It adds older brokerage activity periods and transaction pages, direct holding comparisons and same-date balance totals to build 27. The private iPhone HTTPS route returned actual Robinhood transactions from the earlier period and confirmed their sync coverage. The simulator verified reading older transactions without losing the holding or transaction filter and passed both existing activity flows. The native transport checks and 1,079 backend tests passed with four optional backend skips. Build 25 remains the latest confirmed physical installation.
 
 The private service now uses SnapTrade’s supported account-transactions endpoint. The existing iPhone activity route still projects signed amounts, dates, currencies and sync coverage. A direct signed Robinhood read passed before the change, and the private iPhone HTTPS route verified activity and coverage after restart. The filing monitor responded with the existing spending ledger. All 1,078 backend tests passed with four optional skips. [SnapTrade transactions](https://docs.snaptrade.com/reference/Account%20Information/AccountInformation_getAccountTransactions)

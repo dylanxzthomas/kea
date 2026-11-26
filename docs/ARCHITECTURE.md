@@ -401,6 +401,7 @@ flowchart TD
     Activity --> Hub
     Updates --> UpdatesNow["Now · what changed and alert tools"]
     UpdatesNow --> LinkedHoldingsFeed["Linked holdings · current brokerage scope"]
+    LinkedHoldingsFeed --> PortfolioFollowPicker["Review exact holdings and opt into automatic filing checks"]
     LinkedHoldingsFeed --> HeldNews
     LinkedHoldingsFeed --> Evidence
     Updates --> UpdatesUpcoming["Upcoming · followed stocks, confirmed dates and last releases"]

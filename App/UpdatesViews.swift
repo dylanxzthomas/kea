@@ -394,6 +394,7 @@ private struct LinkedHoldingsFilingUpdates: View {
         let scope: PortfolioChangesScope
         let accountCount: Int
         let unreadable: Int
+        let holdingCount: Int
     }
 
     private struct Trigger: Equatable {
@@ -415,6 +416,7 @@ private struct LinkedHoldingsFilingUpdates: View {
                 ProgressView("Reading linked holdings").font(.kea(.footnote))
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("updates.linkedHoldings")
         .task(id: Trigger(visible: visible, retries: retries)) { await read() }
     }
@@ -436,6 +438,9 @@ private struct LinkedHoldingsFilingUpdates: View {
                                             : "Filings for stocks across \(snapshot.accountCount) linked accounts")
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             PortfolioChangesSection(scope: snapshot.scope, unreadableAccounts: snapshot.unreadable, origin: .updates)
+            if !failed && !owner.listingWatchUnsupported {
+                PortfolioFilingFollowEntry(scope: snapshot.scope, holdings: snapshot.holdingCount)
+            }
         }
     }
 
@@ -451,7 +456,8 @@ private struct LinkedHoldingsFilingUpdates: View {
             guard !Task.isCancelled, session == owner.sessionID else { return }
             previous = .init(scope: .linked(result.accounts, directory: owner.companies),
                              accountCount: result.accounts.count,
-                             unreadable: result.accounts.filter { $0.positions == nil }.count)
+                             unreadable: result.accounts.filter { $0.positions == nil }.count,
+                             holdingCount: Set(result.accounts.flatMap { $0.positions ?? [] }.map(\.ticker)).count)
             readAt = .now
             failed = false
         } catch is CancellationError {

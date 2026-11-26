@@ -2663,9 +2663,24 @@ private struct PortfolioFilingFollowSheet: View {
                 }
                 .accessibilityElement(children: .combine)
             } else {
-                Toggle(isOn: Binding(get: { selected.contains(row.id) },
-                                     set: { on in if on { selected.insert(row.id) } else { selected.remove(row.id) } })) { label }
-                    .disabled(submitting || (!selected.contains(row.id) && selected.count >= plan.room))
+                let isSelected = selected.contains(row.id)
+                Button {
+                    if isSelected { selected.remove(row.id) } else { selected.insert(row.id) }
+                } label: {
+                    HStack {
+                        label
+                        Spacer()
+                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                            .font(.kea(.body, weight: .semibold))
+                            .foregroundStyle(isSelected ? Palette.focus : Palette.muted)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(RowPressStyle())
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .disabled(submitting || (!isSelected && selected.count >= plan.room))
             }
         }
         .accessibilityIdentifier("portfolio.followFilings.row.\(row.id)")
