@@ -228,7 +228,7 @@ struct ReportedEarningsScorecard {
     // MARK: Text
 
     /// Scaled reported amount, e.g. "USD 35.08B"; the exact reported value stays available separately.
-    static func compact(_ value: Decimal, currency: String, locale: Locale) -> String {
+    static func compact(_ value: Decimal, currency: String?, locale: Locale) -> String {
         let magnitude = value < 0 ? -value : value
         let unit: (scale: Decimal, suffix: String)
         switch magnitude {
@@ -238,7 +238,7 @@ struct ReportedEarningsScorecard {
         default: unit = (1, "")
         }
         let number = (value / unit.scale).formatted(.number.precision(.fractionLength(0...2)).locale(locale))
-        return "\(currency) \(number)\(unit.suffix)"
+        return (currency.map { "\($0) " } ?? "") + number + unit.suffix
     }
 
     static func perShare(_ value: Decimal, currency: String, locale: Locale) -> String {
@@ -257,28 +257,93 @@ struct ReportedEarningsScorecard {
     }
 }
 
-struct CoveredEPSExhibit {
-    let report: OwnerFilingWatch.VerifiedEPS
-    let published: String
+/// A fiscal quarter covered by an original earnings exhibit or prospectus. Its comparison comes
+/// from that same document, independently of the SEC statement history shown beside it.
+struct PublishedEarningsQuarter {
+    let end: String
+    let filedAt: String
+    let source: URL
+    let title: String
+    let revenue: Decimal
+    let priorEnd: String?
+    let priorRevenue: Decimal?
+    let currency: String?
+    let basis: String?
+    let eps: OwnerFilingWatch.VerifiedEPS?
 
-    static func latest(in watch: OwnerFilingWatch?, company: ResearchCompany, now: Date) -> Self? {
-        guard OwnerFilingWatch.reportedRevenueIssuers[company.symbol] == company.cik else { return nil }
-        let watched = watch?.items.compactMap { item -> Self? in
-            guard item.symbol == company.symbol, let report = item.verifiedDilutedEPS(now: now) else { return nil }
-            return Self(report: report, published: item.publishedAt)
-        }.max { lhs, rhs in (lhs.report.current.end, lhs.published) < (rhs.report.current.end, rhs.published) }
-        let published = "2026-11-02T21:30:23.000Z"
-        guard company.symbol == "AAPL", company.cik == "0000320193",
-              let verifiedAt = ResearchDate.parse(published), verifiedAt <= now,
-              (watched?.report.current.end ?? "") < "2026-09-26",
-              let exhibit = URL(string: "https://www.sec.gov/Archives/edgar/data/320193/000032019326000024/a8-kex991q4202609262026.htm") else {
-            return watched
-        }
-        // Historical snapshot from the issued exhibit. It stays outside the rolling alert feed.
-        return Self(report: .init(current: .init(end: "2026-09-26", amount: Decimal(210) / 100),
-                                  prior: .init(end: "2025-09-27", amount: Decimal(185) / 100),
-                                  currency: nil, exhibit: exhibit), published: published)
+    var revenueChange: Decimal? {
+        guard let priorRevenue, priorRevenue > 0 else { return nil }
+        return (revenue - priorRevenue) / priorRevenue * 100
     }
+
+    static func earningsRelease(_ item: OwnerFilingWatch.Item, revenue: OwnerFilingWatch.VerifiedRevenue,
+                                eps: OwnerFilingWatch.VerifiedEPS?) -> Self {
+        let matchingEPS = eps.flatMap { value in
+            value.exhibit == revenue.exhibit && value.currency == revenue.currency
+                && value.current.end == revenue.current.periodEnd && value.prior.end == revenue.prior.periodEnd ? value : nil
+        }
+        return .init(end: revenue.current.periodEnd, filedAt: item.publishedAt, source: revenue.exhibit, title: "Earnings release",
+                     revenue: revenue.current.amountMillions * 1_000_000, priorEnd: revenue.prior.periodEnd,
+                     priorRevenue: revenue.prior.amountMillions * 1_000_000, currency: revenue.currency, basis: nil, eps: matchingEPS)
+    }
+
+    static func tsm(_ receipt: OwnerTSMQuarterReport?, company: ResearchCompany, now: Date) -> [Self] {
+        guard let receipt, company.symbol == "TSM", company.cik == "0001046179",
+              (try? receipt.validate(now: now)) != nil else { return [] }
+        return receipt.verifiedReports(now: now).compactMap { report in
+            guard let source = URL(string: report.exhibitUrl), let revenue = report.current.amount,
+                  let prior = report.prior.amount else { return nil }
+            return .init(end: report.current.periodEnd, filedAt: report.filedAt, source: source, title: "6-K earnings exhibit",
+                         revenue: revenue, priorEnd: report.prior.periodEnd, priorRevenue: prior, currency: report.currency,
+                         basis: report.accountingBasis, eps: report.verifiedDilutedEPS)
+        }
+    }
+
+    static func prospectus(_ receipt: OwnerProspectusFinancials?, company: ResearchCompany, now: Date) -> [Self] {
+        guard let receipt, company.symbol == "ANT", company.cik == "0002130357",
+              (try? receipt.validate(now: now)) != nil, let report = receipt.report, let source = URL(string: report.originalUrl) else { return [] }
+        return report.quarterly.reversed().compactMap { quarter in
+            guard let sales = OwnerProspectusFinancials.Quarter.dollars(quarter.revenue) else { return nil }
+            let prior = quarter.priorYear(in: report.quarterly)
+            let priorRevenue = prior.flatMap { OwnerProspectusFinancials.Quarter.dollars($0.revenue) }.map { Decimal($0) }
+            return .init(end: quarter.periodEnd, filedAt: report.filedAt, source: source, title: "Prospectus",
+                         revenue: Decimal(sales), priorEnd: prior?.periodEnd, priorRevenue: priorRevenue,
+                         currency: report.currency, basis: "\(report.accountingBasis) · \(report.auditStatus)", eps: nil)
+        }
+    }
+}
+
+struct ReportedQuarterTimeline {
+    struct Statements {
+        let quarters: [ReportedEarningsScorecard.Quarter]
+        let retrievedAt: String?
+        let included: Bool
+    }
+
+    struct Quarter: Identifiable {
+        let end: String
+        let published: PublishedEarningsQuarter?
+        let statements: Statements?
+        var id: String { end }
+    }
+
+    let quarters: [Quarter]
+
+    init(published: [PublishedEarningsQuarter] = [], included: ReportedEarningsScorecard? = nil,
+         connected: ReportedEarningsScorecard? = nil) {
+        let exhibits = Dictionary(grouping: published, by: \.end)
+        let bundled = Dictionary(grouping: included?.quarters ?? [], by: \.end)
+        let live = Dictionary(grouping: connected?.quarters ?? [], by: \.end)
+        let ends = Set(exhibits.keys).union(bundled.keys).union(live.keys).sorted(by: >)
+        quarters = ends.prefix(ReportedEarningsScorecard.quarterLimit).map { end in
+            let statements = live[end].map { Statements(quarters: $0, retrievedAt: connected?.retrievedAt, included: false) }
+                ?? bundled[end].map { Statements(quarters: $0, retrievedAt: included?.retrievedAt, included: true) }
+            let original = exhibits[end]?.max { ($0.filedAt, $0.source.absoluteString) < ($1.filedAt, $1.source.absoluteString) }
+            return Quarter(end: end, published: original, statements: statements)
+        }
+    }
+
+    func selected(_ end: String?) -> Quarter? { quarters.first { $0.end == end } ?? quarters.first }
 }
 
 struct AnalystEstimate: Identifiable {
@@ -363,17 +428,19 @@ struct AnalystCoverageView: View {
     @State private var retry = 0
     @State private var selectedQuarter: String?
     @State private var selectedForecast: String?
+    @State private var sourceChoice: QuarterSource?
     @State private var loaded: Loaded?
+
+    private enum QuarterSource: Hashable { case published, statements }
 
     private struct Loaded {
         let request: Request
-        let scorecard: ReportedEarningsScorecard?
-        let actuals: [CoverageEarningsPoint]
-        let exhibit: CoveredEPSExhibit?
-        let coverage: AnalystCoverage?
-        let attributed: AnalystWireSnapshot?
-        let loadingAnalysts: Bool
-        let error: Bool
+        var timeline = ReportedQuarterTimeline()
+        var actuals: [CoverageEarningsPoint] = []
+        var coverage: AnalystCoverage?
+        var attributed: AnalystWireSnapshot?
+        var loadingAnalysts = false
+        var error = false
     }
 
     private struct Request: Equatable {
@@ -394,12 +461,8 @@ struct AnalystCoverageView: View {
                     if preview && store.mode != .demo { Button("Return to reported earnings") { preview = false } }
                 }
                 if let loaded, loaded.request == request {
-                    if let exhibit = loaded.exhibit, exhibit.report.current.end > (loaded.actuals.first?.end ?? "") {
-                        exhibitResult(exhibit)
-                        Hairline()
-                    }
                     if !request.sample {
-                        reportedQuarters(loaded.scorecard, connected: request.connected)
+                        reportedQuarters(loaded.timeline, connected: request.connected)
                         Hairline()
                     }
                     estimates(loaded)
@@ -408,66 +471,93 @@ struct AnalystCoverageView: View {
             }.padding(20).readableWidth()
         }.canvasBackground().navigationTitle("Earnings & estimates").navigationBarTitleDisplayMode(.inline)
         .refreshable { retry += 1 }
-        .task(id: request) {
-            let key = request
-            if key.sample {
-                loaded = .init(request: key, scorecard: nil, actuals: SampleAnalystCoverage.actuals(), exhibit: nil,
-                               coverage: SampleAnalystCoverage.example(for: company), attributed: nil, loadingAnalysts: false, error: false)
-                return
-            }
-            async let analyst = provider?.coverage(for: company)
-            async let attributed = key.connected ? owner.readAnalystSnapshot(for: key.company) : nil
-            async let exhibit = readExhibit(connected: key.connected)
-            var history: OwnerFinancialHistory?
-            var failed = false
-            if key.connected, owner.companies.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) {
-                do { history = try await owner.readFinancialHistory(for: company) }
-                catch { failed = true }
-            }
-            let release = await exhibit
-            guard !Task.isCancelled, key == request else { return }
-            let scorecard = ReportedEarningsScorecard.make(from: history, for: company)
-            let actuals = CoverageEarningsPoint.reported(in: history, for: company)
-            if scorecard?.quarters.contains(where: { $0.id == selectedQuarter }) != true { selectedQuarter = scorecard?.quarters.first?.id }
-            loaded = .init(request: key, scorecard: scorecard, actuals: actuals, exhibit: release,
-                           coverage: nil, attributed: nil, loadingAnalysts: key.connected || provider != nil, error: failed)
+        .task(id: request) { await load(request) }
+    }
 
-            var coverage: AnalystCoverage?
-            do {
-                if let value = try await analyst, value.symbol == company.symbol, value.cik == company.cik, !value.isSample { coverage = value }
-            } catch { failed = true }
-            var receipt: AnalystWireSnapshot?
-            do { receipt = try await attributed }
-            catch { failed = true }
-            guard !Task.isCancelled, key == request else { return }
-            if receipt?.annualEstimates.contains(where: { $0.id == selectedForecast }) != true { selectedForecast = nil }
-            loaded = .init(request: key, scorecard: scorecard, actuals: actuals, exhibit: release,
-                           coverage: coverage, attributed: receipt, loadingAnalysts: false, error: failed)
+    private func load(_ key: Request) async {
+        if key.sample {
+            loaded = .init(request: key, actuals: SampleAnalystCoverage.actuals(), coverage: SampleAnalystCoverage.example(for: key.company))
+            return
+        }
+        let now = Date.now
+        let included = IncludedFinancialHistory.recent(for: key.company)
+        let includedScorecard = ReportedEarningsScorecard.make(from: included, for: key.company)
+        let bundledTSM = PublishedEarningsQuarter.tsm(IncludedFinancialHistory.tsmQuarter, company: key.company, now: now)
+        let bundledProspectus = PublishedEarningsQuarter.prospectus(IncludedFinancialHistory.antQuarter, company: key.company, now: now)
+        let bundled = included?.earningsReleases ?? []
+        var result = Loaded(request: key, timeline: .init(published: publishedReleases(included, watch: nil, now: now) + bundledTSM + bundledProspectus,
+                                                          included: includedScorecard),
+                            actuals: CoverageEarningsPoint.reported(in: included, for: key.company),
+                            loadingAnalysts: key.connected || provider != nil)
+        loaded = result
+
+        async let analyst = provider?.coverage(for: key.company)
+        async let attributed = key.connected ? owner.readAnalystSnapshot(for: key.company) : nil
+        async let watch = key.connected && IssuerEarningsRelease.supports(key.company) ? try? owner.readFilingWatch() : nil
+        async let tsm = key.connected && key.company.symbol == "TSM" && key.company.cik == "0001046179" ? try? owner.readTSMQuarterReport() : nil
+        async let prospectus = key.connected && key.company.symbol == "ANT" && key.company.cik == "0002130357" ? try? owner.readANTQuarterlyProspectus() : nil
+        var history: OwnerFinancialHistory?
+        if key.connected, owner.companies.contains(where: { $0.symbol == key.company.symbol && $0.cik == key.company.cik }) {
+            do { history = try await owner.readFinancialHistory(for: key.company) }
+            catch { result.error = true }
+        }
+        let releases = await publishedReleases(history ?? included, watch: watch, now: now, archived: history == nil ? [] : bundled)
+        let (tsmReport, antReport) = await (tsm, prospectus)
+        let official = PublishedEarningsQuarter.tsm(tsmReport, company: key.company, now: now)
+            + PublishedEarningsQuarter.prospectus(antReport, company: key.company, now: now)
+        guard !Task.isCancelled, key == request else { return }
+        result.timeline = .init(published: releases + official + bundledTSM + bundledProspectus, included: includedScorecard,
+                                connected: ReportedEarningsScorecard.make(from: history, for: key.company))
+        let liveActuals = CoverageEarningsPoint.reported(in: history, for: key.company)
+        let dates = Set(liveActuals.map(\.end))
+        result.actuals = liveActuals + result.actuals.filter { !dates.contains($0.end) }
+        loaded = result
+
+        do {
+            if let value = try await analyst, value.symbol == key.company.symbol, value.cik == key.company.cik, !value.isSample {
+                result.coverage = value
+            }
+        } catch { result.error = true }
+        do { result.attributed = try await attributed }
+        catch { result.error = true }
+        guard !Task.isCancelled, key == request else { return }
+        if result.attributed?.annualEstimates.contains(where: { $0.id == selectedForecast }) != true { selectedForecast = nil }
+        result.loadingAnalysts = false
+        loaded = result
+    }
+
+    private func publishedReleases(_ history: OwnerFinancialHistory?, watch: OwnerFilingWatch?, now: Date,
+                                   archived: [OwnerFilingWatch.Item] = []) -> [PublishedEarningsQuarter] {
+        IssuerEarningsRelease.recent(for: company, history: history, watch: watch, now: now, listedArchive: archived).map { item in
+            PublishedEarningsQuarter.earningsRelease(item.item, revenue: item.revenue, eps: item.eps)
         }
     }
 
     // MARK: Reported quarters
 
-    @ViewBuilder private func reportedQuarters(_ scorecard: ReportedEarningsScorecard?, connected: Bool) -> some View {
-        SectionHeader(title: "Reported quarters", detail: "Revenue and diluted EPS as filed with the SEC")
-        if let scorecard, let quarter = scorecard.quarter(id: selectedQuarter) {
-            quarterPicker(scorecard, selected: quarter.id)
-            quarterCard(quarter, scorecard: scorecard)
-            coverageNote(scorecard)
+    @ViewBuilder private func reportedQuarters(_ timeline: ReportedQuarterTimeline, connected: Bool) -> some View {
+        SectionHeader(title: "Reported quarters")
+        if let quarter = timeline.selected(selectedQuarter) {
+            quarterPicker(timeline, selected: quarter.end)
+            quarterDetails(quarter)
         } else {
             Text(connected ? "Reported quarterly revenue and diluted EPS are unavailable for this company."
-                           : "Connect your private desk to read reported quarterly revenue and diluted EPS from SEC filings.")
+                           : "No quarterly results are included for this company. Connect for more SEC filings.")
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             if let url = company.edgarURL { CompactSECFilingLink(title: "Browse SEC filings", url: url) }
         }
     }
 
-    private func quarterPicker(_ scorecard: ReportedEarningsScorecard, selected: String) -> some View {
+    private func quarterPicker(_ timeline: ReportedQuarterTimeline, selected: String) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(scorecard.quarters) { quarter in
-                    FilterChip(title: chipTitle(quarter.end), isSelected: quarter.id == selected) { selectedQuarter = quarter.id }
-                        .accessibilityLabel("Quarter ended \(ResearchDate.display(quarter.end))")
+                ForEach(timeline.quarters) { quarter in
+                    FilterChip(title: chipTitle(quarter.end), isSelected: quarter.end == selected) {
+                        selectedQuarter = quarter.end
+                        sourceChoice = nil
+                    }
+                    .accessibilityLabel("Quarter ended \(ResearchDate.display(quarter.end))")
+                    .accessibilityIdentifier("earnings.detail.period.\(quarter.end)")
                 }
             }
         }
@@ -475,7 +565,73 @@ struct AnalystCoverageView: View {
         .accessibilityLabel("Fiscal quarter")
     }
 
-    private func quarterCard(_ quarter: ReportedEarningsScorecard.Quarter, scorecard: ReportedEarningsScorecard) -> some View {
+    @ViewBuilder private func quarterDetails(_ quarter: ReportedQuarterTimeline.Quarter) -> some View {
+        let selection: QuarterSource = quarter.published == nil || (quarter.statements != nil && sourceChoice == .statements)
+            ? .statements : .published
+        if let original = quarter.published, quarter.statements != nil {
+            TextTabs(options: [(QuarterSource.published, original.title), (.statements, "Financial statements")],
+                     selection: Binding(get: { selection }, set: { sourceChoice = $0 }))
+        }
+        if selection == .published, let original = quarter.published {
+            publishedQuarter(original)
+        } else if let statements = quarter.statements {
+            ForEach(statements.quarters) { interval in quarterCard(interval) }
+            if let retrieved = statements.retrievedAt {
+                let label = statements.included ? "Included SEC financial statements" : "Connected SEC financial statements"
+                Text("\(label) · Retrieved \(ResearchDate.displayWithTime(retrieved))")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+            }
+        }
+    }
+
+    private func publishedQuarter(_ quarter: PublishedEarningsQuarter) -> some View {
+        let amount = ReportedEarningsScorecard.compact(quarter.revenue, currency: quarter.currency, locale: locale)
+        return VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Quarter ended \(ResearchDate.display(quarter.end))").font(.mono(.caption, weight: .semibold))
+                Text(quarter.currency == nil ? "Revenue · as reported" : "Revenue")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) { revenueHeadline(amount, quarter: quarter) }
+                    VStack(alignment: .leading, spacing: 4) { revenueHeadline(amount, quarter: quarter) }
+                }
+                if let prior = quarter.priorRevenue, let end = quarter.priorEnd {
+                    Text("Prior-year quarter ended \(ResearchDate.display(end)) · \(ReportedEarningsScorecard.compact(prior, currency: quarter.currency, locale: locale))")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                }
+                if let basis = quarter.basis { Text(basis).font(.kea(.caption)).foregroundStyle(Palette.muted) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16).keaFluidField()
+            if let eps = quarter.eps {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(eps.currency == nil ? "Diluted EPS · reported dollars per share" : "Diluted EPS")
+                        .font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+                    Text(exhibitAmount(eps.current.amount, currency: eps.currency))
+                        .font(.display(.title2)).monospacedDigit()
+                        .accessibilityIdentifier("earnings.detail.eps")
+                    Text("Prior year · \(exhibitAmount(eps.prior.amount, currency: eps.currency))").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                }
+            } else {
+                missing("Diluted EPS is unavailable from this report in Kea.")
+            }
+            Text("\(quarter.title) · Filed \(ResearchDate.display(quarter.filedAt))").font(.kea(.caption)).foregroundStyle(Palette.muted)
+            CompactSECFilingLink(title: "Open original \(quarter.title.lowercased())", url: quarter.source)
+                .accessibilityIdentifier("earnings.detail.exhibit")
+        }
+    }
+
+    @ViewBuilder private func revenueHeadline(_ amount: String, quarter: PublishedEarningsQuarter) -> some View {
+        FinancialNumberText(text: amount, value: quarter.revenue, contextID: "reported-earnings|\(quarter.source)|\(quarter.end)")
+            .font(.display(.largeTitle, weight: .light)).monospacedDigit()
+            .accessibilityIdentifier("earnings.detail.revenue")
+        if let change = quarter.revenueChange {
+            Text("\(ReportedEarningsScorecard.percent(change, locale: locale)) YoY")
+                .font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
+        }
+    }
+
+    private func quarterCard(_ quarter: ReportedEarningsScorecard.Quarter) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Quarter ended \(ResearchDate.display(quarter.end))").font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
@@ -489,8 +645,8 @@ struct AnalystCoverageView: View {
             }
             ForEach(quarter.filings) { filing in
                 VStack(alignment: .leading, spacing: 12) {
-                    if let revenue = filing.revenue { figure(revenue, quarter: quarter, scorecard: scorecard) }
-                    if let eps = filing.eps { figure(eps, quarter: quarter, scorecard: scorecard) }
+                    if let revenue = filing.revenue { figure(revenue, quarter: quarter) }
+                    if let eps = filing.eps { figure(eps, quarter: quarter) }
                     if !quarter.isSplit, filing.revenue == nil {
                         missing("Revenue for this quarter is not in the validated SEC data.")
                     }
@@ -510,15 +666,14 @@ struct AnalystCoverageView: View {
         }
     }
 
-    private func figure(_ figure: ReportedEarningsScorecard.Figure, quarter: ReportedEarningsScorecard.Quarter,
-                        scorecard: ReportedEarningsScorecard) -> some View {
+    private func figure(_ figure: ReportedEarningsScorecard.Figure, quarter: ReportedEarningsScorecard.Quarter) -> some View {
         let isRevenue = figure.metric == .revenue
         let text = isRevenue ? ReportedEarningsScorecard.compact(figure.value, currency: figure.currency, locale: locale)
                              : ReportedEarningsScorecard.perShare(figure.value, currency: figure.currency, locale: locale)
         return VStack(alignment: .leading, spacing: 5) {
             Text(isRevenue ? "Revenue" : "Diluted EPS").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
             FinancialNumberText(text: text, value: figure.value,
-                                contextID: "earnings|\(scorecard.cik)|\(figure.metric.rawValue)|\(quarter.start)|\(quarter.end)|\(figure.currency)|\(figure.basis)|\(figure.source.accession)")
+                                contextID: "earnings|\(company.cik)|\(figure.metric.rawValue)|\(quarter.start)|\(quarter.end)|\(figure.currency)|\(figure.basis)|\(figure.source.accession)")
                 .font(.display(.title2, weight: .semibold)).foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
             Text(isRevenue ? "\(figure.basis) · reported \(figure.currency) \(Decimal(string: figure.reported).map { $0.formatted(.number.locale(locale)) } ?? figure.reported)"
@@ -545,22 +700,6 @@ struct AnalystCoverageView: View {
         let base = ReportedEarningsScorecard.compact(prior.value, currency: figure.currency, locale: locale)
         guard let percent = prior.percent else { return "Prior-year \(quarter): \(base). Growth is not calculated from a zero or negative base." }
         return "\(ReportedEarningsScorecard.percent(percent, locale: locale)) year over year, from \(base) in the \(quarter)"
-    }
-
-    private func coverageNote(_ scorecard: ReportedEarningsScorecard) -> some View {
-        let coverage = scorecard.coverage
-        var parts = ["\(scorecard.quarters.count) recent \(scorecard.quarters.count == 1 ? "quarter" : "quarters")"]
-        if coverage.paired > 0 { parts.append("\(coverage.paired) with revenue and EPS from one filing") }
-        if coverage.revenueOnly > 0 { parts.append("\(coverage.revenueOnly) revenue only") }
-        if coverage.epsOnly > 0 { parts.append("\(coverage.epsOnly) EPS only") }
-        if coverage.split > 0 { parts.append("\(coverage.split) from separate filings") }
-        return VStack(alignment: .leading, spacing: 3) {
-            Text(parts.joined(separator: " · ")).font(.kea(.caption)).foregroundStyle(Palette.muted)
-            if let retrieved = scorecard.retrievedAt {
-                Text("SEC financial data retrieved \(ResearchDate.displayWithTime(retrieved))").font(.kea(.caption)).foregroundStyle(Palette.muted)
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func missing(_ text: String) -> some View {
@@ -632,30 +771,8 @@ struct AnalystCoverageView: View {
         }
     }
 
-    private func readExhibit(connected: Bool) async -> CoveredEPSExhibit? {
-        var watch: OwnerFilingWatch?
-        if connected, OwnerFilingWatch.reportedRevenueIssuers[company.symbol] == company.cik {
-            watch = try? await owner.readFilingWatch()
-        }
-        return CoveredEPSExhibit.latest(in: watch, company: company, now: Date())
-    }
-
-    private func exhibitResult(_ exhibit: CoveredEPSExhibit) -> some View {
-        let report = exhibit.report
-        return VStack(alignment: .leading, spacing: 7) {
-            SectionHeader(title: "Diluted EPS from the earnings release",
-                          detail: "Quarter ended \(ResearchDate.display(report.current.end))")
-            Text(exhibitAmount(report.current.amount, currency: report.currency) + " per diluted share")
-                .font(.display(.title2)).monospacedDigit()
-            Text("Prior-year quarter ended \(ResearchDate.display(report.prior.end)) · \(exhibitAmount(report.prior.amount, currency: report.currency))")
-                .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-            Text("Published \(ResearchDate.display(exhibit.published))").font(.kea(.caption)).foregroundStyle(Palette.muted)
-            CompactSECFilingLink(title: "Original SEC earnings exhibit", url: report.exhibit)
-        }
-    }
-
     private func exhibitAmount(_ amount: Decimal, currency: String?) -> String {
-        guard let currency else { return "\(amount.formatted(.number.precision(.fractionLength(2...8)))) reported dollars" }
+        guard let currency else { return amount.formatted(.number.precision(.fractionLength(2...8)).locale(locale)) }
         return money(amount, currency: currency)
     }
     private func money(_ value: Decimal, currency: String) -> String { "\(currency) \(value.formatted(.number.precision(.fractionLength(2...4))))" }

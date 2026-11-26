@@ -35,7 +35,7 @@ import Foundation
                      metrics: core, supplementalMetrics: eps.map { [$0] })
     }
 
-    static func main() {
+    static func main() throws {
         let locale = Locale(identifier: "en_US")
         // Fiscal quarters on a 52/53-week calendar: the prior-year end differs by a few days.
         let q3 = ("2026-07-27", "2026-10-26"), q2 = ("2026-04-27", "2026-07-26"), q1 = ("2026-01-26", "2026-04-26")
@@ -177,11 +177,45 @@ import Foundation
         precondition(ReportedEarningsScorecard.percent(Decimal(string: "62.495")!, locale: locale) == "+62.5%")
         precondition(ReportedEarningsScorecard.percent(0, locale: locale) == "0.0%")
 
-        // The separate earnings-exhibit EPS path is unchanged.
-        let apple = ResearchCompany(symbol: "AAPL", name: "Apple", cik: "0000320193")
-        let exhibit = CoveredEPSExhibit.latest(in: nil, company: apple, now: ResearchDate.parse("2026-11-23")!)
-        precondition(exhibit?.report.exhibit.host == "www.sec.gov" && exhibit?.report.current.end == "2026-09-26")
+        let documents = URL(fileURLWithPath: "App/IncludedFinancials", isDirectory: true)
+        func read<T: Decodable>(_ name: String, as: T.Type) throws -> T {
+            try ResearchJSON.decoder.decode(T.self, from: Data(contentsOf: documents.appendingPathComponent(name + ".json")))
+        }
+        let now = OwnerFilingCheckValidator.timestamp("2026-11-26T00:00:00Z")!
+        let apple = ResearchCompany.initial.first { $0.symbol == "AAPL" }!
+        let appleHistory = try read("AAPL", as: History.self)
+        try appleHistory.validate(for: apple, now: now, depth: .extended)
+        let appleScorecard = ReportedEarningsScorecard.make(from: appleHistory, for: apple)
+        let releases = (appleHistory.earningsReleases ?? []).compactMap { item -> PublishedEarningsQuarter? in
+            guard let revenue = item.verifiedRevenue(now: now) else { return nil }
+            return .earningsRelease(item, revenue: revenue, eps: item.verifiedDilutedEPS(now: now))
+        }
+        let timeline = ReportedQuarterTimeline(published: releases, included: appleScorecard)
+        let newer = timeline.selected(nil)
+        precondition(newer?.end == "2026-09-26" && newer?.statements == nil, "release arrives before a filed standalone quarter")
+        precondition(newer?.published?.eps?.current.amount == Decimal(210) / 100 && newer?.published?.source.host == "www.sec.gov")
+        let matched = timeline.selected("2026-06-27")
+        precondition(matched?.published != nil && matched?.statements?.included == true, "keep release and financial statements apart for the same quarter")
+        let refreshed = ReportedQuarterTimeline(published: releases, included: appleScorecard, connected: appleScorecard)
+        precondition(refreshed.selected("2026-06-27")?.statements?.included == false && refreshed.selected("2026-09-26")?.statements == nil)
+        precondition(Set(timeline.quarters.map(\.end)).count == timeline.quarters.count)
+        precondition(timeline.selected("missing")?.end == "2026-09-26")
+        precondition(ReportedQuarterTimeline().selected(nil) == nil, "missing evidence does not add an empty period")
 
-        print("Reported earnings scorecard: pairing by filing/basis/currency, split and partial coverage, issuer identity, SEC source and quarter validation, unique prior-year matches, text formatting and the exhibit path passed.")
+        let tsm = ResearchCompany.initial.first { $0.symbol == "TSM" }!
+        let tsmReport = try read("TSM-quarter-report", as: OwnerTSMQuarterReport.self)
+        let taiwan = PublishedEarningsQuarter.tsm(tsmReport, company: tsm, now: now)
+        precondition(taiwan.count == 3 && taiwan.first?.basis == "Taiwan-endorsed IAS 34" && taiwan.first?.currency == "TWD")
+        precondition(taiwan.first?.source == taiwan.first?.eps?.exhibit && taiwan.first?.revenueChange != nil)
+        precondition(PublishedEarningsQuarter.tsm(tsmReport, company: apple, now: now).isEmpty)
+        let ant = ResearchCompany.initial.first { $0.symbol == "ANT" }!
+        let antReport = try read("ANT-prospectus-financials", as: OwnerProspectusFinancials.self)
+        let anthropic = PublishedEarningsQuarter.prospectus(antReport, company: ant, now: now)
+        precondition(anthropic.count == 7 && anthropic.first?.basis == "US GAAP · unaudited")
+        precondition(anthropic.first?.priorEnd == "2025-09-30" && anthropic.first?.revenueChange != nil && anthropic.first?.eps == nil)
+        precondition(anthropic.last?.revenueChange == nil, "an omitted prior-year value does not create a percentage")
+        precondition(PublishedEarningsQuarter.prospectus(antReport, company: apple, now: now).isEmpty)
+
+        print("Reported earnings scorecard and timeline passed exact filing, basis, period, issuer, native figures and bundled exhibit checks.")
     }
 }

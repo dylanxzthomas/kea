@@ -338,7 +338,14 @@ flowchart TD
     ReleaseArchive --> EarlierGuidance["Reported quarter vs. earlier management guidance · verified NVIDIA, Broadcom and TSMC exhibits"]
     EarlierGuidance --> Evidence
     Calls --> ReportingReminder
-    Research --> Estimates["Earnings and estimates · reported EPS and optional attributed analyst coverage"]
+    Research --> Estimates["Earnings and estimates"]
+    Estimates --> EarningsQuarterPicker["Fiscal-quarter picker · reported revenue and diluted EPS"]
+    EarningsQuarterPicker --> ReleaseArchive
+    EarningsQuarterPicker --> EarningsStatements["Included and connected SEC statement history · exact fiscal interval"]
+    EarningsQuarterPicker --> SpecialEarningsSources["TSMC 6-K exhibits and Anthropic’s consolidated prospectus quarters"]
+    EarningsStatements --> Evidence
+    SpecialEarningsSources --> Evidence
+    Estimates --> AnalystData["Optional attributed analyst estimates and rating changes"]
     Research --> CompanyNotes["Company notes · thesis, evidence and questions"]
     Hub --> Sources["Company Sources"]
     Sources --> FilingBrowser["Company filing browser · forms and dates"]
@@ -448,7 +455,7 @@ flowchart TD
 | Issuer cash flow | NVIDIA’s annual consolidated revenue and three cash flow inputs, with the issuer’s FY2026 non-GAAP formula | Retained original NVIDIA 10-K and exact annual periods. Displayed in Financials alongside the original inputs |
 | PortfolioPositions | Named portfolios, cost basis, attributed valuation by currency, a holdings digest and reviewed CSV import/export | Device portfolio file and user-selected Files documents. Kea filters existing filing and issuer-news receipts locally |
 | CompanyValuationReader | Filed EPS, as-filed dividend history, same-filing growth and payout, and independent price or cash-flow scenarios | Optional SEC metrics delivered by Financials. DCF calculates five-year forecasts and rate sensitivities on device. A same-filing annual cash-flow proxy remains explicitly identified. Quotes require the market adapter. Samples use a separate local dataset |
-| Earnings documents and estimates | Quarter-specific issuer publications, filed EPS, and current and prior-year reported revenue and diluted EPS, with a labeled example workflow | Original issuer links, Financials receipts and verified SEC earnings archives for Apple, Alphabet, NVIDIA, AMD and Broadcom. The new client signals support for the AMD and Broadcom archives. |
+| Earnings documents and estimates | Open a fiscal quarter and read reported revenue, diluted EPS, and the prior year. Switch between the release and financial statements for dates with both. Analyst estimates have separate attribution. | Verified SEC earnings exhibits, included and connected Financials receipts, TSMC 6-K reports, and Anthropic’s prospectus. The app shows included records while the connected sources load. |
 | MarketNewsDesk and IssuerDisclosureNews | Publisher headlines, filing events, exact Kea briefs, alert rules and unread state | Private filing monitor, configured issuer feeds, and local rules and read history. Alphabet listings share one original headline identity. Anthropic and TSMC announcements open at the issuer. Sample state is separate. [Issuer sources](ISSUER-NEWS.md) |
 | CompanyMarketSection | Quote and dated chart points, by symbol and range | Optional server-side market adapter |
 | Portfolio quotes and watchlist market moves | Batch price snapshots, independently timed daily moves and signed valuations for linked holdings | Authenticated `/owner/v1/quotes` and optional server-side Alpaca IEX snapshots. Today reads only while active |
