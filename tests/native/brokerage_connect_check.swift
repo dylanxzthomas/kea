@@ -284,6 +284,22 @@ final class ConnectStubProtocol: URLProtocol {
             .init(kind: .substituteDividend, currency: "USD"): Decimal(3),
             .init(kind: .fee, currency: "USD"): Decimal(string: "-1.005")!,
         ])
+        let fundingInterval = BrokerageActivity.BalanceInterval(after: "2026-11-21", through: "2026-11-23")!
+        let funding = fundingInterval.reportedFunding(in: [
+            row("10", .deposit, "450", "USD", date: "2026-11-21"),
+            row("11", .deposit, "160", "USD", date: "2026-11-22"),
+            row("12", .withdrawal, "-32.50", "USD"),
+            row("13", .deposit, "50", "CAD"),
+            row("14", .withdrawal, "-50", "CAD"),
+            row("15", .deposit, "650", "USD", date: "2026-11-24"),
+            row("16", .deposit, "80", "USD", date: nil),
+            row("17", .withdrawal, nil, nil),
+            row("18", .transfer, "2500", "USD"),
+            row("19", .dividend, "30", "USD"),
+        ])
+        precondition(funding.netByCurrency == ["USD": Decimal(string: "127.50")!, "CAD": 0])
+        precondition(funding.omitted == 2)
+        precondition(fundingInterval.reportedFunding(in: []).netByCurrency.isEmpty)
         let sent = ConnectStubProtocol.requests.last!.request
         precondition(sent.httpMethod == "GET" && sent.url?.path == "/owner/v1/brokerage-activity" && sent.url?.query == "account=\(account)")
         precondition(sent.value(forHTTPHeaderField: "Authorization") == "Bearer \(token)")

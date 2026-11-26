@@ -44,6 +44,10 @@ struct BrokerageActivity: Decodable {
             return reportedDay > after && reportedDay <= through
         }
 
+        func reportedFunding(in rows: [Transaction]) -> CashBreakdown {
+            CashBreakdown(rows: rows.filter { $0.date == nil || contains($0.date) }, kinds: [.deposit, .withdrawal])
+        }
+
         func earlierWindow(ending end: String?) -> Window? {
             guard let end, contains(end) else { return nil }
             return Window(through: end)
@@ -140,6 +144,12 @@ struct BrokerageActivity: Decodable {
 
         let amounts: [Bucket: Decimal]
         let omitted: Int
+
+        var netByCurrency: [String: Decimal] {
+            amounts.reduce(into: [:]) { totals, entry in
+                totals[entry.key.currency, default: 0] += entry.value
+            }
+        }
 
         init(rows: [Transaction], kinds: [Transaction.Kind]) {
             let included = Set(kinds)

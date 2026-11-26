@@ -13,6 +13,9 @@ struct BrokerageActivityView: View {
     struct BalanceContext {
         let session: UUID
         let interval: BrokerageActivity.BalanceInterval
+        let opening: Decimal
+        let closing: Decimal
+        let currency: String
     }
 
     private struct Request: Hashable {
@@ -46,12 +49,8 @@ struct BrokerageActivityView: View {
                     Text(accountName).font(.display(.title2, weight: .semibold)).foregroundStyle(Palette.ink)
                         .accessibilityAddTraits(.isHeader)
                 }
-                if request != nil, let interval = balance?.interval {
-                    Text("\(ResearchDate.display(interval.firstIncludedDay)) through \(ResearchDate.display(interval.through)) UTC")
-                        .font(.kea(.subheadline, weight: .semibold))
-                        .accessibilityIdentifier("brokerage.activity.balanceInterval")
-                    Text("Reported activity after the opening balance date. Account value can also change with asset prices.")
-                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                if request != nil, let balance {
+                    balanceSummary(balance)
                 }
                 if let scopedTicker {
                     Text("Reported activity for \(scopedTicker)").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
@@ -108,6 +107,31 @@ struct BrokerageActivityView: View {
         result = (requested, phase)
     }
 
+    private func balanceSummary(_ context: BalanceContext) -> some View {
+        let interval = context.interval
+        let change = PortfolioValueDifference(amount: context.closing, date: interval.through,
+                                              baseline: context.opening, baselineDate: interval.after)
+        let format = Decimal.FormatStyle.Currency.currency(code: context.currency).locale(locale)
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("\(ResearchDate.display(interval.firstIncludedDay)) through \(ResearchDate.display(interval.through)) UTC")
+                .font(.kea(.subheadline, weight: .semibold))
+                .accessibilityIdentifier("brokerage.activity.balanceInterval")
+            if let change {
+                Text(change.formatted(currency: context.currency, locale: locale))
+                    .font(.display(.title2, weight: .light)).monospacedDigit()
+                    .accessibilityLabel("Balance change \(change.formatted(currency: context.currency, locale: locale))")
+                    .accessibilityIdentifier("brokerage.activity.balanceChange")
+            }
+            LabeledContent("Opening · \(ResearchDate.display(interval.after))", value: context.opening.formatted(format))
+                .accessibilityIdentifier("brokerage.activity.openingBalance")
+            LabeledContent("Closing · \(ResearchDate.display(interval.through))", value: context.closing.formatted(format))
+                .accessibilityIdentifier("brokerage.activity.closingBalance")
+            Text("Balance change includes cash flows, transfers and market moves.")
+                .foregroundStyle(Palette.muted)
+        }
+        .font(.kea(.footnote))
+    }
+
     @ViewBuilder private func activity(_ phase: Phase) -> some View {
         switch phase {
         case .loaded(let receipt):
@@ -129,6 +153,7 @@ struct BrokerageActivityView: View {
                     Text("SnapTrade’s initial transaction sync is incomplete.")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
+                if let balance { reportedFunding(receipt.transactions, interval: balance.interval) }
                 let scoped = rowsInScope(receipt.transactions)
                 if scoped.isEmpty {
                     Text(balance != nil ? "No dated transactions in this balance interval on the current page."
@@ -259,6 +284,29 @@ struct BrokerageActivityView: View {
         if let interval = balance?.interval { return rows.filter { interval.contains($0.date) } }
         guard let scopedTicker else { return rows }
         return rows.filter { !$0.isOption && $0.ticker == scopedTicker }
+    }
+
+    @ViewBuilder private func reportedFunding(_ rows: [BrokerageActivity.Transaction], interval: BrokerageActivity.BalanceInterval) -> some View {
+        let funding = interval.reportedFunding(in: rows)
+        let net = funding.netByCurrency
+        if !net.isEmpty || funding.omitted > 0 {
+            VStack(alignment: .leading, spacing: 5) {
+                ForEach(net.keys.sorted(), id: \.self) { currency in
+                    if let amount = net[currency] {
+                        LabeledContent("Net deposits and withdrawals", value: formattedActivityAmount(amount, currency: currency))
+                            .font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
+                    }
+                }
+                Text("Reported activity on this page")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                if funding.omitted > 0 {
+                    Text("\(funding.omitted) without a reported date or amount")
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("brokerage.activity.balanceFunding")
+        }
     }
 
     @ViewBuilder private func filteredTransactions(_ rows: [BrokerageActivity.Transaction]) -> some View {

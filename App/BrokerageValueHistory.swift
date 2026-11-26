@@ -997,7 +997,7 @@ struct CombinedBrokerageHistoryView: View {
             }.pickerStyle(.segmented).onChange(of: range) { _, _ in picked = nil }
             if let selected, sampleRead == nil, accounts.count == 1, let account = recordedAccounts.first,
                group.accounts.first?.id == account.id {
-                BalanceActivityLink(account: account, baseline: visible.first, selected: selected)
+                BalanceActivityLink(account: account, baseline: visible.first, selected: selected, currency: group.currency)
             }
         } else {
             Text("These accounts reported no dates in common, so no combined value can be shown.")
@@ -1032,6 +1032,7 @@ private struct BalanceActivityLink: View {
     let account: BrokeragePortfolioReceipt.Account
     let baseline: ValueHistorySample?
     let selected: ValueHistorySample
+    let currency: String
     @EnvironmentObject private var owner: OwnerResearchStore
 
     var body: some View {
@@ -1039,7 +1040,8 @@ private struct BalanceActivityLink: View {
            let interval = BrokerageActivity.BalanceInterval(after: baseline.date, through: selected.date) {
             NavigationLink {
                 BrokerageActivityView(accountName: account.name, accountID: account.id, isSample: false,
-                                      balance: .init(session: owner.sessionID, interval: interval))
+                                      balance: .init(session: owner.sessionID, interval: interval, opening: baseline.amount,
+                                                     closing: selected.amount, currency: currency))
             } label: {
                 Label("Activity between balances", systemImage: "list.bullet.rectangle")
                     .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
@@ -1146,7 +1148,7 @@ private struct RecordedBrokerageBalancesView: View {
                         Text("One recorded reporting date. The chart appears after the next dated balance.")
                             .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
-                    BalanceActivityLink(account: account, baseline: values.first, selected: selected)
+                    BalanceActivityLink(account: account, baseline: values.first, selected: selected, currency: latest.currency)
                     Text("SnapTrade balances · Includes cash and transfers")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
@@ -1287,7 +1289,7 @@ private struct StatementBalancesView: View {
                     } else {
                         Text("Add another statement date to chart the change.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     }
-                    BalanceActivityLink(account: account, baseline: visible.first, selected: selected)
+                    BalanceActivityLink(account: account, baseline: visible.first, selected: selected, currency: unit)
                 }
                 .padding(14).keaFeaturedSurface(points.count > 1)
                 .accessibilityElement(children: .contain)
@@ -1484,7 +1486,7 @@ struct BrokerageValueHistoryView: View {
                     ForEach(ValueHistoryRange.allCases, id: \.self) { range in Text(range.rawValue).tag(range) }
                 }.pickerStyle(.segmented).onChange(of: range) { _, _ in picked = nil }
                 if let selected, !isSample {
-                    BalanceActivityLink(account: account, baseline: visible.first, selected: selected)
+                    BalanceActivityLink(account: account, baseline: visible.first, selected: selected, currency: currency)
                 }
                 Text(isSample ? "Fictional sample balances, dated as shown. Not a linked account or its performance."
                               : "Estimated account value from SnapTrade. Includes cash and movements from account transfers.")
