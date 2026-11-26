@@ -4,6 +4,8 @@
 
 The requested overnight development window extends through Saturday, November 28, 2026 at 8:48 AM Pacific. The current goal tracker still lists 1:35 AM Pacific on November 28 and declined to replace the unfinished goal.
 
+Compare financials adds operating cash flow, capital expenditure and calculated free cash flow where both issuers have validated statement coverage. The iPhone simulator opened the comparison from Portfolio, selected Annual, verified USD 5.45 billion for Analog Devices and USD 2.78 billion for Workday, opened the original SEC filing and returned to the same comparison. The native check verified exact filing provenance, a standalone three-month result and exclusion of six- and nine-month totals. The reported revenue simulator regression and native listing series checks passed. This change follows build 38.
+
 Combined iPhone build 38 compiled from `63db072` for arm64 with the existing Kea bundle ID. The unsigned package is staged at `.cache/kea-device-build-38-ready/derived/Build/Products/Release-iphoneos/Kea.app`. It includes the per-holding filing status, preserved Activity refresh, and exact peer CSV export. Native digest and Today filing tests passed from this source. Physical signing and installation are still pending.
 
 Company research → Your positions now shows the linked holding’s estimated weight in each account and opens ticker activity from the same row. The iPhone simulator verified Apple’s estimated weight, its account-scoped dividend read, exclusion of a different stock and unscoped cash, and return to Apple’s positions. A second run kept Apple’s known account visible when another account couldn’t be read. The offline manual weight and native position grouping checks passed. This change follows build 38.

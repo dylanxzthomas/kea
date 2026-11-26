@@ -314,6 +314,8 @@ flowchart TD
     ComparisonSEC --> PeerLookup["Exact peer selection · included directory and same-session checked figures"]
     PeerLookup --> IncludedFacts
     ComparisonSEC --> RevenueYearOverYear["Revenue year over year · latest verified rate per issuer or a selected historical period"]
+    ComparisonSEC --> PeerCashFlows["Operating cash flow, capital expenditure and calculated free cash flow · exact statements"]
+    PeerCashFlows --> Evidence
     ComparisonSEC --> PeerCSV["CSV export · selected mode, fiscal dates, exact values and original SEC links"]
     RevenueYearOverYear --> Evidence
     ComparisonSEC --> IndustryPeers["Suggested peers · same verified SEC industry code"]

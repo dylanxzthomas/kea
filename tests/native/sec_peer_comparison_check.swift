@@ -46,6 +46,19 @@
         let analog = histories["0000006281:ADI:Nasdaq"]!
         let workday = histories["0001327811:WDAY:Nasdaq"]!
         let reportPairCheckDate = ResearchDate.parse("2026-11-26T15:00:00Z")!
+        let analogCash = analog.validatedCashFlows(now: reportPairCheckDate)
+        let annualCash = SECPeerComparison.addingCashStatements(to: [], reports: analogCash.annual + analogCash.interim,
+                                                               listing: analog.listing, period: .annual)
+        let cashPoint = annualCash.first { $0.id == "free_cash_flow" }?.points.first
+        precondition(cashPoint?.decimal == 5_452_635_000 && cashPoint?.periodEnd == "2026-10-31")
+        precondition(cashPoint?.filingUrl == (analogCash.annual[0].documentUrl ?? analogCash.annual[0].filingUrl))
+        let standaloneCash = SECPeerComparison.addingCashStatements(to: [], reports: analogCash.interim,
+                                                                   listing: analog.listing, period: .quarterly)
+        let standalonePoints = standaloneCash.first { $0.id == "free_cash_flow" }?.points ?? []
+        precondition(standalonePoints.first?.periodEnd == "2026-01-31" && standalonePoints.first?.decimal == 1_259_202_000)
+        precondition(!standalonePoints.contains { ["2026-05-02", "2026-08-01"].contains($0.periodEnd) })
+        precondition(SECPeerComparison.addingCashStatements(to: [], reports: analogCash.annual,
+                                                            listing: workday.listing, period: .annual).isEmpty)
         let analogRevenue = analog.validatedQuarterlyMetrics(now: reportPairCheckDate).first { $0.id == "revenue" }!
         let workdayRevenue = workday.validatedQuarterlyMetrics(now: reportPairCheckDate).first { $0.id == "revenue" }!
         let mismatchedLatest = SECPeerComparison.rows(first: analogRevenue, second: workdayRevenue,
