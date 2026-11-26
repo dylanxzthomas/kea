@@ -4,6 +4,8 @@
 
 The requested overnight development window extends through Saturday, November 28, 2026 at 8:48 AM Pacific. The current goal tracker still lists 1:35 AM Pacific on November 28 and declined to replace the unfinished goal.
 
+An open Portfolio Updates reader now refreshes its exact filing watch on the same two-minute cadence as Portfolio. A timed iPhone simulator run received a newer Rocket Lab filing without leaving the reader, kept the manually selected older date and its original filing link, then opened the newer source from the new date. The Apple-only portfolio and transcript regression, native digest tests and playback source checks passed. This change follows staged build 35.
+
 Combined iPhone build 35 compiled from `f02cc2e`. The unsigned arm64 package is staged at `.cache/kea-device-build-35-ready/derived/Build/Products/Release-iphoneos/Kea.app`. It includes activity between linked balance dates and exact held-company filings in Portfolio updates. Build 25 remains the latest confirmed physical iPhone installation.
 
 Portfolio updates now includes exact watched filings for linked directory holdings. The iPhone simulator verified that Apple’s filing and original SEC link appeared in the linked reader and transcript while the unrelated NVIDIA watch entry stayed out. A separate simulator run verified the same Rocket Lab management passage in Portfolio, the digest, and Updates. Native checks covered the spoken script, exact filing identity, report deduplication, the existing brief route, portfolio filing scope and combined brokerage history. The live watch still had zero individually enabled listings at the preceding check. These runs made no paid model calls.

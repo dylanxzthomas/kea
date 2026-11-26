@@ -1349,6 +1349,7 @@ struct InvestorDigestView: View {
     var portfolio: PortfolioDigestScope?
     var openHolding: ((String) -> Void)?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
@@ -1388,6 +1389,11 @@ struct InvestorDigestView: View {
             .init(companies: [], listings: listings, expectedIssuers: expectedIssuers)
         }
     }
+    private struct FilingRefreshScope: Equatable {
+        let session: UUID
+        let selectionID: String?
+        let listed: ListedScope?
+    }
     private struct MarketReadScope: Equatable {
         let session: UUID
         let companies: [ResearchCompany]
@@ -1408,6 +1414,11 @@ struct InvestorDigestView: View {
     private var listedWatchSession: UUID? {
         guard !isSample, owner.isConnected, portfolio == nil || listedScope != nil || !watched.isEmpty else { return nil }
         return owner.sessionID
+    }
+    private var filingRefreshScope: FilingRefreshScope? {
+        let tab: AppTab = portfolio == nil ? .updates : .portfolio
+        guard scenePhase == .active, router.tab == tab, let session = listedWatchSession else { return nil }
+        return .init(session: session, selectionID: portfolio?.selectionID, listed: listedScope)
     }
     private var resolvedHoldings: [PortfolioChanges.ResolvedListing] {
         guard let listedScope else { return [] }
@@ -1777,8 +1788,8 @@ struct InvestorDigestView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable {
             await refresh()
-            if listedScope == nil, listedWatchSession != nil { _ = try? await owner.readListingWatch() }
             if let listedScope { await readListedHoldings(listedScope) }
+            else if let session = listedWatchSession { await readExactFilingWatch(session) }
             if let marketReadScope { await readBriefingMoves(marketReadScope) }
             if let screenSession { await readBriefingIdeas(screenSession) }
             if let calendarScope { await readUpcoming(calendarScope) }
@@ -1793,14 +1804,20 @@ struct InvestorDigestView: View {
         .task(id: requested) {
             if let scope = requested, scope == checkScope { await checkHoldings(scope) }
         }
-        .task(id: listedScope) {
-            if let listedScope { await readListedHoldings(listedScope) }
-            else { listedLookup = nil }
-        }
-        .task(id: listedWatchSession) {
-            guard let session = listedWatchSession, listedScope == nil, owner.currentListingWatch == nil else { return }
-            _ = try? await owner.readListingWatch()
-            if !Task.isCancelled, session == listedWatchSession { listedWatchChecked = session }
+        .task(id: filingRefreshScope) {
+            guard let scope = filingRefreshScope else { return }
+            if let listed = scope.listed { await readListedHoldings(listed) }
+            else {
+                listedLookup = nil
+                await readExactFilingWatch(scope.session)
+            }
+            // The private watch serves retained results. Wider SEC lookups are reserved for entry and manual refresh.
+            while !Task.isCancelled, scope == filingRefreshScope, !owner.listingWatchUnsupported {
+                do { try await Task.sleep(for: .seconds(TodayFilingReadPolicy.spacing)) }
+                catch { return }
+                guard scope == filingRefreshScope else { return }
+                await readExactFilingWatch(scope.session)
+            }
         }
         .task(id: listedEarningsSession) {
             await readRetainedEarnings(listedEarningsSession)
@@ -1891,10 +1908,17 @@ struct InvestorDigestView: View {
         listedEarnings = (session, archive)
     }
 
+    @MainActor private func readExactFilingWatch(_ session: UUID) async {
+        guard !Task.isCancelled, session == listedWatchSession else { return }
+        if !owner.listingWatchUnsupported { _ = try? await owner.readListingWatch() }
+        if !Task.isCancelled, session == listedWatchSession { listedWatchChecked = session }
+    }
+
     @MainActor private func readListedHoldings(_ scope: ListedScope) async {
         let requestID = UUID()
         listedRequestID = requestID
-        if !owner.listingWatchUnsupported { _ = try? await owner.readListingWatch() }
+        await readExactFilingWatch(scope.session)
+        guard !Task.isCancelled, scope == listedScope, listedRequestID == requestID else { return }
         let remaining = PortfolioChanges.holdingsNeedingLookup(scope.holdings, listingWatch: owner.currentListingWatch, now: .now)
         var entries: [HeldSECFilingReceipt.Entry] = []
         for batch in LinkedAccountPricing.batches(remaining) {
@@ -1993,7 +2017,10 @@ struct InvestorDigestView: View {
                         Button("Resume") { speech.resume() }
                         Button("Stop", role: .destructive) { speech.stop() }
                     case .idle, .finished:
-                        Button(live ? "Play again" : "Play briefing") { speech.play(script, key: key) }
+                        Button(live ? "Play again" : "Play briefing") {
+                            selectDay(selectedDay)
+                            speech.play(script, key: key)
+                        }
                     }
                 }
                 .font(.kea(.subheadline, weight: .semibold))
