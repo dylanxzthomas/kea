@@ -65,6 +65,33 @@ import Foundation
         let neutral = try accounts([[position("AAPL", "1")], [position("AAPL", "-1")]])
         precondition(LinkedStockExposure.make(PositionsByStock.make(accounts: neutral, directory: directory, mark: mark)) == nil)
 
+        // Actual holdings marks can show concentration independently of live quotes.
+        func reported(_ ticker: String, quantity: String, value: String, currency: String = "USD") -> [String: Any] {
+            var row = position(ticker, quantity, currency: currency)
+            row["reported_market_value"] = value
+            return row
+        }
+
+        let holdings = try accounts([[
+            reported("AAPL", quantity: "2", value: "300"),
+            reported("GOOG", quantity: "-2", value: "-100"),
+            reported("NVDA", quantity: "1", value: "500", currency: "CAD"),
+            reported("MSFT", quantity: "1", value: "0"),
+            position("TSM", "1"),
+        ]])[0]
+        let account = BrokeragePortfolioReceipt.Account(
+            id: holdings.id, name: holdings.name, positionsAsOf: holdings.positionsAsOf, cashAsOf: nil,
+            positions: holdings.positions, cash: nil, unsupportedPositions: 1
+        )
+        let allocation = BrokerageHoldingsAllocation.make(account)!
+        precondition(allocation.included == 4 && allocation.reported == 6 && allocation.groups.map(\.currency) == ["CAD", "USD"])
+        let usd = allocation.groups[1]
+        precondition(usd.long == 300 && usd.short == 100 && usd.holdings.map(\.position.ticker) == ["AAPL", "GOOG"])
+        precondition(usd.holdings.map(\.weight) == [Decimal(3) / 4, Decimal(1) / 4])
+        precondition(allocation.groups[0].holdings.first?.weight == 1, "never combine currencies")
+        let empty = try accounts([[reported("MSFT", quantity: "1", value: "0"), position("TSM", "1")]])[0]
+        precondition(BrokerageHoldingsAllocation.make(empty) == nil, "show a chart only for nonzero valued holdings")
+
         // Partial prices: one lot without a valid price leaves the row without a total.
         let partial = PositionsByStock.make(accounts: first, directory: directory) { position in
             position.ticker == "AAPL" && position.quantity == "-5" ? nil : mark(position)

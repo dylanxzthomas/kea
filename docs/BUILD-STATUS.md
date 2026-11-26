@@ -1,5 +1,7 @@
 # Kea build status
 
+Linked Portfolio adds Holdings allocation to a selected account. It derives estimated position weights from the brokerage snapshot and shows long and short exposure separately for each currency. It shows how many reported positions had usable estimates and the holdings sync time. The native calculation check covered missing marks, short positions and multiple currencies. The iPhone simulator verified Apple's position weight and source time without an independent quote. The screen is queued for the next combined device build.
+
 ## November 26 development
 
 Linked Portfolio shows the affected account when SnapTrade reports a disabled connection and keeps holdings and cash visible with their sync times. A reader can open the existing read-only brokerage login from the affected account. The backend checks that account against current SnapTrade connection status before creating the link. The iPhone simulator verified account-specific reconnect and its failure recovery with a controlled provider, plus the existing Connect a brokerage flow. The live private service returned the active Robinhood connection and its usual values after the update. Live reauthorization remains untested because the connected brokerage is healthy. The 1,077 backend tests passed with four optional skips.

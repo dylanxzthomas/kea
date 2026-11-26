@@ -1452,6 +1452,52 @@ struct LinkedStockExposure {
     }
 }
 
+/// Gross holding weights from one brokerage positions snapshot. Cash and other currencies are separate.
+struct BrokerageHoldingsAllocation {
+    struct Holding: Identifiable {
+        let position: BrokeragePortfolioReceipt.Position
+        let value: Decimal
+        let weight: Decimal
+        var id: String { position.id }
+    }
+
+    struct Group: Identifiable {
+        let currency: String
+        let holdings: [Holding]
+        let long: Decimal
+        let short: Decimal
+        var id: String { currency }
+    }
+
+    let groups: [Group]
+    let included: Int
+    let reported: Int
+
+    static func make(_ account: BrokeragePortfolioReceipt.Account) -> Self? {
+        guard let positions = account.positions else { return nil }
+        let estimates = positions.compactMap { position -> (position: BrokeragePortfolioReceipt.Position, currency: String, value: Decimal)? in
+            guard let currency = position.currency, let value = position.brokerageValue, !value.isNaN else { return nil }
+            return (position, currency, value)
+        }
+        let currencies = Dictionary(grouping: estimates, by: \.currency)
+        let groups = currencies.keys.sorted().compactMap { currency -> Group? in
+            guard let rows = currencies[currency] else { return nil }
+            let long = rows.filter { $0.value > 0 }.map(\.value).reduce(0, +)
+            let short = rows.filter { $0.value < 0 }.map { abs($0.value) }.reduce(0, +)
+            let gross = long + short
+            guard !gross.isNaN, gross > 0 else { return nil }
+            let sorted = rows.filter { $0.value != 0 }.sorted { lhs, rhs in
+                if abs(lhs.value) != abs(rhs.value) { return abs(lhs.value) > abs(rhs.value) }
+                return (lhs.position.ticker, lhs.position.id) < (rhs.position.ticker, rhs.position.id)
+            }
+            let holdings = sorted.map { Holding(position: $0.position, value: $0.value, weight: abs($0.value) / gross) }
+            return .init(currency: currency, holdings: holdings, long: long, short: short)
+        }
+        guard !groups.isEmpty else { return nil }
+        return .init(groups: groups, included: estimates.count, reported: positions.count + account.unsupportedPositions)
+    }
+}
+
 #if os(iOS)
 struct CompanyPositionsEntry: View {
     let context: CompanyPositionContext
@@ -5633,11 +5679,13 @@ private struct LinkedBrokerageAccounts: View {
             }
             marketSummary(selected)
             let stockPositions = PositionsByStock.make(accounts: selected, directory: sample == nil ? owner.companies : ResearchCompany.initial, mark: mark)
+            let allocated = sample == nil && selected.count == 1 ? selected.first.flatMap(BrokerageHoldingsAllocation.make) : nil
             if scope == "all" && receipt.accounts.count > 1 {
                 positionsByStock(stockPositions)
             } else if let account = selected.first {
                 accountHoldings(account)
                 accountActivity(account)
+                if let allocated { holdingsAllocation(allocated, account: account) }
             }
             if scope == "all" && receipt.accounts.count > 1 {
                 NavigationLink {
@@ -5677,7 +5725,7 @@ private struct LinkedBrokerageAccounts: View {
                                          listings: held)
                     .equatable()
             }
-            if let exposure = LinkedStockExposure.make(stockPositions) {
+            if allocated == nil, let exposure = LinkedStockExposure.make(stockPositions) {
                 stockExposure(exposure, positions: stockPositions, accounts: selected)
             }
             if sample == nil, let fund = FundResearch.included,
@@ -5885,6 +5933,56 @@ private struct LinkedBrokerageAccounts: View {
 
     private func mark(_ position: BrokeragePortfolioReceipt.Position) -> LinkedPositionMark? {
         LinkedPositionMark(position: position, quote: currentQuote(position))
+    }
+
+    private func holdingsAllocation(_ allocation: BrokerageHoldingsAllocation,
+                                    account: BrokeragePortfolioReceipt.Account) -> some View {
+        let session = owner.sessionID
+        return NavigationLink {
+            Group {
+                if owner.isConnected && session == owner.sessionID {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text(account.name).font(.display(.title2))
+                            Text(account.positionsAsOf.map { "SnapTrade · Positions synced \(displayTime($0))" }
+                                 ?? "SnapTrade · Positions sync time unavailable")
+                                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                            Text("\(allocation.included) of \(allocation.reported) reported positions have estimated values. Weights show the share of valued holdings in each currency, using the size of each long and short position. Cash is shown separately.")
+                                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                            ForEach(allocation.groups) { group in
+                                SectionHeader(title: group.currency, detail: "Estimated position values")
+                                LabeledContent("Long exposure", value: markAmount(group.long, currency: group.currency)).monospacedDigit()
+                                if group.short > 0 {
+                                    LabeledContent("Short exposure", value: markAmount(group.short, currency: group.currency)).monospacedDigit()
+                                }
+                                ForEach(group.holdings) { row in
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text("\(row.position.ticker) · \(row.position.name)").font(.kea(.subheadline, weight: .semibold))
+                                        let weight = row.weight.formatted(.percent.precision(.fractionLength(1)).locale(locale))
+                                        let side = row.value < 0 ? "Short" : "Long"
+                                        LabeledContent("\(side) · \(markAmount(abs(row.value), currency: group.currency))", value: weight)
+                                            .monospacedDigit()
+                                        ProgressView(value: NSDecimalNumber(decimal: row.weight).doubleValue)
+                                            .tint(row.value < 0 ? Palette.caution : Palette.focus).accessibilityHidden(true)
+                                    }
+                                    Hairline()
+                                }
+                            }
+                        }
+                        .padding(20).readableWidth()
+                    }
+                } else {
+                    SectionStatusView(status: .unavailable, title: "Holdings unavailable",
+                                      message: "Return to Portfolio to choose an account.")
+                }
+            }
+            .canvasBackground().navigationTitle("Holdings allocation").navigationBarTitleDisplayMode(.inline)
+            .privacySensitive()
+        } label: {
+            Label("Holdings allocation", systemImage: "chart.bar.xaxis")
+                .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+        }
+        .accessibilityIdentifier("brokerage.holdingsAllocation")
     }
 
     private func stockExposure(_ exposure: LinkedStockExposure, positions: PositionsByStock,
