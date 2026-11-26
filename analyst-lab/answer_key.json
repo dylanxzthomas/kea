@@ -7,7 +7,7 @@
     "outside_filings": true
    }
   ],
-  "bytes": 29676
+  "bytes": 30157
  },
  "0000789019": {
   "name": "Microsoft",
@@ -21,7 +21,7 @@
     "outside_filings": false
    }
   ],
-  "bytes": 29978
+  "bytes": 30450
  },
  "0000104169": {
   "name": "Walmart",
@@ -31,7 +31,7 @@
     "outside_filings": true
    }
   ],
-  "bytes": 28830
+  "bytes": 29222
  },
  "0000019617": {
   "name": "JPMorgan Chase",
@@ -45,7 +45,7 @@
     "outside_filings": false
    }
   ],
-  "bytes": 27384
+  "bytes": 27856
  },
  "0000731766": {
   "name": "UnitedHealth",
@@ -59,7 +59,7 @@
     "outside_filings": false
    }
   ],
-  "bytes": 27671
+  "bytes": 28132
  },
  "0000093410": {
   "name": "Chevron",
@@ -77,7 +77,7 @@
     "outside_filings": false
    }
   ],
-  "bytes": 28239
+  "bytes": 28631
  },
  "0001045810": {
   "name": "Nvidia",
@@ -91,7 +91,7 @@
     "outside_filings": false
    }
   ],
-  "bytes": 29019
+  "bytes": 29491
  },
  "0000909832": {
   "name": "Costco",
@@ -105,7 +105,7 @@
     "outside_filings": true
    }
   ],
-  "bytes": 28520
+  "bytes": 28981
  },
  "0000037996": {
   "name": "Ford",
@@ -123,7 +123,7 @@
     "outside_filings": false
    }
   ],
-  "bytes": 27265
+  "bytes": 27657
  },
  "0001326801": {
   "name": "Meta",
@@ -137,7 +137,7 @@
     "outside_filings": false
    }
   ],
-  "bytes": 28878
+  "bytes": 29188
  },
  "0001108524": {
   "name": "Salesforce",
@@ -151,7 +151,7 @@
     "outside_filings": false
    }
   ],
-  "bytes": 30561
+  "bytes": 31022
  },
  "0000320187": {
   "name": "Nike",
@@ -161,7 +161,7 @@
     "outside_filings": true
    }
   ],
-  "bytes": 30834
+  "bytes": 31225
  },
  "0000050863": {
   "name": "Intel",
@@ -179,7 +179,7 @@
     "outside_filings": false
    }
   ],
-  "bytes": 28277
+  "bytes": 28749
  },
  "0000012927": {
   "name": "Boeing",
@@ -197,7 +197,7 @@
     "outside_filings": false
    }
   ],
-  "bytes": 28908
+  "bytes": 29379
  },
  "0000829224": {
   "name": "Starbucks",
@@ -207,7 +207,7 @@
     "outside_filings": false
    }
   ],
-  "bytes": 28985
+  "bytes": 29457
  },
  "0001543151": {
   "name": "Uber",
@@ -217,7 +217,7 @@
     "outside_filings": true
    }
   ],
-  "bytes": 27968
+  "bytes": 28392
  },
  "0000027904": {
   "name": "Delta Air Lines",
@@ -227,7 +227,7 @@
     "outside_filings": true
    }
   ],
-  "bytes": 28624
+  "bytes": 29015
  },
  "0000092122": {
   "name": "Southern Company",
@@ -241,7 +241,7 @@
     "outside_filings": false
    }
   ],
-  "bytes": 27077
+  "bytes": 27469
  },
  "0000078003": {
   "name": "Pfizer",
@@ -251,7 +251,7 @@
     "outside_filings": true
    }
   ],
-  "bytes": 27947
+  "bytes": 28339
  },
  "0001792789": {
   "name": "DoorDash",
@@ -269,7 +269,7 @@
     "outside_filings": false
    }
   ],
-  "bytes": 26412
+  "bytes": 26660
  },
  "0001640147": {
   "name": "Snowflake",
@@ -287,7 +287,7 @@
     "outside_filings": false
    }
   ],
-  "bytes": 24266
+  "bytes": 24602
  },
  "0001783879": {
   "name": "Robinhood",
@@ -305,7 +305,7 @@
     "outside_filings": false
    }
   ],
-  "bytes": 23010
+  "bytes": 23306
  },
  "0001671933": {
   "name": "Trade Desk",
@@ -319,7 +319,7 @@
     "outside_filings": false
    }
   ],
-  "bytes": 27581
+  "bytes": 27891
  },
  "0001874178": {
   "name": "Rivian",
@@ -337,7 +337,7 @@
     "outside_filings": false
    }
   ],
-  "bytes": 24345
+  "bytes": 24695
  },
  "0001477333": {
   "name": "Cloudflare",
@@ -351,7 +351,7 @@
     "outside_filings": false
    }
   ],
-  "bytes": 26209
+  "bytes": 26488
  },
  "0001682852": {
   "name": "Moderna",
@@ -369,7 +369,7 @@
     "outside_filings": false
    }
   ],
-  "bytes": 27703
+  "bytes": 28156
  },
  "0001620533": {
   "name": "Shake Shack",
@@ -383,7 +383,7 @@
     "outside_filings": false
    }
   ],
-  "bytes": 29293
+  "bytes": 29676
  },
  "0001818874": {
   "name": "SoFi",
@@ -401,7 +401,7 @@
     "outside_filings": false
    }
   ],
-  "bytes": 24130
+  "bytes": 24473
  },
  "0001878848": {
   "name": "IREN",
@@ -419,7 +419,7 @@
     "outside_filings": false
    }
   ],
-  "bytes": 20556
+  "bytes": 20876
  },
  "0001636222": {
   "name": "Wingstop",
@@ -429,6 +429,6 @@
     "outside_filings": false
    }
   ],
-  "bytes": 27028
+  "bytes": 27478
  }
 }

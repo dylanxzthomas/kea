@@ -139,7 +139,8 @@ def report() -> None:
             continue
         for r in done:  # recheck from the saved output, so checker fixes apply to old runs
             ev = json.loads((LAB / "evidence" / f'{r["cik"]}.json').read_text())
-            r["figure_check"] = check_figures(r["outputs"]["final"].get("figures_cited"), ev)
+            calculated = [c.get("calculated_by_code") for c in (r["outputs"].get("lead"), r["outputs"]["final"]) if c]
+            r["figure_check"] = check_figures(r["outputs"]["final"].get("figures_cited"), {**ev, "_calculated": calculated})
         setup = setup_dir.name
         rated = sum(r["rating"] in roles.RATINGS for r in done)
         figures = sum(r["figure_check"]["total"] for r in done) or 1

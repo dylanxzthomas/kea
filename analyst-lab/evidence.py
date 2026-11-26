@@ -30,7 +30,7 @@ FLOWS = {
     "income_tax": ["IncomeTaxExpenseBenefit"],
     "net_income": ["NetIncomeLoss", "ProfitLoss"],
     "eps_diluted": ["EarningsPerShareDiluted"],
-    "diluted_shares": ["WeightedAverageNumberOfDilutedSharesOutstanding"],
+    "diluted_shares": ["WeightedAverageNumberOfDilutedSharesOutstanding", "AdjustedWeightedAverageShares"],
     "operating_cash_flow": ["NetCashProvidedByUsedInOperatingActivities", "CashFlowsFromUsedInOperatingActivities"],
     "capital_expenditure": ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets",
                             "PaymentsToAcquirePropertyPlantAndEquipmentAndIntangibleAssets", "PaymentsToAcquireOtherPropertyPlantAndEquipment"],
@@ -56,6 +56,7 @@ STOCKS = {
     "inventory": ["InventoryNet"],
     "goodwill": ["Goodwill"],
     "deferred_revenue_current": ["ContractWithCustomerLiabilityCurrent"],
+    "shares_outstanding": ["CommonStockSharesOutstanding", "NumberOfSharesOutstanding", "EntityCommonStockSharesOutstanding"],
 }
 QUARTERLY = ("revenue", "gross_profit", "operating_income", "net_income", "eps_diluted", "diluted_shares")
 ANNUAL_FORMS = ("10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A")
@@ -105,7 +106,7 @@ def financials(cik: str) -> dict:
     quarterly: dict = defaultdict(dict)
     instant: dict = defaultdict(dict)
     amended, year_ends = set(), set()
-    for taxonomy in ("us-gaap", "ifrs-full"):
+    for taxonomy in ("us-gaap", "ifrs-full", "dei"):
         for concept, body in facts.get(taxonomy, {}).items():
             flow = next((label for label, cs in FLOWS.items() if concept in cs), None)
             stock = next((label for label, cs in STOCKS.items() if concept in cs), None)
@@ -271,6 +272,8 @@ def valuation(price: float | None, fin: dict, ratios: list[dict]) -> dict | None
     last, r = annual[-1], ratios[-1]
     quarter_shares = [x["diluted_shares"] for x in fin["quarters"] if x.get("diluted_shares")]
     shares = quarter_shares[-1] if quarter_shares else last["diluted_shares"]
+    if not shares:   # no diluted count reported: fall back to shares outstanding
+        shares = fin["latest_balance"].get("shares_outstanding", {}).get("value")
     if not shares:
         return {"share_price_usd": price, "note": "No share count in the record, so no market value or multiples."}
     cap = price * shares

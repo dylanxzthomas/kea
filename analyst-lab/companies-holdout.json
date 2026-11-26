@@ -1,0 +1,228 @@
+{
+ "note": "Hold-out set, drawn on 2026-11-26 by rule before any run: companies with current figures and at least six years of history that were not in the tuning set, split into revenue thirds, ten from each third in order of the SHA-256 of the CIK. Never to be used for tuning.",
+ "pilot": [],
+ "repeat": [
+  "0000804328",
+  "0000070858",
+  "0001652044",
+  "0000018230",
+  "0000702165",
+  "0000935703",
+  "0001109357",
+  "0001707753",
+  "0001660134",
+  "0001327811"
+ ],
+ "companies": [
+  {
+   "cik": "0000804328",
+   "name": "Qualcomm Inc/De",
+   "ticker": "QCOM",
+   "size": "large",
+   "industry": "Radio & Tv Broadcasting & Communications Equipment"
+  },
+  {
+   "cik": "0000004962",
+   "name": "American Express Co",
+   "ticker": "AXP",
+   "size": "large",
+   "industry": "Finance Services"
+  },
+  {
+   "cik": "0000002488",
+   "name": "Advanced Micro Devices, Inc",
+   "ticker": "AMD",
+   "size": "large",
+   "industry": "Semiconductors & Related Devices"
+  },
+  {
+   "cik": "0000070858",
+   "name": "Bofa Finance Llc",
+   "ticker": "BAC",
+   "size": "large",
+   "industry": "National Commercial Banks"
+  },
+  {
+   "cik": "0000354950",
+   "name": "Home Depot,\u00a0Inc.",
+   "ticker": "HD",
+   "size": "large",
+   "industry": "Retail-Lumber & Other Building Materials Dealers"
+  },
+  {
+   "cik": "0000047217",
+   "name": "Hp Inc.",
+   "ticker": "HPQ",
+   "size": "large",
+   "industry": "Computer & office Equipment"
+  },
+  {
+   "cik": "0001652044",
+   "name": "Alphabet Inc.",
+   "ticker": "GOOGL",
+   "size": "large",
+   "industry": "Services-Computer Programming, Data Processing, Etc."
+  },
+  {
+   "cik": "0000097745",
+   "name": "Thermo Fisher Scientific Inc",
+   "ticker": "TMO",
+   "size": "large",
+   "industry": "Measuring & Controlling Devices, NEC"
+  },
+  {
+   "cik": "0000723125",
+   "name": "Micron Technology, Inc.",
+   "ticker": "MU",
+   "size": "large",
+   "industry": "Semiconductors & Related Devices"
+  },
+  {
+   "cik": "0000018230",
+   "name": "Caterpillar Inc",
+   "ticker": "CAT",
+   "size": "large",
+   "industry": "Construction Machinery & Equip"
+  },
+  {
+   "cik": "0001404912",
+   "name": "Kkr\u00a0&\u00a0Co.\u00a0Inc.",
+   "ticker": "KKR",
+   "size": "mid",
+   "industry": "Investment Advice"
+  },
+  {
+   "cik": "0000313616",
+   "name": "Danaher Corporation",
+   "ticker": "DHR",
+   "size": "mid",
+   "industry": "Industrial Instruments For Measurement, Display, and Control"
+  },
+  {
+   "cik": "0000702165",
+   "name": "Norfolk Southern Corp",
+   "ticker": "NSC",
+   "size": "mid",
+   "industry": "Railroads, Line-Haul Operating"
+  },
+  {
+   "cik": "0000093751",
+   "name": "State Street Corporation",
+   "ticker": "STT",
+   "size": "mid",
+   "industry": "State Commercial Banks"
+  },
+  {
+   "cik": "0000884887",
+   "name": "Royal Caribbean Cruises Ltd",
+   "ticker": "RCL",
+   "size": "mid",
+   "industry": "Water Transportation"
+  },
+  {
+   "cik": "0000935703",
+   "name": "Dollar Tree, Inc.",
+   "ticker": "DLTR",
+   "size": "mid",
+   "industry": "Retail-Variety Stores"
+  },
+  {
+   "cik": "0000350698",
+   "name": "Autonation, Inc.",
+   "ticker": "AN",
+   "size": "mid",
+   "industry": "Retail-Auto Dealers & Gasoline Stations"
+  },
+  {
+   "cik": "0000319201",
+   "name": "Kla Corp",
+   "ticker": "KLAC",
+   "size": "mid",
+   "industry": "Optical Instruments & Lenses"
+  },
+  {
+   "cik": "0001109357",
+   "name": "Exelon Corporation",
+   "ticker": "EXC",
+   "size": "mid",
+   "industry": "Electric & Other Services Combined"
+  },
+  {
+   "cik": "0000004904",
+   "name": "American Electric Power Comp",
+   "ticker": "AEP",
+   "size": "mid",
+   "industry": "Electric Services"
+  },
+  {
+   "cik": "0001166003",
+   "name": "Xpo, Inc.",
+   "ticker": "XPO",
+   "size": "small",
+   "industry": "Transportation Services"
+  },
+  {
+   "cik": "0001707753",
+   "name": "Elastic N.V.",
+   "ticker": "ESTC",
+   "size": "small",
+   "industry": "Services-Prepackaged Software"
+  },
+  {
+   "cik": "0001280452",
+   "name": "Monolithic Power Systems, In",
+   "ticker": "MPWR",
+   "size": "small",
+   "industry": "Semiconductors & Related Devices"
+  },
+  {
+   "cik": "0001600033",
+   "name": "E.L.F. Beauty, Inc.",
+   "ticker": "ELF",
+   "size": "small",
+   "industry": "Perfumes, Cosmetics & Other Toilet Preparations"
+  },
+  {
+   "cik": "0001660134",
+   "name": "Okta, Inc.",
+   "ticker": "OKTA",
+   "size": "small",
+   "industry": "Services-Prepackaged Software"
+  },
+  {
+   "cik": "0000769397",
+   "name": "Autodesk, Inc.",
+   "ticker": "ADSK",
+   "size": "small",
+   "industry": "Services-Prepackaged Software"
+  },
+  {
+   "cik": "0001321655",
+   "name": "Palantir Technologies Inc.",
+   "ticker": "PLTR",
+   "size": "small",
+   "industry": "Services-Prepackaged Software"
+  },
+  {
+   "cik": "0001327811",
+   "name": "Workday, Inc.",
+   "ticker": "WDAY",
+   "size": "small",
+   "industry": "Services-Computer Processing & Data Preparation"
+  },
+  {
+   "cik": "0001734722",
+   "name": "Uipath, Inc.",
+   "ticker": "PATH",
+   "size": "small",
+   "industry": null
+  },
+  {
+   "cik": "0001709048",
+   "name": "Globalfoundries Inc.",
+   "ticker": "GFS",
+   "size": "small",
+   "industry": "Semiconductors & Related Devices"
+  }
+ ]
+}

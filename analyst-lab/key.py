@@ -69,8 +69,8 @@ def candidates(ev: dict) -> list[dict]:
     return sorted(out, key=lambda c: c["rank"])
 
 
-def main() -> None:
-    test = json.loads((LAB / "companies.json").read_text())
+def main(companies_file: str = "companies.json") -> None:
+    test = json.loads((LAB / companies_file).read_text())
     by_cik = {m["cik"]: m for m in evidence.issuers()}
     prices_path = LAB / "prices.json"
     prices = json.loads(prices_path.read_text())["prices"] if prices_path.exists() else {}
@@ -87,7 +87,7 @@ def main() -> None:
         key[c["cik"]] = {"name": c["name"], "must_find": [{"fact": x["fact"], "outside_filings": x["outside_filings"]} for x in chosen],
                          "bytes": path.stat().st_size}
         print(f'{c["name"]:18} {path.stat().st_size:6}B  ' + " | ".join(x["fact"] for x in chosen))
-    (LAB / "answer_key.json").write_text(json.dumps(key, indent=1))
+    (LAB / companies_file.replace("companies", "answer_key")).write_text(json.dumps(key, indent=1))
     add_reference_multiples([c["cik"] for c in test["companies"]])
 
 
@@ -150,6 +150,7 @@ def add_reference_multiples(ciks: list[str]) -> None:
 
 
 
+BASE_RATES = json.loads((LAB / "base_rates.json").read_text()) if (LAB / "base_rates.json").exists() else None
 MARKET = {"multiple": 25.4, "growth": 0.06, "return_on_new_investment": 0.18, "advantage_years": 20}
 GROWTHS = (0.04, 0.06, 0.08, 0.10, 0.12, 0.15, 0.20, 0.25, 0.30)
 RETURNS = (0.12, 0.20, 0.35, 0.50)
@@ -266,9 +267,11 @@ def multiple_model(ev: dict, sample: dict) -> dict | None:
         "us_market_for_comparison": {"multiple": MARKET["multiple"], "years_of_advantage_paid_for": MARKET["advantage_years"],
                                      "at_growth": MARKET["growth"], "at_return_on_new_investment": MARKET["return_on_new_investment"]},
         "this_company_record": record,
+        "base_rates_from_kea_history": BASE_RATES,
         "how_multiples_moved_in_this_test_set": sample,
     }
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    main(*sys.argv[1:2])

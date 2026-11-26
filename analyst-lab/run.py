@@ -25,6 +25,7 @@ SETUPS = {
     "dry-run":      {"shape": "four",   "models": {"lead": "fake", "checker": "fake", "chair": "fake"}},
     # Stage B: team shape, everything on one mid-tier model.
     "single-sonnet": {"shape": "single", "models": {"lead": "sonnet"}},
+    "holdout-sonnet": {"shape": "single", "models": {"lead": "sonnet"}},   # the hold-out set only; run once
     "single-opus":   {"shape": "single", "models": {"lead": "opus"}},
     "single-dspro":  {"shape": "single", "models": {"lead": "deepseek-pro"}},
     "single-haiku":  {"shape": "single", "models": {"lead": "haiku"}},
@@ -85,7 +86,10 @@ def run_one(setup: str, cik: str, repeat: int) -> dict:
         "expected_return": (final.get("calculated_by_code") or {}).get("expected_annual_return"),
         "by_holding_period": {h: v["rating"] for h, v in ((final.get("calculated_by_code") or {}).get("by_holding_period") or {}).items()},
         "price_levels": (final.get("calculated_by_code") or {}).get("price_levels_for_a_three_year_hold"), "seconds": round(time.time() - started, 1),
-        "figure_check": check_figures(final.get("figures_cited"), evidence) if final else None,
+        # Analysts may also cite numbers code calculated from their own cases.
+        "figure_check": check_figures(final.get("figures_cited"),
+                                      {**evidence, "_calculated": [c.get("calculated_by_code") for c in (result.get("lead"), final) if c]})
+        if final else None,
         "lead_rating": rated(result.get("lead")),
         "outputs": result,
     }
@@ -101,8 +105,9 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=1, help="extra runs apply to --repeat-set only")
     parser.add_argument("--repeat-set", default="repeat")
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--companies", default="companies.json", help="which company set file to read")
     args = parser.parse_args()
-    test = json.loads((LAB / "companies.json").read_text())
+    test = json.loads((LAB / args.companies).read_text())
 
     def pick(name: str) -> list[str]:
         if name == "all":

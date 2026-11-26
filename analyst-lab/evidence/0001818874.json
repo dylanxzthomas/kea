@@ -120,7 +120,8 @@
    "receivables": null,
    "inventory": null,
    "goodwill": 15673000.0,
-   "deferred_revenue_current": null
+   "deferred_revenue_current": null,
+   "shares_outstanding": null
   },
   {
    "fiscal_year_end": "2020-12-31",
@@ -152,7 +153,8 @@
    "receivables": null,
    "inventory": null,
    "goodwill": 899270000.0,
-   "deferred_revenue_current": 2520000.0
+   "deferred_revenue_current": 2520000.0,
+   "shares_outstanding": 115084358.0
   },
   {
    "fiscal_year_end": "2021-12-31",
@@ -184,7 +186,8 @@
    "receivables": null,
    "inventory": null,
    "goodwill": 898527000.0,
-   "deferred_revenue_current": 2553000.0
+   "deferred_revenue_current": 2553000.0,
+   "shares_outstanding": 828154462.0
   },
   {
    "fiscal_year_end": "2022-12-31",
@@ -216,7 +219,8 @@
    "receivables": null,
    "inventory": null,
    "goodwill": 1622991000.0,
-   "deferred_revenue_current": 10028000.0
+   "deferred_revenue_current": 10028000.0,
+   "shares_outstanding": 933896120.0
   },
   {
    "fiscal_year_end": "2023-12-31",
@@ -248,7 +252,8 @@
    "receivables": null,
    "inventory": null,
    "goodwill": 1393505000.0,
-   "deferred_revenue_current": 5718000.0
+   "deferred_revenue_current": 5718000.0,
+   "shares_outstanding": 975861793.0
   },
   {
    "fiscal_year_end": "2024-12-31",
@@ -280,7 +285,8 @@
    "receivables": null,
    "inventory": null,
    "goodwill": 1393505000.0,
-   "deferred_revenue_current": 7474000.0
+   "deferred_revenue_current": 7474000.0,
+   "shares_outstanding": 1095357781.0
   },
   {
    "fiscal_year_end": "2025-12-31",
@@ -312,7 +318,8 @@
    "receivables": null,
    "inventory": null,
    "goodwill": 1393505000.0,
-   "deferred_revenue_current": 8535000.0
+   "deferred_revenue_current": 8535000.0,
+   "shares_outstanding": 1270568878.0
   }
  ],
  "annual_ratios_calculated_by_code": [
@@ -611,6 +618,10 @@
   "deferred_revenue_current": {
    "as_of": "2026-09-30",
    "value": 7063000.0
+  },
+  "shares_outstanding": {
+   "as_of": "2026-10-30",
+   "value": 1297840447.0
   }
  },
  "amended_filings_since_2025": [],
@@ -966,17 +977,86 @@
    "years_of_positive_net_income_in_last_ten": 2,
    "note": "Return on equity is the nearest figure in the file to return on new investment. It overstates it where buybacks have shrunk equity and is not meaningful where equity is negative."
   },
+  "base_rates_from_kea_history": {
+   "what_this_is": "How revenue growth and return on equity carried over from one five-year stretch to the next, across the companies in Kea's store with ten years of figures. Real history, calculated by code.",
+   "caution": "These are companies that survived and are listed today, mostly large, over one ten-year period. Failures are missing, so persistence is overstated. Return on equity is distorted where buybacks have shrunk equity.",
+   "companies_used": 214,
+   "revenue_growth_in_the_first_five_years": {
+    "shrinking": {
+     "companies": 55,
+     "median_growth_in_the_next_five_years": 0.057,
+     "share_that_grew_at_least_as_fast_again": 0.95,
+     "share_that_then_grew_under_5pct": 0.44
+    },
+    "0 to 5%": {
+     "companies": 39,
+     "median_growth_in_the_next_five_years": 0.056,
+     "share_that_grew_at_least_as_fast_again": 0.74,
+     "share_that_then_grew_under_5pct": 0.46
+    },
+    "5 to 10%": {
+     "companies": 43,
+     "median_growth_in_the_next_five_years": 0.05,
+     "share_that_grew_at_least_as_fast_again": 0.42,
+     "share_that_then_grew_under_5pct": 0.49
+    },
+    "10 to 20%": {
+     "companies": 29,
+     "median_growth_in_the_next_five_years": 0.078,
+     "share_that_grew_at_least_as_fast_again": 0.28,
+     "share_that_then_grew_under_5pct": 0.31
+    },
+    "20 to 40%": {
+     "companies": 22,
+     "median_growth_in_the_next_five_years": 0.155,
+     "share_that_grew_at_least_as_fast_again": 0.14,
+     "share_that_then_grew_under_5pct": 0.09
+    },
+    "over 40%": {
+     "companies": 14,
+     "median_growth_in_the_next_five_years": 0.174,
+     "share_that_grew_at_least_as_fast_again": 0.0,
+     "share_that_then_grew_under_5pct": 0.14
+    }
+   },
+   "return_on_equity_at_the_midpoint": {
+    "under 10%": {
+     "companies": 80,
+     "median_return_on_equity_five_years_later": 0.105,
+     "share_still_above_20pct": 0.25,
+     "share_below_10pct": 0.45
+    },
+    "10 to 20%": {
+     "companies": 45,
+     "median_return_on_equity_five_years_later": 0.129,
+     "share_still_above_20pct": 0.29,
+     "share_below_10pct": 0.29
+    },
+    "20 to 35%": {
+     "companies": 35,
+     "median_return_on_equity_five_years_later": 0.251,
+     "share_still_above_20pct": 0.66,
+     "share_below_10pct": 0.11
+    },
+    "over 35%": {
+     "companies": 30,
+     "median_return_on_equity_five_years_later": 0.428,
+     "share_still_above_20pct": 0.8,
+     "share_below_10pct": 0.1
+    }
+   }
+  },
   "how_multiples_moved_in_this_test_set": {
-   "companies": 15,
-   "multiple_fell": 5,
-   "multiple_rose": 8,
+   "companies": 37,
+   "multiple_fell": 10,
+   "multiple_rose": 24,
    "started_above_30_times": {
-    "companies": 6,
-    "median_change": -0.31
+    "companies": 11,
+    "median_change": 0.02
    },
    "started_at_or_below_30_times": {
-    "companies": 9,
-    "median_change": 0.44
+    "companies": 26,
+    "median_change": 0.4
    },
    "note": "Three-year change in the earnings multiple between fiscal year ends, for the test companies with positive earnings at both dates. A small sample of survivors, shown to make one point: multiples moved in both directions."
   }
