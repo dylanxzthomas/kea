@@ -61,14 +61,27 @@ A failure is reported as a failure. The hold-out is not rerun after a fix.
 - [x] 7. Rewrite the proposal as one clean current-state document (history to an appendix), update the build plan and lab README, commit, push
 - [x] 8. Port the evidence shaping (ratios, valuation, multiple-model tables) to `backend/analyst/` as pure functions with tests
 - [x] 9. Write a proposed app contract fixture for one analysis into the GPT wiring task
+- [ ] 9b. Figures-only history check of the value model (no AI, no spend), specified below before it is run
 - [ ] 10. Final summary for the user; delete this file
 
 When steps 7 to 10 are done, stop. Do not invent further work: more tuning without a failed pass condition is the earlier project's pitfall. API spend is $98.61 of $100, so no more model runs.
 
+## History check, specified before it is run
+
+Question: with mechanical inputs and no AI, does the value model's ranking at a past date relate to what the stocks did next, and does it do better than a plain cheapness sort?
+
+- Companies: all sixty test companies with usable data. Start date T: the fiscal year end three years before the latest one.
+- Market value at a date: the price-to-sales ratio from the public ratios page times that year's revenue. Realized result: change in market value from T to the latest fiscal year end. This ignores buybacks, dilution and dividends.
+- Mechanical inputs, using only figures up to T: growth = half the trailing three-year revenue growth plus 2 points, limited to 0 to 25%; return on new investment = median return on equity of the three years to T, limited to 8 to 50%, or 12% if unavailable; advantage = 10 years for every company; earnings = net income at T if positive, otherwise revenue times the larger of the three-year median net margin and 5%; required return = 6.72% plus the risk premium from the record up to T.
+- Score: rank correlation between the model's ranking at T and the realized change; the same for a plain earnings-yield sort; average realized change of the model's top third against its bottom third.
+- Run once. Whatever it shows is reported. It is one three-year window on sixty surviving companies starting near a market low, so it cannot prove the model works; it can show whether the mechanical core is worse than a trivial screen.
+
 ## Progress log
 
-- 02:10 Plan written. Design freeze rule in force.
-- 02:55 Steps 1 to 3 done. Hold-out drawn by rule (companies-holdout.json), prices and multiples fetched, evidence built. Share-count fallback added before the run because two hold-out companies had no diluted count. Next: step 4, run `single-sonnet` on the hold-out once with `--companies companies-holdout.json`, plus `--repeats 2` on its repeat set, then score against the pass conditions.
-- 03:45 Hold-out run once: all seven pass conditions passed (30 of 30 rated, 0 wrong and 0 untraceable of 801 figures, rank stability 0.994, repeat within one step 10 of 10). Records frozen: `2026-11-25-holdout` and `2026-11-25-r3`. Conviction and labels ported to backend with 13 tests. Two weaknesses seen and NOT tuned: conviction is high for 26 of 30 on the single-analyst hold-out (too lenient to discriminate); rank correlates 0.64 with a plain cheapness sort.
-- 04:05 Step 7 done: proposal restructured (current design first, history in an appendix), build plan and lab README updated.
-- 04:35 Steps 8 and 9 done: `backend/analyst/evidence.py` with 12 tests, parity with the lab checked on all sixty companies (no differences); proposed analysis shape added to the GPT wiring task. Remaining: step 10, final summary and delete this file.
+(Entries are in order. Clock times were removed because they were estimates; the work to this point took about twenty minutes from 02:00.)
+
+- Plan written. Design freeze rule in force.
+- Steps 1 to 3 done. Hold-out drawn by rule (companies-holdout.json), prices and multiples fetched, evidence built. Share-count fallback added before the run because two hold-out companies had no diluted count. Next: step 4, run `single-sonnet` on the hold-out once with `--companies companies-holdout.json`, plus `--repeats 2` on its repeat set, then score against the pass conditions.
+- Hold-out run once: all seven pass conditions passed (30 of 30 rated, 0 wrong and 0 untraceable of 801 figures, rank stability 0.994, repeat within one step 10 of 10). Records frozen: `2026-11-25-holdout` and `2026-11-25-r3`. Conviction and labels ported to backend with 13 tests. Two weaknesses seen and NOT tuned: conviction is high for 26 of 30 on the single-analyst hold-out (too lenient to discriminate); rank correlates 0.64 with a plain cheapness sort.
+- Step 7 done: proposal restructured (current design first, history in an appendix), build plan and lab README updated.
+- Steps 8 and 9 done: `backend/analyst/evidence.py` with 12 tests, parity with the lab checked on all sixty companies (no differences); proposed analysis shape added to the GPT wiring task. Remaining: step 10, final summary and delete this file.
