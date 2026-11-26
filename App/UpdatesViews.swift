@@ -4,6 +4,10 @@ struct UpdatesView: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var priceChecks: PriceAlertChecks
+    @Environment(\.companyMarketSource) private var marketSource
+    @AppStorage("kea.price-alerts.sample.v1") private var samplePriceRules = Data()
+    @AppStorage("kea.price-alerts.live.v1") private var priceRules = Data()
     @State private var workspace: OwnerWorkspaceStart?
     /// Now or Upcoming, kept for this window so returning to Updates reopens the same view.
     /// App storage, so Today's "Upcoming reports" shortcut can open this tab on Upcoming.
@@ -95,7 +99,7 @@ struct UpdatesView: View {
                     Hairline()
                     MarketNewsEntry()
                     Hairline()
-                    updateTool("Price alerts", detail: "Set and check share-price thresholds", route: .priceAlerts(symbol: nil))
+                    priceAlertEntry
                     if store.mode != .demo {
                         Hairline()
                         updateTool("Filing notifications", detail: "Recent SEC alerts for your followed companies", route: .filingNotifications)
@@ -148,6 +152,25 @@ struct UpdatesView: View {
                     }
                 }
             }
+    }
+
+    private var priceAlertEntry: some View {
+        let sample = store.mode == .demo
+        let rules = StoredPriceAlerts.read(sample ? samplePriceRules : priceRules)?.rules ?? []
+        let scope = PriceAlertChecks.Scope(session: owner.sessionID, source: marketSource?.id, sample: sample)
+        return TimelineView(.periodic(from: .now, by: 60)) { clock in
+            let summary = PriceAlertCheckResult.summarize(rules, checks: priceChecks.results(in: scope),
+                                                          now: sample ? SampleMarketSeries.end : clock.date)
+            updateTool("Price alerts", detail: priceAlertDetail(summary), route: .priceAlerts(symbol: nil))
+                .accessibilityIdentifier("updates.priceAlerts")
+        }
+    }
+
+    private func priceAlertDetail(_ summary: PriceAlertCheckResult.Summary) -> String {
+        if summary.matches > 0 { return "\(summary.matches) of \(summary.active) targets met in recent checks" }
+        if let date = summary.lastChecked { return "\(summary.active) active · Checked \(MarketFormat.instant(date, range: .day))" }
+        if summary.active > 0 { return "\(summary.active) active · Ready to check" }
+        return "Set and check share-price thresholds"
     }
 
     private func updateTool(_ title: String, detail: String, route: Route) -> some View {

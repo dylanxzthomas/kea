@@ -322,8 +322,11 @@ flowchart TD
     HoldingChanges --> ReportedChanges
     Portfolio --> FollowHoldings["Follow filings · select verified holdings"]
     FollowHoldings --> ListedFilingFeed
-    Hub --> PriceAlerts["Price alerts · saved targets and manual quote checks"]
+    Hub --> PriceAlerts["Price alerts · saved USD targets and manual checks"]
     ManualHoldings --> PriceAlerts
+    PriceAlerts --> AlertQuoteReview["Check active alerts · batches grouped by exact quote identity"]
+    AlertQuoteReview --> AlertCheckCache["Latest trade and check time · current connection only"]
+    AlertCheckCache --> AlertSummary["Updates Now · fresh threshold matches"]
     Hub --> Research["Company Research · briefs and follow-up"]
     Research --> Calls["Earnings documents · issuer archive, exact SEC exhibit and sample calls"]
     Calls --> ReleaseArchive["Reported quarterly results · retained SEC exhibits and year-over-year inputs"]
@@ -358,6 +361,7 @@ flowchart TD
     Updates --> UpdatesNow["Now · what changed and alert tools"]
     Updates --> UpdatesUpcoming["Upcoming · followed stocks, confirmed dates and last releases"]
     UpdatesNow --> Events["Automatic SEC filing changes"]
+    UpdatesNow --> PriceAlerts
     UpdatesNow --> IncludedRecentFilings["Recent included filings · exact followed issuers · original SEC documents"]
     IncludedRecentFilings --> Evidence
     UpdatesNow --> ListedFilingFeed["Recent original filings · My watchlist or All monitored"]
@@ -459,7 +463,7 @@ flowchart TD
 | MarketNewsDesk and IssuerDisclosureNews | Publisher headlines, filing events, exact Kea briefs, alert rules and unread state | Private filing monitor, configured issuer feeds, and local rules and read history. Alphabet listings share one original headline identity. Anthropic and TSMC announcements open at the issuer. Sample state is separate. [Issuer sources](ISSUER-NEWS.md) |
 | CompanyMarketSection | Quote and dated chart points, by symbol and range | Optional server-side market adapter |
 | Portfolio quotes and watchlist market moves | Batch price snapshots, independently timed daily moves and signed valuations for linked holdings | Authenticated `/owner/v1/quotes` and optional server-side Alpaca IEX snapshots. Today reads only while active |
-| PriceAlertsView | Pausable USD targets, grouped by quote identity with one manual check and company research link per group | Local rules, the directory price adapter or an exact SEC listing and its own quote route. Company and portfolio entries retain the selected identity. Sample rules and quotes use separate storage. |
+| PriceAlertsView | Pausable USD targets with single-company or bulk checks, quote and check times, and direct company research | Local rules and authenticated directory or exact-listing batches. A batch verifies issuer and venue before applying a quote. Results are shared across the app for the current connection and age out of the Updates match count. Samples remain separate. |
 | OwnerQuestionStore and research jobs | Ask about a retained brief, retrieve a cited response | Private assistant API, durable worker and spending ledger |
 | SavedView and SavedResearchSearch | Search device-local public, sample and available private saves, then open the exact stored version | Local reading stores. The existing private access policy controls whether a saved title can be searched or a version opened |
 | CompanyNotebookView and CompanyNotebookIndexView | Create or edit a thesis and links, inspect questions and decision criteria, and search notes | Device files separated by mode. Notes retain exact ticker and SEC issuer identity |

@@ -8,6 +8,7 @@ struct KeaApp: App {
     @StateObject private var store = ResearchStore()
     @StateObject private var ownerStore = OwnerResearchStore(connectionVault: .device)
     @StateObject private var router = AppRouter()
+    @StateObject private var priceAlertChecks = PriceAlertChecks()
     @ObservedObject private var filingAlerts = FilingAlertStore.shared
     @AppStorage("appearance") private var appearance = AppAppearance.dark.rawValue
     @Environment(\.scenePhase) private var scenePhase
@@ -23,6 +24,7 @@ struct KeaApp: App {
                 .environmentObject(store)
                 .environmentObject(ownerStore)
                 .environmentObject(router)
+                .environmentObject(priceAlertChecks)
                 .environmentObject(reportingNotifications)
                 .tint(Palette.accent)
                 // Text without its own font reads in Geist rather than the system face.
@@ -32,6 +34,8 @@ struct KeaApp: App {
                     observeFilingReads()
                     store.bootstrap()
                 }
+                .onChange(of: ownerStore.sessionID) { _, _ in priceAlertChecks.reset() }
+                .onChange(of: store.mode) { _, _ in priceAlertChecks.reset() }
                 .task(id: filingAlertReadSession) {
                     guard filingAlertReadSession != nil else { return }
                     observeFilingReads()

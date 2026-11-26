@@ -49,6 +49,29 @@ import Foundation
         precondition(scopes.visible(symbol: nil, listing: otherVenue) == [sameTickerOtherVenue])
         precondition(scopes.visible(symbol: "NVDA", listing: nil) == [otherCompany])
         precondition(scopes.visible(symbol: "TSM", listing: nil).isEmpty)
+        let plan = PriceAlertReadPlan([rule, rule, venueRule, sameTickerOtherVenue, otherCompany])
+        precondition(plan.directorySymbols == ["AAPL"] && plan.exactListings == [listing, otherVenue])
+        precondition(plan.listingRequests.count == 1 && plan.listingRequests[0].map(\.exchange) == ["Nasdaq", "NYSE"])
+        let request = plan.listingRequests[0][0]
+        let correct = SECListingQuoteReceipt.Quote(held: request, listing: listing, snapshot: snap)
+        let wrongIssuer = SECListing(symbol: listing.symbol, name: "Different issuer", cik: "0000000001", exchange: listing.exchange)
+        let wrong = SECListingQuoteReceipt.Quote(held: request, listing: wrongIssuer, snapshot: snap)
+        precondition(plan.matchingListingQuotes([request.id: correct]) == [venueRule.quoteKey: snap])
+        precondition(plan.matchingListingQuotes([request.id: wrong]).isEmpty)
+        let ambiguousRequest = PriceAlertRule(id: UUID(), symbol: rule.symbol, direction: .above, threshold: 125, enabled: true, listing: wrongIssuer)
+        precondition(PriceAlertReadPlan([venueRule, ambiguousRequest]).listingRequests.flatMap { $0 }.count == 1)
+        let many = (1...18).map { index in
+            let another = SECListing(symbol: "QA\(index)", name: "Test listing \(index)", cik: "0000000001", exchange: "Nasdaq")
+            return PriceAlertRule(id: UUID(), symbol: another.symbol, direction: .above, threshold: 125, enabled: true, listing: another)
+        }
+        precondition(PriceAlertReadPlan(many).listingRequests.map(\.count) == [10, 8])
+        let checked: [String: PriceAlertCheckResult] = [venueRule.quoteKey: .init(checkedAt: t, quote: snap),
+                                                       rule.quoteKey: .init(checkedAt: t, quote: nil),
+                                                       otherCompany.quoteKey: .init(checkedAt: t.addingTimeInterval(2), quote: nil)]
+        let summary = PriceAlertCheckResult.summarize(scopes.rules, checks: checked, now: t)
+        precondition(summary.active == 3 && summary.matches == 1 && summary.lastChecked == t)
+        let stale = PriceAlertCheckResult.summarize(scopes.rules, checks: checked, now: t.addingTimeInterval(901))
+        precondition(stale.matches == 0 && stale.lastChecked == t, "an aged quote remains a checked time, with no current match")
         venueRule.symbol = "TSM"
         precondition(!venueRule.valid)
         rule.enabled = false
@@ -65,6 +88,6 @@ import Foundation
         precondition(StoredPriceAlerts.read(Data([0xff])) == nil)
         list.rules.removeAll()
         precondition(list.rules.isEmpty)
-        print("Price alert checks passed for thresholds, currency, timestamp, stale source, persistence and editing.")
+        print("Price alert checks passed for thresholds, currency, timestamp, exact batched quotes, stale matches, persistence and editing.")
     }
 }
