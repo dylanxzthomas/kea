@@ -9,7 +9,7 @@ import unittest
 
 from backend.documents import FetchResponse
 from backend.earnings_headline import (
-    _calendar_peer_headline, _microsoft_headline, _palantir_headline, _zscaler_historical_headline,
+    _calendar_peer_headline, _microsoft_headline, _palantir_headline, _rocket_lab_headline, _zscaler_historical_headline,
     earnings_figures, extract_earnings_headline, verified_broadcom_guidance,
     verified_cash_distribution, verified_operating_income, verified_outlook,
 )
@@ -227,6 +227,36 @@ class EarningsHeadlineTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _palantir_headline(broken)
         self.assertIsNone(_palantir_headline(visible.replace("0.44", "0.45"))[-1])
+
+    def test_rocket_lab_cross_checks_quarterly_revenue_margin_and_diluted_loss(self):
+        visible = "\n".join((
+            "ROCKET LAB CORPORATION AND SUBSIDIARIES", "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS",
+            "FOR THE THREE AND NINE MONTHS ENDED SEPTEMBER 30, 2026 AND 2025",
+            "(unaudited; in thousands, except share and per share data)",
+            "Three Months Ended September 30,\tNine Months Ended September 30,",
+            "2026\t2025\t2026\t2025", "Revenues:",
+            "Product revenues\t$\t120,000\t$\t90,000\t$\t370,000\t$\t260,000",
+            "Service revenues\t70,000\t40,000\t200,000\t110,000",
+            "Total revenues\t190,000\t130,000\t570,000\t370,000",
+            "Cost of revenues:", "Total cost of revenues\t100,000\t70,000\t300,000\t220,000",
+            "Gross profit\t90,000\t60,000\t270,000\t150,000",
+            "Net loss\t$\t(60,000)\t$\t(15,000)\t$\t(170,000)\t$\t(50,000)",
+            "Net loss per share attributable to Rocket Lab Corporation:",
+            "Basic and diluted\t$\t(0.12)\t$\t(0.03)\t$\t(0.34)\t$\t(0.10)",
+            "Weighted-average common shares outstanding:",
+            "Basic and diluted\t500,000,000\t500,000,000\t500,000,000\t500,000,000",
+            "ROCKET LAB CORPORATION AND SUBSIDIARIES",
+        ))
+        _, current, prior, currency, eps = _rocket_lab_headline(visible)
+        self.assertEqual((current.period_end, prior.period_end), (date(2026, 9, 30), date(2025, 9, 30)))
+        self.assertEqual((current.amount, prior.amount, current.gross_profit), (190, 130, 90))
+        self.assertEqual((eps.current.amount, eps.prior.amount), (Decimal("-0.12"), Decimal("-0.03")))
+        self.assertIsNone(currency)
+        for broken in (visible.replace("Nine Months Ended September", "Six Months Ended September"),
+                       visible.replace("200,000", "210,000"), visible.replace("150,000", "151,000")):
+            with self.assertRaises(ValueError):
+                _rocket_lab_headline(broken)
+        self.assertIsNone(_rocket_lab_headline(visible.replace("(0.12)", "(0.13)"))[-1])
 
     def test_microsoft_reads_quarter_columns_before_the_fiscal_year_and_checks_the_figures(self):
         cells = [

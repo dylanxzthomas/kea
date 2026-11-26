@@ -230,17 +230,18 @@
         check(select(firstOnly, watch: nil, listed: [crossing]).count == 1, "a bound original source is kept")
 
         let dell = SECListing(symbol: "DELL", name: "Dell Technologies Inc.", cik: "0001571996", exchange: "NYSE")
+        let rocketLab = SECListing(symbol: "RKLB", name: "Rocket Lab Corporation", cik: "0001819994", exchange: "Nasdaq")
         let knownDELL = HeldSECListing(symbol: dell.symbol, exchange: dell.exchange)
         let wrongDELL = HeldSECListing(symbol: dell.symbol, exchange: "Nasdaq")
         let data = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/Listed-earnings.json"))
         let releases = try JSONSerialization.jsonObject(with: data) as! [String: Any]
         let archive = try ResearchJSON.decoder.decode(ListedEarningsArchiveReceipt.self, from: JSONSerialization.data(withJSONObject:
-            ["schema_version": "sec-listed-earnings-v1", "releases": [dell.id: releases[dell.id]!]]))
+            ["schema_version": "sec-listed-earnings-v1", "releases": [dell.id: releases[dell.id]!, rocketLab.id: releases[rocketLab.id]!]]))
         func archiveChanges(_ held: HeldSECListing, cik: String?, checked: [HeldSECFilingReceipt.Entry] = [],
                             date: String = "2026-11-25T09:00:00Z") -> [PortfolioChange] {
             let scope = PortfolioChangesScope(companies: [], listings: [held], expectedIssuers: cik.map { [held.id: $0] } ?? [:])
             return PortfolioChanges.select(watch: nil, directory: directory, scope: scope, listed: checked,
-                                           archive: archive, archiveListings: [dell], session: session, readAt: ResearchDate.parse(date)!)
+                                           archive: archive, archiveListings: [dell, rocketLab], session: session, readAt: ResearchDate.parse(date)!)
         }
         let archived = archiveChanges(knownDELL, cik: dell.cik)
         check(archived.count == 1 && archived.first?.isVerified == true, "verified archive stays visible if the holdings filing check is unavailable")
@@ -256,6 +257,18 @@
               "the archive cannot cross a holdings exchange or issuer boundary")
         check(archiveChanges(knownDELL, cik: nil).isEmpty, "an unbound holding cannot borrow a listed earnings receipt")
         check(archiveChanges(knownDELL, cik: dell.cik, date: "2027-01-01T09:00:00Z").isEmpty, "old results do not remain portfolio news")
+
+        let knownRocketLab = HeldSECListing(symbol: rocketLab.symbol, exchange: rocketLab.exchange)
+        let rocketRead = "2026-11-26T12:00:00Z"
+        let rocketRelease = archiveChanges(knownRocketLab, cik: rocketLab.cik, date: rocketRead).first
+        check(rocketRelease?.amounts.map(\.current) == [267_834_000, Decimal(string: "-0.12")!]
+              && rocketRelease?.amounts.map(\.prior) == [155_080_000, Decimal(string: "-0.03")!],
+              "Rocket Lab supplies the original September quarter revenue and GAAP losses per share")
+        check(rocketRelease?.amounts.allSatisfy { $0.currency == nil } == true
+              && rocketRelease?.earningsExhibit?.lastPathComponent == "rklb-11092026ex991.htm",
+              "the original Rocket Lab exhibit prints dollars without an explicit currency code")
+        check(archiveChanges(knownRocketLab, cik: "0000000001", date: rocketRead).isEmpty,
+              "Rocket Lab still requires the exact named issuer")
 
         // MARK: Limit, quiet, disconnected or older server.
         let wide = PortfolioChangesScope(companies: all.companies, listings: [HeldSECListing(symbol: "PLTR", exchange: "Nasdaq")], expectedIssuers: [:])

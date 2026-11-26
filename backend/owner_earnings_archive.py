@@ -88,7 +88,7 @@ def _valid_item(item, cik, now):
             return False
         gross, cost = point.get("gross_profit_millions"), point.get("cost_of_revenue_millions")
         if gross is not None or cost is not None:
-            if (cik not in {"0001045810", "0000320193"} or any(not isinstance(value, str) or not _MILLIONS.fullmatch(value) for value in (gross, cost))
+            if (cik not in {"0001045810", "0000320193", LISTED_EARNINGS_ISSUERS["RKLB"][0]} or any(not isinstance(value, str) or not _MILLIONS.fullmatch(value) for value in (gross, cost))
                     or Decimal(gross) + Decimal(cost) != Decimal(amount)):
                 return False
             profit_periods += 1

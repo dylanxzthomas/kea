@@ -28,6 +28,7 @@ _AUTODESK = "0000769397"
 _WORKDAY = "0001327811"
 _MICROSOFT = "0000789019"
 _PALANTIR = "0001321655"
+_ROCKET_LAB = "0001819994"
 PEER_EARNINGS_SYMBOLS = ("AMD", "AVGO")
 EARNINGS_ARCHIVE_SYMBOLS = ("AAPL", "GOOG", "NVDA", "MSFT", *PEER_EARNINGS_SYMBOLS)
 LISTED_EARNINGS_ISSUERS = {
@@ -35,7 +36,7 @@ LISTED_EARNINGS_ISSUERS = {
     "AMAT": (_APPLIED_MATERIALS, "Nasdaq"), "ANET": (_ARISTA, "NYSE"),
     "CLS": (_CELESTICA, "NYSE"), "CRWD": (_CROWDSTRIKE, "Nasdaq"),
     "DELL": (_DELL, "NYSE"), "HPE": (_HPE, "NYSE"), "LRCX": (_LAM_RESEARCH, "Nasdaq"),
-    "PLTR": (_PALANTIR, "Nasdaq"), "WDAY": (_WORKDAY, "Nasdaq"), "ZS": (_ZSCALER, "Nasdaq"),
+    "PLTR": (_PALANTIR, "Nasdaq"), "RKLB": (_ROCKET_LAB, "Nasdaq"), "WDAY": (_WORKDAY, "Nasdaq"), "ZS": (_ZSCALER, "Nasdaq"),
 }
 _HPE_COMPANY = "HEWLETT PACKARD ENTERPRISE COMPANY AND SUBSIDIARIES"
 _HPE_HEADING = "Condensed Consolidated Statements of Earnings"
@@ -64,6 +65,9 @@ _AUTODESK_UNITS = "(In millions, except per share data)"
 _WORKDAY_UNITS = "(in millions, except number of shares which are reflected in thousands and per share data)"
 _MICROSOFT_UNITS = "(In millions, except per share amounts) (Unaudited)"
 _PALANTIR_UNITS = "(in thousands, except per share amounts)"
+_ROCKET_LAB_COMPANY = "ROCKET LAB CORPORATION AND SUBSIDIARIES"
+_ROCKET_LAB_STATEMENT = "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS"
+_ROCKET_LAB_UNITS = "(unaudited; in thousands, except share and per share data)"
 _SOFTWARE_STATEMENT = "Condensed Consolidated Statements of Operations"
 _SOFTWARE_UNITS = {_AUTODESK: _AUTODESK_UNITS, _WORKDAY: _WORKDAY_UNITS}
 _STATEMENTS = {
@@ -86,6 +90,7 @@ _STATEMENTS = {
     _WORKDAY: ("Workday, Inc.", _SOFTWARE_STATEMENT, "Total revenues"),
     _MICROSOFT: ("MICROSOFT CORPORATION", "INCOME STATEMENTS", "Total revenue"),
     _PALANTIR: ("Palantir Technologies Inc.", _SOFTWARE_STATEMENT, "Revenue"),
+    _ROCKET_LAB: (_ROCKET_LAB_COMPANY, _ROCKET_LAB_STATEMENT, "Total revenues"),
 }
 _MAX_EXHIBIT_BYTES = 2_000_000
 _TABLE_WIDTH = 24
@@ -1749,6 +1754,67 @@ def _palantir_headline(visible):
     return f"Three months ended {month.rstrip(',')}", current, prior, None, eps
 
 
+def _rocket_lab_headline(visible):
+    rows = [tuple(cell.strip() for cell in line.split("\t") if cell.strip()) for line in visible.splitlines()]
+    rows = [row for row in rows if row]
+    signature = [(_ROCKET_LAB_COMPANY,), (_ROCKET_LAB_STATEMENT,)]
+    starts = [i + 2 for i in range(len(rows) - 4) if rows[i:i + 2] == signature and rows[i + 3] == (_ROCKET_LAB_UNITS,)]
+    if len(starts) != 1:
+        raise _UnprovedHeadline("One original Rocket Lab statement with verified units is required.")
+    start = starts[0]
+    try:
+        statement = rows[start:rows.index((_ROCKET_LAB_COMPANY,), start)]
+        title, _, groups, years = statement[:4]
+        revenue_start = statement.index(("Revenues:",))
+        cost_start = statement.index(("Cost of revenues:",))
+    except ValueError:
+        raise _UnprovedHeadline("Rocket Lab's original revenue and cost columns are required.") from None
+
+    periods = (("March 31,", None), ("June 30,", "Six Months Ended"), ("September 30,", "Nine Months Ended"),
+               ("December 31,", "Years Ended"))
+    for month_end, cumulative in periods:
+        expected = (f"Three Months Ended {month_end}",)
+        if cumulative:
+            expected += (f"{cumulative} {month_end}",)
+        if groups == expected:
+            break
+    else:
+        raise _UnprovedHeadline("Rocket Lab must label the quarters separately from year-to-date amounts.")
+    count = 2 * len(groups)
+    if len(years) != count or (count == 4 and years[:2] != years[2:]) or revenue_start != 4 or cost_start <= revenue_start:
+        raise _UnprovedHeadline("Rocket Lab must print current and prior quarter columns on the original statement.")
+    ends = _two_year_ends(month_end, *years[:2])
+    if re.search(rf"{re.escape(month_end.rstrip(',').upper())}, {years[0]} AND {years[1]}\Z", title[0]) is None:
+        raise _UnprovedHeadline("Rocket Lab's statement title must corroborate the quarterly dates.")
+
+    revenue_rows = statement[revenue_start + 1:cost_start]
+    product = _printed_statement_amounts(revenue_rows, "Product revenues", count, dollars=True)
+    services = _printed_statement_amounts(revenue_rows, "Service revenues", count)
+    revenue = _printed_statement_amounts(revenue_rows, "Total revenues", count)
+    cost = _printed_statement_amounts(statement, "Total cost of revenues", count)
+    gross = _printed_statement_amounts(statement, "Gross profit", count)
+    if any(total <= 0 or goods + service != total or total - expense != profit
+           for goods, service, total, expense, profit in zip(product, services, revenue, cost, gross, strict=True)):
+        raise _UnprovedHeadline("Rocket Lab's revenue components and gross profit must reconcile.")
+    current, prior = _quarter_pair(ends, tuple(total / 1000 for total in revenue[:2]), current_index=0)
+    current = replace(current, gross_profit=gross[0] / 1000, cost_of_revenue=cost[0] / 1000)
+    prior = replace(prior, gross_profit=gross[1] / 1000, cost_of_revenue=cost[1] / 1000)
+
+    # The exhibit prints dollar symbols. Keep the currency code unset.
+    eps = None
+    try:
+        eps_start = statement.index(("Net loss per share attributable to Rocket Lab Corporation:",))
+        shares_start = statement.index(("Weighted-average common shares outstanding:",), eps_start + 1)
+        net = _printed_statement_amounts(statement[:eps_start], "Net loss", count, dollars=True, signed=True)
+        diluted = _printed_statement_amounts(statement[eps_start:shares_start], "Basic and diluted", count,
+                                             dollars=True, pattern=_PER_SHARE_AMOUNT, signed=True)
+        shares = _printed_statement_amounts(statement[shares_start:], "Basic and diluted", count)
+        eps = _confirmed_eps(ends, diluted[:2], net[:2], shares[:2], None, current_index=0, shares_per_million=1000)
+    except ValueError:
+        pass
+    return f"Three months ended {month_end.rstrip(',')}", current, prior, None, eps
+
+
 def _microsoft_headline(visible):
     # This filing stacks statement cells vertically in the order used by the column headings.
     lines = visible.splitlines()
@@ -1817,7 +1883,7 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
         cik = source.filing.cik
         width = {_NVIDIA: _NVIDIA_TABLE_WIDTH, _AMD: _PEER_TABLE_WIDTH, _BROADCOM: _PEER_TABLE_WIDTH}.get(cik, _TABLE_WIDTH)
         audit_label_offset = {_NVIDIA: 1, _CROWDSTRIKE: 1, _ZSCALER: 1, _ANALOG_DEVICES: 2}.get(cik, 0)
-        parser = (_VisibleTextParser() if cik in {_HPE, _DELL, _LAM_RESEARCH, _APPLIED_MATERIALS, _ASTERA_LABS, _ARISTA, _CELESTICA, _MICROSOFT, _PALANTIR, *_SOFTWARE_UNITS} else
+        parser = (_VisibleTextParser() if cik in {_HPE, _DELL, _LAM_RESEARCH, _APPLIED_MATERIALS, _ASTERA_LABS, _ARISTA, _CELESTICA, _MICROSOFT, _PALANTIR, _ROCKET_LAB, *_SOFTWARE_UNITS} else
                   _StatementParser(issuer, heading, width=width, audit_label_offset=audit_label_offset,
                                    ignore_hidden_padding=cik == _ANALOG_DEVICES))
         parser.feed(html)
@@ -1842,6 +1908,8 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
             label, current, prior, currency, eps = _microsoft_headline(visible)
         elif cik == _PALANTIR:
             label, current, prior, currency, eps = _palantir_headline(visible)
+        elif cik == _ROCKET_LAB:
+            label, current, prior, currency, eps = _rocket_lab_headline(visible)
         elif cik in {_AMD, _BROADCOM}:
             label, current, prior, currency, eps = _extract_peer_table(parser, amd=cik == _AMD)
         elif cik == _NVIDIA:
@@ -1870,7 +1938,7 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
                                 {_HPE: _HPE_UNITS, _DELL: _DELL_UNITS, _LAM_RESEARCH: _LAM_UNITS,
                                  _APPLIED_MATERIALS: _APPLIED_UNITS, _ASTERA_LABS: _ASTERA_UNITS,
                                  _ARISTA: _ARISTA_UNITS, _CELESTICA: _CELESTICA_UNITS, _MICROSOFT: _MICROSOFT_UNITS,
-                                 _PALANTIR: _PALANTIR_UNITS,
+                                 _PALANTIR: _PALANTIR_UNITS, _ROCKET_LAB: _ROCKET_LAB_UNITS,
                                  **_SOFTWARE_UNITS}.get(cik) or parser.unit_label,
                                 eps, outlook, distribution, guidance, income)
     except ValueError:

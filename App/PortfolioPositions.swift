@@ -1816,7 +1816,7 @@ struct PortfolioChange: Identifiable, Equatable {
     struct ReportedAmount: Equatable, Identifiable {
         let id: String
         let label: String
-        let currency: String
+        let currency: String?
         let current: Decimal
         let prior: Decimal
     }
@@ -2011,7 +2011,8 @@ enum PortfolioChanges {
 
     private static func earningsChange(_ item: OwnerFilingWatch.Item, listing: SECListing,
                                        filing: SECListingDetailReceipt.Filing, now: Date) -> PortfolioChange? {
-        guard let revenue = item.verifiedRevenue(now: now), let currency = revenue.currency else { return nil }
+        guard let revenue = item.verifiedRevenue(now: now) else { return nil }
+        let currency = revenue.currency
         var amounts: [PortfolioChange.ReportedAmount] = [.init(id: "revenue", label: "Revenue", currency: currency,
             current: revenue.current.amountMillions * 1_000_000, prior: revenue.prior.amountMillions * 1_000_000)]
         if let eps = item.verifiedDilutedEPS(now: now) {

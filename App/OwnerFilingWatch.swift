@@ -417,7 +417,7 @@ struct OwnerFilingWatch: Decodable, Equatable {
         "AAPL": "0000320193", "GOOG": "0001652044", "NVDA": "0001045810", "AMD": "0000002488", "AVGO": "0001730168",
         "ADI": "0000006281", "ADSK": "0000769397", "ALAB": "0001736297", "AMAT": "0000006951", "ANET": "0001596532", "CLS": "0001030894", "CRWD": "0001535527",
         "DELL": "0001571996", "HPE": "0001645590", "LRCX": "0000707549", "MSFT": "0000789019", "PLTR": "0001321655",
-        "WDAY": "0001327811", "ZS": "0001713683"
+        "RKLB": "0001819994", "WDAY": "0001327811", "ZS": "0001713683"
     ]
 
     private static let forms: Set<String> = [
@@ -510,7 +510,7 @@ extension OwnerFilingWatch.Item {
         let change = (current.amountMillions - prior.amountMillions) / prior.amountMillions * 100
         guard !change.isNaN else { return nil }
         let margin: OwnerFilingWatch.VerifiedRevenue.GrossMargin?
-        if ["NVDA", "AAPL"].contains(symbol),
+        if ["NVDA", "AAPL", "RKLB"].contains(symbol),
            let currentProfit = Self.grossProfit(wire.current, revenue: current.amountMillions),
            let priorProfit = Self.grossProfit(wire.prior, revenue: prior.amountMillions) {
             margin = .init(current: currentProfit / current.amountMillions, prior: priorProfit / prior.amountMillions)
