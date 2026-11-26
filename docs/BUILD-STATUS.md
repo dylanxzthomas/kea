@@ -4,6 +4,8 @@
 
 The requested overnight development window extends through Saturday, November 28, 2026 at 8:48 AM Pacific. The current goal tracker still lists 1:35 AM Pacific on November 28 and declined to replace the unfinished goal.
 
+Combined iPhone build 37 compiled from `44271dd` and is staged unsigned at `.cache/kea-device-build-37-ready/derived/Build/Products/Release-iphoneos/Kea.app`. It includes linked-position weights and account allocation, balance movement with reported funding, and the expanded portfolio briefing calendar. The device signature and install for build 36 remain pending. Native exact filing-follow and combined brokerage history checks passed on the build 37 source.
+
 Combined iPhone build 36 compiled from `9b56cdd` for arm64 with the existing Kea bundle ID. The paired physical iPhone reported build 25 before the update. Signing build 36 with the existing development profile is waiting on macOS Keychain approval. The profile expires November 27 at 10:05 AM Pacific.
 
 Linked Position details now shows the selected holding’s weight among valued positions in its own currency. The iPhone simulator opened Apple’s weight from the linked account without a quote feed, opened that same account’s full allocation with Apple marked, and returned to the same position and company route. Native checks confirmed short positions use their size, CAD has its own denominator, and an unvalued position has no weight. This change follows build 36.
