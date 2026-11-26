@@ -727,6 +727,18 @@ enum SECPeerComparison {
         return peerMetricOrder.filter { a.contains($0) && b.contains($0) }
     }
 
+    static func includedFallbacks(verified: [SECListingDetailReceipt.Metric], included: [SECListingDetailReceipt.Metric]) -> [SECListingDetailReceipt.Metric] {
+        let checked = Set(verified.map(\.id))
+        return included.filter { !checked.contains($0.id) }
+    }
+
+    static func usesIncluded(_ id: String, includedIDs: Set<String>) -> Bool {
+        if let margin = marginMetrics.first(where: { $0.0 == id }) {
+            return includedIDs.contains("revenue") || includedIDs.contains(margin.1.metric.rawValue)
+        }
+        return includedIDs.contains(id)
+    }
+
     /// Fiscal periods paired by nearest close within about half their length, most recent first.
     static func rows(first: SECListingDetailReceipt.Metric, second: SECListingDetailReceipt.Metric,
                      firstListing: SECListing, secondListing: SECListing, period: ReportedScreenPeriod = .annual) -> [Row] {
@@ -2235,7 +2247,7 @@ private struct SECPeerComparisonSection: View {
 
     private struct Series {
         let figures: [SECListingDetailReceipt.Metric]
-        let included: Bool
+        let includedIDs: Set<String>
     }
 
     private struct Source: Identifiable {
@@ -2278,8 +2290,10 @@ private struct SECPeerComparisonSection: View {
 
     private func series(_ listing: SECListing, verified: [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]]) -> [ReportedScreenPeriod: Series] {
         Dictionary(uniqueKeysWithValues: ReportedScreenPeriod.allCases.map { period in
-            if let figures = verified[period] { return (period, Series(figures: figures, included: false)) }
-            return (period, Series(figures: SECListingSeries.includedMetrics(listing, period: period, includePeerStatements: true), included: true))
+            let figures = verified[period] ?? []
+            let included = SECListingSeries.includedMetrics(listing, period: period, includePeerStatements: true)
+            let fallback = SECPeerComparison.includedFallbacks(verified: figures, included: included)
+            return (period, Series(figures: figures + fallback, includedIDs: Set(fallback.map(\.id))))
         })
     }
 
@@ -2436,12 +2450,6 @@ private struct SECPeerComparisonSection: View {
         let selected = available.contains(period) ? period : available.first
         let phase = peerRequest.flatMap { peerRead?.request == $0 ? peerRead?.phase : .checking }
         if let selected, let lhs = anchor[selected], let rhs = figures[selected] {
-            if connectsToDirectory, lhs.included || rhs.included {
-                let symbols = [lhs.included ? first.symbol : nil, rhs.included ? peer.symbol : nil].compactMap { $0 }
-                Text("Included SEC figures for \(symbols.joined(separator: " and "))")
-                    .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
-                    .accessibilityIdentifier("sec.peer.includedFigures")
-            }
             if available.count > 1 {
                 Picker("Comparison period", selection: Binding(get: { selected }, set: {
                     period = $0; selectedEnd = nil; revenueRateSelection = nil; showsLatestReports = false; showsEarlierPeriods = false
@@ -2454,7 +2462,7 @@ private struct SECPeerComparisonSection: View {
                 Text("\(selected.label) results").font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("sec.peer.periodLabel")
             }
-            reportedComparison(lhs.figures, rhs.figures, period: selected, peer: peer)
+            reportedComparison(lhs, rhs, period: selected, peer: peer)
         }
         switch phase {
         case .checking where selected == nil:
@@ -2472,8 +2480,9 @@ private struct SECPeerComparisonSection: View {
         }
     }
 
-    @ViewBuilder private func reportedComparison(_ a: [SECListingDetailReceipt.Metric], _ b: [SECListingDetailReceipt.Metric],
+    @ViewBuilder private func reportedComparison(_ firstSeries: Series, _ peerSeries: Series,
                                                  period: ReportedScreenPeriod, peer: SECListing) -> some View {
+        let a = firstSeries.figures, b = peerSeries.figures
         let firstMetrics = SECPeerComparison.includingMargins(a)
         let peerMetrics = SECPeerComparison.includingMargins(b)
         let shared = SECPeerComparison.sharedMetrics(firstMetrics, peerMetrics)
@@ -2486,6 +2495,14 @@ private struct SECPeerComparisonSection: View {
                     ForEach(shared, id: \.self) { key in Text(firstMetrics.first { $0.id == key }?.displayLabel ?? key).tag(key) }
                 }
                 .pickerStyle(.menu).tint(Palette.accent).accessibilityIdentifier("sec.peer.metric")
+            }
+            let included = [(first, firstSeries), (peer, peerSeries)].compactMap { listing, series in
+                SECPeerComparison.usesIncluded(id, includedIDs: series.includedIDs) ? listing.symbol : nil
+            }
+            if connectsToDirectory, !included.isEmpty {
+                Text("Included SEC figures for \(included.joined(separator: " and "))")
+                    .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("sec.peer.includedFigures")
             }
             if let calculation = SECPeerComparison.marginFormula(id) {
                 Text(calculation).font(.kea(.caption)).foregroundStyle(Palette.muted)

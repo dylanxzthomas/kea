@@ -80,6 +80,13 @@
         precondition(assetCSV.contains("\"US GAAP\",\"\",\"2026-08-01\"") && assetCSV.contains(analogBalances[0].filingUrl))
         let analogRevenue = analog.validatedQuarterlyMetrics(now: reportPairCheckDate).first { $0.id == "revenue" }!
         let workdayRevenue = workday.validatedQuarterlyMetrics(now: reportPairCheckDate).first { $0.id == "revenue" }!
+        let archiveFallback = SECPeerComparison.includedFallbacks(verified: [analogRevenue], included: [analogRevenue, analogAssets])
+        let includedIDs = Set(archiveFallback.map(\.id))
+        precondition(archiveFallback.map(\.id) == ["balance_assets"])
+        precondition(!SECPeerComparison.usesIncluded("revenue", includedIDs: includedIDs))
+        precondition(SECPeerComparison.usesIncluded("balance_assets", includedIDs: includedIDs))
+        precondition(SECPeerComparison.usesIncluded("operating_margin", includedIDs: ["operating_income"]))
+        precondition(!SECPeerComparison.usesIncluded("net_margin", includedIDs: ["operating_income"]))
         let mismatchedLatest = SECPeerComparison.rows(first: analogRevenue, second: workdayRevenue,
                                                      firstListing: analog.listing, secondListing: workday.listing, period: .quarterly)
         let alignedADI = SECPeerComparison.latestAlignedRow(in: mismatchedLatest, period: .quarterly)

@@ -4,6 +4,8 @@
 
 The requested overnight development window extends through Saturday, November 28, 2026 at 8:48 AM Pacific. The current goal tracker still lists 1:35 AM Pacific on November 28 and declined to replace the unfinished goal.
 
+Connected comparisons keep each available checked metric and fill missing metrics from the exact included SEC history. The iPhone simulator used a checked Autodesk revenue receipt without balance sheets, opened Autodesk’s included USD 12.47 billion total assets and original filing, and returned to the same figures. The attribution named Autodesk only for the included metric. The existing directory and peer-read failure walkthrough and native source-selection checks passed. This change follows build 39.
+
 Combined iPhone build 39 compiled from `e1ed3a2`. The unsigned arm64 package at `.cache/kea-device-build-39-ready/derived/Build/Products/Release-iphoneos/Kea.app` has build number 39 and Kea’s existing app identity. It includes linked positions and account activity from company research, exact peer cash flow, and balance-sheet comparisons. The paired physical iPhone was unavailable at the 12:36 PM Pacific check. The earlier signing process was still waiting on Keychain and build 25 remained the last verified installation.
 
 Compare financials also reads cash, total assets, liabilities and separately labeled equity from validated balance sheets. The iPhone simulator compared Analog Devices and Workday's aligned summer snapshots, switched to the latest filings with different dates, and verified that the original SEC source opens and Back preserves the selection. Native checks covered missing lines, as-of dates in CSV, mismatched dates and wrong-issuer sources. The cash-flow simulator regression passed. This change follows build 38.
