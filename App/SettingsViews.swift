@@ -283,7 +283,7 @@ private struct RecordedBalancesSettings: View {
             hasRecordings = false
             confirm = false
             result = "Recorded balances were removed from this iPhone."
-            NotificationCenter.default.post(name: RecordedBrokerageBalances.recordingsRemoved, object: nil)
+            NotificationCenter.default.post(name: RecordedBrokerageBalances.recordingsChanged, object: nil)
         } catch {
             result = "Some recorded balances couldn’t be removed. Try again."
         }

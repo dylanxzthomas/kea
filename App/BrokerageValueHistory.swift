@@ -72,6 +72,7 @@ struct CombinedBrokerageHistory: Equatable {
 
     enum Reason: String, Equatable {
         case failed, unavailable, noHistory, accountUnavailable, notConfigured, unknownCurrency, unsupported
+        case notRecording, noRecordedBalance, recordedReadFailed
 
         var text: String {
             switch self {
@@ -82,6 +83,9 @@ struct CombinedBrokerageHistory: Equatable {
             case .notConfigured: "no brokerage connection"
             case .unknownCurrency: "reported in an unrecognized currency"
             case .unsupported: "history isn’t available on this private desk"
+            case .notRecording: "recording is off"
+            case .noRecordedBalance: "waiting for a dated balance"
+            case .recordedReadFailed: "saved balances couldn’t be read"
             }
         }
     }
@@ -143,13 +147,19 @@ struct CombinedBrokerageHistory: Equatable {
 
     static let knownCurrencies = Set(Locale.commonISOCurrencyCodes)
 
+    fileprivate struct Member {
+        let account: Account
+        let points: [BrokerageValueHistory.Point]
+        let stamp: String
+    }
+
     /// Combines validated outcomes. Each outcome is checked against its own account ID first; a receipt that
     /// fails validation counts as failed. Nil when every account came back without a history route.
     static func combine(_ requested: [Account], outcomes: [String: Outcome], now: Date) -> Self? {
         var seen = Set<String>()
         let accounts = requested.filter { seen.insert($0.id).inserted }
         var omitted: [Omitted] = []
-        var byCurrency: [String: [(Account, BrokerageValueHistory)]] = [:]
+        var byCurrency: [String: [Member]] = [:]
         var unsupported = 0
         for account in accounts {
             switch outcomes[account.id] ?? .failed {
@@ -168,7 +178,8 @@ struct CombinedBrokerageHistory: Equatable {
                         omitted.append(.init(account: account, reason: .unknownCurrency))
                         continue
                     }
-                    byCurrency[currency, default: []].append((account, receipt))
+                    byCurrency[currency, default: []].append(.init(account: account, points: receipt.points,
+                                                                   stamp: receipt.retrievedAt ?? ""))
                 case .empty: omitted.append(.init(account: account, reason: .noHistory))
                 case .accountUnavailable: omitted.append(.init(account: account, reason: .accountUnavailable))
                 case .unavailable: omitted.append(.init(account: account, reason: .unavailable))
@@ -177,23 +188,25 @@ struct CombinedBrokerageHistory: Equatable {
             }
         }
         guard !accounts.isEmpty, unsupported < accounts.count else { return nil }
-        let groups = byCurrency.map { currency, members -> Group in
-            // Only dates every member reported; each amount is that account's own reported value.
-            var shared = Set(members[0].1.points.map(\.date))
-            for member in members.dropFirst() { shared.formIntersection(member.1.points.map(\.date)) }
+        return .init(accounts: accounts, groups: groups(byCurrency), omitted: omitted)
+    }
+
+    fileprivate static func groups(_ byCurrency: [String: [Member]]) -> [Group] {
+        byCurrency.map { currency, members -> Group in
+            let daily = members.map { Dictionary(uniqueKeysWithValues: $0.points.map { ($0.date, $0) }) }
+            var shared = Set(daily[0].keys)
+            for points in daily.dropFirst() { shared.formIntersection(points.keys) }
             let points = shared.sorted().compactMap { date -> Point? in
-                let amounts = members.compactMap { $0.1.points.first(where: { $0.date == date })?.amount }
-                guard amounts.count == members.count,
-                      let day = members.first?.1.points.first(where: { $0.date == date })?.day else { return nil }
+                let amounts = daily.compactMap { $0[date]?.amount }
+                guard amounts.count == members.count, let day = daily[0][date]?.day else { return nil }
                 return Point(date: date, day: day, amount: amounts.reduce(0, +))
             }
-            let stamps = members.compactMap { $0.1.retrievedAt }.sorted {
+            let stamps = members.map(\.stamp).sorted {
                 (OwnerFilingCheckValidator.timestamp($0) ?? .distantPast) < (OwnerFilingCheckValidator.timestamp($1) ?? .distantPast)
             }
-            return Group(currency: currency, accounts: members.map(\.0), points: points,
+            return Group(currency: currency, accounts: members.map(\.account), points: points,
                          earliestRetrievedAt: stamps.first ?? "", latestRetrievedAt: stamps.last ?? "")
         }.sorted { ($0.accounts.count, $1.currency) > ($1.accounts.count, $0.currency) }
-        return Self(accounts: accounts, groups: groups, omitted: omitted)
     }
 
     static let maximumInFlight = 3
@@ -287,7 +300,7 @@ struct RecordedBrokerageBalances {
 
     let directory: URL
 
-    static let recordingsRemoved = Notification.Name("kea.brokerage.recordedBalancesRemoved")
+    static let recordingsChanged = Notification.Name("kea.brokerage.recordedBalancesChanged")
 
     var hasRecordings: Bool { (try? managedFiles().isEmpty) == false }
 
@@ -322,6 +335,42 @@ struct RecordedBrokerageBalances {
             throw OwnerResearchError.invalidResponse
         }
         return history
+    }
+
+    func combined(_ requested: [CombinedBrokerageHistory.Account], origin: String?, now: Date) -> CombinedBrokerageHistory? {
+        guard let origin else { return nil }
+        var seen = Set<String>()
+        let accounts = requested.filter { seen.insert($0.id).inserted }
+        var members: [String: [CombinedBrokerageHistory.Member]] = [:]
+        var omitted: [CombinedBrokerageHistory.Omitted] = []
+        for account in accounts {
+            guard let scope = Scope(origin: origin, account: account.id) else {
+                omitted.append(.init(account: account, reason: .recordedReadFailed))
+                continue
+            }
+            do {
+                guard let history = try read(scope) else {
+                    omitted.append(.init(account: account, reason: .notRecording))
+                    continue
+                }
+                let snapshots = history.visible(now: now)
+                guard let latest = snapshots.last else {
+                    omitted.append(.init(account: account, reason: .noRecordedBalance))
+                    continue
+                }
+                guard CombinedBrokerageHistory.knownCurrencies.contains(latest.currency) else {
+                    omitted.append(.init(account: account, reason: .unknownCurrency))
+                    continue
+                }
+                let points = snapshots.filter { $0.currency == latest.currency }.map(\.point)
+                members[latest.currency, default: []].append(.init(account: account, points: points,
+                                                                  stamp: latest.asOf.formatted(.iso8601)))
+            } catch {
+                omitted.append(.init(account: account, reason: .recordedReadFailed))
+            }
+        }
+        guard !accounts.isEmpty else { return nil }
+        return .init(accounts: accounts, groups: CombinedBrokerageHistory.groups(members), omitted: omitted)
     }
 
     func enable(_ scope: Scope, value: BrokeragePortfolioReceipt.ReportedNetValue?, now: Date) throws -> History {
@@ -568,7 +617,7 @@ struct CombinedBrokerageHistoryView: View {
     var sampleRead: ((String) async throws -> BrokerageValueHistory?)? = nil
     var inline = false
     var portfolioRefresh = 0
-    var recordedAccount: BrokeragePortfolioReceipt.Account? = nil
+    var recordedAccounts: [BrokeragePortfolioReceipt.Account] = []
 
     @Environment(\.locale) private var locale
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -577,6 +626,8 @@ struct CombinedBrokerageHistoryView: View {
     @State private var currency: String?
     @State private var attempt = 0
     @State private var result: (request: Request, state: LoadState)?
+    @State private var recordings: (request: LocalRequest, history: CombinedBrokerageHistory?)?
+    @State private var prefersRecorded = false
 
     private struct Request: Equatable {
         let session: UUID
@@ -588,6 +639,12 @@ struct CombinedBrokerageHistoryView: View {
         func hasSameScope(as other: Self) -> Bool {
             connected && other.connected && session == other.session && ids == other.ids
         }
+    }
+
+    private struct LocalRequest: Equatable {
+        let request: Request
+        let origin: String
+        let balances: [BrokeragePortfolioReceipt.ReportedNetValue?]
     }
 
     private enum LoadState {
@@ -606,6 +663,14 @@ struct CombinedBrokerageHistoryView: View {
     private var request: Request {
         .init(session: owner.sessionID, connected: owner.isConnected || sampleRead != nil,
               ids: accounts.map(\.id), attempt: attempt, portfolioRefresh: portfolioRefresh)
+    }
+    private var localRequest: LocalRequest? {
+        guard owner.isConnected, sampleRead == nil, recordedAccounts.count > 1, let origin = owner.returnOrigin else { return nil }
+        return .init(request: request, origin: origin, balances: recordedAccounts.map(\.reportedNetValue))
+    }
+    private var recorded: CombinedBrokerageHistory? {
+        guard let key = localRequest, let recordings, recordings.request == key else { return nil }
+        return recordings.history
     }
     private var state: LoadState? {
         guard let result else { return nil }
@@ -631,7 +696,7 @@ struct CombinedBrokerageHistoryView: View {
         .task(id: request) {
             let key = request
             let previous = state?.chartableHistory
-            if previous == nil { picked = nil }
+            if previous == nil && recordings?.request.request.hasSameScope(as: key) != true { picked = nil }
             guard key.connected else { return }
             do {
                 let store = owner
@@ -656,6 +721,18 @@ struct CombinedBrokerageHistoryView: View {
                 result = (key, previous.map(LoadState.retained) ?? .failed)
             }
         }
+        .task(id: localRequest) { readRecordings() }
+        .onReceive(NotificationCenter.default.publisher(for: RecordedBrokerageBalances.recordingsChanged)) { _ in
+            prefersRecorded = false
+            picked = nil
+            readRecordings()
+        }
+    }
+
+    private func readRecordings() {
+        guard let key = localRequest else { recordings = nil; return }
+        let history = RecordedBrokerageBalances.onDevice.combined(accounts, origin: key.origin, now: .now)
+        recordings = (key, history)
     }
 
     private var historyContent: some View {
@@ -668,24 +745,37 @@ struct CombinedBrokerageHistoryView: View {
             }
             if !owner.isConnected && sampleRead == nil {
                 Text("Connect Kea to read linked account history.").foregroundStyle(Palette.muted)
+            } else if let recorded, !recorded.groups.isEmpty {
+                if state?.chartableHistory != nil {
+                    Picker("Balance history source", selection: Binding(get: { prefersRecorded }, set: { value in
+                        prefersRecorded = value
+                        picked = nil
+                    })) {
+                        Text("SnapTrade").tag(false)
+                        Text("On this iPhone").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("brokerage.history.source")
+                }
+                if prefersRecorded || state?.chartableHistory == nil {
+                    VStack(alignment: .leading, spacing: inline ? 10 : 16) {
+                        content(recorded, isRecorded: true)
+                    }
+                    .privacySensitive()
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("brokerage.recordedBalances.combined")
+                } else {
+                    providerContent
+                }
             } else {
-                switch state {
-                case nil: ProgressView("Reading account value history").font(.kea(.footnote))
-                case .unsupported?:
-                    Text("SnapTrade’s historical balances are unavailable.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                case .failed?:
-                    Text("Account value history couldn’t be read.").font(.kea(.footnote))
-                    Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
-                case .loaded(let combined)?:
-                    content(combined)
-                case .retained(let combined)?:
-                    Text("Showing the last available history. The refresh didn’t return an update.")
+                providerContent
+                if let recorded, state != nil, state?.chartableHistory == nil {
+                    Text("Select an individual account in Portfolio to start recording balances on this iPhone.")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                        .accessibilityIdentifier("portfolio.history.lastRead")
-                    content(combined)
+                    if !inline { coverage(recorded, group: nil) }
                 }
             }
-            if owner.isConnected, sampleRead == nil, let recordedAccount,
+            if owner.isConnected, sampleRead == nil, recordedAccounts.count == 1, let recordedAccount = recordedAccounts.first,
                let scope = RecordedBrokerageBalances.Scope(origin: owner.returnOrigin, account: recordedAccount.id) {
                 RecordedBrokerageBalancesView(scope: scope, balance: recordedAccount.reportedNetValue,
                                               refreshed: portfolioRefresh, showChart: state?.chartableHistory == nil,
@@ -697,7 +787,25 @@ struct CombinedBrokerageHistoryView: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder private func content(_ combined: CombinedBrokerageHistory) -> some View {
+    @ViewBuilder private var providerContent: some View {
+        switch state {
+        case nil: ProgressView("Reading account value history").font(.kea(.footnote))
+        case .unsupported?:
+            Text("SnapTrade’s historical balances are unavailable.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+        case .failed?:
+            Text("Account value history couldn’t be read.").font(.kea(.footnote))
+            Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
+        case .loaded(let combined)?:
+            content(combined)
+        case .retained(let combined)?:
+            Text("Showing the last available history. The refresh didn’t return an update.")
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                .accessibilityIdentifier("portfolio.history.lastRead")
+            content(combined)
+        }
+    }
+
+    @ViewBuilder private func content(_ combined: CombinedBrokerageHistory, isRecorded: Bool = false) -> some View {
         if combined.groups.isEmpty {
             if combined.omitted.allSatisfy({ $0.reason == .notConfigured }) {
                 Text("Connect a brokerage to see account value history.").foregroundStyle(Palette.muted)
@@ -720,7 +828,7 @@ struct CombinedBrokerageHistoryView: View {
             if inline, !group.points.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("\(combined.title(group)) · \(group.currency)").font(.kea(.caption)).foregroundStyle(Palette.muted)
-                    series(group)
+                    series(group, isRecorded: isRecorded)
                     if !combined.isTotal(group) {
                         Text("\(group.accounts.count) of \(combined.accounts.count) accounts in this series")
                             .font(.kea(.caption)).foregroundStyle(Palette.muted)
@@ -728,29 +836,39 @@ struct CombinedBrokerageHistoryView: View {
                 }.padding(14).keaFluidField()
             } else {
                 Text("\(combined.title(group)) · \(group.currency)").font(.kea(.subheadline, weight: .semibold))
-                series(group)
+                series(group, isRecorded: isRecorded)
             }
             if !inline {
-                Text(CombinedBrokerageHistory.checkedRange(group, display: { ResearchDate.displayWithTimeZone($0) }))
-                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                if !isRecorded {
+                    Text(CombinedBrokerageHistory.checkedRange(group, display: { ResearchDate.displayWithTimeZone($0) }))
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                }
                 coverage(combined, group: group)
             }
         }
-        Text(inline ? (sampleRead == nil ? "SnapTrade estimates · includes cash and transfers" : "Fictional sample balances")
-             : "Estimated balances. Includes cash and transfers. Combined only within one reported currency, on dates every included account reported.")
+        Text(isRecorded ? "Recorded on this iPhone · matching report dates and currency · includes cash and transfers"
+             : inline ? (sampleRead == nil ? "SnapTrade estimates · includes cash and transfers" : "Fictional sample balances")
+                      : "Estimated balances. Includes cash and transfers. Combined only within one reported currency, on dates every included account reported.")
             .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
     }
 
-    @ViewBuilder private func series(_ group: CombinedBrokerageHistory.Group) -> some View {
+    @ViewBuilder private func series(_ group: CombinedBrokerageHistory.Group, isRecorded: Bool) -> some View {
         if let latest = group.points.last?.day {
             let visible = range.samples(group.points.map { ($0.date, $0.day, $0.amount) }, latest: latest)
             if let selected = picked.flatMap({ target in visible.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) } }) ?? visible.last {
                 PortfolioValueReadout(value: selected, baseline: visible.first, currency: group.currency,
                                       formattedValue: selected.amount.formatted(.currency(code: group.currency).locale(locale)),
-                                      context: "combined-history|\(group.currency)|\(range.rawValue)|\(selected.date)")
+                                      context: "combined-history|\(isRecorded)|\(group.currency)|\(range.rawValue)|\(selected.date)")
                 Text(ResearchDate.display(selected.date)).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-                ValueHistoryChart(values: visible, selected: selected, picked: $picked,
-                                  accessibilityText: "Estimated combined value in \(group.currency) by date")
+                if !isRecorded || group.points.count > 1 {
+                    ValueHistoryChart(values: visible, selected: selected, picked: $picked,
+                                      accessibilityText: isRecorded ? "Recorded account balances in \(group.currency) by date"
+                                                                     : "Estimated combined value in \(group.currency) by date",
+                                      pointsOnly: isRecorded)
+                } else {
+                    Text("One shared reporting date. The chart appears after another shared date.")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                }
             }
             Picker("Value history range", selection: $range) {
                 ForEach(ValueHistoryRange.allCases, id: \.self) { range in Text(range.rawValue).tag(range) }
@@ -844,7 +962,7 @@ private struct RecordedBrokerageBalancesView: View {
         .privacySensitive()
         .task(id: Read(refreshed: refreshed, asOf: balance?.asOf, amount: balance?.amount,
                        currency: balance?.currency, canRecord: canRecord)) { load() }
-        .onReceive(NotificationCenter.default.publisher(for: RecordedBrokerageBalances.recordingsRemoved)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: RecordedBrokerageBalances.recordingsChanged)) { _ in
             confirmingRemoval = false
             picked = nil
             load()
@@ -916,6 +1034,7 @@ private struct RecordedBrokerageBalancesView: View {
             loaded = true
             confirmingRemoval = false
             failed = false
+            NotificationCenter.default.post(name: RecordedBrokerageBalances.recordingsChanged, object: nil)
         } catch {
             failed = true
         }
@@ -923,8 +1042,7 @@ private struct RecordedBrokerageBalancesView: View {
 }
 
 struct BrokerageValueHistoryView: View {
-    let accountName: String
-    let accountID: String
+    let account: BrokeragePortfolioReceipt.Account
     /// Fictional sample balances read locally; labeled at the chart, and no connection is needed.
     var isSample = false
     let load: () async throws -> BrokerageValueHistory?
@@ -941,7 +1059,7 @@ struct BrokerageValueHistoryView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text(accountName).font(.display(.title2))
+                Text(account.name).font(.display(.title2))
                 switch state {
                 case .loading:
                     ProgressView("Reading account value history")
@@ -955,11 +1073,18 @@ struct BrokerageValueHistoryView: View {
                 case .loaded:
                     ProgressView("Reading account value history")
                 }
+                if !isSample, owner.isConnected, let scope = RecordedBrokerageBalances.Scope(origin: owner.returnOrigin, account: account.id) {
+                    RecordedBrokerageBalancesView(scope: scope, balance: account.reportedNetValue, refreshed: attempt,
+                                                  showChart: !hasProviderHistory, showSetup: !awaitingProvider,
+                                                  canRecord: account.connectionStatus != .disconnected
+                                                    && account.connectionStatus != .needsReconnect)
+                        .id(scope)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
         }
         .canvasBackground().navigationTitle("Account value").navigationBarTitleDisplayMode(.inline)
-        .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(accountID)|\(attempt)") {
+        .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(account.id)|\(attempt)") {
             state = .loading
             picked = nil
             guard owner.isConnected || isSample else { state = .unsupported; return }
@@ -968,13 +1093,25 @@ struct BrokerageValueHistoryView: View {
                 let receipt = try await load()
                 try Task.checkCancellation()
                 if let receipt {
-                    try receipt.validate(account: accountID, now: Date())
+                    try receipt.validate(account: account.id, now: Date())
                     guard isSample || (owner.isConnected && session == owner.sessionID) else { return }
                     state = .loaded(session, receipt)
                 } else { state = .unsupported }
             } catch is CancellationError { return }
             catch { if !Task.isCancelled { state = .failed } }
         }
+    }
+
+    private var awaitingProvider: Bool {
+        if case .loading = state { return true }
+        return false
+    }
+
+    private var hasProviderHistory: Bool {
+        if case .loaded(let session, let receipt) = state, session == owner.sessionID {
+            return receipt.status == .available
+        }
+        return false
     }
 
     @ViewBuilder private func history(_ receipt: BrokerageValueHistory) -> some View {
@@ -985,7 +1122,7 @@ struct BrokerageValueHistoryView: View {
                 if let selected = picked.flatMap({ target in visible.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) } }) ?? visible.last {
                     PortfolioValueReadout(value: selected, baseline: visible.first, currency: currency,
                                           formattedValue: selected.amount.formatted(.currency(code: currency).locale(locale)),
-                                          context: "account-history|\(accountID)|\(currency)|\(range.rawValue)|\(selected.date)")
+                                          context: "account-history|\(account.id)|\(currency)|\(range.rawValue)|\(selected.date)")
                     Text(ResearchDate.display(selected.date))
                         .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                     ValueHistoryChart(values: visible, selected: selected, picked: $picked,

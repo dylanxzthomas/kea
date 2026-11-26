@@ -5843,7 +5843,7 @@ private struct LinkedBrokerageAccounts: View {
             if embedded, !selected.isEmpty {
                 CombinedBrokerageHistoryView(accounts: selected.map { .init(id: $0.id, name: $0.name) },
                                              sampleRead: sample.map { sample in { sample.history($0) } }, inline: true,
-                                             portfolioRefresh: pass, recordedAccount: selected.count == 1 ? selected.first : nil)
+                                             portfolioRefresh: pass, recordedAccounts: selected)
                     .id(scope)
             }
             marketSummary(selected)
@@ -5859,7 +5859,8 @@ private struct LinkedBrokerageAccounts: View {
             if scope == "all" && receipt.accounts.count > 1 {
                 NavigationLink {
                     CombinedBrokerageHistoryView(accounts: receipt.accounts.map { .init(id: $0.id, name: $0.name) },
-                                                 sampleRead: sample.map { sample in { sample.history($0) } })
+                                                 sampleRead: sample.map { sample in { sample.history($0) } },
+                                                 recordedAccounts: receipt.accounts)
                 } label: {
                     Label("Total value over time", systemImage: "chart.line.uptrend.xyaxis")
                         .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
@@ -6350,7 +6351,7 @@ private struct LinkedBrokerageAccounts: View {
 
     private func accountHistory(_ account: BrokeragePortfolioReceipt.Account) -> some View {
         NavigationLink {
-            BrokerageValueHistoryView(accountName: account.name, accountID: account.id, isSample: sample != nil) {
+            BrokerageValueHistoryView(account: account, isSample: sample != nil) {
                 if let sample { return sample.history(account.id) }
                 return try await owner.readBrokerageHistory(account: account.id)
             }

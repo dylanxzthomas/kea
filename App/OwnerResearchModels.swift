@@ -1510,7 +1510,7 @@ struct BrokeragePortfolioReceipt: Decodable {
         var reportedNetValue: ReportedNetValue? = nil
         var connectionStatus: ConnectionStatus? = nil
     }
-    struct ReportedNetValue: Decodable {
+    struct ReportedNetValue: Decodable, Equatable {
         let amount: String
         let currency: String
         let asOf: String?

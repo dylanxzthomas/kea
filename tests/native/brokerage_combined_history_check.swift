@@ -123,6 +123,24 @@ import Foundation
         let anotherAccountRead = try journal.read(secondAccount)
         let anotherOriginRead = try journal.read(anotherOrigin)
         precondition(anotherAccountRead == nil && anotherOriginRead == nil)
+        let firstOnly = journal.combined([a, b, a], origin: "https://test.invalid", now: today)!
+        precondition(firstOnly.accounts == [a, b] && firstOnly.title(firstOnly.groups[0]) == "Covered accounts")
+        precondition(firstOnly.omitted == [.init(account: b, reason: .notRecording)])
+        _ = try journal.enable(secondAccount, value: balance("-12", at: "2026-11-24T22:00:00Z"), now: today)
+        let differentDays = journal.combined([a, b], origin: "https://test.invalid", now: today)!
+        precondition(differentDays.groups[0].points.isEmpty, "never carry forward a balance across unmatched days")
+        _ = try journal.record(secondAccount, value: balance("-32", at: "2026-11-25T22:00:00Z"), now: today)
+        _ = try journal.record(secondAccount, value: balance("-30", at: "2026-11-26T03:00:00Z"), now: today)
+        let joined = journal.combined([a, b], origin: "https://test.invalid", now: today)!
+        precondition(joined.title(joined.groups[0]) == "Total value" &&
+                      joined.groups[0].points.map(\.date) == ["2026-11-25", "2026-11-26"] &&
+                      joined.groups[0].points.map(\.amount) == [120, 130])
+        _ = try journal.record(secondAccount, value: .init(amount: "80", currency: "CAD", asOf: "2026-11-26T09:00:00Z"), now: today)
+        let separate = journal.combined([a, b], origin: "https://test.invalid", now: today)!
+        precondition(separate.groups.count == 2 && separate.groups.allSatisfy { !separate.isTotal($0) })
+        precondition(separate.groups.first(where: { $0.currency == "CAD" })?.points.map(\.amount) == [80])
+        let anotherDesk = journal.combined([a, b], origin: "https://other.invalid", now: today)!
+        precondition(anotherDesk.groups.isEmpty && anotherDesk.omitted.count == 2)
         let expired = try journal.record(scope, value: nil, now: today.addingTimeInterval(367 * 86_400))!
         precondition(expired.snapshots.isEmpty)
         try journal.erase(scope)
@@ -136,6 +154,7 @@ import Foundation
         precondition(journal.hasRecordings)
         try journal.eraseAll()
         precondition(!journal.hasRecordings && FileManager.default.fileExists(atPath: unrelated.path))
+        precondition(journal.combined([a, b], origin: "https://test.invalid", now: today)?.groups.isEmpty == true)
 
         // MARK: Bounded, exact and cancellable reads.
         let many = (0..<7).map { Combined.Account(id: id(Character(String($0))), name: "Account \($0)") }
