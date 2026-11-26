@@ -94,6 +94,49 @@ import Foundation
         let empty = Combined.combine([a, b], outcomes: [a.id: .receipt(try history(a, status: "empty", points: [])), b.id: .unsupported], now: now)!
         precondition(empty.groups.isEmpty && empty.omitted.map(\.reason) == [.noHistory, .unsupported])
 
+        // Opt-in device history uses provider timestamps, adds no synthetic dates and stays account scoped.
+        let journalDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: journalDirectory) }
+        let journal = RecordedBrokerageBalances(directory: journalDirectory)
+        let scope = RecordedBrokerageBalances.Scope(origin: "https://test.invalid", account: a.id)!
+        let secondAccount = RecordedBrokerageBalances.Scope(origin: "https://test.invalid", account: b.id)!
+        let anotherOrigin = RecordedBrokerageBalances.Scope(origin: "https://other.invalid", account: a.id)!
+        let today = OwnerFilingCheckValidator.timestamp("2026-11-26T12:00:00Z")!
+        func balance(_ amount: String, at: String?) -> BrokeragePortfolioReceipt.ReportedNetValue {
+            .init(amount: amount, currency: "USD", asOf: at)
+        }
+
+        let whenOff = try journal.record(scope, value: balance("150", at: "2026-11-25T20:00:00Z"), now: today)
+        precondition(whenOff == nil && !FileManager.default.fileExists(atPath: journalDirectory.path))
+        let enabled = try journal.enable(scope, value: balance("150", at: "2026-11-25T20:00:00Z"), now: today)
+        precondition(enabled.snapshots.map(\.day) == ["2026-11-25"])
+        let sameDay = try journal.record(scope, value: balance("152", at: "2026-11-25T21:00:00Z"), now: today)!
+        precondition(sameDay.snapshots.map(\.amount) == ["152"])
+        let earlierSameDay = try journal.record(scope, value: balance("12", at: "2026-11-25T17:00:00Z"), now: today)!
+        precondition(earlierSameDay == sameDay)
+        let nextDay = try journal.record(scope, value: balance("160", at: "2026-11-26T02:00:00Z"), now: today)!
+        let older = try journal.record(scope, value: balance("1", at: "2026-11-23T02:00:00Z"), now: today)!
+        let undated = try journal.record(scope, value: balance("200", at: nil), now: today)!
+        let futureBalance = try journal.record(scope, value: balance("12", at: "2026-11-27T02:00:00Z"), now: today)!
+        precondition(nextDay.snapshots.map(\.day) == ["2026-11-25", "2026-11-26"])
+        precondition(nextDay == older && nextDay == undated && nextDay == futureBalance)
+        let anotherAccountRead = try journal.read(secondAccount)
+        let anotherOriginRead = try journal.read(anotherOrigin)
+        precondition(anotherAccountRead == nil && anotherOriginRead == nil)
+        let expired = try journal.record(scope, value: nil, now: today.addingTimeInterval(367 * 86_400))!
+        precondition(expired.snapshots.isEmpty)
+        try journal.erase(scope)
+        let deleted = try journal.read(scope)
+        precondition(deleted == nil)
+
+        _ = try journal.enable(secondAccount, value: nil, now: today)
+        _ = try journal.enable(anotherOrigin, value: nil, now: today)
+        let unrelated = journalDirectory.appendingPathComponent("other-record.json")
+        try Data("keep".utf8).write(to: unrelated)
+        precondition(journal.hasRecordings)
+        try journal.eraseAll()
+        precondition(!journal.hasRecordings && FileManager.default.fileExists(atPath: unrelated.path))
+
         // MARK: Bounded, exact and cancellable reads.
         let many = (0..<7).map { Combined.Account(id: id(Character(String($0))), name: "Account \($0)") }
         var inFlight = 0, peak = 0

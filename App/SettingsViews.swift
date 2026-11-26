@@ -248,6 +248,48 @@ struct SettingsRow: View {
 
 // MARK: - Settings
 
+private struct RecordedBalancesSettings: View {
+    @State private var hasRecordings = false
+    @State private var confirm = false
+    @State private var result: String?
+    private let journal = RecordedBrokerageBalances.onDevice
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if hasRecordings {
+                if confirm {
+                    Text("Delete the recorded balances for every account on this iPhone and stop future recording?")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    Button("Delete all recorded balances", role: .destructive) { remove() }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityIdentifier("settings.recordedBalances.confirm")
+                    Button("Cancel") { confirm = false }.buttonStyle(SecondaryButtonStyle())
+                } else {
+                    Button { confirm = true } label: {
+                        SettingsRow(title: "Remove recorded balances", symbol: "trash", tint: Palette.caution)
+                    }
+                    .buttonStyle(RowPressStyle())
+                    .accessibilityIdentifier("settings.recordedBalances.remove")
+                }
+            }
+            if let result { Text(result).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
+        }
+        .task { hasRecordings = journal.hasRecordings }
+    }
+
+    private func remove() {
+        do {
+            try journal.eraseAll()
+            hasRecordings = false
+            confirm = false
+            result = "Recorded balances were removed from this iPhone."
+            NotificationCenter.default.post(name: RecordedBrokerageBalances.recordingsRemoved, object: nil)
+        } catch {
+            result = "Some recorded balances couldn’t be removed. Try again."
+        }
+    }
+}
+
 struct SettingsView: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
@@ -295,6 +337,7 @@ struct SettingsView: View {
                     SettingsSection(title: "Privacy") {
                         note("Reading preferences and saved snapshots are stored locally. Connected requests send selected company symbols to the research service. Asking a private question sends its text and selected excerpts to that service and its AI provider. Sample mode works without a server.")
                         note("No app account is created. Device backups and copies you previously exported are outside these local controls.")
+                        RecordedBalancesSettings()
                     }
                     readingData
                     #if DEBUG

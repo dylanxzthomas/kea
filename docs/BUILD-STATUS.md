@@ -1,14 +1,16 @@
 # Kea build status
 
+## November 26 development
+
+For an account without provider history, Portfolio can record future dated balances on the iPhone after a separate opt-in. The chart uses actual reported dates, starts after two dates, and keeps account and currency identity. Native checks passed for date validation, retention, account isolation and deletion. The simulator recorded a first balance, reopened with a second dated receipt, plotted both, and confirmed the per-account delete removed the series. Settings offers global removal even after unlinking. The live Robinhood history endpoint still returned no points overnight.
+
 Updates → Now offers Linked holdings beside My watchlist and All monitored. A read of linked accounts identifies eligible stocks and supplies the same scoped SEC filings and original issuer news used by Portfolio. Updates keeps only the scope for that view. The simulator verified that Dell and NVIDIA were in scope for two authored accounts, an unrelated monitored stock stayed out, the NVIDIA card opened its exact original filing, and Back preserved the linked scope. A separate check opened the same filing from Portfolio and returned to the holding’s portfolio. The watchlist feed also passed regression testing.
 
 Linked Portfolio adds Holdings allocation to a selected account. It derives estimated position weights from the brokerage snapshot and shows long and short exposure separately for each currency. It shows how many reported positions had usable estimates and the holdings sync time. The native calculation check covered missing marks, short positions and multiple currencies. The iPhone simulator verified Apple's position weight and source time without an independent quote. The screen is queued for the next combined device build.
 
-## November 26 development
-
 Linked Portfolio shows the affected account when SnapTrade reports a disabled connection and keeps holdings and cash visible with their sync times. A reader can open the existing read-only brokerage login from the affected account. The backend checks that account against current SnapTrade connection status before creating the link. The iPhone simulator verified account-specific reconnect and its failure recovery with a controlled provider, plus the existing Connect a brokerage flow. The live private service returned the active Robinhood connection and its usual values after the update. Live reauthorization remains untested because the connected brokerage is healthy. The 1,077 backend tests passed with four optional skips.
 
-Activity shows the provider's last fully synced transaction date and flags an incomplete initial sync. A live read verified both fields for the linked Robinhood account. The iPhone simulator checked the coverage info, account filters and the holding-specific return path. This is queued for the next combined release.
+Activity shows the provider's last fully synced transaction date and flags an incomplete initial sync. The active private server now exposes both fields, verified through the linked Robinhood account and the same private HTTPS route as the iPhone. The iPhone simulator checked the coverage info, account filters and the holding-specific return path. This is queued for the next combined release.
 
 ## November 25 development
 

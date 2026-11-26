@@ -205,6 +205,9 @@ flowchart TD
     PortfolioHome --> LinkedAccounts
     Today --> Portfolio
     Portfolio --> LinkedAccounts["Linked accounts · private holdings and cash"]
+    LinkedAccounts --> LinkedAllocation["Estimated allocation · positions sync time and separate currencies"]
+    LinkedAccounts --> RecordedBalances["Optional on-device balance history · selected account, provider report dates"]
+    RecordedBalances --> RecordedBalanceSettings["Privacy · stop recording and remove saved balances"]
     Portfolio --> HoldingsCSV["Positions CSV · column mapping and exact listing checks"]
     HoldingsCSV --> HoldingsReview["Review one selected portfolio or create one book per source account"]
     HoldingsReview --> LocalBooks["On-device holdings · atomic confirmed write"]
@@ -395,6 +398,9 @@ flowchart TD
     Activity --> FullInsiderReader["Insider transactions · reported trades and original Form 4 filings"]
     Activity --> Hub
     Updates --> UpdatesNow["Now · what changed and alert tools"]
+    UpdatesNow --> LinkedHoldingsFeed["Linked holdings · current brokerage scope"]
+    LinkedHoldingsFeed --> HeldNews
+    LinkedHoldingsFeed --> Evidence
     Updates --> UpdatesUpcoming["Upcoming · followed stocks, confirmed dates and last releases"]
     UpdatesNow --> Events["Automatic SEC filing changes"]
     UpdatesNow --> PriceAlerts

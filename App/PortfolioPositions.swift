@@ -5612,7 +5612,10 @@ private struct LinkedBrokerageAccounts: View {
             guard owner.isConnected, session == owner.sessionID else { return }
             switch receipt?.status {
             case .available:
-                if let receipt { state = .received(session, receipt) }
+                if let receipt {
+                    recordBalances(receipt.accounts)
+                    state = .received(session, receipt)
+                }
                 accountRefreshFailed = false
             case .notConfigured, nil:
                 state = .notConfigured
@@ -5625,6 +5628,16 @@ private struct LinkedBrokerageAccounts: View {
         } catch {
             guard !Task.isCancelled, owner.isConnected, owner.sessionID == session else { return }
             retainAccountsOnFailure(in: session)
+        }
+    }
+
+    private func recordBalances(_ accounts: [BrokeragePortfolioReceipt.Account]) {
+        let journal = RecordedBrokerageBalances.onDevice
+        let now = Date.now
+        for account in accounts {
+            guard account.connectionStatus != .disconnected && account.connectionStatus != .needsReconnect,
+                  let scope = RecordedBrokerageBalances.Scope(origin: owner.returnOrigin, account: account.id) else { continue }
+            _ = try? journal.record(scope, value: account.reportedNetValue, now: now)
         }
     }
 
@@ -5675,7 +5688,7 @@ private struct LinkedBrokerageAccounts: View {
             if embedded, !selected.isEmpty {
                 CombinedBrokerageHistoryView(accounts: selected.map { .init(id: $0.id, name: $0.name) },
                                              sampleRead: sample.map { sample in { sample.history($0) } }, inline: true,
-                                             portfolioRefresh: pass)
+                                             portfolioRefresh: pass, recordedAccount: selected.count == 1 ? selected.first : nil)
                     .id(scope)
             }
             marketSummary(selected)

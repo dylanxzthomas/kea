@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 struct BrokerageValueHistory: Decodable {
@@ -251,6 +252,137 @@ struct PortfolioValueDifference {
     }
 }
 
+/// Opt-in history of exact brokerage balance snapshots. It uses one point per reported UTC day.
+struct RecordedBrokerageBalances {
+    struct Scope: Hashable {
+        fileprivate let fileName: String
+
+        init?(origin: String?, account: String) {
+            guard let origin, BrokerageValueHistory.validAccount(account) else { return nil }
+            let digest = SHA256.hash(data: Data((origin + "\n" + account).utf8))
+            fileName = digest.map { String(format: "%02x", $0) }.joined() + ".json"
+        }
+    }
+
+    struct Snapshot: Codable, Equatable {
+        let asOf: Date
+        let currency: String
+        let amount: String
+
+        var day: String { asOf.formatted(.iso8601.year().month().day().dateSeparator(.dash)) }
+        var point: BrokerageValueHistory.Point { .init(date: day, value: amount) }
+
+        var isValid: Bool {
+            currency.range(of: #"\A[A-Z]{3}\z"#, options: .regularExpression) != nil && point.amount != nil
+        }
+    }
+
+    struct History: Codable, Equatable {
+        fileprivate(set) var snapshots: [Snapshot] = []
+
+        func visible(now: Date) -> [Snapshot] {
+            snapshots.filter { RecordedBrokerageBalances.retained($0, now: now) }
+        }
+    }
+
+    let directory: URL
+
+    static let recordingsRemoved = Notification.Name("kea.brokerage.recordedBalancesRemoved")
+
+    var hasRecordings: Bool { (try? managedFiles().isEmpty) == false }
+
+    func eraseAll() throws {
+        let files = try managedFiles()
+        for file in files {
+            let attributes = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard attributes.isRegularFile == true || attributes.isSymbolicLink == true else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            try FileManager.default.removeItem(at: file)
+        }
+    }
+
+    private func managedFiles() throws -> [URL] {
+        guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
+        return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).filter {
+            $0.lastPathComponent.range(of: #"\A[0-9a-f]{64}\.json\z"#, options: .regularExpression) != nil
+        }
+    }
+
+    static var onDevice: Self {
+        .init(directory: ResearchFileStore.privateOwner.directory.appendingPathComponent("LinkedBalanceHistory", isDirectory: true))
+    }
+
+    func read(_ scope: Scope) throws -> History? {
+        let url = directory.appendingPathComponent(scope.fileName)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let history = try ResearchFileStore.decoder.decode(History.self, from: Data(contentsOf: url))
+        guard history.snapshots.count <= 366, history.snapshots.allSatisfy(\.isValid),
+              zip(history.snapshots, history.snapshots.dropFirst()).allSatisfy({ $0.day < $1.day }) else {
+            throw OwnerResearchError.invalidResponse
+        }
+        return history
+    }
+
+    func enable(_ scope: Scope, value: BrokeragePortfolioReceipt.ReportedNetValue?, now: Date) throws -> History {
+        if let history = try record(scope, value: value, now: now) { return history }
+        let history = adding(value, to: History(), now: now)
+        try save(history, scope: scope)
+        return history
+    }
+
+    /// A balance read never creates a file unless the reader enabled recording for this exact account.
+    @discardableResult func record(_ scope: Scope, value: BrokeragePortfolioReceipt.ReportedNetValue?, now: Date) throws -> History? {
+        guard let previous = try read(scope) else { return nil }
+        let next = adding(value, to: previous, now: now)
+        if next != previous { try save(next, scope: scope) }
+        return next
+    }
+
+    func erase(_ scope: Scope) throws {
+        let url = directory.appendingPathComponent(scope.fileName)
+        if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+    }
+
+    private func adding(_ value: BrokeragePortfolioReceipt.ReportedNetValue?, to history: History, now: Date) -> History {
+        var rows = history.visible(now: now)
+        if let value, let asOf = value.asOf.flatMap({ OwnerFilingCheckValidator.timestamp($0) }) {
+            let candidate = Snapshot(asOf: asOf, currency: value.currency, amount: value.amount)
+            if candidate.isValid, Self.retained(candidate, now: now), rows.last.map({ $0.day <= candidate.day }) ?? true {
+                if let index = rows.firstIndex(where: { $0.day == candidate.day }) {
+                    if candidate.asOf >= rows[index].asOf { rows[index] = candidate }
+                } else {
+                    rows.append(candidate)
+                    rows.sort { $0.day < $1.day }
+                }
+            }
+        }
+        return .init(snapshots: rows)
+    }
+
+    private static func retained(_ snapshot: Snapshot, now: Date) -> Bool {
+        guard snapshot.asOf <= now.addingTimeInterval(60), let day = snapshot.point.day else { return false }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let today = calendar.startOfDay(for: now)
+        return (today.addingTimeInterval(-365 * 86_400)...today).contains(day)
+    }
+
+    private func save(_ history: History, scope: Scope) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var folder = directory
+        var attributes = URLResourceValues()
+        attributes.isExcludedFromBackup = true
+        try folder.setResourceValues(attributes)
+        #if os(iOS)
+        let options: Data.WritingOptions = [.atomic, .completeFileProtection]
+        #else
+        let options: Data.WritingOptions = [.atomic]
+        #endif
+        try ResearchFileStore.encoder.encode(history).write(to: directory.appendingPathComponent(scope.fileName), options: options)
+    }
+}
+
 #if os(iOS)
 import Charts
 import SwiftUI
@@ -436,6 +568,7 @@ struct CombinedBrokerageHistoryView: View {
     var sampleRead: ((String) async throws -> BrokerageValueHistory?)? = nil
     var inline = false
     var portfolioRefresh = 0
+    var recordedAccount: BrokeragePortfolioReceipt.Account? = nil
 
     @Environment(\.locale) private var locale
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -539,7 +672,7 @@ struct CombinedBrokerageHistoryView: View {
                 switch state {
                 case nil: ProgressView("Reading account value history").font(.kea(.footnote))
                 case .unsupported?:
-                    Text("Brokerage value history is unavailable.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    Text("SnapTrade’s historical balances are unavailable.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 case .failed?:
                     Text("Account value history couldn’t be read.").font(.kea(.footnote))
                     Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
@@ -551,6 +684,15 @@ struct CombinedBrokerageHistoryView: View {
                         .accessibilityIdentifier("portfolio.history.lastRead")
                     content(combined)
                 }
+            }
+            if owner.isConnected, sampleRead == nil, let recordedAccount,
+               let scope = RecordedBrokerageBalances.Scope(origin: owner.returnOrigin, account: recordedAccount.id) {
+                RecordedBrokerageBalancesView(scope: scope, balance: recordedAccount.reportedNetValue,
+                                              refreshed: portfolioRefresh, showChart: state?.chartableHistory == nil,
+                                              showSetup: state != nil,
+                                              canRecord: recordedAccount.connectionStatus != .disconnected
+                                                && recordedAccount.connectionStatus != .needsReconnect)
+                    .id(scope)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -639,6 +781,144 @@ struct CombinedBrokerageHistoryView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("brokerage.total.coverage")
+    }
+}
+
+private struct RecordedBrokerageBalancesView: View {
+    let scope: RecordedBrokerageBalances.Scope
+    let balance: BrokeragePortfolioReceipt.ReportedNetValue?
+    let refreshed: Int
+    let showChart: Bool
+    let showSetup: Bool
+    let canRecord: Bool
+    @Environment(\.locale) private var locale
+    @State private var history: RecordedBrokerageBalances.History?
+    @State private var loaded = false
+    @State private var failed = false
+    @State private var confirmingRemoval = false
+    @State private var picked: Date?
+    @State private var range: ValueHistoryRange = .threeMonths
+
+    private let journal = RecordedBrokerageBalances.onDevice
+
+    private struct Read: Equatable {
+        let refreshed: Int
+        let asOf: String?
+        let amount: String?
+        let currency: String?
+        let canRecord: Bool
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let history {
+                Text("Recorded on this iPhone").font(.kea(.subheadline, weight: .semibold))
+                if showChart { chart(history) }
+            } else if loaded, showChart, showSetup, canRecord, !failed {
+                Text("Record a balance when you open linked Portfolio and SnapTrade reports a newer balance date. The chart starts with the first recording.")
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                Button("Record on this iPhone") { changeRecording(enabled: true) }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("brokerage.recordedBalances.enable")
+            }
+            if failed {
+                Text("Kea couldn’t update the recorded balances on this iPhone.")
+                    .font(.kea(.footnote)).foregroundStyle(Palette.caution)
+                Button("Retry recorded balances") { load() }.buttonStyle(SecondaryButtonStyle())
+            }
+            if history != nil || failed {
+                if confirmingRemoval {
+                    Text("Stop recording and delete this account’s saved balances from this iPhone?")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    Button("Stop and delete", role: .destructive) { changeRecording(enabled: false) }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityIdentifier("brokerage.recordedBalances.delete")
+                    Button("Cancel") { confirmingRemoval = false }.buttonStyle(SecondaryButtonStyle())
+                } else {
+                    Button(history == nil ? "Delete recorded balances" : "Stop recording") { confirmingRemoval = true }
+                        .font(.kea(.footnote))
+                        .accessibilityIdentifier("brokerage.recordedBalances.stop")
+                }
+            }
+        }
+        .privacySensitive()
+        .task(id: Read(refreshed: refreshed, asOf: balance?.asOf, amount: balance?.amount,
+                       currency: balance?.currency, canRecord: canRecord)) { load() }
+        .onReceive(NotificationCenter.default.publisher(for: RecordedBrokerageBalances.recordingsRemoved)) { _ in
+            confirmingRemoval = false
+            picked = nil
+            load()
+        }
+    }
+
+    @ViewBuilder private func chart(_ history: RecordedBrokerageBalances.History) -> some View {
+        let dated = history.visible(now: .now)
+        if let latest = dated.last, let latestDay = latest.point.day {
+            let sameCurrency = dated.filter { $0.currency == latest.currency }
+            let series = sameCurrency.compactMap { row -> (String, Date, Decimal)? in
+                guard let date = row.point.day, let amount = row.point.amount else { return nil }
+                return (row.day, date, amount)
+            }
+            let values = range.samples(series, latest: latestDay)
+            if let selected = picked.flatMap({ target in values.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) } }) ?? values.last {
+                VStack(alignment: .leading, spacing: 8) {
+                    PortfolioValueReadout(value: selected, baseline: values.first, currency: latest.currency,
+                                          formattedValue: selected.amount.formatted(.currency(code: latest.currency).locale(locale)),
+                                          context: "local-balance-history|\(latest.currency)|\(range.rawValue)|\(selected.date)")
+                    Text("Reported \(ResearchDate.display(selected.date))").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    if series.count > 1 {
+                        ValueHistoryChart(values: values, selected: selected, picked: $picked,
+                                          accessibilityText: "Recorded account balances by report date", amountLabel: "Reported balance",
+                                          pointsOnly: true)
+                        Picker("Recorded history range", selection: $range) {
+                            ForEach(ValueHistoryRange.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .onChange(of: range) { _, _ in picked = nil }
+                    } else {
+                        Text("One recorded reporting date. The chart appears after the next dated balance.")
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    }
+                    Text("SnapTrade balances · Includes cash and transfers")
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                }
+                .padding(14)
+                .keaFeaturedSurface(series.count > 1)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("brokerage.recordedBalances.series")
+            }
+        } else {
+            Text("Recording is on. Kea is waiting for a dated balance from SnapTrade.")
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+        }
+    }
+
+    private func load() {
+        do {
+            history = try journal.record(scope, value: canRecord ? balance : nil, now: .now)
+            loaded = true
+            failed = false
+        } catch {
+            failed = true
+        }
+    }
+
+    private func changeRecording(enabled: Bool) {
+        do {
+            if enabled {
+                guard canRecord else { return }
+                history = try journal.enable(scope, value: balance, now: .now)
+            } else {
+                try journal.erase(scope)
+                history = nil
+                picked = nil
+            }
+            loaded = true
+            confirmingRemoval = false
+            failed = false
+        } catch {
+            failed = true
+        }
     }
 }
 
