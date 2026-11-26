@@ -1,105 +1,174 @@
 # Kea analyst: build plan
 
-**Status:** plan written November 26, 2026 in the Claude lane, which the user has put in charge of the analyst redesign. The calculation layer is ported to a new package, `backend/analyst/`, with tests. No existing backend file has been changed. The design it describes was tested in `analyst-lab/`; the evidence and reasoning are in `docs/ANALYST-ARCHITECTURE-PROPOSAL.md`. This is not legal advice.
+**Status:** rewritten November 26, 2026 in the Claude lane, which the user has put in charge of the analyst redesign. It replaces the earlier plan in this file. The calculation layer is in `backend/analyst/` with tests; no existing backend file has been changed. Test evidence is in `docs/ANALYST-ARCHITECTURE-PROPOSAL.md`. Costs below are estimates until the three-memo test measures them. This is not legal advice.
+
+## What changed and why
+
+The analyst tested so far worked from a fixed file of financial figures, with no access to filings text, earnings calls or news. History checks on 219 companies showed that a rating built that way ranks companies much as a plain cheapness sort does (0.87) and did not track what happened next (-0.17 over three years).
+
+A buy-side analyst's product is a recommendation with a thesis, sourced evidence, catalysts and stated conditions for changing the call. The valuation machinery stays. What gets built now is the research that stands behind the call.
+
+A trial memo on Nvidia, written by hand from the web on November 26, found every one of its reasons and risks outside the stored figures. It also showed the gaps this plan closes: primary documents were not read, claims rested on news coverage, and the cases had no build behind them.
 
 ## What is being built
 
-An analyst that rates a company by arguing about the business and leaving the arithmetic to code.
+One research memo per company, shared by every user, refreshed when something changes.
 
-1. **Evidence file.** Code assembles one dated file per company: figures, ratios, valuation, the company's own past multiples, insider trades, red-flag events, and every other source Kea holds.
-2. **Lead analyst.** An AI model argues three cases (bear, base, bull). Each states earnings growth, the return on new investment and how many years the company's advantage lasts, with the evidence for each.
-3. **Challengers.** A forensic checker attacks the numbers. An opposing analyst argues whichever way the lead is most likely wrong.
-4. **Chair.** A fourth role weighs the challenges and commits to final cases. It can move the rating only by changing a number and saying why.
-5. **Calculation.** Code turns the final cases into a value, a return for each holding period, a rating against the company's risk-adjusted required return, and buy-below and avoid-above prices.
-6. **Record.** Every rating is frozen with its price, cases and evidence hash, and scored against the market later.
+**The memo, top screen:**
 
-## What the tests settled
+- The call, conviction, holding period and buy-below price.
+- What today's price assumes.
+- Up to three reasons the analyst disagrees with the price.
+- What could make the call wrong.
+- At least three dated, checkable conditions that would change the call.
 
-| Decision | Basis |
+**One tap down:** the three cases, each with a short revenue and margin build; competitors; where the memo differs from consensus, or a statement that it does not; every claim linked to its source.
+
+**The bar a memo must clear:**
+
+1. The latest annual report, quarterly report, results release and earnings call are read in full.
+2. Every quoted passage appears word for word in the stored document. Code checks this.
+3. Every figure traces to the evidence file. Code checks this, as now.
+4. Every claim that is not from a company document has two independent sources, or is labelled single-source. Code checks the citation structure.
+5. Each case shows the revenue and margin build its growth number comes from.
+6. The rating is calculated by code from the cases, as now.
+
+## The pipeline
+
+| Stage | What happens | Who does it | When |
+|---|---|---|---|
+| 1. Fetch | New filings, results releases and call transcripts are stored by their filing number | Code | When the SEC feed shows a new document |
+| 2. Read | Each document is read once, section by section, into notes with word-for-word quotes and their location | Claude Haiku 5.5 | Once per document, never again |
+| 3. Verify | Every quote in the notes is matched against the stored document; unmatched quotes are dropped | Code | Every read |
+| 4. News | A capped web search for what is new since the last memo, each item with its source | Claude Sonnet 5.5, at most five searches | Each refresh |
+| 5. Company file | Notes, figures, ratios, valuation, estimates, insider trades and news are assembled into one file | Code | Each refresh |
+| 6. Memo | Lead analyst, forensic checker, opposing analyst and chair work from the company file | Claude Sonnet 5.5 | Each refresh |
+| 7. Calculate and check | Rating, returns, price levels, figure check, citation check, memo structure check | Code | Each refresh |
+| 8. Record | The memo is frozen with its price and evidence hash, then scored against the market later | Code | Each refresh |
+
+**What triggers a refresh.** A new annual or quarterly report, a results release, or a share price that has moved more than 10% since the last memo. Nothing runs on a clock, and there is no daily search.
+
+**When only the price moves.** Code recalculates the rating and returns from the stored cases. No model is called.
+
+## How the cost is kept down
+
+| Lever | Effect |
 |---|---|
-| Four roles, not one analyst and not a six-seat council | A blind judge preferred the four-role write-up on 26 of 30 companies. It beat the council on 4 of 5 at half the cost. |
-| Code calculates the rating from stated cases | Free-text ratings hid their key assumption. Calculated ratings exposed it within one run. |
-| The analyst never picks a multiple | When models guessed the future multiple, Claude models leaned negative and DeepSeek positive on the same evidence. |
-| The multiple comes from growth, returns and durability | Standard value-driver model. With it, two Claude models landed within one rating step on 29 of 30 companies. |
-| Risk sits in the required return, set by code | A single required return favoured low-multiple cyclical companies and lenders. |
-| One analysis serves every holding period and target return | Code derives 1, 3, 5 and 10 years from the same cases at no extra model cost. |
-| Head-to-head judging ranks setups; the rubric is only a floor | The rubric scored every setup alike. |
-| The label comes from rank; conviction comes from fixed checks | The absolute scale swings with one convention; the order of companies does not (0.994). |
-| The design holds on companies it was not tuned on | Hold-out set of thirty, run once: all seven conditions fixed in advance passed. |
+| One memo per company, shared by all users | Cost grows with companies covered, not with users. The per-user target return is arithmetic. |
+| Each document is read once and the notes kept | A quarterly report is paid for once, not on every refresh and not by each of the four roles. |
+| The cheapest model does the reading | Reading is the largest share of the tokens. Haiku 5.5 is $0.10 per million input tokens against $2.00 for Sonnet 5.5. |
+| Documents are split by section | Keeps each read under 100,000 tokens, above which Haiku's price is five times higher. |
+| The four roles share one cached company file | The first role pays 1.25 times the input price to store it; the next three read it at 5% of the input price. |
+| Scheduled refreshes go through the batch service | Half price on every token, and it stacks with caching. The four roles run as three batch rounds. |
+| Refresh on events, not on a schedule | Most companies need four refreshes a year plus the occasional price move. |
+| Searches are capped at five per refresh | Search is $10 per 1,000 searches plus the tokens of the results. Daily searching across 220 companies would cost more than all the memos. |
+| No top-tier model | Opus 5.5 costs twice Sonnet 5.5. Earlier tests found two Claude models within one rating step on 29 of 30 companies. |
+| DeepSeek and Qwen are dropped | Haiku 5.5 is cheaper than DeepSeek's small model, and DeepSeek was slow with peak-hour pricing. Qwen was never connected. |
 
-## What is not settled
+**Estimated cost of one full refresh**, at list prices as of November 2026. Document sizes are estimates: about 80,000 tokens for a quarterly report, 150,000 for an annual report, 15,000 for a call transcript, 7,000 for a results release.
 
-- **Whether the ranking is right.** Figures-only history checks on 219 companies found the value model's mechanical ranking behaved like a cheapness sort (0.87) and, over the last three fiscal years, its top third did worse than its bottom third (rank correlation with outcomes -0.17). Year by year it helped in the one falling year and hurt in the three rising ones. Signals about change (revenue growth, improving margins) were positive in three of four years. On this evidence a valuation-only rating should not be shown to users as Buy or Avoid.
-- **Signals about change are missing from the rating.** Estimate revisions, momentum and insider buying have research support. Testing and adding them needs a price history across many companies.
+| Stage | Live | Batched |
+|---|---|---|
+| Reading a quarter's documents (Haiku) | $0.01 | under $0.01 |
+| News (Sonnet, five searches) | $0.15 | $0.15 (runs live) |
+| Four-role memo (Sonnet, cached company file) | $0.37 | $0.19 |
+| **Total** | **about $0.53** | **about $0.35** |
 
-- **Whether the analysis adds anything over a cheapness screen.** The ranking correlates 0.64 with a plain sort by price-earnings ratio on the hold-out set.
-- **Conviction for a single analyst.** 26 of 30 came out high on the hold-out set, which is too lenient to be useful.
+The same work done naively, with each of four Sonnet roles reading the raw documents and no caching, would be about $1.40.
 
-- **Whether the ratings beat the market.** Only the track record can show this.
-- **The market calibration.** The model treats 20 years of advantage as what the market's multiple normally pays for. The analysts argue for about 10. This one convention decides where the Buy and Avoid lines fall: the same cases give 15 Strong Buys at 10 years and one at 20. The ranking of companies is stable across it. Ratings are recorded under 10, 15 and 20 years so the record can show which holds up.
-- **The risk scale.** The points for losses, unstable margins, falling revenue and debt are a convention.
-- **Rating thresholds.** Two and six points either side of the required return are placeholders.
-- **Cheaper models.** DeepSeek V4 Pro was slow and overran its output limit. Haiku used four times Sonnet's output. Neither is proven in any role.
-- **Short holding periods.** Under a year needs a different method and data Kea does not have.
+If Haiku's reading proves too inaccurate, Sonnet reads instead: about $0.26 live or $0.13 batched per quarter's documents, which takes a refresh to about $0.50 batched.
 
-## The historical test to run once price data exists
+**At scale**, batched, assuming six refreshes per company a year:
 
-The two history checks in the proposal were too small to settle anything. With a licensed price history the same test becomes meaningful, and it should be run before any rating reaches a user.
+| Companies covered | A year | A month |
+|---|---|---|
+| 220 (held today) | about $460 | about $40 |
+| 1,000 | about $2,100 | about $175 |
+| 6,000 | about $12,600 | about $1,050 |
 
-- **Universe:** every company in Kea's store with the figures, at every fiscal year end for which prices exist. Include companies that later failed or were delisted if the feed has them.
-- **Signals, fixed in advance:** the value model with mechanical inputs; earnings yield; return on equity; revenue growth; price momentum; change in margin; insider buying.
-- **Outcome:** total return over the next one and three years, against the market's.
-- **Pass:** a signal's rank correlation with outcomes is positive in most years and across market conditions, not on average only.
-- **No AI in this test.** A model already knows what happened in past years, so its judgment can only be tested forward, through the frozen records.
+First-time setup for a new company reads one annual report and four quarters, about $0.07 on Haiku.
+
+## The test: three memos, run once
+
+**Companies, fixed now:** Nvidia (heavily covered), Wingstop (mid-size, little coverage), Rivian (loss-making).
+
+**Pass conditions, fixed now:**
+
+1. Every quote in all three memos is found word for word in its stored document.
+2. No figure is wrong or untraceable.
+3. Every claim not from a company document has two independent sources or is labelled single-source.
+4. Each memo has every part listed under "The memo", including three dated change conditions and a build under each case.
+5. Measured cost is $0.75 or less per company, live.
+6. The user reads the three memos and says whether they would act on them.
+
+**Stop rule.** If conditions 1 to 5 pass and the user approves, the design is wired into the product. If a condition fails, that one thing is fixed once and the same three companies are rerun. No new kinds of test are added, and the design is not tuned on these three beyond that single fix.
+
+**Test budget:** about $10, covering the three memos, a Haiku-against-Sonnet reading comparison on the same documents, and reruns. $98.61 of the $100 cap is spent.
+
+## Data sources
+
+| Need | Source for the test | Source for the product | Cost |
+|---|---|---|---|
+| Filing text, results releases | SEC | SEC | Free. Needs the SEC contact header the backend already requires. |
+| Earnings call transcripts | Alpha Vantage free key (reported limit 25 requests a day) | A licensed feed with display rights | Free for the test. Paid plans seen from $25 to $140 a month; display rights unconfirmed for any of them. |
+| Analyst estimates | Public web page, as now, private test data only | A licensed feed | Bundled with the transcript or price feed decision |
+| Share prices and history | Public web page, as now, private test data only | A licensed feed | Vendor contract, still undecided |
+| News | Web search through the model provider | Same | $10 per 1,000 searches |
+
+Transcript prices and limits above come from vendor and comparison pages and are not confirmed against the vendors' own terms.
 
 ## Build order
 
-| Step | What | Depends on |
+| Step | What | Where |
 |---|---|---|
-| 1 | Move the evidence builder into the backend, reading the full SEC store for every company, not thirty | Integration owner's agreement to change `backend/` |
-| 2 | Add free evidence: filing text and footnotes, fund holdings (13F), short interest, red-flag events (restatements, auditor changes, late filings), SEC comment letters | SEC contact header for fetching; FINRA terms check |
-| 3 | A licensed price feed with history. It replaces the single public web page, makes scoring possible, and allows a proper historical test of value, quality and change signals across many companies before any rating is shown to users | Vendor contract |
-| 4 | The four roles and the calculation, run as batch jobs when a filing or event arrives, one analysis per company shared by all users | Steps 1 and 3 |
-| 5 | The track record: freeze on every run, score monthly, publish good and bad | Step 3 |
-| 6 | App views: company analysis, holding-period selector, target-return filter, buy-below and avoid-above prices, the cases and what would change them | Step 4 and the legal check |
-| 7 | Licensed evidence as each contract lands: analyst estimates, transcripts, news | Vendor contracts |
-| 8 | A separate short-term view (six months to a year) built on estimate revisions, momentum and upcoming events | Step 7 |
+| 1 | Document store: fetch by filing number, split by section, measure real sizes | `analyst-lab/` |
+| 2 | Reader and quote verifier | `analyst-lab/`; the verifier is pure code and also goes in `backend/analyst/` |
+| 3 | News step with the search cap and the two-source rule | `analyst-lab/` |
+| 4 | Company file assembler; memo structure; role prompts updated to require the build under each case | `analyst-lab/`; structure and citation checks also in `backend/analyst/` |
+| 5 | Run the three memos once, score against the pass conditions, report the memos and measured cost | `analyst-lab/` |
+| 6 | Update `tasks/GPT-ANALYST-01-WIRING.md` so the GPT lane wires the pipeline as jobs with batch and caching | Handoff |
+| 7 | App views for the memo: one screen first, detail a tap away | Claude lane, native experience |
+| 8 | Track record: freeze every memo, score monthly, publish good and bad | With the price feed |
 
-## What moves from the lab
+Steps 1 to 4 need no model spend beyond a few cents. Step 5 needs the test budget.
 
-| Lab file | Becomes |
+## What carries over unchanged
+
+- The calculation layer in `backend/analyst/`: value model, risk-adjusted required return, ratings, price levels, holding periods, figure checker, conviction checks.
+- The four roles and the rule that the chair may change only numbers.
+- The frozen track records for the tuning and hold-out sets.
+
+| Decision already settled by tests | Basis |
 |---|---|
-| `evidence.py`, `key.py` (evidence parts) | The evidence builder |
-| `model.py`, `scenarios.py`, `conviction.py` | The calculation layer, already ported to `backend/analyst/`. Pure functions, no model calls. |
-| `roles.py` | The four role prompts |
-| `check.py` | The figure checker, run on every write-up before it is stored |
-| `track.py` | The track record |
-| `providers.py` | Replaced by the backend's own provider layer and budget ledger |
+| Four roles, not one analyst and not a six-seat council | A blind judge preferred the four-role write-up on 26 of 30 companies |
+| Code calculates the rating from stated cases | Free-text ratings hid their key assumption |
+| The analyst never picks a multiple | Models leaned in opposite directions when they guessed one |
+| Risk sits in the required return, set by code | A single required return favoured cyclical companies and lenders |
+| One analysis serves every holding period and target return | Code derives them from the same cases at no model cost |
+| The design holds on companies it was not tuned on | Hold-out set of thirty, run once: all seven conditions passed |
 
-`docs/TEAM.md` forbids runtime links between repositories and assigns `backend/` to the GPT lane, so this is a reviewed copy made with the integration owner.
+## What stays open
 
-## Cost
+- **Whether the calls beat the market.** Only the track record can show this, and it takes time. It does not block shipping.
+- **The rating's sensitivity.** A two-point change in the required return moved the Nvidia trial from Strong Buy to Avoid. The risk scale, the market calibration and the rating thresholds are still conventions.
+- **Risks the risk number cannot see.** Guarantees, customer financing and leadership events are found by research but do not yet feed the required return. They lower conviction instead.
+- **Reading quality on the cheapest model.** Measured in the test.
 
-Measured in the lab on Claude Sonnet 5.5, at list API prices, without batch pricing or caching:
+## What the user needs to do
 
-- One analyst: about $0.12 a company.
-- Four-role team: $0.34 a company and about three minutes, on the final version.
+1. Raise `LAB_BUDGET_USD` in `analyst-lab/.env` from 100 to 115.
+2. Add an `SEC_USER_AGENT` line to `analyst-lab/.env`, the same value the backend uses.
+3. Get a free Alpha Vantage key and add it as `ALPHAVANTAGE_API_KEY` in `analyst-lab/.env`.
 
-Batch pricing halves Claude costs for work that can wait, which this can. At roughly $0.17 a company after batch pricing, a full pass over 6,000 companies is on the order of $1,000, and most companies need a new analysis only when they file. These are estimates built on thirty companies.
-
-## Decisions for the user
-
-1. Decided November 26: the Claude lane adds new files only (`backend/analyst/`), and the GPT lane wires them in (`tasks/GPT-ANALYST-01-WIRING.md`).
-2. A price data licence.
-3. A monthly model budget.
-4. A securities lawyer's view on: the words Buy and Avoid, published buy-below prices, and the target-return filter, which is closer to personalised advice than a published rating.
-5. Whether to verify the Alibaba account so Qwen can be tested.
+Later, before launch: a licensed feed for prices, estimates and transcripts; a monthly model budget; and a securities lawyer's view on the words Buy and Avoid, published buy-below prices and the target-return filter.
 
 ## Rules the build must keep
 
 - No rating without a price, a required return and stated cases.
-- No figure in a write-up that the checker cannot trace to the evidence file.
+- No figure the checker cannot trace, and no quote the verifier cannot find.
 - "Cannot rate" only for a named data gap.
-- Every rating shows its holding period, its required return and what would change it.
+- Every memo shows its holding period, its required return and what would change it.
+- A test's conditions are written and committed before it runs.
+- One plan document. Results go into the proposal's evidence section, not into new files.
 - Personas in the app are presentation only and are labelled as AI.
-- Nothing personal goes to a model provider without a decision on where it is processed.
+- Nothing personal goes to a model provider.
