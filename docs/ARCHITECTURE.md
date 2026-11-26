@@ -284,6 +284,9 @@ flowchart TD
     ExactHoldingWatch --> ListedFilingFeed
     LinkedAccounts --> ConsolidatedPositions["All accounts · positions by exact stock and account breakdown"]
     LinkedAccounts --> StockExposure["Stock exposure · market value and weights within selected accounts"]
+    BrokerAdapter --> DatedHoldings["Brokerage holdings estimates · dates, currencies and cost coverage"]
+    DatedHoldings --> ConsolidatedPositions
+    DatedHoldings --> StockExposure
     LinkedAccounts --> AccountCalendar["Upcoming reports · selected linked accounts"]
     AccountCalendar --> AccountDividends["Dividends · issuer-declared per-unit amounts and scheduled payment dates"]
     AccountCalendar --> Calendar

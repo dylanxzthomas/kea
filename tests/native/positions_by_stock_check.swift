@@ -92,6 +92,37 @@ import Foundation
         let empty = try accounts([[reported("MSFT", quantity: "1", value: "0"), position("TSM", "1")]])[0]
         precondition(BrokerageHoldingsAllocation.make(empty) == nil, "show a chart only for nonzero valued holdings")
 
+        let brokerLots = try accounts([
+            [reported("AAPL", quantity: "2", value: "300"), reported("GOOG", quantity: "-2", value: "-100"),
+             reported("NVDA", quantity: "1", value: "500", currency: "CAD")],
+            [reported("AAPL", quantity: "-1", value: "-40")],
+        ])
+        let estimates = LinkedBrokerageEstimates.make(brokerLots, now: BrokerageSample.now)!
+        precondition(estimates.groups.map(\.currency) == ["CAD", "USD"])
+        precondition(estimates.groups[0].estimate.amount == 500 && estimates.groups[0].unrealized == 490)
+        precondition(estimates.groups[1].estimate.amount == 160 && estimates.groups[1].unrealized == 170)
+        precondition(estimates.groups[1].included == 3 && estimates.reported == 4)
+        let unquoted = PositionsByStock.make(accounts: brokerLots, directory: directory, now: BrokerageSample.now, mark: { _ in nil })
+        precondition(row(unquoted, "AAPL")?.marketValue == nil && row(unquoted, "AAPL")?.brokerageValue?.amount == 260)
+        let estimatedStocks = LinkedStockExposure.brokerage(unquoted)!
+        precondition(estimatedStocks.brokerageDay == "2026-11-20" && estimatedStocks.long == 260 && estimatedStocks.short == 100)
+        precondition(estimatedStocks.holdings.map(\.weight) == [Decimal(260) / 360, Decimal(100) / 360])
+        let olderAccount = BrokeragePortfolioReceipt.Account(id: brokerLots[1].id, name: brokerLots[1].name,
+            positionsAsOf: "2026-11-19T23:59:59Z", cashAsOf: nil,
+            positions: brokerLots[1].positions, cash: nil, unsupportedPositions: 0)
+        let differentDates = [brokerLots[0], olderAccount]
+        let dated = LinkedBrokerageEstimates.make(differentDates, now: BrokerageSample.now)!
+        precondition(dated.groups[1].estimate.amount == 200 && dated.groups[1].included == 2 && dated.groups[1].unrealized == nil)
+        let mixedDateStocks = PositionsByStock.make(accounts: differentDates, directory: directory, now: BrokerageSample.now, mark: { _ in nil })
+        precondition(row(mixedDateStocks, "AAPL")?.brokerageValue == nil, "no cross-date stock total")
+        precondition(row(mixedDateStocks, "AAPL")?.lots.compactMap(\.brokerage).count == 2, "dated values remain accessible per account")
+        var disabled = brokerLots[1]
+        disabled.connectionStatus = .needsReconnect
+        let partialSnapshot = LinkedBrokerageEstimates.make([brokerLots[0], disabled], now: BrokerageSample.now)!
+        precondition(partialSnapshot.groups[1].unrealized == nil && partialSnapshot.groups[1].included == 2)
+        let future = OwnerFilingCheckValidator.timestamp("2026-11-20T19:45:00Z")!
+        precondition(LinkedBrokerageEstimates.make(brokerLots, now: future) == nil)
+
         // Current combined balances require every account's amount and reporting time.
         var brokerAccounts = try accounts([[], [], []])
         brokerAccounts[0].reportedNetValue = .init(amount: "950", currency: "USD", asOf: "2026-11-20T20:00:00Z")

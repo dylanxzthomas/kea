@@ -1219,6 +1219,65 @@ struct BrokerageSample {
     static let demo: Self? = try? make()
 }
 
+/// A holding value derived from a dated brokerage positions snapshot.
+struct BrokerageHoldingEstimate {
+    let amount: Decimal
+    let synced: Date
+    var day: String { synced.formatted(.iso8601.year().month().day().dateSeparator(.dash)) }
+
+    static func read(_ position: BrokeragePortfolioReceipt.Position, account: BrokeragePortfolioReceipt.Account,
+                     now: Date) -> Self? {
+        guard account.connectionStatus != .needsReconnect, account.connectionStatus != .disconnected,
+              position.currency != nil, let amount = position.brokerageValue, !amount.isNaN,
+              let synced = account.positionsAsOf.flatMap({ OwnerFilingCheckValidator.timestamp($0) }), synced <= now else { return nil }
+        return .init(amount: amount, synced: synced)
+    }
+
+    static func sum(_ estimates: [Self]) -> Self? {
+        guard let first = estimates.min(by: { $0.synced < $1.synced }),
+              estimates.allSatisfy({ $0.day == first.day }) else { return nil }
+        let amount = estimates.map(\.amount).reduce(0, +)
+        return amount.isNaN ? nil : .init(amount: amount, synced: first.synced)
+    }
+}
+
+struct LinkedBrokerageEstimates {
+    struct Group: Identifiable {
+        let currency: String
+        let estimate: BrokerageHoldingEstimate
+        let included: Int
+        let unrealized: Decimal?
+        var id: String { currency }
+    }
+
+    let groups: [Group]
+    let reported: Int
+    let unreadableAccounts: Int
+
+    static func make(_ accounts: [BrokeragePortfolioReceipt.Account], now: Date = .now) -> Self? {
+        let positions = accounts.flatMap { account in (account.positions ?? []).map { (account, $0) } }
+        let unsupported = accounts.map(\.unsupportedPositions).reduce(0, +)
+        let unreadable = accounts.filter { $0.positions == nil }.count
+        let byCurrency = Dictionary(grouping: positions) { $0.1.currency }
+        let groups = byCurrency.keys.compactMap { $0 }.sorted().compactMap { currency -> Group? in
+            let positionsForCurrency = byCurrency[currency] ?? []
+            let valued = positionsForCurrency.compactMap { account, position -> (BrokerageHoldingEstimate, Decimal?)? in
+                guard let estimate = BrokerageHoldingEstimate.read(position, account: account, now: now) else { return nil }
+                return (estimate, position.brokerageCostChange?.amount)
+            }
+            guard let latest = valued.max(by: { $0.0.synced < $1.0.synced })?.0 else { return nil }
+            let dated = valued.filter { $0.0.day == latest.day }
+            guard let estimate = BrokerageHoldingEstimate.sum(dated.map(\.0)) else { return nil }
+            let changes = dated.compactMap(\.1)
+            let complete = unreadable == 0 && unsupported == 0 && byCurrency[nil] == nil && changes.count == positionsForCurrency.count
+            let unrealized = complete ? changes.reduce(0, +) : nil
+            return .init(currency: currency, estimate: estimate, included: dated.count,
+                         unrealized: unrealized.flatMap { $0.isNaN ? nil : $0 })
+        }
+        return groups.isEmpty ? nil : .init(groups: groups, reported: positions.count + unsupported, unreadableAccounts: unreadable)
+    }
+}
+
 /// All accounts → Positions by stock: one row per exact security across the selected accounts. Directory
 /// companies keep their ticker and issuer, wider listings their verified held ticker and venue, so share
 /// classes and instruments stay distinct. Lots in another currency, funds, unparseable quantities or a
@@ -1230,6 +1289,7 @@ struct PositionsByStock {
         let position: BrokeragePortfolioReceipt.Position
         let shares: Decimal
         let mark: LinkedPositionMark?
+        let brokerage: BrokerageHoldingEstimate?
         var id: String { accountID + "|" + position.id }
     }
 
@@ -1250,13 +1310,17 @@ struct PositionsByStock {
         var pricedLots: Int { lots.filter { $0.mark != nil }.count }
         /// USD market value only when every lot in the row has a valid price; never a partial guess.
         var marketValue: Decimal? { pricedLots == lots.count ? lots.compactMap(\.mark?.value).reduce(0, +) : nil }
+        var brokerageValue: BrokerageHoldingEstimate? {
+            let estimates = lots.compactMap(\.brokerage)
+            return estimates.count == lots.count ? BrokerageHoldingEstimate.sum(estimates) : nil
+        }
     }
 
     let rows: [Row]
     /// Positions shown only in their own accounts.
     let separate: Int
 
-    static func make(accounts: [BrokeragePortfolioReceipt.Account], directory: [ResearchCompany],
+    static func make(accounts: [BrokeragePortfolioReceipt.Account], directory: [ResearchCompany], now: Date = .now,
                      mark: (BrokeragePortfolioReceipt.Position) -> LinkedPositionMark?) -> Self {
         var groups: [String: (instrument: Row.Instrument, ticker: String, name: String, lots: [Lot])] = [:]
         var kinds: [String: Set<String>] = [:]
@@ -1280,7 +1344,9 @@ struct PositionsByStock {
                     groups[key] = (instrument, position.ticker, position.name, [])
                 }
                 kinds[key, default: []].insert("\(position.kind.rawValue)|\(position.currency ?? "")")
-                groups[key]?.lots.append(Lot(accountID: account.id, accountName: account.name, position: position, shares: shares, mark: mark(position)))
+                groups[key]?.lots.append(Lot(accountID: account.id, accountName: account.name, position: position,
+                                             shares: shares, mark: mark(position),
+                                             brokerage: BrokerageHoldingEstimate.read(position, account: account, now: now)))
             }
         }
         // A ticker that lands under two identities (for example a directory stock and an ADR of the same
@@ -1299,6 +1365,14 @@ struct PositionsByStock {
             case let (l?, r?) where l != r: return l > r
             case (_?, nil): return true
             case (nil, _?): return false
+            case (nil, nil):
+                switch (left.brokerageValue, right.brokerageValue) {
+                case let (a?, b?) where a.day != b.day: return a.day > b.day
+                case let (a?, b?) where a.amount != b.amount: return a.amount > b.amount
+                case (_?, nil): return true
+                case (nil, _?): return false
+                default: return left.ticker < right.ticker
+                }
             default: return left.ticker < right.ticker
             }
         }
@@ -1359,7 +1433,8 @@ struct CompanyPositionContext {
                 guard matches(position, directory: directory),
                       let shares = Decimal(string: position.quantity, locale: Locale(identifier: "en_US_POSIX")),
                       !shares.isNaN else { return nil }
-                return .init(accountID: account.id, accountName: account.name, position: position, shares: shares, mark: nil)
+                return .init(accountID: account.id, accountName: account.name, position: position,
+                             shares: shares, mark: nil, brokerage: nil)
             }
         }
     }
@@ -1453,12 +1528,27 @@ struct LinkedStockExposure {
     let short: Decimal
     let priced: Int
     let known: Int
+    let brokerageDay: String?
 
     static func make(_ positions: PositionsByStock) -> Self? {
         let priced = positions.rows.compactMap { row -> (stock: PositionsByStock.Row, value: Decimal)? in
             guard let value = row.marketValue, !value.isNaN else { return nil }
             return (row, value)
         }
+        return summarize(priced, known: positions.rows.count, brokerageDay: nil)
+    }
+
+    static func brokerage(_ positions: PositionsByStock) -> Self? {
+        let estimated = positions.rows.compactMap { row -> (PositionsByStock.Row, BrokerageHoldingEstimate)? in
+            row.brokerageValue.map { (row, $0) }
+        }
+        guard let day = estimated.map({ $0.1.day }).max() else { return nil }
+        let priced = estimated.filter { $0.1.day == day }.map { ($0.0, $0.1.amount) }
+        return summarize(priced, known: positions.rows.count, brokerageDay: day)
+    }
+
+    private static func summarize(_ priced: [(stock: PositionsByStock.Row, value: Decimal)], known: Int,
+                                  brokerageDay: String?) -> Self? {
         let long = priced.filter { $0.value > 0 }.map(\.value).reduce(0, +)
         let short = priced.filter { $0.value < 0 }.map { abs($0.value) }.reduce(0, +)
         let gross = long + short
@@ -1468,7 +1558,7 @@ struct LinkedStockExposure {
             return $0.stock.ticker < $1.stock.ticker
         }
         return Self(holdings: ordered.map { .init(stock: $0.stock, value: $0.value, weight: abs($0.value) / gross) },
-                    long: long, short: short, priced: priced.count, known: positions.rows.count)
+                    long: long, short: short, priced: priced.count, known: known, brokerageDay: brokerageDay)
     }
 }
 
@@ -6159,7 +6249,7 @@ private struct LinkedBrokerageAccounts: View {
                                          linkedHoldings: held)
                     .equatable()
             }
-            if allocated == nil, let exposure = LinkedStockExposure.make(stockPositions) {
+            if allocated == nil, let exposure = LinkedStockExposure.make(stockPositions) ?? LinkedStockExposure.brokerage(stockPositions) {
                 stockExposure(exposure, positions: stockPositions, accounts: selected)
             }
             if sample == nil, let fund = FundResearch.included,
@@ -6343,9 +6433,37 @@ private struct LinkedBrokerageAccounts: View {
                                                   unreadableAccounts: unreadableAccounts)
                 }
             } else {
+                if let estimates = LinkedBrokerageEstimates.make(accounts) {
+                    brokerageEstimates(estimates)
+                }
                 Text("Live market quotes unavailable").font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
         }
+    }
+
+    private func brokerageEstimates(_ estimates: LinkedBrokerageEstimates) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Brokerage holdings estimates").font(.kea(.subheadline, weight: .semibold))
+            ForEach(estimates.groups) { group in
+                LabeledContent("Value of covered holdings", value: markAmount(group.estimate.amount, currency: group.currency))
+                    .font(.kea(.subheadline)).monospacedDigit()
+                if let change = group.unrealized {
+                    LabeledContent("Estimated unrealized change", value: markAmount(change, currency: group.currency))
+                        .font(.kea(.subheadline)).monospacedDigit()
+                }
+                let positions = group.included == 1 ? "1 position" : "\(group.included) positions"
+                Text("SnapTrade · \(positions) · Holdings synced \(ResearchDate.display(group.estimate.day)) UTC")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+            }
+            let included = estimates.groups.map(\.included).reduce(0, +)
+            if included < estimates.reported || estimates.unreadableAccounts > 0 {
+                let unavailable = estimates.unreadableAccounts > 0 ? " · Some accounts unavailable" : ""
+                Text("\(included) of \(estimates.reported) reported positions included\(unavailable)")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("brokerage.holdingsEstimates")
     }
 
     /// Directory quotes count only for the market source that read them; listing quotes only for the
@@ -6422,10 +6540,13 @@ private struct LinkedBrokerageAccounts: View {
         return NavigationLink {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    SectionHeader(title: scopeName, detail: sample == nil ? "USD · priced stocks" : "Fictional sample · USD · priced stocks")
+                    let source = exposure.brokerageDay.map { "USD · Brokerage estimates · \(ResearchDate.display($0)) UTC" }
+                        ?? "USD · priced stocks"
+                    SectionHeader(title: scopeName, detail: sample == nil ? source : "Fictional sample · " + source)
                     LabeledContent("Long exposure", value: markAmount(exposure.long)).monospacedDigit()
                     if exposure.short > 0 { LabeledContent("Short exposure", value: markAmount(exposure.short)).monospacedDigit() }
-                    Text("\(exposure.priced) of \(exposure.known) identified stocks fully priced. Weights use the size of each stock’s net position. Cash is shown separately in Portfolio.")
+                    let coverage = exposure.brokerageDay == nil ? "fully priced" : "with same-date estimates"
+                    Text("\(exposure.priced) of \(exposure.known) identified stocks \(coverage). Weights use the size of each stock’s net position. Cash is shown separately in Portfolio.")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     if unavailable {
                         Text("Some holdings or accounts could not be included.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
@@ -6439,7 +6560,7 @@ private struct LinkedBrokerageAccounts: View {
                             ProgressView(value: NSDecimalNumber(decimal: holding.weight).doubleValue)
                                 .tint(holding.value < 0 ? Palette.caution : Palette.focus)
                                 .accessibilityHidden(true)
-                            if let mark = holding.stock.lots.compactMap(\.mark).min(by: { $0.trade < $1.trade }) {
+                            if exposure.brokerageDay == nil, let mark = holding.stock.lots.compactMap(\.mark).min(by: { $0.trade < $1.trade }) {
                                 Text("\(mark.feed) · \(mark.trade.formatted(date: .abbreviated, time: .shortened))")
                                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
                             }
@@ -6478,14 +6599,20 @@ private struct LinkedBrokerageAccounts: View {
 
     @ViewBuilder private func stockRow(_ row: PositionsByStock.Row) -> some View {
         let shares = row.netShares.formatted(.number.precision(.fractionLength(0...6)))
+        let snapshot = row.brokerageValue
+        let quoted = row.marketValue
         VStack(alignment: .leading, spacing: 4) {
             stockTitle(row)
             Text("\(shares) shares net · \(row.accountCount == 1 ? "1 account" : "\(row.accountCount) accounts")")
                 .font(.kea(.subheadline)).monospacedDigit()
-            if let value = row.marketValue {
+            if let value = quoted {
                 LabeledContent("Market value", value: markAmount(value)).monospacedDigit()
+            } else if let snapshot {
+                LabeledContent("Brokerage estimate", value: markAmount(snapshot.amount)).monospacedDigit()
+                Text("Holdings synced \(ResearchDate.display(snapshot.day)) UTC")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
             } else {
-                Text(row.pricedLots == 0 ? "No price for this stock yet." : "Market value unavailable · \(row.pricedLots) of \(row.lots.count) positions priced")
+                Text(aggregateHoldingAvailability(row))
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             if row.lots.count > 1 || row.accountCount > 1 {
@@ -6495,12 +6622,16 @@ private struct LinkedBrokerageAccounts: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(lot.accountName).font(.kea(.subheadline, weight: .semibold))
                             LabeledContent("Quantity", value: lot.position.quantity).monospacedDigit()
-                            if let mark = lot.mark {
+                            if let mark = lot.mark, quoted != nil || snapshot == nil {
                                 LabeledContent("Market value", value: markAmount(mark.value)).monospacedDigit()
                                 Text("\(mark.feed) · \(mark.trade.formatted(.dateTime.month().day().year().hour().minute().timeZone()))")
                                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                            } else if let estimate = lot.brokerage {
+                                LabeledContent("Brokerage estimate", value: markAmount(estimate.amount)).monospacedDigit()
+                                Text("Holdings synced \(estimate.synced.formatted(.dateTime.month().day().year().hour().minute().timeZone()))")
+                                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
                             } else {
-                                Text("No price for this account’s lot.").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                                Text("No dated value for this account’s position.").font(.kea(.caption)).foregroundStyle(Palette.muted)
                             }
                         }
                         .padding(.vertical, 2)
@@ -6512,6 +6643,13 @@ private struct LinkedBrokerageAccounts: View {
             }
         }
         .accessibilityElement(children: .contain)
+    }
+
+    private func aggregateHoldingAvailability(_ row: PositionsByStock.Row) -> String {
+        let snapshots = row.lots.compactMap(\.brokerage)
+        if Set(snapshots.map(\.day)).count > 1 { return "Brokerage estimates have different report dates." }
+        if !snapshots.isEmpty { return "Brokerage estimates are incomplete · \(snapshots.count) of \(row.lots.count) positions." }
+        return row.pricedLots == 0 ? "No price for this stock yet." : "Market value unavailable · \(row.pricedLots) of \(row.lots.count) positions priced"
     }
 
     /// One tap into the stock's research; fictional sample rows never open research.
