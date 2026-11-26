@@ -492,7 +492,7 @@ The order of companies from best to worst barely changes; where the Buy and Avoi
 
 ### Backend port and a correction, November 26
 
-The user left the choice of who changes `backend/` to the Claude lane. The Claude lane added a new package, `backend/analyst/`, and changed no existing backend file. It holds the calculation layer only: the value model, required returns, ratings and the figure checker, with 32 offline tests. The full suite of 373 tests passes. The wiring that remains is written up for the GPT lane in `tasks/GPT-ANALYST-01-WIRING.md`.
+The user left the choice of who changes `backend/` to the Claude lane. The Claude lane added a new package, `backend/analyst/`, and changed no existing backend file. It holds the calculation layer only: the value model, required returns, ratings and the figure checker, with 32 offline tests. The full offline suite passes: 291 tests on `main`, including these. The wiring that remains is written up for the GPT lane in `tasks/GPT-ANALYST-01-WIRING.md`.
 
 **A correction the tests found.** The value model charged a company for reinvestment in the last year of its advantage, which buys no further growth. Fixing it raised expected returns by a median 0.7 points a year and changed three of thirty ratings. The corrected three-year spread is 12 Strong Avoid, 4 Avoid, 7 Hold, 6 Buy and 1 Strong Buy. The tables in the section above are from before the correction. The corrected record is `analyst-lab/track-record/2026-11-25-r2`; the first is kept and marked superseded.
 

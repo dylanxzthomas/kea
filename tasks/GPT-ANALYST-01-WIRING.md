@@ -17,7 +17,7 @@ On branch `claude/analyst-redesign`:
   - `risk.py`: the market's required return and a company's risk premium.
   - `ratings.py`: `evaluate(scenarios, share_price=..., required_return=..., reported_earnings_per_share=..., revenue_per_share=...)` returns the rating, returns for 1, 3, 5 and 10 years, investor-target checks and price levels. Raises `CaseError` with a reason.
   - `figures.py`: `check_figures(cited, evidence, tables)`.
-- `tests/test_analyst_calculation.py` — 32 offline tests. The full suite (373 tests) passes with `python3 -m unittest discover -s tests -p 'test_*.py'`.
+- `tests/test_analyst_calculation.py` — 32 offline tests. The full offline suite (291 tests on `main`) passes with `python3 -m unittest discover -s tests -p 'test_*.py'`.
 - `analyst-lab/` — the test harness the design came from. Reference only. `docs/TEAM.md` forbids runtime links to it.
 
 ## What is needed
