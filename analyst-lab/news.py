@@ -78,14 +78,14 @@ def apply_source_rule(raw: dict, results: list[dict]) -> dict:
             "sources_cited_but_never_returned_and_dropped": dropped, "search_results_returned": len(returned)}
 
 
-def gather(cik: str, name: str, ticker: str, today: str, latest_results: str | None, setup: str = "memo-v1") -> dict:
-    path = WORK / f"{cik}.news.json"
+def gather(cik: str, name: str, ticker: str, today: str, latest_results: str | None, setup: str = "memo-v1", model: str = "sonnet") -> dict:
+    path = WORK / f"{cik}.{setup}.news.json"
     if path.exists():
         return json.loads(path.read_text())
     task = (f"Company: {name} (ticker {ticker}). Today is {today}. Its latest results were published {latest_results or 'recently'}. "
             "Cover the last three months, and anything older that still matters for the outlook.")
     tag = {"setup": setup, "cik": cik, "repeat": 1, "role": "news", "attempt": 1}
-    text, results = providers.call_with_search("sonnet", SYSTEM, task, tag=tag, max_searches=5)
+    text, results = providers.call_with_search(model, SYSTEM, task, tag=tag, max_searches=5)
     try:
         raw = providers.parse_json(text)
     except ValueError:

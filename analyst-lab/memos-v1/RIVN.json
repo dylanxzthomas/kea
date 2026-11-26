@@ -1,0 +1,3100 @@
+{
+ "setup": "memo-v1",
+ "cik": "0001874178",
+ "ticker": "RIVN",
+ "company": "Rivian",
+ "written_on": "2026-11-26",
+ "share_price": {
+  "usd": 11.71,
+  "close_date": "2026-11-25"
+ },
+ "rating": "Strong Avoid",
+ "calculated": {
+  "earnings_basis": "normal_margin",
+  "earnings_per_share_used": 0.2689,
+  "multiple_of_those_earnings_today": 43.55,
+  "required_return": 0.1028,
+  "steady_state_multiple": 9.7,
+  "cases": [
+   {
+    "name": "bear",
+    "weight": 0.3,
+    "earnings_growth": 0.08,
+    "return_on_new_investment": 0.08,
+    "advantage_years": 5.0,
+    "years_the_price_pays_for_at_this_growth_and_return": "never: growth at this return adds no value, so no number of years justifies the price",
+    "multiple_these_drivers_justify_today": 9.66,
+    "multiple_in_three_years": 10.29,
+    "annual_return": -0.3324
+   },
+   {
+    "name": "base",
+    "weight": 0.45,
+    "earnings_growth": 0.15,
+    "return_on_new_investment": 0.15,
+    "advantage_years": 8.0,
+    "years_the_price_pays_for_at_this_growth_and_return": 33.4,
+    "multiple_these_drivers_justify_today": 15.0,
+    "multiple_in_three_years": 13.23,
+    "annual_return": -0.227
+   },
+   {
+    "name": "bull",
+    "weight": 0.25,
+    "earnings_growth": 0.33,
+    "return_on_new_investment": 0.25,
+    "advantage_years": 10.0,
+    "years_the_price_pays_for_at_this_growth_and_return": 8.1,
+    "multiple_these_drivers_justify_today": 61.59,
+    "multiple_in_three_years": 35.92,
+    "annual_return": 0.2368
+   }
+  ],
+  "expected_annual_return": -0.1427,
+  "expected_return_minus_required": -0.2455,
+  "rating": "Strong Avoid",
+  "rating_horizon_years": 3,
+  "by_holding_period": {
+   "1_year": {
+    "expected_annual_return": -0.3658,
+    "minus_required_return": -0.4686,
+    "rating": "Strong Avoid",
+    "clears_investor_hurdle": {
+     "6pct": false,
+     "8pct": false,
+     "10pct": false,
+     "12pct": false,
+     "15pct": false
+    },
+    "caution": "Assumes the price reaches the value these cases imply within one year. Over so short a period prices are driven mostly by news and sentiment, which this analysis does not cover. Treat as indicative only."
+   },
+   "3_year": {
+    "expected_annual_return": -0.1427,
+    "minus_required_return": -0.2455,
+    "rating": "Strong Avoid",
+    "clears_investor_hurdle": {
+     "6pct": false,
+     "8pct": false,
+     "10pct": false,
+     "12pct": false,
+     "15pct": false
+    }
+   },
+   "5_year": {
+    "expected_annual_return": -0.059,
+    "minus_required_return": -0.1618,
+    "rating": "Strong Avoid",
+    "clears_investor_hurdle": {
+     "6pct": false,
+     "8pct": false,
+     "10pct": false,
+     "12pct": false,
+     "15pct": false
+    }
+   },
+   "10_year": {
+    "expected_annual_return": 0.0097,
+    "minus_required_return": -0.0931,
+    "rating": "Strong Avoid",
+    "clears_investor_hurdle": {
+     "6pct": false,
+     "8pct": false,
+     "10pct": false,
+     "12pct": false,
+     "15pct": false
+    }
+   }
+  },
+  "price_levels_for_a_three_year_hold": {
+   "buy_below": 5.2,
+   "priced_about_right_at": 5.49,
+   "avoid_above": 5.8,
+   "share_price_today": 11.71
+  },
+  "rating_rule": "Expected annual return minus this company's required return: +6 points or more Strong Buy, +2 Buy, within 2 either way Hold, -2 Avoid, -6 or worse Strong Avoid."
+ },
+ "conviction": {
+  "level": "low",
+  "failed": [
+   "growth is funded by the business's own returns"
+  ],
+  "checks": {
+   "same label under every market calibration": true,
+   "growth is funded by the business's own returns": false,
+   "the base case alone points the same way as the weighted result": true,
+   "every cited figure traced to the evidence": true,
+   "survived the challengers within one step": true
+  },
+  "labels_under_the_three_calibrations": [
+   "Strong Avoid",
+   "Strong Avoid",
+   "Strong Avoid"
+  ]
+ },
+ "checks": {
+  "1_quotes": {
+   "checked": 3,
+   "not_found": [],
+   "pass": true
+  },
+  "2_figures": {
+   "exact": 10,
+   "loose": 20,
+   "wrong": 0,
+   "untraceable": 0,
+   "total": 30,
+   "problems": [],
+   "pass": true
+  },
+  "3_sources": {
+   "citations": 49,
+   "unknown_ids": [],
+   "reasons_or_risks_without_citation": 0,
+   "single_source_claims_not_declared": [],
+   "pass": true
+  },
+  "4_structure": {
+   "what the price assumes": true,
+   "one to three reasons": true,
+   "at least one risk": true,
+   "three dated change conditions": true,
+   "competitors": true,
+   "versus consensus": true,
+   "three cases, each with a build": true,
+   "a calculated rating": true,
+   "pass": true
+  }
+ },
+ "cost_usd": {
+  "reading": 0.0488,
+  "news": 0.2095,
+  "memo roles": 0.7341,
+  "total": 0.9924,
+  "input_tokens": 488875,
+  "cached_input_tokens": 180924,
+  "output_tokens": 87332,
+  "searches": 5
+ },
+ "seconds": 451.0,
+ "documents": [
+  {
+   "doc_id": "annual-report-0001874178-26-000008",
+   "kind": "annual-report",
+   "period": "2025-12-31",
+   "filed": "2026-02-12",
+   "approx_tokens": 126574,
+   "notes_kept": 115,
+   "quotes_dropped": 0
+  },
+  {
+   "doc_id": "quarterly-report-0001874178-26-000066",
+   "kind": "quarterly-report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "approx_tokens": 98241,
+   "notes_kept": 91,
+   "quotes_dropped": 0
+  },
+  {
+   "doc_id": "results-release-0001874178-26-000065",
+   "kind": "results-release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "approx_tokens": 20306,
+   "notes_kept": 51,
+   "quotes_dropped": 0
+  },
+  {
+   "doc_id": "earnings-call-RIVN-2026Q3",
+   "kind": "earnings-call",
+   "period": "2026Q3",
+   "filed": null,
+   "approx_tokens": 13335,
+   "notes_kept": 37,
+   "quotes_dropped": 0
+  }
+ ],
+ "news_summary": {
+  "items": 20,
+  "corroborated": 11,
+  "sources_dropped": 0
+ },
+ "final": {
+  "rating": "Strong Avoid",
+  "summary": "Rivian is growing fast: Q3 2026 revenue rose 38% and consolidated gross profit turned positive. It still loses money on every vehicle at the automotive level, burns about a billion dollars of free cash a quarter and keeps issuing shares. Even crediting a normal 6% net margin on trailing revenue, the $11.71 price is about 43.6 times those earnings, against a 10.28% required return that already carries a risk premium. The three cases produce a three-year expected return of about -14% a year, which the code rates Strong Avoid, not the lead's 'Avoid'. I changed no case input. The challenges did not overturn the cases, and reasonable alternative inputs still leave the rating at Strong Avoid.",
+  "deciding_assumptions": [
+   {
+    "claim": "A normal year for Rivian at scale is about a 6% net margin on today's revenue, and per-share earnings growth after dilution is about 15% a year in the base case.",
+    "support": [
+     {
+      "kind": "company record",
+      "detail": "Net loss in all seven years in the file, and years_of_positive_net_income_in_last_ten is 0. FY2025 gross_margin was 0.0267 and net_margin -0.6768. TTM revenue is $6.48B against a TTM net loss of $2.97B. Q3 2026 gross profit was $176M against an operating loss of $881M (RR-11, RR-13)."
+     },
+     {
+      "kind": "company record",
+      "detail": "Automotive gross profit was still $(80)M in Q3 2026 despite $81M of regulatory credits and a tariff refund receivable (QR-2, QR-8, RR-5, RR-45). R2 ramp cost about $120M in the quarter (RR-9). Management says cost per unit fell about $12,000 (RR-10, EC-8) but does not expect a full quarter of positive automotive gross margin (EC-9)."
+     },
+     {
+      "kind": "peers and industry",
+      "detail": "General industry knowledge, not from the file: mass-market automakers earn low-to-mid single-digit net margins, and Tesla, the benchmark for R2, has earned somewhere around 7% at its better times. A 6% normal margin already credits Rivian with software and brand upside (N-comp-1, N-18)."
+     },
+     {
+      "kind": "base rate",
+      "detail": "Of companies growing revenue over 40% a year in one five-year stretch, none grew at least as fast in the next (share_that_grew_at_least_as_fast_again 0.0). Growth fades much faster than returns do. Rivian's own annual growth was only 0.0839 in FY2025, so the 38% in Q3 is one quarter, not a record."
+     }
+    ],
+    "reasoning": "Revenue can plausibly roughly double over about five years on R2, vans and software (Normal capacity is 215,000 units, AR-7). Share count rose from 1,240M to 1,460M in nine months (RR-38). Doubling revenue at a 6% margin, spread over a share count that keeps rising, gives mid-teens per-share growth. The normal margin is applied to trailing revenue by convention. The challenge that Q3 run-rate revenue should be used instead is partly fair, because Q3 is about a third above the TTM average. But Q3 includes $81M of regulatory credits and $354M of JV revenue that is scheduled to end, and 8% would be above anything mainstream or Tesla-type automakers have shown. Faster revenue growth is already in the growth input.",
+    "strongest_counter_evidence": "Q3 deliveries rose 46% and R2 became the best-selling model (RR-2). Autonomy+ take rates are ahead of plan (RR-26). Software and services gross margin is 42% (RR-7). Much of the VW and Uber money is already received, so future dilution may be lower than the 2026 pace (EC-19, QR-60, QR-61). A higher margin and slower dilution could lift earnings per share well past 15% a year.",
+    "why_still_held": "Remaining equity funding is small ($460M from VW and up to $700M from Uber), but free cash flow was $(3,048)M over nine months (RR-17) and 2027 capex steps up with Georgia (EC-16). DOE debt funds the plant only after conditions are met, including positive gross margin and a $2B liquidity floor (QR-24, QR-25). Further equity or convertible raises are therefore still likely. Software profit leans on a JV contract that ends in 2028 (RR-6, RR-25, QR-11). Autonomy+ economics are undisclosed (EC-25), and R&D is guided to grow faster in 2027 (EC-22). I treat margin and dilution upside as the bull case. Moving to 20% growth would still give about -16% a year in the base case by my rough estimate, so the rating does not turn on this."
+   },
+   {
+    "claim": "Rivian's advantage lasts about eight years in the base case and cannot be credited with more than ten even in the bull case.",
+    "support": [
+     {
+      "kind": "company record",
+      "detail": "There is no record of sustained returns. return_on_equity was -0.7936 in FY2025 and has worsened every year since FY2021. There are no positive net income years in the last ten."
+     },
+     {
+      "kind": "peers and industry",
+      "detail": "Tesla has far greater scale and the cheaper R2 variant is not expected until late 2027 (N-comp-1, N-18). Competitor price cuts press on a company with less capacity to absorb them (AR-27, QR-49). Autonomy and AI can change the competitive position within a decade (general industry knowledge)."
+     },
+     {
+      "kind": "insider or ownership evidence",
+      "detail": "Strategic partners hold large stakes: VW 14.0% and Amazon 10.8% of votes (QR-41). VW paid $1.0B at $15.90 in April 2026 (QR-22). That is a pre-committed tranche (AR-17), and VW is also Rivian's main software customer, so it is weak evidence of an independent moat."
+     },
+     {
+      "kind": "company record",
+      "detail": "The protections are real but narrow: over 1,200 patents (AR-29), the 50/50 VW software JV (AR-98), Amazon van volume (EC-27), and a charging network more than 95% open to other EVs (AR-30). Single-source suppliers and a ramp limited by the slowest supplier weaken the moat (AR-78, EC-12)."
+     }
+    ],
+    "reasoning": "A moat needs evidence of returns above the cost of capital, and Rivian has none yet. Eight years gives time for R2 and Georgia to scale but not the 20-year-style durability the market's own multiple implies. Partner money buys time but does not show that the business earns above its cost of capital.",
+    "strongest_counter_evidence": "VW, Uber and Amazon are committed strategic partners, and about $13B of liquidity and targeted capital is described (RR-29, EC-18). Partners validating the technology could mean a longer-lived advantage. The JV fee terms also improve for Rivian from 2029 (AR-99).",
+    "why_still_held": "Amazon has no minimum purchase commitment (AR-5, QR-14), and most of the $13B depends on milestones. The 2029 fee terms in AR-99 do not offset the 2028 gross-profit reduction that management itself expects (QR-11). Nothing in the file shows what replaces the JV contract revenue after mid-2028 beyond the ID.1 launch (EC-31)."
+   },
+   {
+    "claim": "Funding the build-out keeps diluting shareholders and the cash burn is not yet matched by earnings quality, so per-share growth lags company growth.",
+    "support": [
+     {
+      "kind": "company record",
+      "detail": "FY2025 free_cash_flow was -2489000000. Nine-month 2026 free cash flow was $(3,048)M and operating cash burn was $(1,948)M against $(98)M a year earlier (RR-17, RR-51). free_cash_flow_yield is -0.147."
+     },
+     {
+      "kind": "company record",
+      "detail": "Shares outstanding rose from 1,240M to 1,460M in nine months (RR-38), through the July offering of 86.25M shares at $15.50 and the VW tranche of about 63M shares at $15.90 (QR-21, QR-22). Options, RSUs and other awards could add about 161M more (QR-76). The 149M shares behind the convertible notes are struck well above today's price ($20.13 and $23.29, AR-56), so they are not near-term dilution."
+     },
+     {
+      "kind": "company record",
+      "detail": "Part of 2026 revenue is recognition of VW prepayments already received. Deferred revenue consumed $637M of operating cash in nine months (RR-50, QR-32). Revenue growth is therefore not matched by cash growth."
+     }
+    ],
+    "reasoning": "Cash and short-term investments of $5.5B (RR-19) sit against a Q3 free cash outflow of $1.12B (RR-17), and the DOE loan needs a $2B liquidity floor. Raising capital again is the likely path, and the share count is how that funding gap reaches holders. Part of the working-capital drag will not recur, which is the main reason dilution should slow from the 2026 pace.",
+    "strongest_counter_evidence": "Capex guidance was cut by $300M (RR-23) and the cut is timing only (EC-17). Working-capital outflows can reverse (RR-16). Most committed VW and Uber capital has been received, and Georgia is funded mainly by DOE debt (QR-61).",
+    "why_still_held": "The 2027 step-up in capex and R&D (EC-16, EC-22) and the conditions on DOE draws mean cash needs stay large. Base-case dilution of 5-7% a year is an assumption. I would want the runway calculated by code, and I have dropped the lead's unverified '18 months' figure."
+   }
+  ],
+  "valuation": {
+   "what_the_price_is_paying_for": "On reported earnings no multiple exists, so I use a 6% normal margin on trailing revenue. Code puts the price at 43.55 times that earnings level, against a steady-state multiple of 9.7 and a required return of 10.28% (market 6.78% plus a 3.5-point risk premium for losses and debt). The base case of 15% growth at a 15% return for 8 years justifies only about 15 times those earnings today. Only the bull case (33% growth, 25% return) gets near the price, and code says it would pay for about 8.1 years of advantage. The lead's phrase 'about 30% growth for ten years' is not in the file's tables (they show 'not calculable'), so I do not rely on it. The U.S. market's own 25.4 multiple is justified by 6% growth and an 18% return for 20 years.",
+   "against_what_was_delivered": "Delivered: Q3 revenue growth of 38%, but FY2025 growth was only 8.39%, and there is no profit year and a worsening return on equity. Companies growing over 40% for five years median about 17% growth in the next five, and those growing 20-40% median about 15.5%. Sustaining 33% for ten years would be far beyond what companies usually manage.",
+   "judgment": "The price pays for more growth and durability than the record supports. It is cheap against its own history on revenue (today_over_five_year_median 0.52), but that history includes a bubble-era multiple and heavy dilution since. Cheapness on revenue does not help when gross margin is near zero and each share claims less of the business every year."
+  },
+  "edge": [
+   {
+    "evidence": "Volkswagen JV revenue is 59% of software and services revenue and most of the segment's gross profit. Management expects it to be fully recognized by about mid-2028, with a gross-profit reduction in 2028 (RR-6, RR-25, QR-11, AR-45).",
+    "points": "worse than priced in",
+    "why_the_market_may_be_missing_it": "The headline is 38% growth and a first positive gross profit; the run-off is disclosed but sits behind a distant date. The 2029 fee terms and ID.1 licensing (AR-99, EC-31) may be partly offsetting it, which is why this is moderate, not strong.",
+    "strength": "moderate"
+   },
+   {
+    "evidence": "Q3 gross profit was helped by $81M of regulatory credits that are being phased out and by an IEEPA tariff refund receivable (QR-9, RR-5, QR-8, RR-45). Management does not expect a full quarter of positive automotive gross margin (EC-9).",
+    "points": "worse than priced in",
+    "why_the_market_may_be_missing_it": "The revenue and loss-per-share beat against Street consensus (N-1) draws attention and the one-offs look small in the headline.",
+    "strength": "moderate"
+   },
+   {
+    "evidence": "Earnings quality: part of 2026 revenue is recognition of VW cash received earlier, and nine-month operating cash flow was $(1,948)M against $(98)M a year ago (RR-50, RR-51, QR-32). A $506M non-operating gain from deconsolidating Mind Robotics flatters net income, which is why TTM operating loss ($3.43B) is larger than TTM net loss ($2.97B) (QR-29, RR-46).",
+    "points": "worse than priced in",
+    "why_the_market_may_be_missing_it": "Headline net loss and revenue growth are easier to read than cash flow and the other-income line.",
+    "strength": "moderate"
+   },
+   {
+    "evidence": "R2 demand signals: demo drives of 103,000+, launch-edition reservation conversion above plan, a unit cost step-down of about $12,000, and raised delivery guidance (RR-43, RR-44, RR-10, RR-21).",
+    "points": "better than priced in",
+    "why_the_market_may_be_missing_it": "The stock only held a brief gain after the print (N-6). The market may be discounting a ramp limited by suppliers (EC-12), but demand evidence is genuinely good.",
+    "strength": "moderate"
+   },
+   {
+    "evidence": "Share count rose from 1,240M to 1,460M in nine months and awards could add about 161M more (RR-38, QR-76). The 149M convertible shares are struck far above the price and are not near-term dilution (AR-56).",
+    "points": "worse than priced in",
+    "why_the_market_may_be_missing_it": "Investors anchor on company-level growth and large partner commitments rather than per-share outcomes.",
+    "strength": "moderate"
+   },
+   {
+    "evidence": "Insiders and strategics: the VW tranche of about $1.0B at $15.90 was a pre-committed strategic purchase (AR-17, QR-22), so it is not independent conviction. Director Aidan Gomez bought $251,460 at $13.97. Insider sales total $7.6M, 26 of 31 under scheduled plans, at $15-21, mostly by the CEO and CFO. Today's price is $11.71.",
+    "points": "better than priced in",
+    "why_the_market_may_be_missing_it": "The headline $1.0B purchase total looks large but is nearly all the VW tranche. Plan sales are small and routine.",
+    "strength": "weak"
+   },
+   {
+    "evidence": "The dual-class structure ends in November 2026, which could remove an index-eligibility barrier (QR-38, AR-67).",
+    "points": "better than priced in",
+    "why_the_market_may_be_missing_it": "Index inclusion is technical and not guaranteed. It could add passive demand without changing the economics.",
+    "strength": "weak"
+   }
+  ],
+  "scenarios": {
+   "earnings_basis": "normal_margin",
+   "normal_net_margin": 0.06,
+   "why_this_basis": "Reported earnings are a $2.97B loss, so no multiple or growth rate can be applied to them. R&D and capex are partly investment in R2, Georgia and autonomy. I assume a mature, volume-scale EV maker with software would earn about a 6% net margin on today's revenue. That is in line with Tesla-type results and above what mainstream automakers earn (general industry knowledge), so it already credits Rivian with some software and brand advantage. It is applied to TTM revenue, not the stronger Q3 run-rate, because Q3 includes regulatory credits and JV revenue that are scheduled to fade. It is not a forecast for next year. Revenue growth, margin change and dilution are carried in the growth input.",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.3,
+     "earnings_growth": 0.08,
+     "return_on_new_investment": 0.08,
+     "advantage_years": 5,
+     "reasoning": "R2 ramps slowly, EV demand stays soft after the federal credit expiry and CAFE easing, price cuts bite, and the VW JV contribution drops in 2028. The company survives on partner and government funding but at a heavy dilution cost. The returns here are below the required return, so growth adds no value. The record's loss and debt risks are already in the required return, so this case carries only the demand, price and contract risks that the record does not capture.",
+     "build": {
+      "revenue": "Revenue grows low double digits for a couple of years on R2 and Amazon vans, then stalls as the JV contribution fades from 2028. Deliveries stay well short of the 215,000 Normal capacity. Prices are pressured by mix and competitors (QR-5, QR-49).",
+      "margin": "Net margin reaches only the low single digits at best. Automotive gross margin stays near zero and AI and autonomy R&D grows faster in 2027 (EC-22).",
+      "share_count": "Dilution of about 8-10% a year funds Georgia and the cash burn, since less of the burn is covered by partners.",
+      "how_this_gives_the_earnings_growth": "Revenue growth is largely offset by margin compression and the rising share count, giving single-digit growth in normal earnings per share for five years."
+     },
+     "citations": [
+      "QR-11",
+      "QR-49",
+      "QR-54",
+      "EC-22",
+      "QR-91"
+     ]
+    },
+    {
+     "name": "base",
+     "weight": 0.45,
+     "earnings_growth": 0.15,
+     "return_on_new_investment": 0.15,
+     "advantage_years": 8,
+     "reasoning": "R2 and a second-shift ramp lift volume toward the 155,000-unit R2 allocation at Normal. Software and Autonomy+ add recurring revenue that partly replaces the JV wind-down. Dilution continues but slows as partner and DOE funding come in. A 15% return on new investment exceeds the 10.28% required return. It is a generous assumption given the record, since the lead found no sustained return above the cost of capital, and it favours the stock. I keep it as a fair central case rather than lowering it to the bear level.",
+     "build": {
+      "revenue": "Revenue roughly doubles over about five years: R2 volume, steady Amazon vans, and software and services growth from Autonomy+ and a continuing JV (AR-7, EC-13, RR-26). The Georgia plant (first line 2028, AR-9) extends capacity later.",
+      "margin": "Net margin reaches the 6% normal level as fixed-cost absorption improves (EC-37) and R2 unit costs fall (RR-10), with R&D still rising.",
+      "share_count": "Share count rises about 5-7% a year as capital is raised and RSUs vest, slowing as free cash flow approaches break-even.",
+      "how_this_gives_the_earnings_growth": "Revenue growth of roughly 15-20% a year at a constant 6% margin, less roughly 5-6% dilution, gives mid-teens growth in earnings per share."
+     },
+     "citations": [
+      "AR-7",
+      "AR-9",
+      "EC-13",
+      "EC-37",
+      "RR-10",
+      "RR-26",
+      "RR-38"
+     ]
+    },
+    {
+     "name": "bull",
+     "weight": 0.25,
+     "earnings_growth": 0.33,
+     "return_on_new_investment": 0.25,
+     "advantage_years": 10,
+     "reasoning": "R2 is a hit, Georgia comes on at 400,000 units of capacity, autonomy and software become a high-margin recurring stream, and VW and other platform deals replace the JV revenue that ends in 2028. This case already exceeds the base rates: the over-40% and 20-40% revenue-growth groups later grew at a median of about 17% and 15.5%. The 10-year limit rests on partner validation, not on a sustained record.",
+     "build": {
+      "revenue": "Revenue grows 30% or more a year for several years: R2 and the lower-priced variant (N-18), a ramp of the Georgia plant (AR-9, RR-41), non-Amazon commercial van customers (EC-28), and software licensing beyond VW (N-12, single source).",
+      "margin": "Net margin rises well beyond 6% on software mix and scale.",
+      "share_count": "Dilution slows quickly as the DOE loan, VW and Uber capital fund the build-out (RR-29, QR-15).",
+      "how_this_gives_the_earnings_growth": "Revenue compounding in the high 20s, margin above the normal level and share-count growth falling toward low single digits produce about 33% annual per-share growth."
+     },
+     "citations": [
+      "AR-9",
+      "RR-41",
+      "RR-29",
+      "QR-15",
+      "EC-28",
+      "N-12",
+      "N-18"
+     ]
+    }
+   ]
+  },
+  "method_choices": [
+   {
+    "choice": "Using a normal-margin earnings basis rather than a revenue multiple or reported earnings, with the margin held at 6% and applied to TTM revenue.",
+    "reason": "Reported earnings are deeply negative. A revenue multiple ignores the gross-margin gap and dilution. A skeptic proposed 8% on run-rate revenue. I did not adopt it, because 8% is above what mass-market automakers and Tesla have typically earned, and Q3 run-rate revenue includes fading credits and JV revenue.",
+    "effect_on_answer": "At 6% the earnings base gives a 43.55 multiple, so the price demands very high growth. A 7-8% margin would raise every case's value but would not turn the three-year expected return positive."
+   },
+   {
+    "choice": "Treating stock-based compensation and new share issuance as real costs through the share count.",
+    "reason": "Weighted diluted shares rose 17.08% in FY2025 and shares outstanding rose from 1,240M to 1,460M in nine months of 2026. The share count is how the funding gap reaches holders. Convertibles struck far above the price are not counted as near-term dilution.",
+    "effect_on_answer": "It lowers per-share growth in every case by roughly 5-10 points a year in the bear and base cases. Lower future dilution is the one challenge with real merit, but it would add only a few points of growth and does not change the rating."
+   },
+   {
+    "choice": "Treating R&D and capex as largely investment, but not adjusting earnings for them beyond the normal margin.",
+    "reason": "R&D of $1,409M over nine months supports AI, autonomy and platforms that could pay off (QR-17). The 6% margin is net of a normal level of R&D. Nothing in the file shows these programs earning returns yet.",
+    "effect_on_answer": "Gives credit for a leaner future cost structure but does not remove losses from today's valuation."
+   },
+   {
+    "choice": "Setting advantage years at 5, 8 and 10 and refusing a case above ten.",
+    "reason": "There is no multi-year record of profit or returns, and technology and competition in EVs and autonomy can change within a decade.",
+    "effect_on_answer": "Caps value in the bull case. Longer durability would raise value but needs evidence the file lacks."
+   },
+   {
+    "choice": "Keeping the case inputs and weights unchanged after the challenges.",
+    "reason": "The forensic and skeptic challenges pull in opposite directions on the base case (lower the return versus raise the growth), and neither is supported by new evidence in the file. Moving the weights from 0.30/0.45/0.25 to 0.25/0.50/0.25 would add only about half a point to the expected return.",
+    "effect_on_answer": "None. The rating label is corrected to match the code output."
+   }
+  ],
+  "outside_filing_evidence_used": [
+   "Insider trades: Volkswagen's roughly $1.0B purchase at $15.90 (April 2026) is a pre-committed strategic tranche and is given little weight. Director Aidan Gomez bought $251,460 at $13.97 (May 2026). Against these, $7.6M of sales at about $15-21, of which 26 of 31 were under scheduled plans, mostly by the CEO and CFO. No amended filings since 2025.",
+   "Analyst news: consensus split between Hold and Buy with an average target of $18.00, upgrades from Jefferies and UBS (N-19, corroborated) and a Citigroup cut to $14.50 (N-20, single source; the Seaport initiation in the same item also rests on one aggregator).",
+   "Competitor and launch coverage: R2 positioned against the Tesla Model Y with a roughly $45,000 variant not expected until late 2027 (N-18, N-comp-1). Ford and GM have scaled back EVs (N-comp-2, single source).",
+   "Legal news: an R1 hands-free driving class action filed in June 2026 (N-14)."
+  ],
+  "figures_cited": [
+   {
+    "field": "share_price_usd",
+    "period": "latest",
+    "value": 11.71
+   },
+   {
+    "field": "market_value",
+    "period": "latest",
+    "value": 16932660000
+   },
+   {
+    "field": "market_value_to_revenue",
+    "period": "latest",
+    "value": 2.6131
+   },
+   {
+    "field": "free_cash_flow_yield",
+    "period": "latest",
+    "value": -0.147
+   },
+   {
+    "field": "required_return",
+    "period": "latest",
+    "value": 0.1028
+   },
+   {
+    "field": "steady_state_multiple",
+    "period": "latest",
+    "value": 9.7
+   },
+   {
+    "field": "premium",
+    "period": "latest",
+    "value": 0.035
+   },
+   {
+    "field": "years_of_positive_net_income_in_last_ten",
+    "period": "latest",
+    "value": 0
+   },
+   {
+    "field": "today_over_five_year_median",
+    "period": "latest",
+    "value": 0.52
+   },
+   {
+    "field": "revenue",
+    "period": "2026-09-30",
+    "value": 6480000000
+   },
+   {
+    "field": "net_income",
+    "period": "2026-09-30",
+    "value": -2973000000
+   },
+   {
+    "field": "operating_income",
+    "period": "2026-09-30",
+    "value": -3431000000
+   },
+   {
+    "field": "revenue",
+    "period": "2026-09-30",
+    "value": 2155000000
+   },
+   {
+    "field": "revenue_growth_vs_year_ago",
+    "period": "2026-09-30",
+    "value": 0.3832
+   },
+   {
+    "field": "gross_profit",
+    "period": "2026-09-30",
+    "value": 176000000
+   },
+   {
+    "field": "operating_income",
+    "period": "2026-09-30",
+    "value": -881000000
+   },
+   {
+    "field": "gross_margin",
+    "period": "2025-12-31",
+    "value": 0.0267
+   },
+   {
+    "field": "net_margin",
+    "period": "2025-12-31",
+    "value": -0.6768
+   },
+   {
+    "field": "revenue_growth",
+    "period": "2025-12-31",
+    "value": 0.0839
+   },
+   {
+    "field": "return_on_equity",
+    "period": "2025-12-31",
+    "value": -0.7936
+   },
+   {
+    "field": "free_cash_flow",
+    "period": "2025-12-31",
+    "value": -2489000000
+   },
+   {
+    "field": "diluted_share_count_change",
+    "period": "2025-12-31",
+    "value": 0.1708
+   },
+   {
+    "field": "shares_outstanding",
+    "period": "2026-09-30",
+    "value": 1460000000
+   },
+   {
+    "field": "long_term_debt",
+    "period": "2026-09-30",
+    "value": 4446000000
+   },
+   {
+    "field": "cash",
+    "period": "2026-09-30",
+    "value": 3509000000
+   },
+   {
+    "field": "short_term_investments",
+    "period": "2026-09-30",
+    "value": 1993000000
+   },
+   {
+    "field": "share_that_grew_at_least_as_fast_again",
+    "period": "latest",
+    "value": 0.0
+   },
+   {
+    "field": "multiple_of_those_earnings_today",
+    "period": "latest",
+    "value": 43.55
+   },
+   {
+    "field": "total_usd",
+    "period": "latest",
+    "value": 1000220133
+   },
+   {
+    "field": "total_usd",
+    "period": "latest",
+    "value": 7639054
+   }
+  ],
+  "would_change_view": [
+   "Automotive segment gross profit stays positive for a full quarter excluding regulatory credits and one-off tariff refunds, with deliveries above 25,000 a quarter.",
+   "Quarterly free cash flow improves to better than about $(600)M while the share count stays below about 1.6B.",
+   "Rivian discloses a recurring-revenue plan (an Autonomy+ attach rate, non-VW software licensing) that replaces the 2028 JV roll-off, or a binding non-Amazon commercial van order.",
+   "The DOE loan is not drawn by mid-2027 or its covenants are renegotiated, or the share price falls well below the July equity raise price with another raise needed. That would deepen the Strong Avoid."
+  ],
+  "data_gaps": [
+   "Analyst earnings estimates for 2027 and beyond; no next-year EPS consensus was found.",
+   "Unit economics by model (R1, R2, EDV) and the full question-and-answer of the earnings call.",
+   "A code-calculated cash runway after the October VW loan and net of the $2B DOE minimum-liquidity covenant.",
+   "The stock's price history, short interest and fund holdings.",
+   "Footnote detail on the JV contract's profit margin and what replaces it after mid-2028.",
+   "Peer multiples and peer margin data for EV makers."
+  ],
+  "memo": {
+   "what_the_price_assumes": "At $11.71 the market is betting that Rivian turns from a cash-burning loss-maker into a profitable maker of several hundred thousand vehicles plus software. It also assumes earnings per share keep compounding at a very high rate for a decade despite constant share issuance. On a normal 6% margin the stock is already about 43 times earnings.",
+   "reasons": [
+    {
+     "reason": "The company still loses money on cars and burns cash while issuing shares: automotive gross loss was $(80)M in Q3 even with credits and a tariff refund, nine-month free cash flow was $(3,048)M, and shares rose from 1,240M to 1,460M.",
+     "citations": [
+      "QR-2",
+      "RR-17",
+      "RR-38",
+      "QR-8"
+     ]
+    },
+    {
+     "reason": "The profit that is there leans on Volkswagen JV revenue (59% of software and services) that management expects to end around mid-2028, on regulatory credits that are being phased out, and on VW prepayments recognized as revenue rather than new cash.",
+     "citations": [
+      "RR-6",
+      "RR-25",
+      "QR-11",
+      "QR-9",
+      "RR-5",
+      "RR-50"
+     ]
+    },
+    {
+     "reason": "Competition and supply limits cap how fast the R2 can scale and what it can earn: Tesla's Model Y is the target, the cheaper R2 variant is not due until late 2027, and the ramp is limited by the slowest supplier.",
+     "citations": [
+      "N-comp-1",
+      "N-18",
+      "EC-12",
+      "QR-49"
+     ]
+    }
+   ],
+   "risks": [
+    {
+     "risk": "R2 demand and Autonomy+ monetization could surprise upward, as launch conversion and take rates are already ahead of plan.",
+     "citations": [
+      "RR-44",
+      "RR-26",
+      "EC-23"
+     ]
+    },
+    {
+     "risk": "Partner and government funding (VW, Uber, DOE) could cover the build-out with less dilution than I assume, and a normal margin above 6% would lift all values.",
+     "citations": [
+      "RR-29",
+      "RR-31",
+      "RR-48",
+      "EC-19"
+     ]
+    },
+    {
+     "risk": "The end of the dual-class structure could make the stock index-eligible and add passive demand regardless of fundamentals.",
+     "citations": [
+      "QR-38",
+      "AR-67"
+     ]
+    }
+   ],
+   "change_conditions": [
+    {
+     "condition": "Automotive gross profit becomes positive for a full quarter without regulatory credits",
+     "measure": "Automotive segment gross profit in the Q4 2026 results",
+     "threshold": "Greater than zero excluding regulatory credits and tariff refunds",
+     "check_by": "2027-03-01",
+     "where_it_will_be_reported": "Q4 2026 results release and annual report"
+    },
+    {
+     "condition": "Cash burn and dilution ease",
+     "measure": "Quarterly free cash flow and shares outstanding",
+     "threshold": "Free cash flow better than $(600)M a quarter and shares outstanding below 1.6B",
+     "check_by": "2027-05-15",
+     "where_it_will_be_reported": "Q1 2027 results release and quarterly report"
+    },
+    {
+     "condition": "Georgia plant funding is secured",
+     "measure": "First draw on the DOE loan (expected by early 2027)",
+     "threshold": "First draw completed without a cut to the $4.5B facility",
+     "check_by": "2027-06-30",
+     "where_it_will_be_reported": "Quarterly report or results release"
+    },
+    {
+     "condition": "Software revenue holds up beyond the Volkswagen contract",
+     "measure": "Non-VW software and services revenue and a disclosed Autonomy+ attach rate",
+     "threshold": "Non-VW software and services revenue growing and an attach rate disclosed above 25%",
+     "check_by": "2027-03-01",
+     "where_it_will_be_reported": "Q4 2026 earnings call and annual report"
+    }
+   ],
+   "competitors": {
+    "summary": "Tesla's Model Y is the main target of the R2, and Tesla has far more scale and brand awareness. Rivian's cheaper variant is not due until late 2027. Ford and GM have scaled back EV plans, which reduces legacy competition but also signals weaker EV demand. Rivian's differentiators are its software architecture, which Volkswagen is licensing, and its Amazon van business.",
+    "citations": [
+     "N-comp-1",
+     "N-comp-2",
+     "N-18",
+     "QR-91"
+    ]
+   },
+   "versus_consensus": {
+    "consensus_view": "Analysts split between Hold and Buy, with an average price target of about $18 against an $11.71 share price, and recent upgrades from Jefferies and UBS.",
+    "differs": true,
+    "how": "This memo expects Rivian to trail the market clearly. Analysts look through the losses to R2 volume and software growth. I weigh the Volkswagen JV roll-off, one-off gross-profit items, cash burn and dilution more heavily. Citigroup's cut to $14.50 with a neutral rating, which rests on a single aggregator, is closer to my view but still far above the roughly $5.5 value the cases imply.",
+    "citations": [
+     "N-consensus",
+     "N-19",
+     "N-20"
+    ]
+   },
+   "quotes_used": [
+    {
+     "note_id": "AR-33",
+     "quote": "We have incurred substantial losses during our history and do not expect to become profitable in the foreseeable future, and we may never achieve profitability."
+    },
+    {
+     "note_id": "QR-11",
+     "quote": "we expect to experience a reduction during 2028 upon the expected satisfaction of the Joint Venture\u2019s combined performance obligation"
+    },
+    {
+     "note_id": "EC-12",
+     "quote": "we can only ramp as fast as our slowest-ramping supplier."
+    }
+   ],
+   "single_source_claims": [
+    "N-20",
+    "N-comp-2",
+    "N-12"
+   ]
+  },
+  "changes_from_lead": [
+   {
+    "what": "Headline rating relabelled from 'Avoid' to 'Strong Avoid'.",
+    "number_moved": "None. The code output for the unchanged cases is -14.27% a year over three years, 24.55 points below the required return, which is Strong Avoid at every holding period.",
+    "why": "The forensic challenge was right that the summary understated the code result. The rating must be the one the cases produce."
+   },
+   {
+    "what": "Case inputs and weights not changed. Bear stays at 8% / 8% / 5 years, weight 0.30. Base stays at 15% / 15% / 8 years, weight 0.45. Bull stays at 33% / 25% / 10 years, weight 0.25. Normal margin stays at 6%.",
+    "number_moved": "None.",
+    "why": "The skeptic's 8% margin, 20% base growth, 38% bull growth and weight shifts are not supported by new file evidence. The base case at 20% growth and 9 years would still give about -16% a year by my rough estimate. Moving weights from 0.30/0.45/0.25 to 0.25/0.50/0.25 would add only about half a point. The forensic challenge to the base 15% return is offset by the fact that a lower return would only deepen the Avoid."
+   },
+   {
+    "what": "Removed the unverified claim that the price needs about 30% growth for ten years and the '18 months of runway' figure.",
+    "number_moved": "None; text only.",
+    "why": "Neither figure is in the file or calculated by code. I cite the code's 43.55 multiple on normal-margin earnings instead, and ask for a code-calculated runway in the data gaps."
+   },
+   {
+    "what": "Edge list edited: added earnings-quality (VW prepayment recognition) and the $506M Mind Robotics gain as worse-than-priced evidence. Separated in-the-money awards from convertibles struck far above the price. Described the VW purchase as a pre-committed strategic tranche. Kept the VW roll-off at 'moderate'.",
+    "number_moved": "None.",
+    "why": "The forensic challenges on net income, dilution and insider evidence were correct on the facts. The skeptic's downgrade of the VW roll-off is rejected, because AR-99 covers development-fee splits and does not offset the 2028 gross-profit reduction management itself expects (QR-11)."
+   },
+   {
+    "what": "Dilution wording fixed to separate the weighted diluted count change (0.1708 for FY2025) from the point-to-point share count rise (1,240M to 1,460M in nine months). Noted that code's diluted_shares_used of 1,446M is slightly below the 1,460M outstanding.",
+    "number_moved": "None.",
+    "why": "The forensic challenge was right that two different measures were mixed. The 1% share-count gap is immaterial to the rating."
+   }
+  ],
+  "dissent": "The strongest surviving objection is the skeptic's: the base case implies a price near $5.4 in three years, a fall of more than half, even though Rivian has about $5.5B in cash and short-term investments and committed strategic holders. That comes from applying a 6% margin to trailing revenue when Q3 revenue ran about a third higher, and from a dilution path that may be too heavy now that most VW and Uber money is in. If the normal margin were nearer 8% and dilution about 3-4%, the cases would roughly double starting earnings per share and the base case would be much less negative. I did not accept it because the lift to 8% rests on Q3 revenue that includes fading regulatory credits and JV revenue. Rivian has also never earned a profit, and no mass-market automaker earns 8% net on average. Even with those changes the three-year expected return stays below the required return by a wide margin, so I judge the Strong Avoid verdict robust to this objection, though the size of the shortfall is uncertain.",
+  "calculated_by_code": {
+   "earnings_basis": "normal_margin",
+   "earnings_per_share_used": 0.2689,
+   "multiple_of_those_earnings_today": 43.55,
+   "required_return": 0.1028,
+   "steady_state_multiple": 9.7,
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.3,
+     "earnings_growth": 0.08,
+     "return_on_new_investment": 0.08,
+     "advantage_years": 5.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "never: growth at this return adds no value, so no number of years justifies the price",
+     "multiple_these_drivers_justify_today": 9.66,
+     "multiple_in_three_years": 10.29,
+     "annual_return": -0.3324
+    },
+    {
+     "name": "base",
+     "weight": 0.45,
+     "earnings_growth": 0.15,
+     "return_on_new_investment": 0.15,
+     "advantage_years": 8.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 33.4,
+     "multiple_these_drivers_justify_today": 15.0,
+     "multiple_in_three_years": 13.23,
+     "annual_return": -0.227
+    },
+    {
+     "name": "bull",
+     "weight": 0.25,
+     "earnings_growth": 0.33,
+     "return_on_new_investment": 0.25,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 8.1,
+     "multiple_these_drivers_justify_today": 61.59,
+     "multiple_in_three_years": 35.92,
+     "annual_return": 0.2368
+    }
+   ],
+   "expected_annual_return": -0.1427,
+   "expected_return_minus_required": -0.2455,
+   "rating": "Strong Avoid",
+   "rating_horizon_years": 3,
+   "by_holding_period": {
+    "1_year": {
+     "expected_annual_return": -0.3658,
+     "minus_required_return": -0.4686,
+     "rating": "Strong Avoid",
+     "clears_investor_hurdle": {
+      "6pct": false,
+      "8pct": false,
+      "10pct": false,
+      "12pct": false,
+      "15pct": false
+     },
+     "caution": "Assumes the price reaches the value these cases imply within one year. Over so short a period prices are driven mostly by news and sentiment, which this analysis does not cover. Treat as indicative only."
+    },
+    "3_year": {
+     "expected_annual_return": -0.1427,
+     "minus_required_return": -0.2455,
+     "rating": "Strong Avoid",
+     "clears_investor_hurdle": {
+      "6pct": false,
+      "8pct": false,
+      "10pct": false,
+      "12pct": false,
+      "15pct": false
+     }
+    },
+    "5_year": {
+     "expected_annual_return": -0.059,
+     "minus_required_return": -0.1618,
+     "rating": "Strong Avoid",
+     "clears_investor_hurdle": {
+      "6pct": false,
+      "8pct": false,
+      "10pct": false,
+      "12pct": false,
+      "15pct": false
+     }
+    },
+    "10_year": {
+     "expected_annual_return": 0.0097,
+     "minus_required_return": -0.0931,
+     "rating": "Strong Avoid",
+     "clears_investor_hurdle": {
+      "6pct": false,
+      "8pct": false,
+      "10pct": false,
+      "12pct": false,
+      "15pct": false
+     }
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 5.2,
+    "priced_about_right_at": 5.49,
+    "avoid_above": 5.8,
+    "share_price_today": 11.71
+   },
+   "rating_rule": "Expected annual return minus this company's required return: +6 points or more Strong Buy, +2 Buy, within 2 either way Hold, -2 Avoid, -6 or worse Strong Avoid."
+  }
+ },
+ "lead": {
+  "rating": "Avoid",
+  "summary": "Rivian is growing fast: Q3 2026 revenue rose 38% and consolidated gross profit turned positive. It still loses money on every car after the R2 launch, burns billions of cash and keeps issuing shares. Even if I grant a normal 6% net margin on today's revenue, the $11.71 price needs earnings per share to compound at roughly 30% a year for ten years to beat a 10.3% required return. Part of today's gross profit comes from a Volkswagen joint-venture contract that ends in 2028 and from one-off items. I expect it to trail the market over three years, with a wide spread of outcomes and a real bull case.",
+  "deciding_assumptions": [
+   {
+    "claim": "A normal year for Rivian at scale is about a 6% net margin, and per-share earnings growth after dilution is about 15% a year in the base case.",
+    "support": [
+     {
+      "kind": "company record",
+      "detail": "Net loss in all seven years of the file, 7 of 7 loss years. FY2025 gross margin was only 0.0267 and net margin -0.6768. TTM revenue is $6.48B against a TTM net loss of $2.97B. Q3 2026 gross profit was $176M against an operating loss of $881M (RR-11, RR-13)."
+     },
+     {
+      "kind": "company record",
+      "detail": "Automotive gross profit is still negative at $(80)M in Q3 2026 despite $81M of regulatory credits and a tariff refund receivable (QR-2, QR-8, RR-5, RR-45). R2 ramp costs were about $120M in the quarter (RR-9). Management says unit cost improved by about $12,000 per vehicle (RR-10, EC-8)."
+     },
+     {
+      "kind": "peers and industry",
+      "detail": "General industry knowledge: mass-market automakers earn low-to-mid single-digit net margins at best. 6% already credits Rivian with software and brand upside. Tesla is the volume benchmark for the R2 (N-comp-1, N-18)."
+     },
+     {
+      "kind": "base rate",
+      "detail": "Of companies growing revenue over 40% a year in one five-year stretch, none grew at least as fast in the next (share_that_grew_at_least_as_fast_again 0.0). Growth fades far faster than returns."
+     }
+    ],
+    "reasoning": "Revenue can plausibly roughly double by about 2030 on R2 and vans (capacity 215,000 units at Normal, AR-7). Share count has grown by well over 5% a year, 1,240M to 1,460M in nine months (RR-38). Doubling revenue at a 6% margin, spread over a share count that keeps rising, gives mid-teens per-share growth, not the 30% or more the price needs.",
+    "strongest_counter_evidence": "Q3 deliveries rose 46% and R2 became the best-selling model (RR-2). Autonomy+ take rates are ahead of plan (RR-26). Software and services gross margin is 42% (RR-7). A higher margin from software and autonomy could lift earnings well beyond 6%.",
+    "why_still_held": "The software profit that carries consolidated gross profit is 59% Volkswagen JV revenue that management expects to wind down by mid-2028 (RR-6, RR-25, QR-11). Autonomy+ monetization is real but unquantified; management declined to give the attach rate (EC-25). R&D is guided to grow faster in 2027 (EC-22). I treat upside in margin as the bull case, not the base."
+   },
+   {
+    "claim": "Rivian's advantage lasts about eight years in the base case and cannot be credited with more than ten even in the bull case.",
+    "support": [
+     {
+      "kind": "company record",
+      "detail": "There is no record of sustained returns. Return on equity was -0.7936 in FY2025 and has worsened every year since FY2021. Positive net income years in the last ten: 0."
+     },
+     {
+      "kind": "peers and industry",
+      "detail": "Long-run EV rivals include Tesla with far greater scale (N-comp-1). Competitor price cuts press on a company with less capacity to absorb them (AR-27, QR-49). Technology change in autonomy and AI can erode any lead within a decade (general industry knowledge)."
+     },
+     {
+      "kind": "company record",
+      "detail": "Protections are real but narrow: over 1,200 patents (AR-29), a 50/50 VW software JV (AR-98), Amazon van volume (EC-27), and a charging network that is more than 95% open to other EVs (AR-30). Single-source suppliers and a ramp limited by the slowest supplier weaken the moat (AR-78, EC-12)."
+     }
+    ],
+    "reasoning": "A moat needs evidence of returns above the cost of capital. Rivian has none yet. Eight years from today gives time for R2 and the Georgia plant to scale, but not the 10-plus years the market's 20-year-style multiples would imply.",
+    "strongest_counter_evidence": "VW, Uber and Amazon are committed strategic partners, and VW has paid $1B for shares in 2026 (QR-22). The DOE loan and the JV funding give financial runway (RR-29). Partners validating the technology could mean a longer-lived advantage.",
+    "why_still_held": "Partner money buys time to reach scale. It is not evidence that the business earns more than its cost of capital, and Amazon has no minimum purchase commitment (AR-5, QR-14). VW is also a customer, so its investment is not an independent signal."
+   },
+   {
+    "claim": "Funding the build-out keeps diluting shareholders, so per-share growth lags company growth.",
+    "support": [
+     {
+      "kind": "company record",
+      "detail": "FY2025 free cash flow was -2,489,000,000. Nine-month 2026 free cash flow was $(3,048)M (RR-17) and operating cash burn was $(1,948)M against $(98)M a year earlier (RR-51). Capex will step up meaningfully in 2027 with the Georgia plant (EC-16)."
+     },
+     {
+      "kind": "company record",
+      "detail": "Shares outstanding rose to 1,460M from 1,240M in nine months (RR-38). Rivian sold 86.25M shares at $15.50 in July and VW took about 63M at $15.90 (QR-21, QR-22). Options and RSUs could add about 161M more (QR-76). Convertibles cover 149M shares (QR-40)."
+     },
+     {
+      "kind": "company record",
+      "detail": "Debt is about $4.5B, including $1.25B of secured notes at 10% (QR-26, QR-27). Management still says it does not expect profitability in the foreseeable future (AR-33, QR-73)."
+     }
+    ],
+    "reasoning": "Cash and short-term investments of $5.5B (RR-19) cover roughly 18 months at the current burn before the Georgia spend. Raising capital at or below recent prices is the likely path. DOE debt helps but needs positive gross margin and a $2B liquidity covenant (QR-24, QR-25).",
+    "strongest_counter_evidence": "Total available liquidity plus targeted future capital is about $13B (RR-29, EC-18). 2026 capex guidance was cut (RR-23) and Q3 operating cash burn was driven partly by working capital, which can reverse (RR-16).",
+    "why_still_held": "The working-capital drag reflects a deferred revenue run-off from VW prepayments (RR-50, QR-32). That cash has already been received and will not recur. Most of the $13B is conditional on milestones."
+   }
+  ],
+  "valuation": {
+   "what_the_price_is_paying_for": "On reported earnings no multiple can be calculated because there are none, so I use a 6% normal margin on today's revenue. The price is then a high multiple of that earnings level, well above the 9.7 steady-state multiple, against a required return of 10.28% (7 loss years and debt add a 0.035 risk premium). Under my approximation, getting a market-beating return needs about 30% annual per-share earnings growth sustained for about ten years, with returns on new capital of 25% or more. The U.S. market's own multiple of 25.4 is justified by 6% growth and 18% returns for 20 years.",
+   "against_what_was_delivered": "Delivered: revenue growth of 38% in the latest quarter and 0.0839 in FY2025, but no profit year and falling returns on equity. The base rates show that companies with over 40% revenue growth in one stretch never matched it again, and median growth afterwards was about 17%. 30% a year for ten years is far beyond what companies usually manage.",
+   "judgment": "The price pays for more durability and growth than the record supports. It is cheap against its own history on revenue, with a price-to-revenue ratio of about half its five-year median, but that history included a bubble-era multiple and heavy dilution since."
+  },
+  "edge": [
+   {
+    "evidence": "Volkswagen JV revenue is 59% of software and services revenue and most of the profit now. Management expects it to be fully recognized by mid-2028 with a gross-profit reduction in 2028 (RR-6, RR-25, QR-11, AR-45).",
+    "points": "worse than priced in",
+    "why_the_market_may_be_missing_it": "The headline is 38% growth and a first positive gross profit; the contract run-off is a footnote-level risk with a distant date.",
+    "strength": "moderate"
+   },
+   {
+    "evidence": "Q3 gross profit was helped by $81M of regulatory credits, which are being phased out, and by an IEEPA tariff refund receivable (QR-9, RR-5, QR-8, RR-45). Management does not expect a full quarter of positive automotive gross margin (EC-9).",
+    "points": "worse than priced in",
+    "why_the_market_may_be_missing_it": "Beating consensus on revenue and loss per share (N-1) draws attention, and the one-offs are small in the headline.",
+    "strength": "moderate"
+   },
+   {
+    "evidence": "R2 demand signals: demo drives of 103,000+ and launch-edition reservation conversion above plan (RR-43, RR-44), a cost-per-unit step-down of about $12,000 (RR-10), and raised delivery guidance (RR-21).",
+    "points": "better than priced in",
+    "why_the_market_may_be_missing_it": "The stock only held a brief gain after the print (N-6). The market may be discounting a ramp that is limited by suppliers (EC-12).",
+    "strength": "moderate"
+   },
+   {
+    "evidence": "Share count up from 1,240M to 1,460M in nine months, 322M potentially dilutive securities excluded from per-share loss, and more capital raises likely (RR-38, QR-40, QR-76).",
+    "points": "worse than priced in",
+    "why_the_market_may_be_missing_it": "Investors anchor on enterprise-level growth and large partner commitments rather than per-share outcomes.",
+    "strength": "moderate"
+   },
+   {
+    "evidence": "Insiders and strategics: VW bought about $1.0B at $15.90 in April 2026 and a director bought $251,460 at $13.97 in May 2026, against $7.6M of open-market sales, 26 of 31 under scheduled plans, largely by the CEO and CFO. Today's price is $11.71, below both.",
+    "points": "better than priced in",
+    "why_the_market_may_be_missing_it": "Strategic buying by VW is tied to a commercial relationship, so it is weaker evidence than a pure investor's purchase. Plan sales are small and routine.",
+    "strength": "weak"
+   },
+   {
+    "evidence": "Dual-class stock converts in November 2026, which could remove the index-eligibility barrier (QR-38, AR-67).",
+    "points": "better than priced in",
+    "why_the_market_may_be_missing_it": "Index inclusion is a technical event and not guaranteed. It could add passive demand but would not change the economics.",
+    "strength": "weak"
+   }
+  ],
+  "scenarios": {
+   "earnings_basis": "normal_margin",
+   "normal_net_margin": 0.06,
+   "why_this_basis": "Reported earnings are a $2.97B loss, so no multiple or growth rate can be applied to them. Heavy R&D and capex are tied to launching R2 and Georgia, and R&D is largely investment in the platform. I assume a mature, volume-scale EV maker with software revenue would earn a 6% net margin on today's revenue. That is above what mainstream automakers earn and well below Tesla's peak, so it credits Rivian with some software and brand advantage without assuming scale it lacks. It is not a forecast for the next year. The cases then carry revenue growth, margin change and dilution through the growth input.",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.3,
+     "earnings_growth": 0.08,
+     "return_on_new_investment": 0.08,
+     "advantage_years": 5,
+     "reasoning": "R2 ramps slowly, EV demand stays soft after federal credit expiry and CAFE easing, price cuts bite, and the VW JV contribution drops in 2028. The company survives on partner funding but at a heavy dilution cost.",
+     "build": {
+      "revenue": "Revenue grows low double digits for a couple of years on R2 and Amazon vans, then stalls as the JV contribution fades from 2028. Deliveries reach well short of the 215,000 Normal capacity. Prices are pressured by mix and competitors (QR-5, QR-49).",
+      "margin": "Net margin only reaches the low single digits at best. Automotive gross margin stays near zero, and AI and autonomy R&D grows faster in 2027 (EC-22).",
+      "share_count": "Dilution continues at close to 8-10% a year to fund Georgia and the cash burn.",
+      "how_this_gives_the_earnings_growth": "Normal-margin earnings grow slowly because revenue growth is largely offset by margin compression and the rising share count, giving single-digit per-share growth for five years."
+     },
+     "citations": [
+      "QR-11",
+      "QR-49",
+      "QR-54",
+      "EC-22",
+      "QR-91"
+     ]
+    },
+    {
+     "name": "base",
+     "weight": 0.45,
+     "earnings_growth": 0.15,
+     "return_on_new_investment": 0.15,
+     "advantage_years": 8,
+     "reasoning": "R2 and a second-shift ramp lift volume to a few hundred thousand units over time. Software and Autonomy+ add recurring revenue as the JV wind-down is partly replaced. Dilution continues but slows.",
+     "build": {
+      "revenue": "Revenue roughly doubles over about five years: R2 volume toward the 155,000-unit Normal allocation, steady Amazon vans, and software and services growth from Autonomy+ and a continuing JV (AR-7, EC-13, RR-26). The Georgia plant (first line 2028, AR-9) extends capacity later.",
+      "margin": "Net margin reaches the 6% normal level as fixed-cost absorption improves (EC-37) and R2 unit costs fall (RR-10), with R&D still rising.",
+      "share_count": "Share count rises about 5-7% a year as capital is raised and RSUs vest, slowing as free cash flow approaches break-even.",
+      "how_this_gives_the_earnings_growth": "Revenue growth of roughly 20% a year at a constant 6% margin, less roughly 5-6% dilution, gives mid-teens growth in earnings per share."
+     },
+     "citations": [
+      "AR-7",
+      "AR-9",
+      "EC-13",
+      "EC-37",
+      "RR-10",
+      "RR-26",
+      "RR-38"
+     ]
+    },
+    {
+     "name": "bull",
+     "weight": 0.25,
+     "earnings_growth": 0.33,
+     "return_on_new_investment": 0.25,
+     "advantage_years": 10,
+     "reasoning": "R2 is a hit, Georgia comes on at 400,000 units of capacity, autonomy and software become a high-margin recurring stream, and VW and other platform deals replace the JV revenue that ends in 2028. This case is a stretch of what the file shows. The 10-year limit rests on partner validation, not on a sustained record.",
+     "build": {
+      "revenue": "Revenue grows 30% or more a year for several years: R2 and the lower-priced variant (N-18), a ramp of the Georgia plant (AR-9, RR-41), non-Amazon commercial van customers (EC-28), and software licensing beyond VW (N-12).",
+      "margin": "Net margin rises well beyond 6% on software mix and scale.",
+      "share_count": "Dilution slows quickly as the DOE loan, VW and Uber capital fund the build-out (RR-29, QR-15).",
+      "how_this_gives_the_earnings_growth": "Revenue compounding in the high 20s, with a margin expanding above the normal level and share-count growth falling toward low single digits, produces about 33% annual per-share growth."
+     },
+     "citations": [
+      "AR-9",
+      "RR-41",
+      "RR-29",
+      "QR-15",
+      "EC-28",
+      "N-12",
+      "N-18"
+     ]
+    }
+   ]
+  },
+  "method_choices": [
+   {
+    "choice": "Using a normal-margin earnings basis rather than a revenue multiple or reported earnings.",
+    "reason": "Reported earnings are deeply negative. A revenue multiple ignores the gross-margin gap and dilution. The normal-margin approach forces an explicit view on where margin can settle.",
+    "effect_on_answer": "At a 6% margin the earnings base is small relative to the market value, so the price demands very high growth. A margin of 10% would make the base case closer but is not supported by any year in the file."
+   },
+   {
+    "choice": "Treating stock-based compensation and new share issuance as real costs through the share count.",
+    "reason": "Share count has risen by more than 17% in FY2025 and about 18% in nine months of 2026. The share count is how the funding gap reaches holders.",
+    "effect_on_answer": "It lowers per-share growth in every case by roughly 5-10 points a year, and is the main reason the base case is mid-teens rather than 20%."
+   },
+   {
+    "choice": "Treating R&D and capex as largely investment, but not adjusting earnings for them beyond the normal margin.",
+    "reason": "R&D of $1,409M over nine months supports AI, autonomy and platforms that could pay off (QR-17). The 6% margin is net of a normal level of R&D. Nothing in the file shows these programs earning returns yet.",
+    "effect_on_answer": "Gives credit for a leaner future cost structure but does not remove losses from today's valuation."
+   },
+   {
+    "choice": "Setting advantage years at 5, 8 and 10 and refusing a case above ten.",
+    "reason": "There is no multi-year record of profit or returns, and technology and competition in EVs and autonomy can change within a decade.",
+    "effect_on_answer": "Caps value in the bull case. Longer durability would raise value but needs evidence the file lacks."
+   }
+  ],
+  "outside_filing_evidence_used": [
+   "Insider trades: Volkswagen's roughly $1.0B open-market purchase at $15.90 (April 2026) and director Aidan Gomez's $251,460 purchase at $13.97 (May 2026). Against these, $7.6M of sales, of which 26 of 31 were under scheduled plans, mostly by the CEO and CFO. No amended filings since 2025.",
+   "Analyst news: consensus rating split between Hold and Buy with an average target of $18.00, upgrades from Jefferies and UBS, and a Citigroup cut to $14.50 (N-consensus, N-19, N-20).",
+   "Competitor and launch coverage: R2 positioned against the Tesla Model Y with a roughly $45,000 variant not expected until late 2027 (N-18, N-comp-1). Ford and GM have scaled back EVs (N-comp-2).",
+   "Legal news: an R1 hands-free driving class action filed in June 2026 (N-14)."
+  ],
+  "figures_cited": [
+   {
+    "field": "share_price_usd",
+    "period": "latest",
+    "value": 11.71
+   },
+   {
+    "field": "market_value",
+    "period": "latest",
+    "value": 16932660000
+   },
+   {
+    "field": "market_value_to_revenue",
+    "period": "latest",
+    "value": 2.6131
+   },
+   {
+    "field": "free_cash_flow_yield",
+    "period": "latest",
+    "value": -0.147
+   },
+   {
+    "field": "required_return",
+    "period": "latest",
+    "value": 0.1028
+   },
+   {
+    "field": "steady_state_multiple",
+    "period": "latest",
+    "value": 9.7
+   },
+   {
+    "field": "premium",
+    "period": "latest",
+    "value": 0.035
+   },
+   {
+    "field": "years_of_positive_net_income_in_last_ten",
+    "period": "latest",
+    "value": 0
+   },
+   {
+    "field": "today_over_five_year_median",
+    "period": "latest",
+    "value": 0.52
+   },
+   {
+    "field": "revenue",
+    "period": "2026-09-30",
+    "value": 6480000000
+   },
+   {
+    "field": "net_income",
+    "period": "2026-09-30",
+    "value": -2973000000
+   },
+   {
+    "field": "revenue",
+    "period": "2026-09-30",
+    "value": 2155000000
+   },
+   {
+    "field": "revenue_growth_vs_year_ago",
+    "period": "2026-09-30",
+    "value": 0.3832
+   },
+   {
+    "field": "gross_profit",
+    "period": "2026-09-30",
+    "value": 176000000
+   },
+   {
+    "field": "operating_income",
+    "period": "2026-09-30",
+    "value": -881000000
+   },
+   {
+    "field": "gross_margin",
+    "period": "2025-12-31",
+    "value": 0.0267
+   },
+   {
+    "field": "net_margin",
+    "period": "2025-12-31",
+    "value": -0.6768
+   },
+   {
+    "field": "revenue_growth",
+    "period": "2025-12-31",
+    "value": 0.0839
+   },
+   {
+    "field": "return_on_equity",
+    "period": "2025-12-31",
+    "value": -0.7936
+   },
+   {
+    "field": "free_cash_flow",
+    "period": "2025-12-31",
+    "value": -2489000000
+   },
+   {
+    "field": "diluted_share_count_change",
+    "period": "2025-12-31",
+    "value": 0.1708
+   },
+   {
+    "field": "shares_outstanding",
+    "period": "2026-09-30",
+    "value": 1460000000
+   },
+   {
+    "field": "long_term_debt",
+    "period": "2026-09-30",
+    "value": 4446000000
+   },
+   {
+    "field": "cash",
+    "period": "2026-09-30",
+    "value": 3509000000
+   },
+   {
+    "field": "short_term_investments",
+    "period": "2026-09-30",
+    "value": 1993000000
+   },
+   {
+    "field": "share_that_grew_at_least_as_fast_again",
+    "period": "latest",
+    "value": 0.0
+   },
+   {
+    "field": "total_usd",
+    "period": "latest",
+    "value": 1000220133
+   },
+   {
+    "field": "total_usd",
+    "period": "latest",
+    "value": 7639054
+   }
+  ],
+  "would_change_view": [
+   "Automotive segment gross profit stays positive for a full quarter excluding regulatory credits and one-off tariff refunds, with deliveries above 25,000 a quarter.",
+   "Quarterly free cash flow improves to better than about $(600)M while the share count stays below about 1.6B.",
+   "Rivian discloses a recurring-revenue plan (Autonomy+ attach rate, non-VW software licensing) that replaces the 2028 JV roll-off, or a binding non-Amazon commercial van order.",
+   "The DOE loan is not drawn by mid-2027 or covenants are renegotiated, or the share price falls well below the July equity raise price with another raise needed. That would deepen the Avoid."
+  ],
+  "data_gaps": [
+   "Analyst earnings estimates for 2027 and beyond; no next-year EPS consensus was found.",
+   "Unit economics by model (R1, R2, EDV) and full Q&A of the earnings call.",
+   "The stock's price history and short interest, and fund holdings.",
+   "Footnote detail on the JV contract's profit margin and what replaces it after mid-2028.",
+   "Peer multiples and peer margin data for EV makers."
+  ],
+  "memo": {
+   "what_the_price_assumes": "At $11.71 the market is betting that Rivian turns from a large cash-burning loss-maker into a profitable maker of several hundred thousand vehicles, plus software, and keeps growing earnings per share at about 30% a year for around ten years despite constant share issuance.",
+   "reasons": [
+    {
+     "reason": "The company still loses money on cars and burns cash while issuing shares: automotive gross loss was $(80)M in Q3 even with credits and a tariff refund, nine-month free cash flow was $(3,048)M, and shares rose from 1,240M to 1,460M.",
+     "citations": [
+      "QR-2",
+      "RR-17",
+      "RR-38",
+      "QR-8"
+     ]
+    },
+    {
+     "reason": "The profit that is there leans on Volkswagen JV revenue (59% of software and services) that management expects to end around mid-2028, plus regulatory credits that are being phased out.",
+     "citations": [
+      "RR-6",
+      "RR-25",
+      "QR-11",
+      "QR-9",
+      "RR-5"
+     ]
+    },
+    {
+     "reason": "Competition and supply limits cap how fast the R2 can scale and what it can earn: Tesla's Model Y is the target, the cheaper R2 variant is not due until late 2027, and the ramp is limited by the slowest supplier.",
+     "citations": [
+      "N-comp-1",
+      "N-18",
+      "EC-12",
+      "QR-49"
+     ]
+    }
+   ],
+   "risks": [
+    {
+     "risk": "R2 demand and Autonomy+ monetization could surprise upward, as launch conversion and take rates are already ahead of plan.",
+     "citations": [
+      "RR-44",
+      "RR-26",
+      "EC-23"
+     ]
+    },
+    {
+     "risk": "Partner and government funding (VW, Uber, DOE) could cover the build-out with less dilution than I assume.",
+     "citations": [
+      "RR-29",
+      "RR-31",
+      "RR-48"
+     ]
+    },
+    {
+     "risk": "The end of the dual-class structure could make the stock index-eligible and add passive demand regardless of fundamentals.",
+     "citations": [
+      "QR-38",
+      "AR-67"
+     ]
+    }
+   ],
+   "change_conditions": [
+    {
+     "condition": "Automotive gross profit becomes positive for a full quarter without regulatory credits",
+     "measure": "Automotive segment gross profit in the Q4 2026 results",
+     "threshold": "Greater than zero excluding regulatory credits and tariff refunds",
+     "check_by": "2027-03-01",
+     "where_it_will_be_reported": "Q4 2026 results release and annual report"
+    },
+    {
+     "condition": "Cash burn and dilution ease",
+     "measure": "Quarterly free cash flow and shares outstanding",
+     "threshold": "Free cash flow better than $(600)M a quarter and shares outstanding below 1.6B",
+     "check_by": "2027-05-15",
+     "where_it_will_be_reported": "Q1 2027 results release and quarterly report"
+    },
+    {
+     "condition": "Georgia plant funding is secured",
+     "measure": "First draw on the DOE loan (expected by early 2027)",
+     "threshold": "First draw completed without a cut to the $4.5B facility",
+     "check_by": "2027-06-30",
+     "where_it_will_be_reported": "Quarterly report or results release"
+    },
+    {
+     "condition": "Software revenue holds up beyond the Volkswagen contract",
+     "measure": "Non-VW software and services revenue and disclosed Autonomy+ attach rate",
+     "threshold": "Non-VW software and services revenue growing and an attach rate disclosed above 25%",
+     "check_by": "2027-03-01",
+     "where_it_will_be_reported": "Q4 2026 earnings call and annual report"
+    }
+   ],
+   "competitors": {
+    "summary": "Tesla's Model Y is the main target of the R2, and Tesla has far more scale and brand awareness. Rivian's cheaper variant is not due until late 2027. Ford and GM have scaled back EV plans, which reduces legacy competition but also signals weaker EV demand. Rivian's differentiators are its software architecture, which Volkswagen is licensing, and its Amazon van business.",
+    "citations": [
+     "N-comp-1",
+     "N-comp-2",
+     "N-18",
+     "QR-91"
+    ]
+   },
+   "versus_consensus": {
+    "consensus_view": "Analysts split between Hold and Buy, with an average price target of about $18 against a $11.71 share price, and recent upgrades from Jefferies and UBS.",
+    "differs": true,
+    "how": "This memo expects Rivian to trail the market. Analysts look through the losses to R2 volume and software growth. I weigh the Volkswagen JV roll-off, one-off gross-profit items, cash burn and dilution more heavily. Citigroup's cut to $14.50 with a neutral rating is closer to my view.",
+    "citations": [
+     "N-consensus",
+     "N-19",
+     "N-20"
+    ]
+   },
+   "quotes_used": [
+    {
+     "note_id": "AR-33",
+     "quote": "We have incurred substantial losses during our history and do not expect to become profitable in the foreseeable future, and we may never achieve profitability."
+    },
+    {
+     "note_id": "QR-11",
+     "quote": "we expect to experience a reduction during 2028 upon the expected satisfaction of the Joint Venture\u2019s combined performance obligation"
+    },
+    {
+     "note_id": "EC-12",
+     "quote": "we can only ramp as fast as our slowest-ramping supplier."
+    }
+   ],
+   "single_source_claims": [
+    "N-20",
+    "N-comp-2",
+    "N-12"
+   ]
+  },
+  "calculated_by_code": {
+   "earnings_basis": "normal_margin",
+   "earnings_per_share_used": 0.2689,
+   "multiple_of_those_earnings_today": 43.55,
+   "required_return": 0.1028,
+   "steady_state_multiple": 9.7,
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.3,
+     "earnings_growth": 0.08,
+     "return_on_new_investment": 0.08,
+     "advantage_years": 5.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "never: growth at this return adds no value, so no number of years justifies the price",
+     "multiple_these_drivers_justify_today": 9.66,
+     "multiple_in_three_years": 10.29,
+     "annual_return": -0.3324
+    },
+    {
+     "name": "base",
+     "weight": 0.45,
+     "earnings_growth": 0.15,
+     "return_on_new_investment": 0.15,
+     "advantage_years": 8.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 33.4,
+     "multiple_these_drivers_justify_today": 15.0,
+     "multiple_in_three_years": 13.23,
+     "annual_return": -0.227
+    },
+    {
+     "name": "bull",
+     "weight": 0.25,
+     "earnings_growth": 0.33,
+     "return_on_new_investment": 0.25,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 8.1,
+     "multiple_these_drivers_justify_today": 61.59,
+     "multiple_in_three_years": 35.92,
+     "annual_return": 0.2368
+    }
+   ],
+   "expected_annual_return": -0.1427,
+   "expected_return_minus_required": -0.2455,
+   "rating": "Strong Avoid",
+   "rating_horizon_years": 3,
+   "by_holding_period": {
+    "1_year": {
+     "expected_annual_return": -0.3658,
+     "minus_required_return": -0.4686,
+     "rating": "Strong Avoid",
+     "clears_investor_hurdle": {
+      "6pct": false,
+      "8pct": false,
+      "10pct": false,
+      "12pct": false,
+      "15pct": false
+     },
+     "caution": "Assumes the price reaches the value these cases imply within one year. Over so short a period prices are driven mostly by news and sentiment, which this analysis does not cover. Treat as indicative only."
+    },
+    "3_year": {
+     "expected_annual_return": -0.1427,
+     "minus_required_return": -0.2455,
+     "rating": "Strong Avoid",
+     "clears_investor_hurdle": {
+      "6pct": false,
+      "8pct": false,
+      "10pct": false,
+      "12pct": false,
+      "15pct": false
+     }
+    },
+    "5_year": {
+     "expected_annual_return": -0.059,
+     "minus_required_return": -0.1618,
+     "rating": "Strong Avoid",
+     "clears_investor_hurdle": {
+      "6pct": false,
+      "8pct": false,
+      "10pct": false,
+      "12pct": false,
+      "15pct": false
+     }
+    },
+    "10_year": {
+     "expected_annual_return": 0.0097,
+     "minus_required_return": -0.0931,
+     "rating": "Strong Avoid",
+     "clears_investor_hurdle": {
+      "6pct": false,
+      "8pct": false,
+      "10pct": false,
+      "12pct": false,
+      "15pct": false
+     }
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 5.2,
+    "priced_about_right_at": 5.49,
+    "avoid_above": 5.8,
+    "share_price_today": 11.71
+   },
+   "rating_rule": "Expected annual return minus this company's required return: +6 points or more Strong Buy, +2 Buy, within 2 either way Hold, -2 Avoid, -6 or worse Strong Avoid."
+  }
+ },
+ "challenges": {
+  "forensic": {
+   "challenges": [
+    {
+     "target_claim": "Headline rating 'Avoid' in the summary",
+     "challenge": "The lead's own summary says Avoid, but the code output for the same cases is Strong Avoid at every holding period. The expected 3-year return is -14.27%, which is 24.55 points below the required return. The summary does not reconcile the two. A reader gets a much milder verdict than the inputs produce.",
+     "evidence": "calculated_by_code: rating 'Strong Avoid'; expected_annual_return -0.1427; expected_return_minus_required -0.2455. Price levels: buy below 5.2, avoid above 5.8, against a price of 11.71.",
+     "severity": "high",
+     "proposed_change": "State the rating as Strong Avoid, or revise the cases and explain why the code result is too harsh. A required return of 10.28% with a bear case of -33% a year and a base case of -23% a year implies the lead believes a roughly 50% price fall is expected."
+    },
+    {
+     "target_claim": "Base case: 15% growth, 15% return on new investment, 8 years of advantage, with a normal 6% net margin on today's revenue",
+     "challenge": "The 6% margin is applied to TTM revenue that includes non-recurring or low-quality items. These include regulatory credits (being phased out) and VW JV development revenue ($354M of Q3 revenue) that ends mid-2028. The base case therefore starts from an earnings level (EPS 0.2689) that already credits the JV-dependent and one-off revenue, while the lead argues elsewhere that these will fade. The normal-margin basis also uses a share count of 1,446M while shares outstanding are 1,460M and rising. Separately, the base case gives 15% return on new investment while the lead says Rivian has no record of earning above its cost of capital. The two are inconsistent. The gap between bear (8%) and base (15%) is wide and unsupported by any record.",
+     "evidence": "RR-6, RR-25, QR-11, QR-9 and RR-5 on JV and credit dependence. The valuation block shows diluted_shares_used 1446000000.0; shares_outstanding at 2026-09-30 is 1460000000. FY2025 return_on_equity is -0.7936.",
+     "severity": "medium",
+     "proposed_change": "Either lower the base return on new investment toward the bear level, or justify the 15% with evidence. State that the earnings base includes JV and credit revenue that the lead expects to fade."
+    },
+    {
+     "target_claim": "Summary: 'the $11.71 price needs earnings per share to compound at roughly 30% a year for ten years'; also 'returns on new capital of 25% or more'",
+     "challenge": "This growth requirement is not in the evidence file. The file's growth_the_price_requires fields are 'not calculable' for free cash flow and net income. The lead describes it as 'my approximation' but gives no calculation. The only code-derived support is that the bull case (33% growth, 25% return, 10 years) pays 8.1 years of advantage. The 30% figure and the 25% figure cannot be checked.",
+     "evidence": "growth_the_price_requires: net_income and free_cash_flow 'not calculable: the base figure is zero, negative or missing'. Code output gives bull years_the_price_pays_for 8.1 and multiple_of_those_earnings_today 43.55.",
+     "severity": "medium",
+     "proposed_change": "Remove the 30% claim or label it an unverified estimate. Cite the code's 43.55x multiple on normal-margin earnings instead."
+    },
+    {
+     "target_claim": "Base-rate claim: 'Of companies growing revenue over 40% a year... none grew at least as fast in the next' and 'median growth afterwards was about 17%'",
+     "challenge": "The lead uses the over-40% bucket to argue Rivian cannot sustain high growth. Rivian's recent revenue growth is not over 40% on an annual basis: FY2025 was 8.39% and the TTM figure is about 6.5B against 5.4B. The 38% in Q3 is a single quarter and was preceded by a -25.8% quarter. The bucket is a poor fit. The same table shows median forward growth of 17.4% for that bucket, which is above the lead's base case revenue path of about 20% less dilution. The lead's reading is selective.",
+     "evidence": "revenue_growth 0.0839 (FY2025); revenue_growth_vs_year_ago -0.2584 (2025-12-31) and 0.3832 (2026-09-30). The base rates table shows median_growth_in_the_next_five_years 0.174 for over 40%.",
+     "severity": "low",
+     "proposed_change": "Use the 0 to 5% or 5 to 10% bucket for annual growth, or state that quarterly growth is volatile."
+    },
+    {
+     "target_claim": "Cash-runway reasoning: 'Cash and short-term investments of $5.5B (RR-19) cover roughly 18 months at the current burn'",
+     "challenge": "The 18-month claim is the lead's own arithmetic, not a figure in the file, and it is inconsistent with the burn cited. Nine-month 2026 free cash flow was $(3,048)M, about $1.0B a quarter. $5.5B divided by that is about 5 quarters, or roughly 16 months, before the Georgia step-up. It also ignores the $1.0B VW loan funded in October, which is not in the $5.5B and is secured by the JV stake and non-recourse. The $2B minimum liquidity covenant on the DOE loan reduces usable cash.",
+     "evidence": "RR-17, RR-19, RR-60 and QR-25. Valuation block: cash_and_short_term_investments_latest 5502000000.0.",
+     "severity": "low",
+     "proposed_change": "Drop the 18-month figure or ask for it to be calculated. Note the covenant floor and the post-quarter loan."
+    },
+    {
+     "target_claim": "Working-capital point: 'The working-capital drag reflects a deferred revenue run-off from VW prepayments... will not recur'",
+     "challenge": "This is partly right but the lead uses it only as a reason the burn is understated. The same fact means that reported revenue and gross profit in 2026 include recognition of cash already received. Revenue growth and gross profit improvement were therefore not matched by cash. Operating cash burn rose from $(98)M to $(1,948)M while the lead's base case lifts normal earnings to 6% of revenue. The FCF yield of -14.7% is the cleanest cash test and the lead's cases do not describe how cash conversion reaches the normal margin.",
+     "evidence": "RR-50, RR-51, QR-32, QR-74. free_cash_flow_yield -0.147; free_cash_flow_after_stock_pay_yield -0.1908.",
+     "severity": "medium",
+     "proposed_change": "State plainly that earnings quality is weak: revenue growth is partly non-cash recognition of VW prepayments."
+    },
+    {
+     "target_claim": "Summary and edge: net loss figures and one-off swings",
+     "challenge": "The $506M Mind Robotics deconsolidation gain flowed into nine-month other income and net income. Q1 2026 net loss of $416M, far below the operating loss of $881M, reflects this. The TTM net loss of $2.97B is therefore flattered by about $506M of non-operating gain. The lead mentions the one-off items in gross profit but not this one, and does not use TTM operating loss of $3.43B as the cleaner measure. The lead also cites FY2025 net loss differently from the annual report note, which gives $3,626M against the file's $3,646M. The annual report note shows loss per share of $(3.07), which is consistent with the file; one note (AR-97) shows $(5.74), which looks like a transcription error in the notes.",
+     "evidence": "QR-29, RR-46, RR-35. net_income -416000000.0 against operating_income -881000000.0 (2026-03-31). trailing_twelve_months operating_income -3431000000.0 against net_income -2973000000.0. AR-1 gives $3,626M against the file's FY2025 net_income -3646000000.0.",
+     "severity": "medium",
+     "proposed_change": "Add the $506M gain to the edge list as a one-off that flatters net income. Use operating loss as the underlying measure."
+    },
+    {
+     "target_claim": "Insider evidence: VW's $1.0B open-market purchase and a director's buy are counted as 'better than priced in' (weak)",
+     "challenge": "The VW purchase was a negotiated equity tranche under a prior agreement, which QR-22 and AR-17 describe as a milestone-based commitment. The insider-trade file labels it an open-market purchase at $15.90. Its inclusion as an insider signal overstates it. The $1.0B accounts for almost all of the $1,000,220,133 total, so the other five purchases are tiny. The lead does admit it is weak, but the headline totals are used without that caveat. The outside_filing_evidence_used section also cites the $7.6M sales total without noting that the sales were at $15 to $21, well above today's price.",
+     "evidence": "QR-22, AR-17, AR-51. open_market_purchases total_usd 1000220133; largest value_usd 999943400. open_market_sales total_usd 7639054.",
+     "severity": "low",
+     "proposed_change": "Describe the VW purchase as a pre-committed strategic tranche and give it little or no weight as insider conviction."
+    },
+    {
+     "target_claim": "Single-source reliance and quote handling",
+     "challenge": "The single_source_claims list names N-20, N-comp-2 and N-12. The lead also cites N-19 for the Jefferies and UBS upgrades. N-19 is labelled corroborated, but only the Light Horse and MarketBeat pages are listed and the Citigroup and Seaport items come from MarketBeat alone. N-20 is correctly listed. The summary table of upgrades is not listed as single-source where it rests on one aggregator. The quote from QR-11 is used in the quotes list as the note gives it, so no mismatch there.",
+     "evidence": "N-19 corroborated, N-20 single source, N-12 single source, N-comp-2 single source.",
+     "severity": "low",
+     "proposed_change": "Keep N-20, N-12 and N-comp-2 as single-source, and flag the Citigroup target cut in the consensus comparison as resting on one aggregator."
+    },
+    {
+     "target_claim": "Dilution and share count: 'Share count has risen by more than 17% in FY2025 and about 18% in nine months of 2026'",
+     "challenge": "The 17% figure is the diluted share count change (0.1708), a weighted-average figure, while the 18% is a point-to-point comparison of shares outstanding (1,240M to 1,460M), which is about 17.7%. These are different measures mixed in one sentence. The 322M potentially dilutive securities mentioned include 149M from convertibles priced at $20.13 and $23.29, far above today's price, so they are not near-term dilution. The lead's edge entry presents the full 322M as a dilution risk.",
+     "evidence": "diluted_share_count_change 0.1708 (2025-12-31); shares_outstanding 1460000000 (2026-09-30); RR-38, QR-40, AR-56.",
+     "severity": "low",
+     "proposed_change": "Separate the in-the-money dilution (RSUs and options of about 161M) from convertibles struck well above the price."
+    }
+   ],
+   "figures_cited": [
+    {
+     "field": "expected_annual_return",
+     "period": "latest",
+     "value": -0.1427
+    },
+    {
+     "field": "expected_return_minus_required",
+     "period": "latest",
+     "value": -0.2455
+    },
+    {
+     "field": "multiple_of_those_earnings_today",
+     "period": "latest",
+     "value": 43.55
+    },
+    {
+     "field": "free_cash_flow_yield",
+     "period": "latest",
+     "value": -0.147
+    },
+    {
+     "field": "free_cash_flow_after_stock_pay_yield",
+     "period": "latest",
+     "value": -0.1908
+    },
+    {
+     "field": "diluted_shares_used",
+     "period": "latest",
+     "value": 1446000000
+    },
+    {
+     "field": "shares_outstanding",
+     "period": "2026-09-30",
+     "value": 1460000000
+    },
+    {
+     "field": "diluted_share_count_change",
+     "period": "2025-12-31",
+     "value": 0.1708
+    },
+    {
+     "field": "net_income",
+     "period": "2026-03-31",
+     "value": -416000000
+    },
+    {
+     "field": "operating_income",
+     "period": "2026-03-31",
+     "value": -881000000
+    },
+    {
+     "field": "operating_income",
+     "period": "2026-09-30",
+     "value": -3431000000
+    },
+    {
+     "field": "net_income",
+     "period": "2026-09-30",
+     "value": -2973000000
+    },
+    {
+     "field": "net_income",
+     "period": "2025-12-31",
+     "value": -3646000000
+    },
+    {
+     "field": "revenue_growth",
+     "period": "2025-12-31",
+     "value": 0.0839
+    },
+    {
+     "field": "revenue_growth_vs_year_ago",
+     "period": "2025-12-31",
+     "value": -0.2584
+    },
+    {
+     "field": "revenue_growth_vs_year_ago",
+     "period": "2026-09-30",
+     "value": 0.3832
+    },
+    {
+     "field": "return_on_equity",
+     "period": "2025-12-31",
+     "value": -0.7936
+    },
+    {
+     "field": "total_usd",
+     "period": "latest",
+     "value": 1000220133
+    },
+    {
+     "field": "value_usd",
+     "period": "latest",
+     "value": 999943400
+    },
+    {
+     "field": "total_usd",
+     "period": "latest",
+     "value": 7639054
+    }
+   ]
+  },
+  "skeptic": {
+   "challenges": [
+    {
+     "target_claim": "A normal net margin of 6% on today's revenue ($6.48B TTM) is the right earnings basis.",
+     "challenge": "The 6% margin is applied to trailing revenue that is already out of date. Q3 revenue ran at $2,155M, an annualised rate of about $8.6B. Management expects R2 to be the majority of Q4 deliveries. The Normal plant has 215,000 units of capacity against about 68,000 deliveries expected in 2026. Software and services alone earned a 42% gross margin. The lead's own base case already assumes revenue doubles, yet the base earnings level is set on TTM revenue. That double-counts conservatism, because the revenue growth is then treated as erased by dilution. Earnings per share of $0.27 is too low a starting point. A normal margin of 8% on the current revenue run-rate would give a starting EPS of about 0.50 to 0.55, nearly double. That alone removes the 43x multiple.",
+     "evidence": "Q3 2026 revenue was $2,155M, up 38%, with software gross margin of 42% (RR-7). Normal capacity is 215,000 units (AR-7). 2026 delivery guidance is 67,000-70,000 (RR-21). R2 should be the majority of Q4 volume (EC-13). The lead's own scenario says it 'credits' only 6%.",
+     "severity": "high",
+     "proposed_change": "Raise normal_net_margin from 0.06 to about 0.08 and apply it to the Q3 run-rate revenue. This roughly doubles the starting EPS and lifts every case's value."
+    },
+    {
+     "target_claim": "Base case: 15% growth, 15% return on new investment, 8 years of advantage. The three-year return is -23% a year.",
+     "challenge": "A -23% annual return in the base case means the stock would be worth about $5.50 in three years, a 53% fall. That is an extreme claim about a company with $5.5B in cash and short-term investments, $1B of new VW loan money, a DOE loan, and strategic holders (VW, Amazon, Uber) with a combined 25% of the votes. The model's steady-state multiple (9.7x) is applied to a 6% margin on a low revenue base. Together these make the market value fall below the revenue and book value the file shows. The stock already trades at 2.6x revenue, about half its five-year median. Revenue growth of 38% with improving gross profit and a falling per-unit cost does not match a base case that grows normalised earnings at only 15%. Growth should be 20% with a 15% return and 9 years of advantage.",
+     "evidence": "Price to revenue today is 0.52 of its five-year median. Q3 gross profit rose to $176M from $24M (QR-1). Automotive cost per unit improved by about $12,000 (RR-10). Guidance was raised (RR-21) and the Adjusted EBITDA loss guidance was narrowed (RR-22).",
+     "severity": "high",
+     "proposed_change": "Base case: earnings_growth 0.20, return_on_new_investment 0.15, advantage_years 9. Reduce the bear weight from 0.30 to 0.25 and raise the base weight to 0.50."
+    },
+    {
+     "target_claim": "Bull case is capped at 10 years and 33% growth, with a 25% weight.",
+     "challenge": "The bull case here yields +23.7% a year, which is real, but a 25% weight on a case where R2, Georgia at 400,000 units, and autonomy all work leaves little room for the middle. The file shows evidence for it: reservation conversion above plan, take rates ahead of plan, and demo drives up 243%. Real-world upside for a company that turns profitable at scale and re-rates is larger than 33% a year from a very low EPS base. Because the starting EPS is so small, a modest margin improvement moves EPS a long way.",
+     "evidence": "Demo drives were 103,000+, up 243% (RR-43). Autonomy+ take rates are ahead of expectations (RR-26). Uber could invest up to $700M more (RR-48). Georgia capacity is 400,000 units (AR-9).",
+     "severity": "medium",
+     "proposed_change": "Bull: earnings_growth 0.38, return_on_new_investment 0.25, advantage_years 10, weight 0.25-0.30. The expected return shifts up by several points."
+    },
+    {
+     "target_claim": "Dilution of 5-7% a year in the base case and 8-10% in the bear case.",
+     "challenge": "The share count rose 18% in nine months because of discrete raises: VW $1B, a $1.3B offering, and the VW and Uber strategic stakes. About $5.3B of the $5.8B VW JV commitments is already received. The $1B VW loan is debt and not equity. The DOE loan funds Georgia as debt. Only $460M of VW equity and up to $700M of Uber equity remain. Future funding is therefore mostly non-dilutive. Dilution at 8-10% in the bear case is too high, and the base case should be nearer 3-4%.",
+     "evidence": "$5.3B of $5.8B already received (EC-19). The $1B loan was funded (QR-60). DOE debt of up to $4.5B (QR-61). Shares grew from 1,240M to 1,460M (RR-38).",
+     "severity": "medium",
+     "proposed_change": "Base per-share growth should add roughly 2 points from lower dilution. This supports the 0.20 growth input. Bear: lower earnings growth to 0.10 only if margin is lowered, otherwise leave it."
+    },
+    {
+     "target_claim": "The Volkswagen JV run-off in 2028 is a major cost and is 'worse than priced in'.",
+     "challenge": "The risk is flagged in every filing and has been public for a long time. The JV fee-sharing terms change in 2029, when VW pays an extra $100M a year and the fees split equally. The ID.1 launches next year and the JV licenses further technology, so the revenue stream can be renewed. It is also partly offset by the Autonomy+ ramp. Treating it as a hidden risk overstates its weight.",
+     "evidence": "Fee split terms and the extra $100M a year from 2029 (AR-99). JV licensing of AI voice technology (N-12, single source). ID.1 launch next year (EC-31).",
+     "severity": "low",
+     "proposed_change": "Downgrade the VW roll-off edge from 'moderate' to 'weak'. Do not lower base-case advantage years because of it."
+    }
+   ],
+   "figures_cited": [
+    {
+     "field": "market_value_to_revenue",
+     "period": "latest",
+     "value": 2.6131
+    },
+    {
+     "field": "today_over_five_year_median",
+     "period": "latest",
+     "value": 0.52
+    },
+    {
+     "field": "revenue",
+     "period": "2026-09-30",
+     "value": 2155000000
+    },
+    {
+     "field": "revenue",
+     "period": "2026-09-30",
+     "value": 6480000000
+    },
+    {
+     "field": "gross_profit",
+     "period": "2026-09-30",
+     "value": 176000000
+    },
+    {
+     "field": "shares_outstanding",
+     "period": "2026-09-30",
+     "value": 1460000000
+    },
+    {
+     "field": "required_return",
+     "period": "latest",
+     "value": 0.1028
+    }
+   ]
+  }
+ },
+ "sources": {
+  "notes": {
+   "AR-1": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "net losses of $5,432 million, $4,746 million, and $3,626 million for the years ended December 31, 2023, 2024 and 2025, respectively"
+   },
+   "AR-2": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "A significant portion of our software and services revenues has been from Volkswagen Group. Volkswagen US-Holdings, Inc."
+   },
+   "AR-3": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "A significant portion of our automotive revenues has been from Amazon Logistics, Inc. (\u201cLogistics\u201d)."
+   },
+   "AR-4": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Amazon has ordered an initial volume of 100,000 EDVs globally, subject to modification."
+   },
+   "AR-5": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "it does not include any minimum purchase requirements or otherwise restrict Logistics from developing last mile vehicles"
+   },
+   "AR-6": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "We expect customer deliveries of R2 vehicles to begin in the second quarter of 2026."
+   },
+   "AR-7": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "The annual installed capacity split is expected to be up to 155,000 R2 vehicles, 85,000 R1 vehicles, and 65,000 Rivian Commercial Van\u2019s"
+   },
+   "AR-8": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "the Normal Factory is operating significantly below full vehicle production rate capacity, with no certainty as to when we will be successful in expanding our production capacity"
+   },
+   "AR-9": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "We plan to build the plant in two phases, each consisting of 200,000 units of annual capacity."
+   },
+   "AR-10": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "resulted in a pull-forward of deliveries into the third quarter and a corresponding decline in the fourth quarter of 2025."
+   },
+   "AR-11": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "We delivered more EDVs than seasonally typical during the fourth quarter of 2025 as a result of supplier constraints experienced earlier in the year."
+   },
+   "AR-12": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "We expect to begin charging a one-time or month-to-month fee for Autonomy+ advanced driver assistance features in consumer vehicles starting in April 2026."
+   },
+   "AR-13": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "our ability to earn and sell such credits has been impeded, which has had, and could continue to have, an adverse effect"
+   },
+   "AR-14": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "As of December 31, 2025, our total principal amount of our outstanding indebtedness was $4.5 billion."
+   },
+   "AR-15": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "we may borrow up to approximately $6.6 billion of term debt to finance the construction and development of our Stanton Springs North Facility"
+   },
+   "AR-16": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "we refinanced our existing senior secured floating rate notes due October 2026 by issuing $1.3 billion aggregate principal amount of 10% senior secured green notes due January 2031"
+   },
+   "AR-17": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Volkswagen Group has also committed to make additional equity investments of up to approximately $1.5 billion in multiple tranches"
+   },
+   "AR-18": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "China's changes to its export control requirements on certain materials, including rare earth minerals have caused, and could continue to cause, impact on our ability to receive raw materials and components"
+   },
+   "AR-19": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "our EVs contain thousands of components that we purchase from hundreds of mostly single- or limited-source suppliers"
+   },
+   "AR-20": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "tariffs by the United States government and the resulting environment of retaliatory tariffs and other trade barriers have increased, and will continue to increase our production costs."
+   },
+   "AR-21": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "As of December 31, 2025, including the consolidated Joint Venture, we had 15,232 employees across North America and Europe."
+   },
+   "AR-22": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "In October 2025, the parties reached a preliminary settlement of these consolidated matters, subject to court approval."
+   },
+   "AR-23": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Dealer associations have also resorted to lawsuits in state courts to challenge our ability to obtain dealer licenses and operate directly."
+   },
+   "AR-24": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "The Joint Venture\u2019s financial results are consolidated within our Software and Services segment"
+   },
+   "AR-25": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "require us to satisfy certain financial covenants, including, with respect to the ABL Facility, a minimum liquidity covenant."
+   },
+   "AR-26": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "we would be required to settle a portion or all of the conversion obligations in cash."
+   },
+   "AR-27": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "any adjustment in pricing strategies that we undertake will have a greater impact on our business"
+   },
+   "AR-28": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Since the launch of our first vehicles, we have initiated multiple field actions, including several voluntary recalls, and we expect such field actions to continue and potentially increase in number."
+   },
+   "AR-29": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "we held over 1,200 granted patents and registrations worldwide and had over 2,000 patent applications pending"
+   },
+   "AR-30": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Over 95% of our Rivian Adventure Network is open to non-Rivian EVs, allowing increased utilization of our network."
+   },
+   "AR-31": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "As of January 29, 2026, 1,237,077,289 shares of the registrant's Class A common stock were outstanding"
+   },
+   "AR-32": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "was approximately $14.3 billion based upon the closing price reported for such date on the Nasdaq Global Select Market."
+   },
+   "AR-33": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "We have incurred substantial losses during our history and do not expect to become profitable in the foreseeable future, and we may never achieve profitability."
+   },
+   "AR-34": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "During the year ended December 31, 2025, we produced 42,284 vehicles and delivered 42,247 vehicles."
+   },
+   "AR-35": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Automotive revenues decreased for the year ended December 31, 2025, primarily resulting from a decrease in deliveries of 9,332 vehicles, due in part to the expiration of 45W tax credits after September 30, 2025"
+   },
+   "AR-36": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Software and services revenues increased significantly for the year ended December 31, 2025 primarily due to an increase in vehicle electrical architecture and software development services"
+   },
+   "AR-37": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Gross (loss) profit (2,030) (1,200) 144"
+   },
+   "AR-38": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Loss from operations (5,739) (4,689) (3,585)"
+   },
+   "AR-39": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "approximately 37% and 36%, respectively, of the Company\u2019s revenues were from new EV sales to Chase Bank"
+   },
+   "AR-40": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "The Company recorded $823 million, $1,040 million, and $900 million in revenues from Amazon.com, Inc. and its affiliates"
+   },
+   "AR-41": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "New electric vehicles $ 4,059 $ 4,161 $ 3,639"
+   },
+   "AR-42": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Customers can make reservations for the R2 with a cancellable and fully refundable deposit of $100, and we expect customer deliveries of the R2 to begin in the second quarter of 2026."
+   },
+   "AR-43": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "The production capacity at our manufacturing facility in Normal, Illinois (\u201cNormal Factory\u201d) is operating significantly below full vehicle production rate capacity."
+   },
+   "AR-44": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "in the long term we expect automotive gross profit losses to continue improving over time through the expected margin profile of R2"
+   },
+   "AR-45": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "we may experience a reduction during 2028 upon the expected satisfaction of the Joint Venture\u2019s combined performance obligation"
+   },
+   "AR-46": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "imposing a 25% tariff on many parts but allowing for tariff offset credits for manufacturers with domestic vehicle assembly."
+   },
+   "AR-47": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "The increase in average selling prices was driven by a consumer shift towards higher performance variants along with a decline in discounting."
+   },
+   "AR-48": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Total liquidity $ 9,063 $ 6,588"
+   },
+   "AR-49": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Net cash used in operating activities (4,866) (1,716) (779)"
+   },
+   "AR-50": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "The 2031 Green Secured Notes bear interest at a fixed rate of 10% per annum."
+   },
+   "AR-51": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "We expect to receive up to an additional $2.5 billion from Volkswagen Group"
+   },
+   "AR-52": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "the first tranche aggregate principal amount of up to approximately $3.4 billion (the \u201cNote A Loan\u201d)"
+   },
+   "AR-53": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "available to the Joint Venture in a single draw on any business day during the period beginning on October 1, 2026 and ending on October 30, 2026"
+   },
+   "AR-54": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "resulting in availability under the ABL Facility of $506 million after giving effect to the borrowing base and the outstanding letters of credit."
+   },
+   "AR-55": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "We anticipate continuing to make significant capital investments over the next several years to focus on ramping up production"
+   },
+   "AR-56": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "The initial conversion rate is 42.929 shares of common stock per $1,000 principal amount of 2030 Green Convertible Notes"
+   },
+   "AR-57": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "our accumulated deficit of $23.3 billion and $27.0 billion as of December 31, 2024 and 2025, respectively"
+   },
+   "AR-58": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "The remaining $233 million settlement payment was funded into escrow in January 2026"
+   },
+   "AR-59": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "it is reasonably possible that losses in excess of the accrued liability could occur, up to approximately $430 million"
+   },
+   "AR-60": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "2026 $ 164 2027 194 2028 116 2029 52 2030 and thereafter 37 Total $ 563"
+   },
+   "AR-61": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Change in estimated failure rate $ (40) $ 40"
+   },
+   "AR-62": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Included within \u201cAdjustments to pre-existing warranties\u201d above is a $45 million reduction to the warranty reserve for the year ended December 31, 2025"
+   },
+   "AR-63": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Raw materials and work in progress $ 1,351 $ 797"
+   },
+   "AR-64": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Under the Tax Cuts and Jobs Act, federal losses generated in tax years beginning after December 31, 2017, totaling $19,044 million, may be carried forward indefinitely"
+   },
+   "AR-65": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "As a result of such \u201cownership changes\u201d previously experienced by the Company, tax credits are limited in their utilization"
+   },
+   "AR-66": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "hold shares representing approximately 30.8% of the voting power of our outstanding capital stock as of December 31, 2025"
+   },
+   "AR-67": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "our dual class capital structure makes us ineligible for inclusion in any of these indices."
+   },
+   "AR-68": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "would result in the issuance of approximately 89 million shares of Class A common stock."
+   },
+   "AR-69": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "The estimated incremental fair value of the replacement award is $285 million."
+   },
+   "AR-70": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "resulting in a gain of approximately $101 million recorded to \u201cOther income (expense), net\u201d"
+   },
+   "AR-71": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "in exchange for our commitment during a specified period ending on December 31, 2047 to (i) create 7,500 new jobs"
+   },
+   "AR-72": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "make capital expenditures of at least $1.5 billion by December 31, 2029"
+   },
+   "AR-73": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "In November 2023, the Company and the JDA entered into a rental agreement, a bond purchase agreement, and an option agreement"
+   },
+   "AR-74": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "$1,526 million and $1,794 million, respectively, of the Company\u2019s deferred revenues consisted of consideration received from Volkswagen Group"
+   },
+   "AR-75": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "The Company recognized $73 million and $836 million for the years ended December 31, 2024 and 2025"
+   },
+   "AR-76": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "such as 30D and 45W tax credits for EV purchases or leases acquired after September 30, 2025 have been modified, challenged, or phased out"
+   },
+   "AR-77": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "As a result of changes to many of the programs governing such tradable credits, the Company\u2018s ability to continue earning and selling the corresponding credits is uncertain at this time."
+   },
+   "AR-78": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "the majority of which are single-source providers."
+   },
+   "AR-79": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "we have received claims from our suppliers related to contract, production plan, and other changes for which we have incurred payment obligations"
+   },
+   "AR-80": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "We have in the past identified, and may in the future identify, material weaknesses."
+   },
+   "AR-81": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Net loss per share attributable to Class A and Class B common stockholders, basic and diluted (Note 17) $ (5.74) $ (4.69) $ (3.07)"
+   },
+   "AR-82": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "The valuation allowance on net deferred tax assets increased by $906 million during the year ended December 31, 2025."
+   },
+   "AR-83": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "the Company\u2019s unrecognized stock-based compensation expense for unvested awards was approximately $1,131 million"
+   },
+   "AR-84": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "expects to adopt its provisions in the Annual Report on Form 10-K for the year ending December 31, 2027."
+   },
+   "AR-85": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "the transaction price is no longer allocated to the promise to provide OTA vehicle software updates."
+   },
+   "AR-86": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "to date none have materially affected the Company or our financial position, results of operations, or cash flows."
+   },
+   "AR-87": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "We have never declared or paid any cash dividends on our capital stock."
+   },
+   "AR-88": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "The Company analyzes the results of the business through two reportable segments, Automotive and Software and Services."
+   },
+   "AR-89": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Revenues $ 3,830 $ 1,557 $ 5,387"
+   },
+   "AR-90": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Revenues $ 4,486 $ 484 $ 4,970"
+   },
+   "AR-91": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Gross profit $ (432) $ 576 $ 144"
+   },
+   "AR-92": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Gross profit $ (432) $ 576 $ 144"
+   },
+   "AR-93": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Gross profit $ (1,207) $ 7 $ (1,200)"
+   },
+   "AR-94": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "The Software and services reportable segment derives its revenues and cost of revenues primarily from vehicle electrical architecture and software development services, remarketing"
+   },
+   "AR-95": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "derives its revenues and cost of revenues from the production and sale of new EVs and the sale of regulatory credits generated by the production and sale of EVs."
+   },
+   "AR-96": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "the Company\u2019s assets and revenues were primarily in the United States."
+   },
+   "AR-97": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Net loss per share attributable to Class A and Class B common stockholders, basic and diluted $ (5.74) $ (4.69) $ (3.07)"
+   },
+   "AR-98": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "The Joint Venture was established as an electrical architecture technology company with a focus on software, electronic control units and related network architecture design and development."
+   },
+   "AR-99": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Fees payable for development services that benefit the general technology stack usable by both the Company and Volkswagen Group are paid 75% by VW and 25% by the Company, through 2028."
+   },
+   "AR-100": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "As of December 31, 2025, the consolidated assets of the Joint Venture were approximately $800 million and primarily comprised of cash, accounts receivable, and equity securities held in trust"
+   },
+   "AR-101": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "The resulting equity interest held by the Company is 53.5%."
+   },
+   "AR-102": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "As of December 31, 2025, the consolidated assets of Mind Robotics were approximately $115 million, comprised of cash and cash equivalents"
+   },
+   "AR-103": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "management concluded that the Company\u2019s internal control over financial reporting was effective as of December 31, 2025."
+   },
+   "AR-104": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "for the sale of up to 20,000 shares of the Company\u2019s Class A Common Stock."
+   },
+   "AR-105": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "10.000% Senior Secured Green Notes due 2031 (included as Exhibit A to Exhibit 4.10)."
+   },
+   "AR-106": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Form of certificate representing the 3.625% Green Convertible Senior Notes due 2030"
+   },
+   "AR-107": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Letter Agreement, dated as of June 29, 2025, to the Investment Agreement, dated as of November 13, 2024"
+   },
+   "AR-108": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Loan Arrangement and Reimbursement and Sponsor Support Agreement, effective as of January 16, 2025, by and among Rivian New Horizon, LLC"
+   },
+   "AR-109": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Framework Agreement, dated as of September 16, 2019, by and between Rivian Automotive, LLC and Amazon Logistics, Inc."
+   },
+   "AR-110": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Amendment No. 1 to Amended and Restated Credit Agreement, dated as of April 8, 2025"
+   },
+   "AR-111": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Economic Development Agreement, dated as of May 2, 2022, by and among Rivian Horizon, LLC, the State of Georgia"
+   },
+   "AR-112": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "REV Tax Credit Agreement effective as of April 29, 2024, by and among Rivian Automotive, LLC, and Rivian, LLC"
+   },
+   "AR-113": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "Chief Accounting Officer February 12, 2026"
+   },
+   "AR-114": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "the Company\u2019s CEO, RJ Scaringe, has been appointed to Mind Robotics\u2019s board of directors"
+   },
+   "AR-115": {
+    "doc": "annual-report-0001874178-26-000008",
+    "quote": "The Joint Venture\u2019s board of directors consists of four directors, with the Company and Volkswagen Group each appointing two directors."
+   },
+   "QR-1": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Total revenues 1,558 2,155 4,101 5,194"
+   },
+   "QR-2": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Gross profit $ (130) $ (80) $ 50 38 % $ (373) $ (178) $ 195 52 %"
+   },
+   "QR-3": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Software and services gross profit increased for the three and nine months ended September 30, 2026 compared to the three and nine months ended September 30, 2025, respectively"
+   },
+   "QR-4": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "During the three months ended September 30, 2026, we produced 19,751 vehicles and delivered 19,248 vehicles."
+   },
+   "QR-5": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "partially offset by a decline in average vehicle selling price due to a higher mix of R2 and commercial van deliveries."
+   },
+   "QR-6": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "we recognized approximately $120 million and $220 million, respectively, in incremental cost of revenues due to the ramp of R2 production"
+   },
+   "QR-7": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "We expect gross profit losses to continue improving on a per-vehicle basis as we increase overall R2 production levels over the next several quarters."
+   },
+   "QR-8": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "we have recorded an IEEPA tariff refund receivable with a corresponding reduction to automotive cost of revenues during the three and nine months ended September 30, 2026."
+   },
+   "QR-9": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Many of the programs governing such tradable credits have been or may be modified or are being phased out, and the Company\u2018s ability to continue earning and selling the corresponding credits is uncertain at this time."
+   },
+   "QR-10": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "The Company recognized revenues of $214 million and $354 million for the three months ended September 30, 2025 and 2026, respectively"
+   },
+   "QR-11": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "we expect to experience a reduction during 2028 upon the expected satisfaction of the Joint Venture\u2019s combined performance obligation"
+   },
+   "QR-12": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "The Company recorded $298 million and $596 million for the three months ended September 30, 2025 and 2026, respectively, and $573 million and $1,618 million"
+   },
+   "QR-13": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "and less than 10% for the three and nine months ended September 30, 2026, of the Company\u2019s total revenues."
+   },
+   "QR-14": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "it does not include any minimum purchase requirements or otherwise restrict Logistics from developing last mile vehicles"
+   },
+   "QR-15": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "The Company will receive up to an aggregate $950 million across the four remaining Milestones defined in the Subscription Agreement"
+   },
+   "QR-16": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Autonomy+ available on every R2 and R1 starting with model year 2025 for a one-time or month-to-month fee which we began charging in April 2026."
+   },
+   "QR-17": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "R&D expenses increased for the nine months ended September 30, 2026 compared to the nine months ended September 30, 2025, primarily driven by increases in software expenses to support AI and autonomy initiatives"
+   },
+   "QR-18": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Net cash used in operating activities increased during the nine months ended September 30, 2026, primarily reflecting increased cash used by working capital"
+   },
+   "QR-19": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Capital expenditures (1,247) (1,100)"
+   },
+   "QR-20": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Total liquidity $ 6,588 $ 6,095"
+   },
+   "QR-21": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "The net proceeds from the offering were approximately $1,317 million, after deducting underwriting discounts and commissions."
+   },
+   "QR-22": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "in April 2026 the Company received $1,000 million in exchange for approximately 63 million shares of the Company\u2019s Class A common stock"
+   },
+   "QR-23": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "On October 7, 2026, under the loan agreements entered into in November 2024 among the Company, Rivian JV SPV, LLC"
+   },
+   "QR-24": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "the first tranche consisting of an approximately 15-year-term loan in an aggregate principal amount of up to $3,355 million"
+   },
+   "QR-25": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "minimum Liquidity of $2,000 million."
+   },
+   "QR-26": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "2031 Green Secured Notes 2031 1,250 10.6 % 1,250 10.5 %"
+   },
+   "QR-27": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "The 2031 Green Secured Notes bear interest at a fixed rate of 10% per annum."
+   },
+   "QR-28": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "resulting in availability under the ABL Facility of $593 million after giving effect to the borrowing base and the outstanding letters of credit."
+   },
+   "QR-29": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "The resulting gain on deconsolidation of $506 million was recorded to \u201cOther (expense) income, net\u201d"
+   },
+   "QR-30": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "The Company remeasured the carrying value of its retained ownership interest to fair value of approximately $569 million"
+   },
+   "QR-31": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Raw materials and work in progress $ 797 $ 1,090"
+   },
+   "QR-32": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Total deferred revenues $ 2,343 $ 1,707"
+   },
+   "QR-33": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Construction in progress 1,712 463"
+   },
+   "QR-34": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "After receipt in full of all corresponding insurance recoveries, the aggregate net settlement payment made by the Company was $181 million."
+   },
+   "QR-35": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "the Company estimates it is reasonably possible that losses in excess of the accrued liability could occur, up to approximately $80 million"
+   },
+   "QR-36": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Adjustments to pre-existing warranties (5) 27 (38) 39"
+   },
+   "QR-37": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "As of October 20, 2026, 1,455,696,138 shares of the registrant's Class A common stock were outstanding"
+   },
+   "QR-38": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "(a) the five-year anniversary of the Company\u2019s IPO (i.e., November 2026)"
+   },
+   "QR-39": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "was approximately $1,353 million, which is expected to be recognized over a weighted-average period of 2.0 years for RSUs"
+   },
+   "QR-40": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Green Convertible Notes 149 149"
+   },
+   "QR-41": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "representing 14.0% of our voting power as of September 30, 2026."
+   },
+   "QR-42": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "we have received claims from our suppliers related to contract, production plan, and other changes for which we have incurred payment obligations"
+   },
+   "QR-43": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Our manufacturing facility in Normal, Illinois (\u201cNormal Factory\u201d) is operating significantly below full vehicle production rate capacity."
+   },
+   "QR-44": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "enabling an increase in production capacity to 215,000 units annually in preparation for customer deliveries of the R2"
+   },
+   "QR-45": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Customers can make reservations for the R2 with a cancellable and fully refundable deposit of $100"
+   },
+   "QR-46": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "such as 30D and 45W tax credits for EV purchases or leases acquired after September 30, 2025, have been modified, challenged, or phased out"
+   },
+   "QR-47": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "The credits are based upon 3.75% of Manufacturer's Suggested Retail Price of United States vehicles produced"
+   },
+   "QR-48": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "We do not expect to be profitable for the foreseeable future as we continue to invest in our business"
+   },
+   "QR-49": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Many of our competitors have announced changes in EV production plans and their pricing strategy, including vehicle price reductions and incentives, which may continue to result in downward price pressure."
+   },
+   "QR-50": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "China's changes to its export control requirements on certain materials, including rare earth minerals, have impacted, and could continue to impact, our ability to receive raw materials and components"
+   },
+   "QR-51": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "increases in global demand for energy storage systems and EVs and global conflicts have substantially increased the price of lithium"
+   },
+   "QR-52": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Many states have laws that may be interpreted to impose limitations on this direct-to-consumer sales model for manufacturers."
+   },
+   "QR-53": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "we do not believe that the final outcome of these pending matters is likely to have a material adverse effect on our business"
+   },
+   "QR-54": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "including in September 2026, the reduction of the Federal Corporate Average Fuel Economy Standards."
+   },
+   "QR-55": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "We believe our existing balance of cash and cash equivalents and short-term investments, in addition to amounts available for borrowing under the ABL Facility, will be sufficient"
+   },
+   "QR-56": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "The Company is currently evaluating the financial statement impact of this ASU"
+   },
+   "QR-57": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Deconsolidation of Mind Robotics, Inc. \u2014 (114)"
+   },
+   "QR-58": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "As of September 30, 2026, our total principal amount of our outstanding indebtedness was $4.5 billion."
+   },
+   "QR-59": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "we had no borrowings under our senior secured asset-based revolving credit facility (the \u201cABL Facility\u201d) and $228 million of letters of credit outstanding."
+   },
+   "QR-60": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "On October 7, 2026, the JV Loan was funded in the full committed amount of $1 billion."
+   },
+   "QR-61": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "we may borrow up to approximately $4.5 billion of term debt to finance the construction and development of our Stanton Springs North Facility."
+   },
+   "QR-62": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "by issuing $1.3 billion aggregate principal amount of 10% senior secured green notes due January 2031"
+   },
+   "QR-63": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "an affiliate of Amazon, which through another affiliate is also one of our principal stockholders, has placed an order with us, subject to modification, for 100,000 vehicles."
+   },
+   "QR-64": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "We have entered into a joint venture with Volkswagen Group and Volkswagen Group has committed to additional equity investments, subject to certain conditions, including the achievement of certain milestones and obtaining regulatory clearances."
+   },
+   "QR-65": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "NEVI funding allocations to states currently end after Fiscal Year 2026 and it is uncertain whether additional funding will be allocated."
+   },
+   "QR-66": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "on April 17, 2026 the Company\u2019s Normal Factory sustained damage from a tornado"
+   },
+   "QR-67": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Such estimates are inherently uncertain, particularly for new vehicle launches such as R2, and in light of our limited operating history and limited field data available to us"
+   },
+   "QR-68": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Since the launch of our first vehicles, we have initiated multiple field actions, including several voluntary recalls, and we expect such field actions to continue and potentially increase in number."
+   },
+   "QR-69": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "currently have higher levels of battery cells in our inventory, which exposes us to risk of obsolescence, degradation, or damage."
+   },
+   "QR-70": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "the United States government has provided for tariff offset credits for automobile manufacturers with domestic vehicle assembly."
+   },
+   "QR-71": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "China's changes to its export control requirements on certain materials, including rare earth minerals, have impacted, and could continue to impact, our ability to receive raw materials and components, costs and production."
+   },
+   "QR-72": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "As a result of such changes, our ability to earn and sell such credits has been impeded, which has had, and could continue to have, an adverse effect"
+   },
+   "QR-73": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "We have incurred substantial losses during our history and do not expect to become profitable in the foreseeable future, and we may never achieve profitability."
+   },
+   "QR-74": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Due to our dual class structure, affiliates of Dr. Scaringe hold shares of our common stock representing, in the aggregate, approximately 3.4% of the voting power"
+   },
+   "QR-75": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "hold shares representing approximately 27.7% of the voting power of our outstanding capital stock as of September 30, 2026"
+   },
+   "QR-76": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "would result in the issuance of approximately 161 million shares of Class A common stock."
+   },
+   "QR-77": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "in March 2026, we paid 2025 bonus awards in the form of RSUs, which vested immediately upon grant in an aggregate amount of $110 million."
+   },
+   "QR-78": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "our underwritten public offering completed in July 2026;"
+   },
+   "QR-79": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "In October 2025, the parties reached a preliminary settlement of these consolidated matters, which settlement was approved by the court in May 2026."
+   },
+   "QR-80": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Certain of our carriers have issued denials of coverage and reservations of rights in connection with currently-pending litigation"
+   },
+   "QR-81": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Because we depend on single or limited source suppliers in some instances, any damage or interruption to our or our suppliers\u2019 facilities could have a significant impact"
+   },
+   "QR-82": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "we have implemented and continue to implement certain cost reduction efforts to reduce material spend, operating expenses, and capital expenditures, including several reductions in force."
+   },
+   "QR-83": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "We primarily rely on Amazon Web Services in the United States to host our cloud computing and storage needs."
+   },
+   "QR-84": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "we do not expect to declare or pay any dividends in the foreseeable future."
+   },
+   "QR-85": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "we would be required to settle a portion or all of the conversion obligations in cash."
+   },
+   "QR-86": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "to extend the Facility\u2019s maturity to April 2030 from April 2028."
+   },
+   "QR-87": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "We continue to deploy our Rivian Adventure Network, which consists of DC fast charging stations in the United States."
+   },
+   "QR-88": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "There have also been longer wait times for service, which can negatively impact customer experience and satisfaction."
+   },
+   "QR-89": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Although none of our employees are currently represented by a labor union"
+   },
+   "QR-90": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "The construction of the Stanton Springs North Facility will require substantial capital and numerous federal, state, and local permits."
+   },
+   "QR-91": {
+    "doc": "quarterly-report-0001874178-26-000066",
+    "quote": "Recently, certain automobile manufacturers have announced delays, cutbacks, or cancellations in EV production plans as a result of these and other factors impacting the demand for EVs."
+   },
+   "RR-1": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Consolidated revenue was $2.155 billion, a 38 percent increase over the same quarter of the prior year."
+   },
+   "RR-2": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "The company had record deliveries of 19,248 units with R2 delivering much of the gain quarter-over-quarter."
+   },
+   "RR-3": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "19,751 vehicles produced at Rivian\u2019s manufacturing facility in Normal, Illinois."
+   },
+   "RR-4": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "partially offset by a decline in average vehicle selling price due to a higher mix of R2 and commercial van deliveries."
+   },
+   "RR-5": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "an $80 million increase in revenues related to regulatory credits"
+   },
+   "RR-6": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "$354 million or 59 percent of software and services revenue was attributable to the company\u2019s joint venture with Volkswagen Group."
+   },
+   "RR-7": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Software and services gross profit for the third quarter was $256 million, a 42 percent margin"
+   },
+   "RR-8": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Automotive gross profit loss for the third quarter was $(80) million compared to $(130) million"
+   },
+   "RR-9": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Rivian recognized approximately $120 million in incremental cost of revenues due to the ramp of R2 production"
+   },
+   "RR-10": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Automotive COGS per unit improved by over $12,000 quarter-over-quarter as a result of a higher R2 mix and fixed cost leverage"
+   },
+   "RR-11": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Consolidated gross profit was $176 million, a $152 million improvement over the same quarter of the prior year."
+   },
+   "RR-12": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "The increase was primarily driven by increases in software expenses to support AI and autonomy initiatives"
+   },
+   "RR-13": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "a loss from operations of $(881) million compared to $(983) million in the same quarter of the prior year"
+   },
+   "RR-14": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Net loss attributable to common stockholders for the third quarter was $(913) million compared to $(1.173) billion"
+   },
+   "RR-15": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Adjusted EBITDA for the third quarter was $(435) million compared to $(602) million"
+   },
+   "RR-16": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Cash used by working capital for the third quarter of 2026 was primarily driven by a reduction in deferred revenues and a buildup of inventory purchases to support the launch of R2."
+   },
+   "RR-17": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "resulted in free cash flow of $(1,124) million compared to $(421) million for the same quarter of the prior year."
+   },
+   "RR-18": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Capital expenditures for the third quarter were $(366) million, compared to $(447) million for the same quarter of the prior year."
+   },
+   "RR-19": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "would be total available liquidity of $7.095 billion."
+   },
+   "RR-20": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Adjusted net loss per share for the third quarter was $(0.48) compared to $(0.65)"
+   },
+   "RR-21": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Full year delivery guidance is improving from 65,000 - 70,000 units to 67,000 - 70,000 units"
+   },
+   "RR-22": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Adjusted EBITDA is improving by $100 million at the mid-point due to better than expected revenue related to regulatory credits"
+   },
+   "RR-23": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Capital Expenditures are decreasing by $300 million at the mid-point due to timing of spend."
+   },
+   "RR-24": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "our ability to maintain our relationship with one customer that has generated a significant portion of our revenues"
+   },
+   "RR-25": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "We expect to recognize revenue through approximately mid-2028 for RV Tech's performance obligation"
+   },
+   "RR-26": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Continued strong momentum in our Autonomy+ offering with take rates trending ahead of our expectations"
+   },
+   "RR-27": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "with a general release to all Autonomy+ subscribers expected in 2027"
+   },
+   "RR-28": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "which is anticipated to unlock an additional $250 million of equity investment from Uber to support our autonomy development roadmap."
+   },
+   "RR-29": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Total Available Liquidity and Targeted Future Capital $13,005"
+   },
+   "RR-30": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "a 6.03% per annum fixed interest rate"
+   },
+   "RR-31": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Includes $0.5B of capitalized Interest during construction, first draw expected by early 2027"
+   },
+   "RR-32": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Sponsor covenants include max 55% debt/ tangible assets, min 1.25x current ratio, and $2.0B min consolidated liquidity"
+   },
+   "RR-33": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "As of September 30, 2026 Rivian had availability under the ABL Facility of $593M"
+   },
+   "RR-34": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Inventory 1,594 1,779"
+   },
+   "RR-35": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "a $506 million gain in \"Other (expense) income, net\" related to the Series A capital raise and related deconsolidation of Mind Robotics"
+   },
+   "RR-36": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "As of September 30, 2026, Rivian\u2019s ownership interest was 31.2% on a shares outstanding basis."
+   },
+   "RR-37": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Proceeds from issuance of capital stock 750 2,617"
+   },
+   "RR-38": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "1,240 and 1,460 shares issued and outstanding as of December 31, 2025 and September 30, 2026, respectively"
+   },
+   "RR-39": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Non-current lease liabilities 551 764"
+   },
+   "RR-40": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Accounts payable $ 595 $ 1,038"
+   },
+   "RR-41": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Supports capacity growth up to 515,000 vehicles per year with significant room for future expansion in later phases"
+   },
+   "RR-42": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "in early October we began delivering new variants that are specifically designed to expand route coverage into more rural networks"
+   },
+   "RR-43": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Demo Drives3 30,000+ 24,000+ 36,000+ 57,000+ 103,000+ 243%"
+   },
+   "RR-44": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Reservation conversion rates for the launch edition performance R2 trim remained higher in the quarter than our expectations."
+   },
+   "RR-45": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "an IEEPA tariff refund receivable, partially offset by costs related to the ramp of R2 production"
+   },
+   "RR-46": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Other (expense) income, net1 (191) (8) (86) 488"
+   },
+   "RR-47": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "The loan is guaranteed by Rivian Automotive, Inc. (Sponsor) and its material domestic subsidiaries (the Guarantors)"
+   },
+   "RR-48": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Additional investment of up to $700M by Uber Technologies is targeted through 2031"
+   },
+   "RR-49": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "An additional Volkswagen Group equity investment of $460M is targeted at the earlier of the first Volkswagen Group vehicle with RV Tech hardware and software on the road or January 2028"
+   },
+   "RR-50": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Deferred revenues 495 (637)"
+   },
+   "RR-51": {
+    "doc": "results-release-0001874178-26-000065",
+    "quote": "Net cash used in operating activities (98) (1,948)"
+   },
+   "EC-1": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "Our consolidated revenue was $2.155 billion, a 38% increase over the same quarter last year."
+   },
+   "EC-2": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "Adjusted EBITDA losses for the third quarter were $435 million, driven by our $176 million of gross profit and increased adjusted operating expenses"
+   },
+   "EC-3": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "we produced 19,751 vehicles at our plant in Normal, Illinois, and delivered 19,248 vehicles."
+   },
+   "EC-4": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "Our $1.55 billion of automotive revenue, a 36% increase over the same quarter last year, was primarily driven by a 46% increase in vehicle deliveries and $81 million of regulatory credits"
+   },
+   "EC-5": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "Automotive gross profit loss was $80 million compared to gross profit loss of $130 million in the same quarter last year"
+   },
+   "EC-6": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "we recognized approximately $120 million in incremental cost of revenue due to the ramp of R2 production as compared to production at more normalized levels."
+   },
+   "EC-7": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "$354 million, or approximately 60% of Software and Services revenue, was attributable to our joint venture with Volkswagen Group."
+   },
+   "EC-8": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "we saw about a $12,000 per-unit step-down in cost of goods sold per unit delivered."
+   },
+   "EC-9": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "The way we phrased it in the prepared remarks was that we intend to exit the quarter at an Automotive gross profit."
+   },
+   "EC-10": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "new vehicle launch complexities, in addition to rising costs of core components, have and we anticipate will continue to impact our profitability"
+   },
+   "EC-11": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "the base trim starting at $45,000 and the top-spec trim being at about $57,000."
+   },
+   "EC-12": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "we can only ramp as fast as our slowest-ramping supplier."
+   },
+   "EC-13": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "in the fourth quarter, we expect R2 to represent the majority of our total delivery volume."
+   },
+   "EC-14": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "We are improving our full-year delivery guidance from 65,000 to 70,000 units to 67,000 to 70,000 units."
+   },
+   "EC-15": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "For full-year 2026, we now expect our adjusted EBITDA losses to be between $1.85 billion and $1.75 billion."
+   },
+   "EC-16": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "This brings our revised 2026 CapEx range to $1.4 billion to $1.5 billion."
+   },
+   "EC-17": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "I characterize the move, the lowering of the CapEx, strictly from a timing perspective."
+   },
+   "EC-18": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "our total available liquidity and targeted future capital would be approximately $13 billion."
+   },
+   "EC-19": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "To date, we've received $5.3 billion of the $5.8 billion in expected capital commitments associated with the joint venture, with the remaining $460 million anticipated in late 2027."
+   },
+   "EC-20": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "which is expected to unlock an additional $250 million of equity investment from Uber."
+   },
+   "EC-21": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "We are making significant strides to drive down our Automotive cost per unit, and we're already seeing the benefit of introducing R2 into our Normal production facility."
+   },
+   "EC-22": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "we do expect a low double-digit growth rate in R&D. And as you look at next year, we do expect our R&D line to grow more significantly in '27 than it did in '26."
+   },
+   "EC-23": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "with take rates trending ahead of our expectations."
+   },
+   "EC-24": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "A limited rollout of Point to Point is expected to begin later this year with our invitation-only Autonomy Early Access Program, with a general release to all Autonomy+ subscribers in 2027."
+   },
+   "EC-25": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "We're not giving the attach rate. Maybe someday we will, but we're not giving it here."
+   },
+   "EC-26": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "ultimately lead to the Level 4 capability that we're planning for 2028."
+   },
+   "EC-27": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "this year we have seen a significant step-up in the level of demand from Amazon."
+   },
+   "EC-28": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "we do continue to look for and work with other potential partners as we go forward."
+   },
+   "EC-29": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "we actually expect the R1 average selling price to go up a bit."
+   },
+   "EC-30": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "In the third quarter, we hosted over 103,000 R1 and R2 demo drives, surpassing the record we set in the second quarter."
+   },
+   "EC-31": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "So this is the Volkswagen ID.1 product. This is a roughly EUR 20,000 EV that Volkswagen is producing for Europe."
+   },
+   "EC-32": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "That, as you said, is going through an employee program late this year and validation builds and validation process this year."
+   },
+   "EC-33": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "I decided to step down as Rivian's CFO to head back to the East Coast to be closer to my family and pursue a new opportunity."
+   },
+   "EC-34": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "last week, we announced the acquisition of Third Dimension AI to support our Autonomy development and our associated closed-loop simulation efforts."
+   },
+   "EC-35": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "In Georgia, construction of our next manufacturing site is progressing well."
+   },
+   "EC-36": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "This is something today that's purchased as a separate subscription. You could imagine models where this gets embedded into the price of the vehicle."
+   },
+   "EC-37": {
+    "doc": "earnings-call-RIVN-2026Q3",
+    "quote": "the most important very near-term thing that we're doing is focusing on getting better fixed-cost absorption through getting more output from the plant"
+   }
+  },
+  "news": {
+   "N-1": {
+    "claim": "Rivian reported Q3 2026 revenue of $2.155 billion, up 38% year over year, and an adjusted loss of $0.48 per share; Benzinga cites Street consensus of $1.984 billion revenue and a $0.72 adjusted loss per share.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://www.benzinga.com/markets/earnings/26/10/62720556/rivian-q3-highlights-stock-gains-on-double-beat-updated-vehicle-delivery-guidance",
+     "https://www.sec.gov/Archives/edgar/data/1874178/000187417826000065/ex-9913q26rivianearningspr.htm"
+    ]
+   },
+   "N-2": {
+    "claim": "Rivian's Q3 2026 gross profit was $176 million, up $152 million from the prior quarter, although the automotive segment's gross profit remained negative.",
+    "corroboration": "single source",
+    "urls": [
+     "https://finance.yahoo.com/markets/stocks/article/rivian-reports-upbeat-q3-results-boosts-full-year-guidance-as-r2-sales-ramp-up-200201780.html"
+    ]
+   },
+   "N-3": {
+    "claim": "Rivian's Q3 2026 loss from operations was $881 million, net loss attributable to common stockholders was $913 million, and adjusted EBITDA was a loss of $435 million.",
+    "corroboration": "single source",
+    "urls": [
+     "https://www.sec.gov/Archives/edgar/data/1874178/000187417826000065/ex-9913q26rivianearningspr.htm"
+    ]
+   },
+   "N-4": {
+    "claim": "Rivian said R2 became its best-selling vehicle by volume in Q3 2026, and Q3 deliveries were 19,248 (up 46% year over year) against production of 19,751.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://www.sec.gov/Archives/edgar/data/1874178/000187417826000065/ex-9913q26rivianearningspr.htm",
+     "https://www.benzinga.com/markets/earnings/26/10/62720556/rivian-q3-highlights-stock-gains-on-double-beat-updated-vehicle-delivery-guidance"
+    ]
+   },
+   "N-5": {
+    "claim": "Rivian raised its 2026 delivery guidance to 67,000\u201370,000 vehicles from 65,000\u201370,000, narrowed its adjusted EBITDA loss guidance to $1.75\u20131.85 billion from $1.8\u20132.0 billion, and cut capex guidance to $1.40\u20131.50 billion from $1.7\u20131.8 billion.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://finance.yahoo.com/markets/stocks/article/rivian-reports-upbeat-q3-results-boosts-full-year-guidance-as-r2-sales-ramp-up-200201780.html",
+     "https://www.benzinga.com/markets/earnings/26/10/62720556/rivian-q3-highlights-stock-gains-on-double-beat-updated-vehicle-delivery-guidance"
+    ]
+   },
+   "N-6": {
+    "claim": "Rivian shares rose about 7% in premarket trading to $12.27 after the results; Benzinga reported a 52-week range of $11.38 to $22.69, and one report noted the stock later gave back gains, trading down about 2% at one point.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://finance.yahoo.com/markets/stocks/articles/why-rivian-automotive-stock-surging-104640200.html",
+     "https://coincentral.com/rivian-rivn-stock-jumps-7-after-q3-earnings-beat-and-higher-delivery-outlook",
+     "https://www.benzinga.com/markets/earnings/26/10/62720556/rivian-q3-highlights-stock-gains-on-double-beat-updated-vehicle-delivery-guidance"
+    ]
+   },
+   "N-7": {
+    "claim": "Rivian's Q3 2026 software and services revenue was $605 million, up 45%, of which $354 million came from the Volkswagen joint venture.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://mlq.ai/news/rivian-raises-2026-delivery-guidance-as-r2-drives-record-quarter/",
+     "https://www.benzinga.com/markets/earnings/26/10/62720556/rivian-q3-highlights-stock-gains-on-double-beat-updated-vehicle-delivery-guidance"
+    ]
+   },
+   "N-8": {
+    "claim": "Rivian ended Q3 2026 with $5.502 billion in cash, cash equivalents and short-term investments and $6.095 billion of total liquidity including a revolving credit facility; MLQ.ai separately reports total liquidity of $7.095 billion including the Volkswagen loan, so the two sources report different liquidity totals.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://finance.yahoo.com/markets/stocks/article/rivian-reports-upbeat-q3-results-boosts-full-year-guidance-as-r2-sales-ramp-up-200201780.html",
+     "https://mlq.ai/news/rivian-raises-2026-delivery-guidance-as-r2-drives-record-quarter/"
+    ]
+   },
+   "N-9": {
+    "claim": "Rivian's Q3 2026 free cash flow was negative $1.12 billion, compared with negative $421 million a year earlier.",
+    "corroboration": "single source",
+    "urls": [
+     "https://stockstory.org/us/stocks/nasdaq/rivn/news/earnings/rivian-nasdaqrivn-reports-bullish-q3-2026"
+    ]
+   },
+   "N-10": {
+    "claim": "On October 7, 2026, Rivian disclosed that a $1 billion, 10-year Volkswagen-linked term loan was funded at a 6.03% fixed rate, non-recourse to Rivian and secured by its 50% stake in the joint venture, with proceeds for general corporate purposes.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://www.streetinsider.com/Corporate+News/Rivian+secures+$1B+Volkswagen+loan+tied+to+joint+venture/27161496.html",
+     "https://eletric-vehicles.com/rivian/rivian-draws-1-billion-volkswagen-loan-at-6-03-secured-by-jv-stake/"
+    ]
+   },
+   "N-11": {
+    "claim": "The Volkswagen joint venture deal is worth up to $5.8 billion in total, and this October 2026 loan completes the committed debt financing under the JV agreements.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://finance.yahoo.com/markets/stocks/articles/rivian-gets-1bn-long-term-173106402.html",
+     "https://eletric-vehicles.com/rivian/rivian-draws-1-billion-volkswagen-loan-at-6-03-secured-by-jv-stake/"
+    ]
+   },
+   "N-12": {
+    "claim": "Rivian disclosed that it expanded its Volkswagen joint venture by licensing elements of its AI Voice Assistant technology.",
+    "corroboration": "single source",
+    "urls": [
+     "https://www.unite.ai/rivian-licenses-ai-voice-assistant-technology-through-volkswagen-jv/"
+    ]
+   },
+   "N-13": {
+    "claim": "Rivian's Q3 2026 10-Q lists multiple stockholder derivative suits against directors and executives alleging breach of fiduciary duty, including a consolidated complaint filed September 4, 2026; the principal Delaware action was stayed through November 10, 2026 by an October 13, 2026 order.",
+    "corroboration": "single source",
+    "urls": [
+     "https://www.sec.gov/Archives/edgar/data/1874178/000187417826000066/rivn-20260930.htm",
+     "https://www.sec.gov/Archives/edgar/data/0001874178/000187417826000066/rivn-20260930.htm"
+    ]
+   },
+   "N-14": {
+    "claim": "In June 2026, R1 owners filed a class action in the U.S. District Court for the Central District of California alleging Rivian falsely promised hands-free driving capability on first-generation R1T and R1S vehicles; Rivian declined to comment.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://techcrunch.com/2026/06/18/rivian-owners-file-lawsuit-alleging-false-promises-on-self-driving-features/",
+     "https://www.inc.com/georgia-fearn/why-some-rivian-owners-are-taking-a-page-from-tesla-and-suing-the-company/91363239"
+    ]
+   },
+   "N-15": {
+    "claim": "On November 16, 2026, Rivian removed the case Brazil v. Rivian from King County Superior Court to the U.S. District Court for the Western District of Washington.",
+    "corroboration": "single source",
+    "urls": [
+     "https://dockets.justia.com/docket/washington/wawdce/2:2026cv04484/371843"
+    ]
+   },
+   "N-16": {
+    "claim": "On July 6, 2026, NHTSA published a notice in the Federal Register granting Rivian's petition for inconsequential noncompliance for certain model year 2022 EDV vehicles.",
+    "corroboration": "single source",
+    "urls": [
+     "https://www.govinfo.gov/content/pkg/FR-2026-07-06/pdf/2026-13544.pdf"
+    ]
+   },
+   "N-17": {
+    "claim": "On November 6, 2025, Rivian's compensation committee cancelled CEO RJ Scaringe's 2021 performance option and granted a new option on up to 36.5 million Class A shares, which Rivian describes as designed to retain him during 2026.",
+    "corroboration": "single source",
+    "urls": [
+     "https://www.sec.gov/Archives/edgar/data/0001874178/000187417826000023/rivn-20260427.htm"
+    ]
+   },
+   "N-18": {
+    "claim": "Rivian's R2 SUV, which began customer deliveries in June 2026, is positioned against Tesla's Model Y, with a launch edition priced at $57,990 and a roughly $45,000 variant expected by late 2027.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://finance.yahoo.com/markets/stocks/articles/tesla-model-y-just-got-011700674.html",
+     "https://www.thestreet.com/automotive/tesla-model-y-just-got-competition-rivian-r2"
+    ]
+   },
+   "N-19": {
+    "claim": "UBS upgraded Rivian from Neutral to Buy on November 2, 2026, and Jefferies upgraded it from Hold to Buy with a $17 target on October 30, 2026.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://www.lighthorse.io/tickers/rivn/forecast",
+     "https://www.marketbeat.com/instant-alerts/analyst-rivian-automotive-nasdaq-rivn-stock-picked-up-by-analysts-at-seaport-research-partners-2026-11-24/"
+    ]
+   },
+   "N-20": {
+    "claim": "Citigroup cut its Rivian price target from $18 to $14.50 with a neutral rating on November 16, 2026, and Seaport Research Partners initiated coverage with a Buy rating and $18 target on November 24, 2026.",
+    "corroboration": "single source",
+    "urls": [
+     "https://www.marketbeat.com/instant-alerts/analyst-rivian-automotive-nasdaq-rivn-stock-picked-up-by-analysts-at-seaport-research-partners-2026-11-24/"
+    ]
+   },
+   "N-comp-1": {
+    "claim": "The R2 targets the Model Y, Tesla's best-selling EV. Tesla has far greater scale and brand awareness, and Rivian's cheaper R2 variant is not expected until late 2027.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://finance.yahoo.com/markets/stocks/articles/tesla-model-y-just-got-011700674.html",
+     "https://www.thestreet.com/automotive/tesla-model-y-just-got-competition-rivian-r2"
+    ]
+   },
+   "N-comp-2": {
+    "claim": "A Nasdaq/Motley Fool article in March 2026 said Ford and GM had scaled back or dropped EV plans, including some that would have competed with the Model Y and Model 3. That leaves less legacy-automaker competition for Rivian's R2 and the planned R3 and R3X.",
+    "corroboration": "single source",
+    "urls": [
+     "https://nasdaq.com/articles/here-are-teslas-top-competitors-2026"
+    ]
+   },
+   "N-comp-3": {
+    "claim": "Cars.com lists these as R2 rivals in the electric SUV segment. It says the Blazer EV is competitively priced and has similar power and range.",
+    "corroboration": "single source",
+    "urls": [
+     "https://www.cars.com/articles/the-next-big-thing-rivians-r2-vs-similar-electric-suvs-522328/"
+    ]
+   },
+   "N-consensus": {
+    "claim": "Sources disagree on the overall rating: MarketBeat shows a consensus of Hold with 16 of 27 analysts at Buy, while Alpha Spread, ChartMill and WallStreetZen show a Buy consensus. Average price targets range from about $17.44 to $19.65 across aggregators, with a stock price near $11.35 to $12.19; I found no reliable next-fiscal-year EPS consensus in the results.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://www.marketbeat.com/instant-alerts/analyst-rivian-automotive-nasdaq-rivn-stock-picked-up-by-analysts-at-seaport-research-partners-2026-11-24/",
+     "https://www.alphaspread.com/security/nasdaq/rivn/analyst-estimates",
+     "https://www.chartmill.com/stock/quote/RIVN/analyst-ratings",
+     "https://www.wallstreetzen.com/stocks/us/nasdaq/rivn/stock-forecast",
+     "https://www.lighthorse.io/tickers/rivn/forecast"
+    ]
+   }
+  }
+ }
+}
