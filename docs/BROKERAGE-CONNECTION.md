@@ -30,7 +30,7 @@ A server lacking this block or any required credential returns `not_configured`.
 
 ## Account and freshness behavior
 
-Portfolio home shows the latest account value reported by SnapTrade, with its currency and balance sync time. When multiple accounts are selected, values remain separate by account. Value history appears when the provider makes it available. The chart keeps currencies separate and combines account estimates only on dates shared by the included accounts. Source and coverage appear with the graph. Positions and cash keep their separate sync times.
+Portfolio home shows the latest account value reported by SnapTrade, with its currency and balance sync time. The separate account rows always keep their original values and sync times. All accounts may show a combined estimate within a currency if its accounts report on the same UTC date and every selected account has an eligible amount and timestamp. Value history appears when the provider makes it available. The chart keeps currencies separate and combines account estimates only on dates shared by the included accounts. Source and coverage appear with the graph. Positions and cash keep their separate sync times.
 
 **Holdings allocation** uses the chosen account’s estimated position values from its holdings snapshot. It shows the sync time, how many reported positions have estimates and each valued holding’s share of long and short exposure in its own currency. Cash stays in the portfolio summary. Independent quote coverage is optional for this view.
 

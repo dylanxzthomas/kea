@@ -92,6 +92,22 @@ import Foundation
         let empty = try accounts([[reported("MSFT", quantity: "1", value: "0"), position("TSM", "1")]])[0]
         precondition(BrokerageHoldingsAllocation.make(empty) == nil, "show a chart only for nonzero valued holdings")
 
+        // Current combined balances require every account's amount and reporting time.
+        var brokerAccounts = try accounts([[], [], []])
+        brokerAccounts[0].reportedNetValue = .init(amount: "950", currency: "USD", asOf: "2026-11-20T20:00:00Z")
+        brokerAccounts[1].reportedNetValue = .init(amount: "-100", currency: "USD", asOf: "2026-11-20T19:50:00Z")
+        brokerAccounts[2].reportedNetValue = .init(amount: "400", currency: "CAD", asOf: "2026-11-20T20:00:00Z")
+        let totals = CombinedBrokerageBalance.totals(brokerAccounts)
+        precondition(totals.count == 1 && totals[0].currency == "USD" && totals[0].amount == 850 &&
+                     totals[0].accounts == 2 && totals[0].day == "2026-11-20")
+        brokerAccounts[2].connectionStatus = .needsReconnect
+        precondition(CombinedBrokerageBalance.totals(brokerAccounts).isEmpty)
+        brokerAccounts[2].connectionStatus = .active
+        brokerAccounts[1].reportedNetValue = .init(amount: "-100", currency: "USD", asOf: "2026-11-19T21:00:00Z")
+        precondition(CombinedBrokerageBalance.totals(brokerAccounts).isEmpty)
+        brokerAccounts[1].reportedNetValue = .init(amount: "-100", currency: "USD", asOf: nil)
+        precondition(CombinedBrokerageBalance.totals(brokerAccounts).isEmpty)
+
         // Partial prices: one lot without a valid price leaves the row without a total.
         let partial = PositionsByStock.make(accounts: first, directory: directory) { position in
             position.ticker == "AAPL" && position.quantity == "-5" ? nil : mark(position)

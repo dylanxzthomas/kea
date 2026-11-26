@@ -1453,6 +1453,35 @@ struct LinkedStockExposure {
 }
 
 /// Gross holding weights from one brokerage positions snapshot. Cash and other currencies are separate.
+/// Combined estimates require a reported balance and report time for every selected account.
+struct CombinedBrokerageBalance: Identifiable {
+    let currency: String
+    let day: String
+    let amount: Decimal
+    let accounts: Int
+    var id: String { currency }
+
+    static func totals(_ accounts: [BrokeragePortfolioReceipt.Account]) -> [Self] {
+        guard accounts.count > 1 else { return [] }
+        let balances = accounts.compactMap { account -> (currency: String, day: String, amount: Decimal)? in
+            guard account.connectionStatus != .needsReconnect, account.connectionStatus != .disconnected,
+                  let balance = account.reportedNetValue,
+                  let asOf = balance.asOf.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
+                  let amount = Decimal(string: balance.amount, locale: Locale(identifier: "en_US_POSIX")),
+                  !amount.isNaN else { return nil }
+            return (balance.currency, asOf.formatted(.iso8601.year().month().day().dateSeparator(.dash)), amount)
+        }
+        guard balances.count == accounts.count else { return [] }
+        let currencies = Dictionary(grouping: balances, by: \.currency)
+        return currencies.keys.sorted().compactMap { currency in
+            guard let reports = currencies[currency], reports.count > 1, let first = reports.first,
+                  reports.allSatisfy({ $0.day == first.day }) else { return nil }
+            let amount = reports.map(\.amount).reduce(0, +)
+            return amount.isNaN ? nil : .init(currency: currency, day: first.day, amount: amount, accounts: reports.count)
+        }
+    }
+}
+
 struct BrokerageHoldingsAllocation {
     struct Holding: Identifiable {
         let position: BrokeragePortfolioReceipt.Position
@@ -2822,6 +2851,40 @@ private struct HoldingUpdatesEntry: View {
     }
 }
 
+private enum PortfolioComparisonListing {
+    static func company(_ company: ResearchCompany) -> SECListing? {
+        IncludedReportedScreens.comparisonListing(symbol: company.symbol, cik: company.cik)
+    }
+
+    static func held(_ holding: HeldSECListing) -> SECListing? {
+        IncludedReportedScreens.comparisonListing(symbol: holding.normalizedSymbol, exchange: holding.exchange)
+    }
+
+    static func manual(_ position: PortfolioPosition, directory: [ResearchCompany]) -> SECListing? {
+        if let listing = position.listing { return IncludedSECComparisonPage.canonicalListing(listing) }
+        let companies = directory.filter { $0.symbol == position.symbol }
+        return companies.count == 1 ? company(companies[0]) : nil
+    }
+}
+
+private struct HoldingComparisonEntry: View {
+    let listing: SECListing?
+
+    var body: some View {
+        if let listing, let period = [ReportedScreenPeriod.quarterly, .annual].first(where: { period in
+            SECListingSeries.includedMetrics(listing, period: period).contains { SECPeerComparison.metricOrder.contains($0.id) }
+        }) {
+            NavigationLink {
+                IncludedSECComparisonPage(listing: listing, startingPeriod: period)
+            } label: {
+                Label("Compare \(listing.symbol)", systemImage: "rectangle.split.2x1")
+                    .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("portfolio.holding.compare.\(listing.symbol)")
+        }
+    }
+}
+
 private struct PortfolioComparisonEntry: View, Equatable {
     let scope: String
     let listings: [SECListing]
@@ -3131,12 +3194,7 @@ struct PortfolioPositionsView: View {
                             expectedIssuers: listed.issuers, directory: directory)
                         PortfolioChangesSection(scope: .init(companies: companies, listings: listed.holdings, expectedIssuers: listed.issuers))
                         if store.mode != .demo, addingListing == nil, addingCompany == nil {
-                            let held = positions.compactMap { position -> SECListing? in
-                                if let listing = position.listing { return IncludedSECComparisonPage.canonicalListing(listing) }
-                                let companies = directory.filter { $0.symbol == position.symbol }
-                                guard companies.count == 1 else { return nil }
-                                return IncludedReportedScreens.comparisonListing(symbol: position.symbol, cik: companies[0].cik)
-                            }
+                            let held = positions.compactMap { PortfolioComparisonListing.manual($0, directory: directory) }
                             PortfolioComparisonEntry(scope: scopeName, listings: held).equatable()
                         }
                         if !positions.isEmpty && store.mode != .demo && addingCompany == nil && addingListing == nil {
@@ -4023,6 +4081,8 @@ struct PortfolioPositionsView: View {
                 } else if let company = store.company(position.symbol) ?? owner.companies.first(where: { $0.symbol == position.symbol }) {
                     HoldingUpdatesEntry(symbol: company.symbol, company: company)
                 }
+                let directory = owner.isConnected ? owner.companies : store.companies
+                HoldingComparisonEntry(listing: PortfolioComparisonListing.manual(position, directory: directory))
             }
         }
         .monospacedDigit()
@@ -5730,9 +5790,9 @@ private struct LinkedBrokerageAccounts: View {
                 let held = stockPositions.rows.compactMap { row -> SECListing? in
                     switch row.instrument {
                     case .company(let company):
-                        IncludedReportedScreens.comparisonListing(symbol: company.symbol, cik: company.cik)
+                        PortfolioComparisonListing.company(company)
                     case .listing(let holding):
-                        IncludedReportedScreens.comparisonListing(symbol: holding.normalizedSymbol, exchange: holding.exchange)
+                        PortfolioComparisonListing.held(holding)
                     }
                 }
                 PortfolioComparisonEntry(scope: scope == "all" ? "All linked accounts" : (selected.first?.name ?? "Linked account"),
@@ -6144,6 +6204,14 @@ private struct LinkedBrokerageAccounts: View {
         } else if accounts.contains(where: { $0.reportedNetValue != nil }) {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeader(title: "Reported account values")
+                ForEach(CombinedBrokerageBalance.totals(accounts)) { total in
+                    PortfolioHeadlineValue(label: "Combined \(total.currency) balance", text: markAmount(total.amount, currency: total.currency),
+                                           value: total.amount, context: "linked|\(owner.sessionID)|all|\(total.currency)|\(total.day)")
+                        .accessibilityIdentifier("brokerage.combinedBalance.\(total.currency)")
+                    Text("SnapTrade · \(total.accounts) accounts reporting \(ResearchDate.display(total.day)) (UTC)")
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    Hairline()
+                }
                 ForEach(accounts) { account in
                     if let reported = account.reportedNetValue,
                        let value = Decimal(string: reported.amount, locale: Locale(identifier: "en_US_POSIX")) {
@@ -6328,8 +6396,10 @@ private struct LinkedBrokerageAccounts: View {
                         if sample == nil {
                             if let company = position.researchCompany(in: owner.companies) {
                                 HoldingUpdatesEntry(symbol: company.symbol, company: company)
+                                HoldingComparisonEntry(listing: PortfolioComparisonListing.company(company))
                             } else if let held = position.heldSECListing(outside: owner.companies) {
                                 HoldingUpdatesEntry(symbol: held.symbol, holding: held)
+                                HoldingComparisonEntry(listing: PortfolioComparisonListing.held(held))
                             }
                         }
                         holdingAlertLink(position)
