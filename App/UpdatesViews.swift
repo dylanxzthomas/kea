@@ -6,9 +6,11 @@ struct UpdatesView: View {
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var priceChecks: PriceAlertChecks
     @Environment(\.companyMarketSource) private var marketSource
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("kea.price-alerts.sample.v1") private var samplePriceRules = Data()
     @AppStorage("kea.price-alerts.live.v1") private var priceRules = Data()
     @State private var workspace: OwnerWorkspaceStart?
+    @State private var listingReadFailed = false
     /// Now or Upcoming, kept for this window so returning to Updates reopens the same view.
     /// App storage, so Today's "Upcoming reports" shortcut can open this tab on Upcoming.
     @AppStorage(UpdatesSection.storageKey) private var sectionRaw = UpdatesSection.now.rawValue
@@ -54,6 +56,12 @@ struct UpdatesView: View {
         Binding(get: { UpdatesSection(rawValue: sectionRaw) ?? .now }, set: { sectionRaw = $0.rawValue })
     }
 
+    private var listingReadSession: UUID? {
+        guard owner.isConnected, router.tab == .updates, router.updates.isEmpty, section.wrappedValue == .now,
+              scenePhase == .active, store.mode != .demo else { return nil }
+        return owner.sessionID
+    }
+
     private var feedItems: [ResearchBrief] {
         guard store.mode == .live else { return [] }
         return store.items.filter { !$0.isDemo && store.isFollowing($0.symbol) }
@@ -85,8 +93,25 @@ struct UpdatesView: View {
         .navigationBarTitleDisplayMode(.large)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
         .fullScreenCover(item: $workspace) { OwnerWorkspaceView(start: $0) }
+        .task(id: listingReadSession) {
+            guard let session = listingReadSession else { return }
+            await readFollowedFilings(session: session)
+        }
         .onChange(of: owner.sessionID) { _, _ in
             if case .draft? = workspace?.route { workspace = nil }
+            listingReadFailed = false
+        }
+    }
+
+    @MainActor private func readFollowedFilings(session: UUID) async {
+        while !Task.isCancelled, listingReadSession == session, !owner.listingWatchUnsupported {
+            do {
+                try await owner.readListingWatch()
+                listingReadFailed = false
+            } catch is CancellationError { return }
+            catch { listingReadFailed = true }
+            do { try await Task.sleep(for: .seconds(120)) }
+            catch { return }
         }
     }
 
@@ -220,6 +245,7 @@ struct UpdatesView: View {
                                                archiveCompanies: issuers == nil ? owner.priorityCompanies : connectedWatchlist,
                                                archiveListings: issuers == nil ? [] : exactWatchlist,
                                                archiveScope: issuers == nil ? .desk : .watchlist,
+                                               listingReadFailed: listingReadFailed,
                                                open: { workspace = OwnerWorkspaceStart(route: $0) })
                             .id(FilingReadScope(session: owner.sessionID, issuers: issuers))
                     }
@@ -352,6 +378,9 @@ struct IncludedFilingUpdates: View {
     let listings: [SECListing]
     /// Why these companies are here (Robinhood B9); listings always say "You follow".
     var companyScope: UpdatesWhy.CompanyScope = .none
+    var watch: SECListingWatchReceipt? = nil
+    var excluding: Set<String> = []
+    var featuresLead = true
     @EnvironmentObject private var router: AppRouter
     @State private var showing: Source?
 
@@ -361,10 +390,10 @@ struct IncludedFilingUpdates: View {
         let entries = leadingReports()
         if !entries.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Included SEC filings · past 30 days")
+                Text(watch == nil ? "Included SEC filings · past 30 days" : "Followed stock filings · past 30 days")
                     .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                 ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                    row(entry, featured: index == 0)
+                    row(entry, featured: index == 0 && featuresLead)
                     if index != entries.count - 1 { Hairline() }
                 }
             }
@@ -373,9 +402,23 @@ struct IncludedFilingUpdates: View {
     }
 
     private func leadingReports() -> [InvestorDigest.Entry] {
+        let now = Date.now
+        let entries = if let watch {
+            InvestorDigest.recentFollowedFilings(companies: companies, listings: listings, watch: watch, excluding: excluding, now: now)
+        } else {
+            InvestorDigest.recentIncluded(companies: companies, listings: listings, now: now)
+        }
         var seen = Set<String>()
-        return Array(InvestorDigest.recentIncluded(companies: companies, listings: listings, now: .now)
-            .filter { seen.insert($0.company.cik).inserted }.prefix(5))
+        return Array(entries.filter { seen.insert($0.company.cik).inserted }.prefix(5))
+    }
+
+    private func watchedReport(_ entry: InvestorDigest.Entry) -> (SECListingWatchReceipt.Entry, SECListingDetailReceipt.Filing)? {
+        for watched in watch?.results ?? [] where watched.listing.cik == entry.company.cik && watched.listing.symbol == entry.company.symbol {
+            if let filing = watched.filings.first(where: { entry.id == "sec:\(watched.listing.cik):\($0.accession)" }) {
+                return (watched, filing)
+            }
+        }
+        return nil
     }
 
     private func changePill(sign: Int, text: String, label: String) -> some View {
@@ -389,9 +432,11 @@ struct IncludedFilingUpdates: View {
     }
 
     private func row(_ entry: InvestorDigest.Entry, featured: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let followedListings = (watch?.results.map(\.listing) ?? []) + listings
+        let watched = watchedReport(entry)
+        return VStack(alignment: .leading, spacing: 6) {
             Button {
-                if let listing = listings.first(where: { $0.cik == entry.company.cik && $0.symbol == entry.company.symbol }) {
+                if let listing = watched?.0.listing ?? followedListings.first(where: { $0.cik == entry.company.cik && $0.symbol == entry.company.symbol }) {
                     router.push(.secListing(listing), in: .updates)
                 } else {
                     router.push(.companySection(symbol: entry.company.symbol, section: .financials), in: .updates)
@@ -404,8 +449,9 @@ struct IncludedFilingUpdates: View {
                     Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }.frame(minHeight: 44).contentShape(Rectangle())
             }.buttonStyle(RowPressStyle())
+                .accessibilityIdentifier("updates.recentReport.\(entry.id)")
             let why = UpdatesWhy.reason(symbol: entry.company.symbol, cik: entry.company.cik, scope: companyScope,
-                                        listings: listings.map { ($0.symbol, $0.cik, $0.exchange) })
+                                        listings: followedListings.map { ($0.symbol, $0.cik, $0.exchange) })
             Text(["Filed \(ResearchDate.display(entry.day))", why].compactMap { $0 }.joined(separator: " · "))
                 .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -429,9 +475,29 @@ struct IncludedFilingUpdates: View {
                 }
                 Text(figures.period).font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
+            if let (checked, filing) = watched {
+                let listing = checked.listing
+                if checked.status == .unavailable, let lastCheck = checked.filingsRetrievedAt {
+                    Text("Last verified check \(ownerClock(lastCheck))").font(.kea(.caption)).foregroundStyle(Palette.caution)
+                }
+                if let release = entry.earningsReceipt, IncludedListedEarnings.supports(listing) {
+                    NavigationLink("Read this quarter") {
+                        ListedEarningsHistoryReader(listing: listing, openingReleaseID: release.eventId,
+                                                   retainedReleases: [release], embedded: true)
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("updates.monitored.quarter.\(entry.id)")
+                } else if SECListingStatementReceipt.comparisonPeriod(filing.form) != nil {
+                    NavigationLink("Read what changed") {
+                        SECListingStatementView(listing: listing, filing: filing)
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityIdentifier("updates.monitored.statement.\(entry.id)")
+                }
+            }
             if let url = entry.source {
                 Button { showing = Source(url: url) } label: {
-                    Label("Original SEC filing", systemImage: "arrow.up.right")
+                    Label(entry.figures?.isEarningsExhibit == true ? "Original SEC exhibit" : "Original SEC filing", systemImage: "arrow.up.right")
                         .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
                         .frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("updates.included.source.\(entry.id)")

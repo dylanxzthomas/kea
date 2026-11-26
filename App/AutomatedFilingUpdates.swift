@@ -50,6 +50,7 @@ struct AutomatedFilingUpdates: View {
     var archiveListings: [SECListing] = []
     /// Why the archive companies are shown: the desk's monitored companies or the private watchlist.
     var archiveScope: UpdatesWhy.CompanyScope = .none
+    var listingReadFailed = false
     let open: (OwnerRoute) -> Void
 
     private enum Phase { case loading, loaded, unavailable, failed }
@@ -84,26 +85,24 @@ struct AutomatedFilingUpdates: View {
                         .buttonStyle(SecondaryButtonStyle())
                 }
                 if focus == nil {
-                    if issuerScope != nil && coveredIssuers(in: receipt).isEmpty {
-                        note("Choose All monitored, or open Followed stock filings below for the listings you follow.")
+                    followedReports(directory: receipt, featuresLead: selected == nil)
+                    if issuerScope != nil && coveredIssuers(in: receipt).isEmpty && followedWatch == nil {
+                        note("Choose All monitored to see additional monitored companies.")
                     } else {
-                        monitorStatus(receipt)
+                        if !coveredIssuers(in: receipt).isEmpty { monitorStatus(receipt) }
                         recentFilings(receipt, excluding: selected?.id)
                     }
                     coverage(receipt)
-                    let monitored = Set(receipt.issuers.map(\.cik))
-                    let unmonitored = archiveListings.filter { !monitored.contains($0.cik) }
-                    if !unmonitored.isEmpty { IncludedFilingUpdates(companies: [], listings: unmonitored) }
                 }
             } else {
-                if focus == nil { IncludedFilingUpdates(companies: archiveCompanies, listings: archiveListings, companyScope: archiveScope) }
+                if focus == nil { followedReports(directory: nil, featuresLead: true) }
                 switch phase {
                 case .loading:
                     ProgressView("Loading automatic updates…")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         .accessibilityAddTraits(.updatesFrequently)
                 case .unavailable:
-                    note("Automatic updates aren’t available on this private desk yet.")
+                    note("The company brief monitor isn’t available on this private desk.")
                 case .failed:
                     NoticeView(text: "Couldn’t load automatic updates.", symbol: "exclamationmark.triangle", tone: .caution)
                 case .loaded:
@@ -121,6 +120,27 @@ struct AutomatedFilingUpdates: View {
                   !Task.isCancelled, figureRequest == request else { return }
             reportedFigure = (request, figure)
         }
+    }
+
+    private var followedWatch: SECListingWatchReceipt? {
+        guard let watch = owner.currentListingWatch else { return nil }
+        let results = watch.results.filter { entry in
+            entry.status != .unconfirmed && (issuerScope?.contains(entry.listing.cik) ?? true)
+        }
+        return results.isEmpty ? nil : .init(schemaVersion: watch.schemaVersion, results: results)
+    }
+
+    @ViewBuilder private func followedReports(directory: OwnerFilingWatch?, featuresLead: Bool) -> some View {
+        let monitored = Set(directory?.issuers.map(\.cik) ?? [])
+        let listings = archiveListings.filter { !monitored.contains($0.cik) }
+        let companies = directory == nil ? archiveCompanies : []
+        let events = Set(directory?.items.filter(includes).map(\.eventId) ?? [])
+        let watch = followedWatch
+        if listingReadFailed && (watch != nil || !listings.isEmpty) {
+            note("Followed stock filings couldn’t refresh. Earlier reports are still available.")
+        }
+        IncludedFilingUpdates(companies: companies, listings: listings, companyScope: archiveScope,
+                              watch: watch, excluding: events, featuresLead: featuresLead)
     }
 
     private func featured(in receipt: OwnerFilingWatch) -> OwnerFilingWatch.Item? {

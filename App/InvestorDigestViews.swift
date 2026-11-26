@@ -282,11 +282,29 @@ struct InvestorDigest {
     }
 
     static func recentIncluded(companies: [ResearchCompany], listings: [SECListing], now: Date) -> [Entry] {
-        let since = day(calendar.date(byAdding: .day, value: -29, to: now) ?? now)
-        let today = day(now)
         let reports = included(companies: companies, listings: listings, now: now)
             .addingListedFilings(includedFilingReceipts(listings), now: now)
-        return reports.entries.filter { (since...today).contains($0.day) }.sorted { left, right in
+        return recent(reports.entries, now: now)
+    }
+
+    static func recentFollowedFilings(companies: [ResearchCompany], listings: [SECListing],
+                                      watch: SECListingWatchReceipt, excluding: Set<String>, now: Date) -> [Entry] {
+        let included = recentIncluded(companies: companies, listings: listings, now: now).map { entry in
+            var copy = entry
+            copy.isIncludedReport = true
+            return copy
+        }
+        let checked = Self(entries: []).addingListedFilings(explicitlyFollowedFilings(watch), listingWatch: watch, now: now)
+        let reports = checked.addingIncludedTimeline(Self(entries: included)).entries.filter {
+            ($0.figures != nil || $0.priority <= 2) && !excluding.contains($0.id)
+        }
+        return recent(reports, now: now)
+    }
+
+    private static func recent(_ entries: [Entry], now: Date) -> [Entry] {
+        let since = day(calendar.date(byAdding: .day, value: -29, to: now) ?? now)
+        let today = day(now)
+        return entries.filter { (since...today).contains($0.day) }.sorted { left, right in
             if left.day != right.day { return left.day > right.day }
             if (left.figures != nil) != (right.figures != nil) { return left.figures != nil }
             return (left.priority, left.company.symbol, left.id) < (right.priority, right.company.symbol, right.id)

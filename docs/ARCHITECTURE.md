@@ -376,8 +376,11 @@ flowchart TD
     UpdatesNow --> PriceAlerts
     UpdatesNow --> IncludedRecentFilings["Recent included filings · exact followed issuers · original SEC documents"]
     IncludedRecentFilings --> Evidence
-    UpdatesNow --> ListedFilingFeed["Recent original filings · My watchlist or All monitored"]
+    UpdatesNow --> ListedFilingFeed["Followed stock filings · checked receipts plus included reports by exact SEC accession"]
     ListedFollow --> ListedFilingFeed
+    ListedFilingFeed --> ExactQuarter
+    ListedFilingFeed --> ReportedChanges
+    ListedFilingFeed --> Evidence
     UpdatesUpcoming --> Calendar["Earnings calendar · reporting dates by month, following and named portfolio"]
     UpdatesUpcoming --> MacroCalendar["U.S. macro calendar · published jobs, CPI and Federal Reserve dates"]
     MacroCalendar --> MacroSources["BLS release schedules and Federal Reserve calendars"]
