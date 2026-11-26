@@ -938,7 +938,7 @@ struct TodayFiling: Equatable {
     /// gives the reader a source when no verified figure or brief is available.
     /// `receipt` must already have passed `validate`.
     static func highlights(from receipt: OwnerFilingWatch, companies: [ResearchCompany], followed: [ResearchCompany],
-                           session: UUID, readAt: Date) -> [TodayFiling] {
+                           session: UUID, readAt: Date, limit: Int = 3, preferNewestMaterial: Bool = false) -> [TodayFiling] {
         let followedIssuers = Set(followed.filter { selection in
             companies.contains { $0.symbol == selection.symbol && $0.cik == selection.cik }
         }.map(\.cik))
@@ -948,10 +948,10 @@ struct TodayFiling: Equatable {
         }
         var remaining = followedIssuers
         var results: [TodayFiling] = []
-        while results.count < 3,
+        while results.count < limit,
               let item = receipt.lead(now: readAt, matching: { item in
                   watchedCompanies.contains { $0.symbol == item.symbol && remaining.contains($0.cik) }
-              }, allowingNotice: true),
+              }, allowingNotice: true, preferNewestMaterial: preferNewestMaterial),
               let company = watchedCompanies.first(where: { $0.symbol == item.symbol }) {
             let figure = item.verifiedMonthlyRevenue(now: readAt).map(Figure.month) ??
                 item.verifiedRevenue(now: readAt).map(Figure.quarter)

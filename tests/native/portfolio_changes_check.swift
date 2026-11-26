@@ -84,8 +84,9 @@
             expectedIssuers: [nvdaOtherVenue.id: nvidia.cik], directory: directory).isEmpty, "the venue must match the verified listing too")
 
         func select(_ scope: PortfolioChangesScope, watch: OwnerFilingWatch? = receipt, listed: [HeldSECFilingReceipt.Entry] = [],
-                    listingWatch: SECListingWatchReceipt? = nil) -> [PortfolioChange] {
-            PortfolioChanges.select(watch: watch, directory: directory, scope: scope, listed: listed, listingWatch: listingWatch, session: session, readAt: now)
+                    listingWatch: SECListingWatchReceipt? = nil, latestMaterialFirst: Bool = false) -> [PortfolioChange] {
+            PortfolioChanges.select(watch: watch, directory: directory, scope: scope, listed: listed, listingWatch: listingWatch,
+                                    session: session, readAt: now, latestMaterialFirst: latestMaterialFirst)
         }
         func symbols(_ changes: [PortfolioChange]) -> [String] {
             changes.map {
@@ -108,6 +109,14 @@
         check(PortfolioChanges.previewSlots(checked: [both[2]], includedIssuers: included) == [.included(0), .included(3), .checked(0)],
               "only one preview per issuer when checked notices and included reports overlap")
         check(PortfolioChanges.previewSlots(checked: [], includedIssuers: []) == [], "an empty portfolio has no preview")
+        let chronological = select(all, latestMaterialFirst: true)
+        check(symbols(chronological) == ["GOOG", "AAPL", "NVDA"], "a fresher dated material holding filing leads older verified highlights")
+        let laterForApple = item("AAPL", apple.cik, "000102", form: "10-Q", published: "2026-10-31T20:00:00Z", status: "filing_available")
+        let datedAppleFilings = try watch([release, laterForApple, ready, googNotice])
+        check(select(all, watch: datedAppleFilings, latestMaterialFirst: true).first(where: { $0.issuer == apple.cik })?.day == "2026-10-31",
+              "portfolio shows the issuer’s newer material filing before its older featured earnings")
+        check(PortfolioChanges.latestSlots(checked: chronological, included: [(goog.cik, "2026-10-31", true), (apple.cik, "2026-10-29", true)])
+              == [.included(0), .checked(1), .checked(2)], "same-day figures can enrich the lead and an older archive cannot duplicate a holding")
         let candidates = [(apple.cik, false, 1), (nvidia.cik, false, 3), (goog.cik, true, 0),
                           (apple.cik, true, 0), (goog.cik, false, 1), (company("TSLA").cik, false, 2)]
         check(PortfolioChanges.includedPreview(candidates) == [2, 3, 5],

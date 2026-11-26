@@ -542,10 +542,12 @@ struct RecentIssuerNews: View {
     let detail: String
     var issuers: Set<String> = []
     var excludingTransactions: Set<String> = []
+    var collapsedByDefault = false
     @EnvironmentObject private var owner: OwnerResearchStore
     @AppStorage("kea.market-news.live.read.v1") private var read = Data()
     @State private var opened: MarketStory?
     @State private var headlineRead: (scope: Scope, stories: [MarketStory])?
+    @State private var showStories = false
 
     private struct Scope: Equatable {
         let session: UUID
@@ -574,7 +576,14 @@ struct RecentIssuerNews: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !stories.isEmpty { rows }
+            if !stories.isEmpty {
+                if collapsedByDefault {
+                    DisclosureGroup("Company news", isExpanded: $showStories) { rows }
+                        .font(.kea(.footnote, weight: .semibold)).accessibilityIdentifier("portfolio.changes.news")
+                } else {
+                    rows
+                }
+            }
         }
         .task(id: scope) {
             guard let scope else { headlineRead = nil; return }

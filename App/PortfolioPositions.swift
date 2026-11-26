@@ -2011,6 +2011,11 @@ struct PortfolioChange: Identifiable, Equatable {
         let form = filing.form.replacingOccurrences(of: "/A", with: "")
         return ["10-K", "10-Q", "20-F", "40-F"].contains(form) || filing.noticeKind != nil
     }
+
+    var isPriorityDisclosure: Bool {
+        if case .watch(let filing) = source { return isVerified || filing.item.isMaterialDisclosure }
+        return isVerified || isMaterialListingNotice
+    }
 }
 
 enum PortfolioChanges {
@@ -2040,6 +2045,21 @@ enum PortfolioChanges {
         let fallback = includedIssuers.indices.filter { seen.insert(includedIssuers[$0]).inserted }.map(PreviewSlot.included)
         let notices = checked.indices.filter { !checked[$0].isVerified }.map(PreviewSlot.checked)
         return Array((verified + fallback + notices).prefix(limit))
+    }
+
+    static func latestSlots(checked: [PortfolioChange], included: [(issuer: String, day: String, hasFigures: Bool)]) -> [PreviewSlot] {
+        typealias Candidate = (issuer: String, day: String, rank: Int, slot: PreviewSlot)
+        let current: [Candidate] = checked.enumerated().map { index, change in
+            (change.issuer, change.day, change.isVerified ? 3 : change.isPriorityDisclosure ? 1 : 0, .checked(index))
+        }
+        let archive: [Candidate] = included.enumerated().map { index, entry in
+            (entry.issuer, entry.day, entry.hasFigures ? 2 : 1, .included(index))
+        }
+        var seen = Set<String>()
+        let ordered = (current + archive).sorted { lhs, rhs in
+            (lhs.rank > 0 ? 1 : 0, lhs.day, lhs.rank, lhs.issuer) > (rhs.rank > 0 ? 1 : 0, rhs.day, rhs.rank, rhs.issuer)
+        }
+        return Array(ordered.filter { seen.insert($0.issuer).inserted }.prefix(limit).map(\.slot))
     }
 
     private static func followedEntry(_ holding: HeldSECListing, scope: PortfolioChangesScope,
@@ -2126,18 +2146,23 @@ enum PortfolioChanges {
 
     /// Up to three disclosures, at most one per issuer, so two share classes of one company count once.
     /// For each issuer, an identified newer material filing supersedes its older highlight.
-    /// Across issuers, verified changes and ready briefs lead.
+    /// The linked Portfolio preview can prioritize the newest material filing across holdings.
     static func select(watch: OwnerFilingWatch?, directory: [ResearchCompany], scope: PortfolioChangesScope,
                        listed: [HeldSECFilingReceipt.Entry], listingWatch: SECListingWatchReceipt? = nil,
                        archive: ListedEarningsArchiveReceipt? = nil, archiveListings: [SECListing] = [],
-                       session: UUID, readAt: Date) -> [PortfolioChange] {
+                       session: UUID, readAt: Date, latestMaterialFirst: Bool = false) -> [PortfolioChange] {
         let highlights = watch.map {
-            TodayFiling.highlights(from: $0, companies: directory, followed: scope.companies, session: session, readAt: readAt)
+            TodayFiling.highlights(from: $0, companies: directory, followed: scope.companies, session: session, readAt: readAt,
+                                  limit: latestMaterialFirst ? scope.companies.count : limit, preferNewestMaterial: latestMaterialFirst)
         } ?? []
-        let watchChanges = highlights.map {
+        let earliest = Calendar(identifier: .gregorian).date(byAdding: .day, value: -listingWindowDays, to: readAt) ?? readAt
+        let watchChanges = highlights.filter { filing in
+            guard latestMaterialFirst else { return true }
+            guard let published = OwnerFilingCheckValidator.timestamp(filing.item.publishedAt, dateAllowed: true) else { return false }
+            return published >= earliest && published <= readAt
+        }.map {
             PortfolioChange(source: .watch($0), issuer: $0.company.cik, day: String($0.item.publishedAt.prefix(10)))
         }
-        let earliest = Calendar(identifier: .gregorian).date(byAdding: .day, value: -listingWindowDays, to: readAt) ?? readAt
         let sources = resolvedListings(scope, listed: listed, listingWatch: listingWatch, now: readAt).compactMap { source in
             source.entry.listing.map { (listing: $0, filings: source.entry.filings) }
         } + curatedFollowedEntries(scope, watch: listingWatch, now: readAt).map { ($0.listing, $0.filings) }
@@ -2147,11 +2172,11 @@ enum PortfolioChanges {
                       day >= earliest, day <= readAt else { return false }
                 return listing.originalURL(filing.documentUrl, accession: filing.accession) != nil
             }.sorted { ($0.filedAt, $0.accession) > ($1.filedAt, $1.accession) }
-            guard let latest = recent.first else { return nil }
-            let latestNotice = PortfolioChange(source: .listing(listing, latest), issuer: listing.cik, day: latest.filedAt)
+            let notices = recent.map { PortfolioChange(source: .listing(listing, $0), issuer: listing.cik, day: $0.filedAt) }
+            guard let latestNotice = (latestMaterialFirst ? notices.first(where: \.isMaterialListingNotice) : nil) ?? notices.first else { return nil }
             if let watched = listingWatch?.entry(for: listing) {
                 for filing in recent where watched.filings.contains(where: { $0.namesSameDocument(as: filing) }) {
-                    if latestNotice.isMaterialListingNotice, filing.filedAt < latest.filedAt { return latestNotice }
+                    if latestNotice.isMaterialListingNotice, filing.filedAt < latestNotice.day { return latestNotice }
                     if let item = watched.verifiedEarningsRelease(for: filing, now: readAt),
                        let change = earningsChange(item, listing: listing, filing: filing, now: readAt) {
                         return change
@@ -2179,7 +2204,12 @@ enum PortfolioChanges {
         }
         let notices = (watchChanges + listingChanges).filter { !$0.isVerified }.sorted { ($0.day, $0.id) > ($1.day, $1.id) }
         var seen = Set<String>()
-        return Array((verified + notices).filter { seen.insert($0.issuer).inserted }.prefix(limit))
+        let candidates = (verified + notices).filter { seen.insert($0.issuer).inserted }
+        guard latestMaterialFirst else { return Array(candidates.prefix(limit)) }
+        return latestSlots(checked: candidates, included: []).compactMap { slot in
+            guard case .checked(let index) = slot else { return nil }
+            return candidates[index]
+        }
     }
 
     private static func archivedChanges(_ archive: ListedEarningsArchiveReceipt?, listings: [SECListing], scope: PortfolioChangesScope,
@@ -2484,11 +2514,14 @@ struct PortfolioChangesSection: View {
     let scope: PortfolioChangesScope
     var unreadableAccounts = 0
     var origin: AppTab = .portfolio
+    var linkedDigest: PortfolioDigestScope? = nil
+    var openHolding: ((String) -> Void)? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @Environment(\.scenePhase) private var scenePhase
     @State private var result: (key: Key, changes: [PortfolioChange], checkedThrough: Date?, checkingWider: Bool)?
     @State private var policy = TodayFilingReadPolicy()
+    @State private var showOtherFilings = false
 
     private struct Key: Equatable, Hashable {
         let session: UUID
@@ -2537,40 +2570,35 @@ struct PortfolioChangesSection: View {
 
     var body: some View {
         let transactions = CorporateTransaction.recent(in: transactionIssuers)
+        let included = recentIncludedFilings()
+        let current = owner.isConnected ? result.flatMap { $0.key == key ? $0 : nil } : nil
+        let checked = current?.changes ?? []
+        let slots = if linkedDigest != nil {
+            PortfolioChanges.latestSlots(checked: checked, included: included.map { ($0.company.cik, $0.day, $0.figures != nil) })
+        } else {
+            PortfolioChanges.previewSlots(checked: checked, includedIssuers: included.map(\.company.cik))
+        }
         VStack(alignment: .leading, spacing: 8) {
+            if let linkedDigest, !scope.isEmpty {
+                linkedHeader(linkedDigest)
+            }
             if !owner.isConnected, !scope.isEmpty {
-                let included = recentIncludedFilings()
                 if !included.isEmpty || !transactions.isEmpty {
-                    SectionHeader(title: "What changed", detail: "Recent reports from Kea’s included SEC archive.")
+                    if linkedDigest == nil { SectionHeader(title: "What changed", detail: "Recent reports from Kea’s included SEC archive.") }
                     CorporateTransactionEntry(issuers: transactionIssuers)
-                    includedRows(included)
+                    previewRows(slots, checked: checked, included: included)
                 }
-            } else if owner.isConnected, !scope.isEmpty, visible || result?.key == key {
-                if origin == .portfolio { SectionHeader(title: "What changed") }
+            } else if owner.isConnected, !scope.isEmpty, visible || current != nil {
+                if origin == .portfolio, linkedDigest == nil { SectionHeader(title: "What changed") }
                 CorporateTransactionEntry(issuers: transactionIssuers)
-                if let result, result.key == key {
-                    let included = recentIncludedFilings()
-                    let slots = PortfolioChanges.previewSlots(checked: result.changes, includedIssuers: included.map(\.company.cik))
-                    let rows = slots.map { slot -> (id: String, slot: PortfolioChanges.PreviewSlot) in
-                        switch slot {
-                        case .checked(let index): (result.changes[index].id, slot)
-                        case .included(let index): (included[index].id, slot)
-                        }
-                    }
-                    if rows.isEmpty {
+                if let result = current {
+                    if slots.isEmpty {
                         Text(result.checkedThrough == nil || unreadableAccounts > 0 ? "Complete filing coverage is unavailable."
                                                                                      : "No recent filings from these holdings.")
                             .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                             .accessibilityIdentifier("portfolio.changes.quiet")
                     } else {
-                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, preview in
-                            switch preview.slot {
-                            case .checked(let rowIndex):
-                                row(result.changes[rowIndex], compact: index > 0)
-                            case .included(let rowIndex):
-                                includedRow(included[rowIndex], featured: index == 0)
-                            }
-                        }
+                        previewRows(slots, checked: checked, included: included)
                     }
                     if unreadableAccounts > 0 {
                         Text(unreadableAccounts == 1 ? "1 account couldn’t be read, so its holdings aren’t included."
@@ -2588,12 +2616,12 @@ struct PortfolioChangesSection: View {
                             .font(.kea(.caption)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
                     }
                 } else {
-                    includedRows(recentIncludedFilings())
+                    previewRows(slots, checked: checked, included: included)
                     ProgressView("Reading holdings filings").font(.kea(.footnote))
                 }
             }
             RecentIssuerNews(symbols: newsSymbols, detail: "From issuers in this portfolio", issuers: transactionIssuers,
-                             excludingTransactions: Set(transactions.map(\.id)))
+                             excludingTransactions: Set(transactions.map(\.id)), collapsedByDefault: linkedDigest != nil)
                 .accessibilityIdentifier("portfolio.includedHeadlines")
         }
         .accessibilityElement(children: .contain)
@@ -2613,13 +2641,61 @@ struct PortfolioChangesSection: View {
             IncludedReportedScreens.comparisonListing(symbol: company.symbol, cik: company.cik)
         }
         let entries = InvestorDigest.recentIncluded(companies: scope.companies, listings: includedListings + knownListings, now: now)
+        if linkedDigest != nil { return entries.filter { $0.figures != nil || $0.priority <= 2 } }
         return PortfolioChanges.includedPreview(entries.map { ($0.company.cik, $0.figures != nil, $0.priority) })
             .map { entries[$0] }
     }
 
-    private func includedRows(_ entries: [InvestorDigest.Entry]) -> some View {
-        ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-            includedRow(entry, featured: index == 0)
+    private func linkedHeader(_ digest: PortfolioDigestScope) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                SectionHeader(title: "What changed")
+                Spacer(minLength: 8)
+                digestLink(digest).fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                SectionHeader(title: "What changed")
+                digestLink(digest)
+            }
+        }
+    }
+
+    private func digestLink(_ digest: PortfolioDigestScope) -> some View {
+        NavigationLink {
+            InvestorDigestView(portfolio: digest, openHolding: openHolding)
+        } label: {
+            Label("Portfolio updates", systemImage: "arrow.right")
+                .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
+        }
+        .accessibilityIdentifier("brokerage.updates")
+    }
+
+    @ViewBuilder private func previewRows(_ slots: [PortfolioChanges.PreviewSlot], checked: [PortfolioChange],
+                                          included: [InvestorDigest.Entry]) -> some View {
+        if let first = slots.first {
+            preview(first, checked: checked, included: included, featured: true)
+            let others = slots.dropFirst().map { slot -> (String, PortfolioChanges.PreviewSlot) in
+                switch slot {
+                case .checked(let index): (checked[index].id, slot)
+                case .included(let index): (included[index].id, slot)
+                }
+            }
+            if linkedDigest != nil, !others.isEmpty {
+                DisclosureGroup("More filing updates (\(others.count))", isExpanded: $showOtherFilings) {
+                    ForEach(others, id: \.0) { preview($0.1, checked: checked, included: included, featured: false) }
+                }
+                .font(.kea(.footnote, weight: .semibold)).accessibilityIdentifier("portfolio.changes.more")
+            } else {
+                ForEach(others, id: \.0) { preview($0.1, checked: checked, included: included, featured: false) }
+            }
+        }
+    }
+
+    @ViewBuilder private func preview(_ slot: PortfolioChanges.PreviewSlot, checked: [PortfolioChange],
+                                      included: [InvestorDigest.Entry], featured: Bool) -> some View {
+        switch slot {
+        case .checked(let index): row(checked[index], compact: !featured)
+        case .included(let index): includedRow(included[index], featured: featured)
         }
     }
 
@@ -2809,7 +2885,8 @@ struct PortfolioChangesSection: View {
         let remaining = PortfolioChanges.holdingsNeedingLookup(requested.scope, listingWatch: listingWatch, now: .now)
         if newScope, !remaining.isEmpty || !archiveListings.isEmpty {
             let changes = PortfolioChanges.select(watch: watch, directory: owner.companies, scope: requested.scope,
-                                                  listed: [], listingWatch: listingWatch, session: requested.session, readAt: .now)
+                                                  listed: [], listingWatch: listingWatch, session: requested.session, readAt: .now,
+                                                  latestMaterialFirst: linkedDigest != nil)
             if !changes.isEmpty { result = (requested, changes, nil, true) }
         }
         var listed: [HeldSECFilingReceipt.Entry] = []
@@ -2827,7 +2904,8 @@ struct PortfolioChangesSection: View {
         let at = Date.now
         let changes = PortfolioChanges.select(watch: watch, directory: owner.companies, scope: requested.scope,
                                               listed: listed, listingWatch: latestWatch, archive: archive,
-                                              archiveListings: archiveListings, session: requested.session, readAt: at)
+                                              archiveListings: archiveListings, session: requested.session, readAt: at,
+                                              latestMaterialFirst: linkedDigest != nil)
         let coverage = PortfolioChanges.checkedThrough(watch: watch, scope: requested.scope, listed: listed,
                                                        listingWatch: latestWatch, now: at)
         result = (requested, changes, coverage, false)
@@ -6359,8 +6437,13 @@ private struct LinkedBrokerageAccounts: View {
             }
             marketSummary(selected)
             if sample == nil {
-                PortfolioFilingFollowEntry(scope: changesScope,
-                                           holdings: Set(selected.flatMap { $0.positions ?? [] }.map(\.ticker)).count)
+                let digest = PortfolioDigestScope(name: scope == "all" ? "All linked accounts" : (selected.first?.name ?? "Linked account"),
+                                                  symbols: Set(changesScope.companies.map(\.symbol)), isSample: false,
+                                                  extraListings: changesScope.listings, expectedListedIssuers: changesScope.expectedIssuers,
+                                                  selectionID: "linked:\(scope)")
+                PortfolioChangesSection(scope: changesScope, unreadableAccounts: selected.filter { $0.positions == nil }.count,
+                                        linkedDigest: digest, openHolding: openCompany)
+                    .id(scope)
             }
             let stockPositions = PositionsByStock.make(accounts: selected, directory: sample == nil ? owner.companies : ResearchCompany.initial, mark: mark)
             let allocated = sample == nil && selected.count == 1 ? selected.first.flatMap(BrokerageHoldingsAllocation.make) : nil
@@ -6384,9 +6467,9 @@ private struct LinkedBrokerageAccounts: View {
             } else if let account = selected.first {
                 accountHistory(account)
             }
-            // Show verified disclosure context for the same selection as the holdings above.
             if sample == nil {
-                PortfolioChangesSection(scope: changesScope, unreadableAccounts: selected.filter { $0.positions == nil }.count)
+                PortfolioFilingFollowEntry(scope: changesScope,
+                                           holdings: Set(selected.flatMap { $0.positions ?? [] }.map(\.ticker)).count)
             }
             if sample == nil, !selected.isEmpty {
                 NavigationLink {
@@ -6410,18 +6493,6 @@ private struct LinkedBrokerageAccounts: View {
                let overlap = FundPortfolioOverlap.make(fund: fund, issuer: FundIssuerHoldings.included,
                                                        securities: FundPortfolioOverlap.linked(selected)) {
                 FundPortfolioOverlapCard(overlap: overlap)
-            }
-            if sample == nil, !changesScope.isEmpty {
-                NavigationLink {
-                    let digest = PortfolioDigestScope(name: scope == "all" ? "All linked accounts" : (selected.first?.name ?? "Linked account"),
-                                                      symbols: Set(changesScope.companies.map(\.symbol)), isSample: false,
-                                                      extraListings: changesScope.listings, expectedListedIssuers: changesScope.expectedIssuers,
-                                                      selectionID: "linked:\(scope)")
-                    InvestorDigestView(portfolio: digest, openHolding: openCompany)
-                } label: {
-                    Label("Portfolio updates", systemImage: "newspaper").frame(minHeight: 44)
-                }
-                .accessibilityIdentifier("brokerage.updates")
             }
             ForEach(selected) { account in
                 VStack(alignment: .leading, spacing: 12) {

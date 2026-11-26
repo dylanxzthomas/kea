@@ -52,6 +52,10 @@ struct OwnerFilingWatch: Decodable, Equatable {
 
         var id: String { eventId }
 
+        var isMaterialDisclosure: Bool {
+            ["10-K", "10-Q", "20-F", "40-F"].contains(form.replacingOccurrences(of: "/A", with: "")) || noticeKind != nil
+        }
+
         private enum CodingKeys: String, CodingKey {
             case symbol, eventId, form, publishedAt, sourceUrl, status, versionId, noticeKind
             case reportedRevenue, reportedOperatingIncome, reportedEps, reportedMonthlyRevenue, reportedOutlook, reportedGuidance, reportedCashDistribution
@@ -676,11 +680,17 @@ extension OwnerFilingWatch {
     /// filing already carries a verified reported figure (sec-earnings-revenue-v1), even while its
     /// own brief is queued, running or failed. A filing without that figure never displaces a ready
     /// brief. Equal publication times keep the ready brief.
-    func lead(now: Date, matching include: (Item) -> Bool = { _ in true }, allowingNotice: Bool = false) -> Item? {
+    func lead(now: Date, matching include: (Item) -> Bool = { _ in true }, allowingNotice: Bool = false,
+              preferNewestMaterial: Bool = false) -> Item? {
         let eligible = items.filter(include)
         let ready = eligible.filter { $0.status == .ready && $0.versionId != nil }.max { Self.published($0) < Self.published($1) }
         let verified = eligible.filter { $0.id != ready?.id && ($0.verifiedRevenue(now: now) != nil || $0.verifiedMonthlyRevenue(now: now) != nil) }
         let featured = ([ready].compactMap { $0 } + verified).max { Self.published($0) < Self.published($1) }
+        if preferNewestMaterial,
+           let newest = eligible.filter(\.isMaterialDisclosure).max(by: { Self.published($0) < Self.published($1) }),
+           featured.map({ Self.published(newest) > Self.published($0) }) ?? true {
+            return newest
+        }
         return featured ?? (allowingNotice ? eligible.max { Self.published($0) < Self.published($1) } : nil)
     }
 
