@@ -2182,6 +2182,16 @@ struct SECListingWatchReceipt: Decodable {
         var managementContext: SECListingStatementReceipt.OptionalManagementContext? = nil
         var id: String { listing.id }
 
+        func lastVerifiedCheck(at now: Date) -> Date? {
+            guard let check = filingsRetrievedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }), check <= now else { return nil }
+            return check
+        }
+
+        func recentVerifiedCheck(at now: Date) -> Date? {
+            guard status == .watching, let check = lastVerifiedCheck(at: now), now.timeIntervalSince(check) <= 45 * 60 else { return nil }
+            return check
+        }
+
         func verifiedStatementPreview(for filing: SECListingDetailReceipt.Filing, now: Date) -> SECListingDetailReceipt.ReportedChanges.Report? {
             guard status != .unconfirmed, let preview = statementPreview?.value, let period = SECListingStatementReceipt.comparisonPeriod(filing.form),
                   filings.contains(where: { $0.namesSameDocument(as: filing) }),

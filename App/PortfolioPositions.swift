@@ -1994,9 +1994,6 @@ enum PortfolioChanges {
         return Array((verified + fallback + notices).prefix(limit))
     }
 
-    /// A recently checked subscription can serve this holding without another SEC lookup.
-    private static let followedFreshness: TimeInterval = 45 * 60
-
     private static func followedEntry(_ holding: HeldSECListing, scope: PortfolioChangesScope,
                                       watch: SECListingWatchReceipt?, now: Date) -> SECListingWatchReceipt.Entry? {
         let expected = scope.expectedIssuers[holding.id]
@@ -2004,10 +2001,9 @@ enum PortfolioChanges {
             let listing = entry.listing
             guard listing.symbol.replacingOccurrences(of: ".", with: "-") == holding.normalizedSymbol,
                   listing.exchange == holding.exchange, expected.map({ $0 == listing.cik }) ?? true,
-                  let checked = entry.filingsRetrievedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
-                  checked <= now else { return false }
+                  entry.lastVerifiedCheck(at: now) != nil else { return false }
             // Without a known CIK, reuse a monitored identity only while its verified check is fresh.
-            if expected == nil { return entry.status == .watching && now.timeIntervalSince(checked) <= followedFreshness }
+            if expected == nil { return entry.recentVerifiedCheck(at: now) != nil }
             return entry.status == .watching || entry.status == .unavailable
         } ?? []
         return matches.count == 1 ? matches.first : nil
@@ -2015,10 +2011,7 @@ enum PortfolioChanges {
 
     private static func followedCheck(_ holding: HeldSECListing, scope: PortfolioChangesScope,
                                       watch: SECListingWatchReceipt?, now: Date) -> Date? {
-        guard let entry = followedEntry(holding, scope: scope, watch: watch, now: now), entry.status == .watching,
-              let date = entry.filingsRetrievedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
-              now.timeIntervalSince(date) <= followedFreshness else { return nil }
-        return date
+        followedEntry(holding, scope: scope, watch: watch, now: now)?.recentVerifiedCheck(at: now)
     }
 
     static func holdingsNeedingLookup(_ scope: PortfolioChangesScope, listingWatch: SECListingWatchReceipt?, now: Date) -> [HeldSECListing] {
@@ -2070,10 +2063,8 @@ enum PortfolioChanges {
                     return receipt.issuers.first { $0.cik == cik }?.checkedAt.flatMap { OwnerFilingCheckValidator.timestamp($0) }
                 }
                 let exactChecks = followed.compactMap { entry -> Date? in
-                    guard entry.listing.cik == cik, entry.status == .watching,
-                          let date = entry.filingsRetrievedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
-                          now.timeIntervalSince(date) <= followedFreshness else { return nil }
-                    return date
+                    guard entry.listing.cik == cik else { return nil }
+                    return entry.recentVerifiedCheck(at: now)
                 }
                 guard let latest = (exactChecks + [archiveCheck].compactMap { $0 }).max() else { return nil }
                 checks.append(latest)
@@ -2192,9 +2183,49 @@ enum PortfolioFilingFollow {
         case unchecked
     }
 
+    enum Check: Equatable {
+        case starting, current(Date), due(Date?), unavailable(Date?), unconfirmed(Date?)
+
+        init(_ entry: SECListingWatchReceipt.Entry, now: Date) {
+            let previous = entry.lastVerifiedCheck(at: now)
+            switch entry.status {
+            case .starting: self = .starting
+            case .watching: self = entry.recentVerifiedCheck(at: now).map(Self.current) ?? .due(previous)
+            case .unavailable: self = .unavailable(previous)
+            case .unconfirmed: self = .unconfirmed(previous)
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .starting: "Awaiting first check"
+            case .current: "Checked"
+            case .due: "New check due"
+            case .unavailable: "Latest check unavailable"
+            case .unconfirmed: "Listing needs verification"
+            }
+        }
+
+        var checkedAt: Date? {
+            switch self {
+            case .starting: nil
+            case .current(let date): date
+            case .due(let date), .unavailable(let date), .unconfirmed(let date): date
+            }
+        }
+
+        var needsCheck: Bool {
+            switch self {
+            case .current, .starting: false
+            case .due, .unavailable, .unconfirmed: true
+            }
+        }
+    }
+
     struct Row: Identifiable, Equatable {
         let listing: SECListing
-        let followed: Bool
+        let check: Check?
+        var followed: Bool { check != nil }
         var id: String { listing.id }
     }
 
@@ -2250,7 +2281,7 @@ enum PortfolioFilingFollow {
     }
 
     /// One row per exact ticker, CIK and venue, marked when the whole watch already follows it.
-    static func plan(_ lookups: [Lookup], holdings: Int, watch: SECListingWatchReceipt) -> Plan {
+    static func plan(_ lookups: [Lookup], holdings: Int, watch: SECListingWatchReceipt, now: Date = .now) -> Plan {
         var seen = Set<String>()
         let listings = lookups.compactMap { lookup -> SECListing? in
             guard case .identified(let listing) = lookup else { return nil }
@@ -2258,7 +2289,7 @@ enum PortfolioFilingFollow {
         }
         let rows = listings.filter { seen.insert($0.id).inserted }
             .sorted { ($0.symbol, $0.id) < ($1.symbol, $1.id) }
-            .map { Row(listing: $0, followed: watch.isFollowing($0)) }
+            .map { listing in Row(listing: listing, check: watch.entry(for: listing).map { Check($0, now: now) }) }
         func count(_ kind: Lookup) -> Int { lookups.filter { $0 == kind }.count }
         return Plan(rows: rows, holdings: max(holdings, lookups.count), identified: listings.count,
                     unidentified: count(.unidentified), unsupported: count(.unsupported), unchecked: count(.unchecked),
@@ -2807,8 +2838,9 @@ struct PortfolioFilingFollowEntry: View {
         let followed = PortfolioFilingFollow.followedHoldings(companies: scope.companies, listings: scope.listings,
                                                             expectedIssuers: scope.expectedIssuers, watch: watch)
         guard !followed.isEmpty else { return "No holdings followed for automatic SEC filings." }
-        let waiting = followed.filter { $0.status == .starting }.count
-        let issues = followed.filter { $0.status == .unavailable || $0.status == .unconfirmed }.count
+        let checks = followed.map { PortfolioFilingFollow.Check($0, now: .now) }
+        let waiting = checks.filter { $0 == .starting }.count
+        let issues = checks.filter(\.needsCheck).count
         var parts = [followed.count == 1 ? "1 held stock followed" : "\(followed.count) held stocks followed"]
         if waiting > 0 { parts.append("\(waiting) awaiting the first check") }
         if issues > 0 { parts.append("\(issues) need a new verified check") }
@@ -2832,6 +2864,8 @@ private struct PortfolioFilingFollowSheet: View {
     @State private var submitting = false
     @State private var failure: PortfolioFilingFollow.Failure?
     @State private var added: Int?
+    @State private var readingChecks = false
+    @State private var checksFailed = false
 
     var body: some View {
         NavigationStack {
@@ -2845,7 +2879,15 @@ private struct PortfolioFilingFollowSheet: View {
                     }
                 }
         }
-        .task(id: owner.sessionID) { await load() }
+        .task(id: owner.sessionID) {
+            let requested = owner.sessionID
+            await load()
+            while !Task.isCancelled, requested == owner.sessionID {
+                do { try await Task.sleep(for: .seconds(TodayFilingReadPolicy.spacing)) }
+                catch { return }
+                await refreshChecks()
+            }
+        }
         .onChange(of: owner.sessionID) { reset(nil) }
     }
 
@@ -2872,14 +2914,28 @@ private struct PortfolioFilingFollowSheet: View {
 
     @ViewBuilder private func ready(_ plan: PortfolioFilingFollow.Plan) -> some View {
         Section {
-            ForEach(PortfolioFilingFollow.coverage(plan), id: \.self) { line in
-                Text(line).font(.kea(.footnote)).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(PortfolioFilingFollow.coverage(plan), id: \.self) { line in
+                    Text(line).font(.kea(.footnote)).fixedSize(horizontal: false, vertical: true)
+                }
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("portfolio.followFilings.coverage")
             if plan.unchecked > 0 {
-                Button("Check again") { Task { await load() } }.accessibilityIdentifier("portfolio.followFilings.recheck")
+                Button("Check again") { Task { await load() } }
+                    .disabled(readingChecks || submitting)
+                    .accessibilityIdentifier("portfolio.followFilings.recheck")
+            }
+            if plan.rows.contains(where: \.followed) {
+                Button("Refresh check status") { Task { await refreshChecks() } }
+                    .disabled(readingChecks || submitting)
+                    .accessibilityIdentifier("portfolio.followFilings.refreshChecks")
+                if checksFailed {
+                    Text("Check status couldn’t refresh. Showing the last response.")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.caution)
+                }
             }
         }
-        .accessibilityIdentifier("portfolio.followFilings.coverage")
         if !plan.rows.isEmpty {
             Section {
                 if let all = PortfolioFilingFollow.selectAll(in: plan) {
@@ -2938,11 +2994,20 @@ private struct PortfolioFilingFollowSheet: View {
             Text("\(row.listing.symbol) · \(row.listing.exchange)").font(.kea(.caption)).foregroundStyle(Palette.muted)
         }
         return Group {
-            if row.followed {
+            if let check = row.check {
                 HStack {
-                    label
+                    VStack(alignment: .leading, spacing: 4) {
+                        label
+                        Text(check.title).font(.kea(.footnote, weight: .semibold))
+                            .foregroundStyle(check.needsCheck ? Palette.caution : Palette.muted)
+                        if let checked = check.checkedAt {
+                            Text("Last check \(checked.formatted(date: .abbreviated, time: .shortened))")
+                                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        }
+                    }
                     Spacer()
-                    Label("Following", systemImage: "checkmark").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+                    Image(systemName: "checkmark").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+                        .accessibilityLabel("Following")
                 }
                 .accessibilityElement(children: .combine)
             } else {
@@ -2978,6 +3043,29 @@ private struct PortfolioFilingFollowSheet: View {
         failure = nil
         added = nil
         submitting = false
+        readingChecks = false
+        checksFailed = false
+    }
+
+    @MainActor private func refreshChecks() async {
+        let requested = owner.sessionID
+        guard session == requested, phase == .ready, !submitting, !readingChecks,
+              plan?.rows.contains(where: \.followed) == true else { return }
+        readingChecks = true
+        defer { if requested == owner.sessionID { readingChecks = false } }
+        do {
+            let response = try await owner.readListingWatch()
+            guard !Task.isCancelled, requested == owner.sessionID, session == requested, phase == .ready, !submitting else { return }
+            guard let response else { checksFailed = true; return }
+            let updated = PortfolioFilingFollow.plan(lookups, holdings: holdings, watch: owner.currentListingWatch ?? response)
+            plan = updated
+            selected.formIntersection(updated.followable.map(\.id))
+            checksFailed = false
+        } catch is CancellationError {
+            return
+        } catch {
+            if requested == owner.sessionID, session == requested, phase == .ready { checksFailed = true }
+        }
     }
 
     /// The whole watch first, then each curated company by exact symbol and CIK, then wider holdings in batches.

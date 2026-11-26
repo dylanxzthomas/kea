@@ -69,6 +69,19 @@ import Foundation
         let plan = Follow.plan(lookups, holdings: 9, watch: current)
         precondition(plan.rows.map(\.listing.symbol) == ["ACME", "GOOGL", "NVDA"], "deduplicated and ordered")
         precondition(plan.rows.map(\.followed) == [false, false, true] && plan.followable.count == 2)
+        precondition(plan.rows.last?.check == .starting)
+        let checkDay = OwnerFilingCheckValidator.timestamp("2026-11-23T12:00:00Z")!
+        func check(_ status: SECListingWatchReceipt.Status, elapsed: TimeInterval) -> Follow.Check {
+            let entry = SECListingWatchReceipt.Entry(listing: nvda, followedAt: "2026-11-01T12:00:00Z",
+                                                      filingsRetrievedAt: "2026-11-23T12:00:00Z", status: status, filings: [])
+            return .init(entry, now: checkDay.addingTimeInterval(elapsed))
+        }
+        precondition(check(.watching, elapsed: 45 * 60) == .current(checkDay))
+        precondition(check(.watching, elapsed: 45 * 60 + 1) == .due(checkDay))
+        precondition(check(.watching, elapsed: -1) == .due(nil))
+        precondition(check(.unavailable, elapsed: 100) == .unavailable(checkDay))
+        precondition(check(.unconfirmed, elapsed: 100) == .unconfirmed(checkDay))
+        precondition(!check(.watching, elapsed: 10).needsCheck && check(.unavailable, elapsed: 10).needsCheck)
         precondition(plan.holdings == 9 && plan.identified == 4 && plan.unidentified == 1 && plan.unsupported == 1 && plan.unchecked == 1)
         precondition(plan.watched == 18 && plan.room == 2)
         // The same symbol on another venue or with another CIK is a separate identity.

@@ -285,6 +285,7 @@ flowchart TD
     LinkedAccounts --> HeldFilingEnrollment["Follow portfolio filings · exact holding coverage and explicit selection"]
     Updates --> HeldFilingEnrollment
     HeldFilingEnrollment --> ExactHoldingWatch["Private exact listing watch · SEC checks while the service runs"]
+    HeldFilingEnrollment --> HoldingWatchStatus["Per-listing check state and last verified check time"]
     ExactHoldingWatch --> HeldListingFilings
     ExactHoldingWatch --> ListedFilingFeed
     LinkedAccounts --> ConsolidatedPositions["All accounts · positions by exact stock and account breakdown"]
