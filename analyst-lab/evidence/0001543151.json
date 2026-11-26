@@ -985,8 +985,8 @@
  },
  "multiple_model": {
   "what_this_is": "A multiple stands for growth, the return on reinvested money, and how many years the advantage lasts; after that the company is worth the steady-state multiple of its earnings. Code applies this to turn your cases into a value.",
-  "required_return": 0.0872,
-  "market_required_return": 0.0672,
+  "required_return": 0.0878,
+  "market_required_return": 0.0678,
   "risk_adjustment": {
    "premium": 0.02,
    "reasons": [
@@ -998,7 +998,7 @@
   },
   "dividend_yield": 0.0,
   "how_the_market_required_return_was_set": "It is the return at which the U.S. market's own multiple (25.4 times trailing earnings) is justified by 6% growth and an 18% return on new investment sustained for 20 years. So an average company at the market's multiple is priced for 20 years of advantage and comes out as a Hold. These three market inputs are conventions, not measurements. This company's own required return adds the risk adjustment below.",
-  "steady_state_multiple": 11.5,
+  "steady_state_multiple": 11.4,
   "share_price_usd": 66.35,
   "reported_earnings_per_share": 1.71,
   "revenue_per_share": 27.5693,
@@ -1019,44 +1019,44 @@
    "earnings_growth_8pct": {
     "return_on_new_investment_12pct": "more than 60",
     "return_on_new_investment_20pct": "more than 60",
-    "return_on_new_investment_35pct": 45.8,
-    "return_on_new_investment_50pct": 41.0
+    "return_on_new_investment_35pct": 46.7,
+    "return_on_new_investment_50pct": 41.9
    },
    "earnings_growth_10pct": {
     "return_on_new_investment_12pct": "more than 60",
-    "return_on_new_investment_20pct": 34.8,
-    "return_on_new_investment_35pct": 27.2,
-    "return_on_new_investment_50pct": 25.1
+    "return_on_new_investment_20pct": 34.7,
+    "return_on_new_investment_35pct": 27.3,
+    "return_on_new_investment_50pct": 25.2
    },
    "earnings_growth_12pct": {
-    "return_on_new_investment_12pct": 41.0,
-    "return_on_new_investment_20pct": 24.8,
-    "return_on_new_investment_35pct": 19.9,
-    "return_on_new_investment_50pct": 18.4
+    "return_on_new_investment_12pct": 39.1,
+    "return_on_new_investment_20pct": 24.4,
+    "return_on_new_investment_35pct": 19.8,
+    "return_on_new_investment_50pct": 18.5
    },
    "earnings_growth_15pct": {
-    "return_on_new_investment_12pct": 28.5,
-    "return_on_new_investment_20pct": 17.7,
-    "return_on_new_investment_35pct": 14.4,
-    "return_on_new_investment_50pct": 13.4
+    "return_on_new_investment_12pct": 26.1,
+    "return_on_new_investment_20pct": 17.1,
+    "return_on_new_investment_35pct": 14.2,
+    "return_on_new_investment_50pct": 13.3
    },
    "earnings_growth_20pct": {
-    "return_on_new_investment_12pct": 20.1,
-    "return_on_new_investment_20pct": 12.3,
-    "return_on_new_investment_35pct": 10.1,
-    "return_on_new_investment_50pct": 9.4
+    "return_on_new_investment_12pct": 17.1,
+    "return_on_new_investment_20pct": 11.6,
+    "return_on_new_investment_35pct": 9.8,
+    "return_on_new_investment_50pct": 9.3
    },
    "earnings_growth_25pct": {
-    "return_on_new_investment_12pct": 16.3,
-    "return_on_new_investment_20pct": 9.7,
-    "return_on_new_investment_35pct": 7.9,
-    "return_on_new_investment_50pct": 7.3
+    "return_on_new_investment_12pct": 12.8,
+    "return_on_new_investment_20pct": 8.9,
+    "return_on_new_investment_35pct": 7.6,
+    "return_on_new_investment_50pct": 7.2
    },
    "earnings_growth_30pct": {
-    "return_on_new_investment_12pct": 14.3,
-    "return_on_new_investment_20pct": 8.1,
-    "return_on_new_investment_35pct": 6.5,
-    "return_on_new_investment_50pct": 6.1
+    "return_on_new_investment_12pct": 10.3,
+    "return_on_new_investment_20pct": 7.2,
+    "return_on_new_investment_35pct": 6.2,
+    "return_on_new_investment_50pct": 5.9
    }
   },
   "us_market_for_comparison": {

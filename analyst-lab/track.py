@@ -43,7 +43,8 @@ def freeze(setup: str, date: str) -> Path:
         final = run["outputs"].get("final")
         evidence_path = LAB / "evidence" / f'{run["cik"]}.json'
         evidence = json.loads(evidence_path.read_text())
-        calc = (final or {}).get("calculated_by_code") or {}
+        # Recalculate from the saved cases, so the record reflects the current model code.
+        calc = scenarios.evaluate(final["scenarios"], evidence) if final and final.get("scenarios") else {}
         if not final or "by_holding_period" not in calc:
             entries.append({"cik": run["cik"], "company": run["company"], "rating": None, "reason": run["error"] or calc.get("error")})
             continue

@@ -1,6 +1,6 @@
 # Kea analyst: build plan
 
-**Status:** plan written November 26, 2026 in the Claude lane, which the user has put in charge of the analyst redesign. Nothing in `backend/` has been changed. The design it describes was tested in `analyst-lab/`; the evidence and reasoning are in `docs/ANALYST-ARCHITECTURE-PROPOSAL.md`. This is not legal advice.
+**Status:** plan written November 26, 2026 in the Claude lane, which the user has put in charge of the analyst redesign. The calculation layer is ported to a new package, `backend/analyst/`, with tests. No existing backend file has been changed. The design it describes was tested in `analyst-lab/`; the evidence and reasoning are in `docs/ANALYST-ARCHITECTURE-PROPOSAL.md`. This is not legal advice.
 
 ## What is being built
 
@@ -71,7 +71,7 @@ Batch pricing halves Claude costs for work that can wait, which this can. At rou
 
 ## Decisions for the user
 
-1. Whether the Claude lane may change `backend/` for this work, or hands a reviewed copy to the GPT lane.
+1. Decided November 26: the Claude lane adds new files only (`backend/analyst/`), and the GPT lane wires them in (`tasks/GPT-ANALYST-01-WIRING.md`).
 2. A price data licence.
 3. A monthly model budget.
 4. A securities lawyer's view on: the words Buy and Avoid, published buy-below prices, and the target-return filter, which is closer to personalised advice than a published rating.

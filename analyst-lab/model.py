@@ -34,7 +34,8 @@ def warranted_pe(growth: float, return_on_new_investment: float, years: float, r
         total, earnings = 0.0, 1.0
         for t in range(1, n + 1):
             earnings *= 1 + growth
-            total += earnings * (1 - reinvest) / (1 + required_return) ** t
+            payout = 1.0 if t == n else 1 - reinvest   # the last year of the advantage funds no further growth
+            total += earnings * payout / (1 + required_return) ** t
         return total + earnings / required_return / (1 + required_return) ** n
 
     low = at(whole)
@@ -69,7 +70,7 @@ def three_year_return(pe_today: float, growth: float, return_on_new_investment: 
     for t in range(1, horizon + 1):
         growing = t <= years
         earnings *= (1 + growth) if growing else 1.0
-        cash.append(earnings * ((1 - reinvest) if growing else 1.0))
+        cash.append(earnings * ((1 - reinvest) if t + 1 <= years else 1.0))
     ending_pe = warranted_pe(growth, return_on_new_investment, max(years - horizon, 0), required_return)
     ending_value = earnings * ending_pe
 

@@ -900,8 +900,8 @@
  },
  "multiple_model": {
   "what_this_is": "A multiple stands for growth, the return on reinvested money, and how many years the advantage lasts; after that the company is worth the steady-state multiple of its earnings. Code applies this to turn your cases into a value.",
-  "required_return": 0.0922,
-  "market_required_return": 0.0672,
+  "required_return": 0.0928,
+  "market_required_return": 0.0678,
   "risk_adjustment": {
    "premium": 0.025,
    "reasons": [

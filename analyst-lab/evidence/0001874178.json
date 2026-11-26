@@ -856,8 +856,8 @@
  },
  "multiple_model": {
   "what_this_is": "A multiple stands for growth, the return on reinvested money, and how many years the advantage lasts; after that the company is worth the steady-state multiple of its earnings. Code applies this to turn your cases into a value.",
-  "required_return": 0.1022,
-  "market_required_return": 0.0672,
+  "required_return": 0.1028,
+  "market_required_return": 0.0678,
   "risk_adjustment": {
    "premium": 0.035,
    "reasons": [
@@ -870,7 +870,7 @@
   },
   "dividend_yield": 0.0,
   "how_the_market_required_return_was_set": "It is the return at which the U.S. market's own multiple (25.4 times trailing earnings) is justified by 6% growth and an 18% return on new investment sustained for 20 years. So an average company at the market's multiple is priced for 20 years of advantage and comes out as a Hold. These three market inputs are conventions, not measurements. This company's own required return adds the risk adjustment below.",
-  "steady_state_multiple": 9.8,
+  "steady_state_multiple": 9.7,
   "share_price_usd": 11.71,
   "reported_earnings_per_share": null,
   "revenue_per_share": 4.4813,
