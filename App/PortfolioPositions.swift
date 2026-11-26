@@ -2143,6 +2143,28 @@ enum PortfolioFilingFollow {
         return picks
     }
 
+    /// Only offer bulk selection when all eligible rows fit. No stock is chosen on load.
+    static func selectAll(in plan: Plan) -> Set<String>? {
+        let ids = Set(plan.followable.map(\.id))
+        return ids.count > 1 && ids.count <= plan.room ? ids : nil
+    }
+
+    /// A receipt may include companies from other portfolios and listing variants of the same issuer.
+    static func followedHoldings(companies: [ResearchCompany], listings: [HeldSECListing], expectedIssuers: [String: String],
+                                 watch: SECListingWatchReceipt) -> [SECListingWatchReceipt.Entry] {
+        let candidates = watch.results.map(\.listing)
+        let curated = companies.compactMap { company -> SECListing? in
+            let matches = candidates.filter { $0.symbol == company.symbol && $0.cik == company.cik }
+            return matches.count == 1 ? matches.first : nil
+        }
+        let wider = listings.compactMap { held in
+            let issuer = expectedIssuers[held.id]
+            return held.exactListing(in: candidates.filter { issuer == nil || $0.cik == issuer })
+        }
+        let ids = Set((curated + wider).map(\.id))
+        return watch.results.filter { ids.contains($0.id) }
+    }
+
     /// How much of the book could be identified, and why the rest isn't included.
     static func coverage(_ plan: Plan) -> [String] {
         func holdings(_ n: Int) -> String { n == 1 ? "1 holding" : "\(n) holdings" }
@@ -2573,7 +2595,7 @@ struct PortfolioChangesSection: View {
         let archiveListings = includedListings.filter(IncludedListedEarnings.supports)
         async let archiveRead: ListedEarningsArchiveReceipt? = archiveListings.isEmpty ? nil : try? owner.readListedEarningsArchive()
         async let companyRead: OwnerFilingWatch? = requested.scope.companies.isEmpty ? nil : try? owner.readFilingWatch()
-        if !requested.scope.listings.isEmpty, !owner.listingWatchUnsupported {
+        if !owner.listingWatchUnsupported {
             _ = try? await owner.readListingWatch()
         }
         let listingWatch = owner.currentListingWatch
@@ -2618,15 +2640,53 @@ struct PortfolioFilingFollowEntry: View {
 
     var body: some View {
         if owner.isConnected, !scope.isEmpty {
-            Button { presented = true } label: {
-                Label("Follow portfolio filings", systemImage: "bell").frame(minHeight: 44)
+            VStack(alignment: .leading, spacing: 5) {
+                if owner.listingWatchUnsupported {
+                    Text("Automatic SEC filing checks are unavailable on this connection.")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                } else {
+                    Button { presented = true } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "bell")
+                                .font(.kea(.subheadline, weight: .semibold))
+                                .foregroundStyle(Palette.focus)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Follow portfolio filings").font(.kea(.subheadline, weight: .semibold))
+                                Text(coverage).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold))
+                                .foregroundStyle(Palette.muted).accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 48)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(RowPressStyle())
+                    .accessibilityIdentifier("portfolio.followFilings")
+                }
             }
-            .accessibilityIdentifier("portfolio.followFilings")
+            .padding(.vertical, 5)
             .sheet(isPresented: $presented) {
                 PortfolioFilingFollowSheet(scope: scope, holdings: holdings).id(owner.sessionID)
             }
             .onChange(of: owner.sessionID) { presented = false }
+            .onChange(of: scope) { presented = false }
         }
+    }
+
+    private var coverage: String {
+        guard let watch = owner.currentListingWatch else { return "Choose holdings for automatic SEC filing checks." }
+        let followed = PortfolioFilingFollow.followedHoldings(companies: scope.companies, listings: scope.listings,
+                                                            expectedIssuers: scope.expectedIssuers, watch: watch)
+        guard !followed.isEmpty else { return "No holdings followed for automatic SEC filings." }
+        let waiting = followed.filter { $0.status == .starting }.count
+        let issues = followed.filter { $0.status == .unavailable || $0.status == .unconfirmed }.count
+        var parts = [followed.count == 1 ? "1 held stock followed" : "\(followed.count) held stocks followed"]
+        if waiting > 0 { parts.append("\(waiting) awaiting the first check") }
+        if issues > 0 { parts.append("\(issues) need a new verified check") }
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -2653,6 +2713,11 @@ private struct PortfolioFilingFollowSheet: View {
                 .navigationTitle("Follow portfolio filings")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if let plan, session == owner.sessionID, !plan.followable.isEmpty, plan.room > 0 {
+                        confirm(plan)
+                    }
+                }
         }
         .task(id: owner.sessionID) { await load() }
         .onChange(of: owner.sessionID) { reset(nil) }
@@ -2691,6 +2756,13 @@ private struct PortfolioFilingFollowSheet: View {
         .accessibilityIdentifier("portfolio.followFilings.coverage")
         if !plan.rows.isEmpty {
             Section {
+                if let all = PortfolioFilingFollow.selectAll(in: plan) {
+                    Button(selected == all ? "Clear selection" : "Select all \(all.count) eligible stocks") {
+                        selected = selected == all ? [] : all
+                    }
+                    .disabled(submitting)
+                    .accessibilityIdentifier("portfolio.followFilings.selectAll")
+                }
                 ForEach(plan.rows) { row in rowView(row, plan: plan) }
             } header: {
                 Text(PortfolioFilingFollow.room(plan))
@@ -2717,17 +2789,21 @@ private struct PortfolioFilingFollowSheet: View {
                 if !plan.rows.isEmpty && added == nil {
                     Text("Every identified holding is already followed.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
-            } else {
-                let picks = PortfolioFilingFollow.submission(selected, plan: plan)
-                Button {
-                    Task { await submit() }
-                } label: {
-                    if submitting { ProgressView() } else { Text(selected.isEmpty ? "Follow selected" : "Follow \(selected.count) selected").bold() }
-                }
-                .disabled(picks == nil || submitting)
-                .accessibilityIdentifier("portfolio.followFilings.submit")
             }
         }
+    }
+
+    private func confirm(_ plan: PortfolioFilingFollow.Plan) -> some View {
+        Button {
+            Task { await submit() }
+        } label: {
+            if submitting { ProgressView() } else { Text(selected.isEmpty ? "Follow selected" : "Follow \(selected.count) selected") }
+        }
+        .buttonStyle(PrimaryButtonStyle())
+        .disabled(PortfolioFilingFollow.submission(selected, plan: plan) == nil || submitting)
+        .accessibilityIdentifier("portfolio.followFilings.submit")
+        .padding(.horizontal, 20).padding(.vertical, 12)
+        .background(Palette.canvas)
     }
 
     private func rowView(_ row: PortfolioFilingFollow.Row, plan: PortfolioFilingFollow.Plan) -> some View {
@@ -2807,7 +2883,7 @@ private struct PortfolioFilingFollowSheet: View {
         }
         guard !Task.isCancelled, requested == owner.sessionID else { return }
         lookups = found
-        plan = PortfolioFilingFollow.plan(found, holdings: holdings, watch: watch)
+        plan = PortfolioFilingFollow.plan(found, holdings: holdings, watch: owner.currentListingWatch ?? watch)
         phase = .ready
     }
 
@@ -6009,6 +6085,10 @@ private struct LinkedBrokerageAccounts: View {
                     .id(scope)
             }
             marketSummary(selected)
+            if sample == nil {
+                PortfolioFilingFollowEntry(scope: changesScope,
+                                           holdings: Set(selected.flatMap { $0.positions ?? [] }.map(\.ticker)).count)
+            }
             let stockPositions = PositionsByStock.make(accounts: selected, directory: sample == nil ? owner.companies : ResearchCompany.initial, mark: mark)
             let allocated = sample == nil && selected.count == 1 ? selected.first.flatMap(BrokerageHoldingsAllocation.make) : nil
             if scope == "all" && receipt.accounts.count > 1 {
@@ -6057,10 +6137,6 @@ private struct LinkedBrokerageAccounts: View {
                let overlap = FundPortfolioOverlap.make(fund: fund, issuer: FundIssuerHoldings.included,
                                                        securities: FundPortfolioOverlap.linked(selected)) {
                 FundPortfolioOverlapCard(overlap: overlap)
-            }
-            if sample == nil {
-                PortfolioFilingFollowEntry(scope: changesScope,
-                                           holdings: Set(selected.flatMap { $0.positions ?? [] }.map(\.ticker)).count)
             }
             if sample == nil, !changesScope.isEmpty {
                 NavigationLink {

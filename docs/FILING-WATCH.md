@@ -34,6 +34,8 @@ Kea can request an iOS background refresh using the active private connection. I
 
 ## Linked portfolio updates
 
+**Follow portfolio filings** appears near the linked Portfolio snapshot and before the filing cards in **Updates → Linked holdings**. It shows which held stocks already have subscriptions, including first checks still pending and listings that need another verified check. Open the picker to review exact listings. You can select eligible rows together when they fit within the watch limit, then confirm the follow. The displayed holdings and the private connection scope the picker.
+
 Portfolio’s What changed and Updates → Linked holdings reread the private monitor roughly every two minutes while their tab is visible. For an exact held listing, a successful monitor check within 45 minutes serves the portfolio without an additional SEC lookup. Holdings outside that coverage use the existing independent lookup in bounded batches. A retained report can stay visible through an outage when the holding’s SEC issuer is known. It does not advance the coverage timestamp, and a newer identity rejection takes precedence. Portfolio and position digests use the same account-scoped filing selection. Included verified earnings receipts can still supply exact reported figures during a private archive outage.
 
 The same check can verify statement comparisons and retain an excerpt from the original 10-K or 10-Q. The snapshot reads already-retained excerpts. Portfolio and Updates label the excerpt as management’s explanation and link to the same filing. The spoken and written digests use the same attribution. An excerpt requires a statement passage that explicitly attributes a reported change to a cause. Unsupported filings still open the original source.

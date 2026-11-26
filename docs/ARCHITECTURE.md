@@ -275,6 +275,9 @@ flowchart TD
     ValueHistory --> PortfolioHomeChart["Portfolio home chart · selected scope, dates and currency"]
     ImportedHistory --> PortfolioHomeChart
     LinkedAccounts --> HoldingsDigest
+    LinkedAccounts --> HeldFilingEnrollment["Follow portfolio filings · exact holding coverage and explicit selection"]
+    Updates --> HeldFilingEnrollment
+    HeldFilingEnrollment --> HeldListingFilings
     LinkedAccounts --> ConsolidatedPositions["All accounts · positions by exact stock and account breakdown"]
     LinkedAccounts --> StockExposure["Stock exposure · market value and weights within selected accounts"]
     LinkedAccounts --> AccountCalendar["Upcoming reports · selected linked accounts"]

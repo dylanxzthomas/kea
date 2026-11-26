@@ -80,9 +80,11 @@ import Foundation
         precondition(Follow.submission([nvda.id], plan: plan) == nil, "already followed needs no submission")
         precondition(Follow.submission([nvda.id, googl.id], plan: plan) == [googl])
         precondition(Follow.submission([googl.id, acmeListing.id], plan: plan) == [acmeListing, googl])
+        precondition(Follow.selectAll(in: plan) == Set([googl.id, acmeListing.id]))
         let full = Follow.plan([.identified(googl), .identified(acmeListing)], holdings: 2, watch: watch([listing("NVDA", "0001045810")] + other + [listing("Y1", "0000000901")]))
         precondition(full.room == 1 && Follow.submission([googl.id, acmeListing.id], plan: full) == nil, "beyond the room")
         precondition(Follow.submission([googl.id], plan: full) == [googl])
+        precondition(Follow.selectAll(in: full) == nil)
         let none = Follow.plan([.identified(googl)], holdings: 1, watch: watch((1...20).map { listing("Z\($0)", String(format: "%010d", 800 + $0)) }))
         precondition(none.room == 0 && Follow.submission([googl.id], plan: none) == nil)
         precondition(Follow.room(none) == "The desk already follows the most companies it allows (20).")
@@ -97,6 +99,21 @@ import Foundation
         ], "\(Follow.coverage(plan))")
         let all = Follow.plan([.identified(nvda)], holdings: 1, watch: watch([]))
         precondition(Follow.coverage(all) == ["Identified 1 of 1 holding as exact SEC listings."])
+        precondition(Follow.selectAll(in: all) == nil)
+
+        let followed = watch([listing("NVDA", "0001045810"), listing("GOOG", "0001652044"),
+                              listing("ACME", "0000000101", "NYSE"), listing("ACME", "0000000102", "Nasdaq"),
+                              listing("BRK-B", "0001067983", "NYSE")])
+        let curatedPositions = [nvidia, alphabet]
+        let widerPositions = [HeldSECListing(symbol: "NVDA", exchange: "Nasdaq"), acme, brk]
+        let covered = Follow.followedHoldings(companies: curatedPositions, listings: widerPositions,
+                                               expectedIssuers: [acme.id: "0000000999"], watch: followed)
+        precondition(covered.map(\.listing.symbol) == ["NVDA", "BRK-B"],
+                     "bind share class and issuer, and count one listing despite two matching inputs")
+        let ambiguous = watch([listing("ACME", "0000000101", "NYSE"), listing("ACME", "0000000102", "NYSE")])
+        precondition(Follow.followedHoldings(companies: [], listings: [acme], expectedIssuers: [:], watch: ambiguous).isEmpty)
+        precondition(Follow.followedHoldings(companies: [], listings: [acme], expectedIssuers: [acme.id: "0000000101"],
+                                             watch: ambiguous).map(\.listing.cik) == ["0000000101"])
 
         // Failures: older service, capacity, retry and mismatch stay distinct.
         precondition(Follow.failure(SECListingWatchError.unsupported) == .olderService)
@@ -105,6 +122,6 @@ import Foundation
         precondition(Follow.failure(SECListingWatchError.mismatch) == .mismatch)
         precondition(Set([Follow.Failure.olderService, .capacity, .retry, .mismatch].map(\.message)).count == 4)
 
-        print("Portfolio filing follow: exact curated symbol and CIK, share class and venue identity, expected issuers, older service and unchecked rows, deduplication, already-followed rows, room against the whole watch, explicit submission, coverage text and failure states passed.")
+        print("Portfolio filing follow: exact holding coverage, share class and venue identity, expected issuers, older service, deduplication, already-followed rows, capacity-aware select all, explicit submission and failure states passed.")
     }
 }

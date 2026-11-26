@@ -437,10 +437,10 @@ private struct LinkedHoldingsFilingUpdates: View {
             Text(snapshot.accountCount == 1 ? "Filings for stocks in your linked account"
                                             : "Filings for stocks across \(snapshot.accountCount) linked accounts")
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-            PortfolioChangesSection(scope: snapshot.scope, unreadableAccounts: snapshot.unreadable, origin: .updates)
-            if !failed && !owner.listingWatchUnsupported {
+            if !failed {
                 PortfolioFilingFollowEntry(scope: snapshot.scope, holdings: snapshot.holdingCount)
             }
+            PortfolioChangesSection(scope: snapshot.scope, unreadableAccounts: snapshot.unreadable, origin: .updates)
         }
     }
 
