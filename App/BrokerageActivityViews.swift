@@ -25,11 +25,28 @@ struct BrokerageActivityView: View {
         let window: BrokerageActivity.Window
     }
 
-    private enum Phase { case loaded(BrokerageActivity), unsupported, failed }
+    private enum Phase {
+        case loaded(BrokerageActivity), unsupported, failed
+
+        var isRecoverableFailure: Bool {
+            switch self {
+            case .failed: true
+            case .loaded(let receipt): receipt.status == .unavailable
+            case .unsupported: false
+            }
+        }
+
+        var canKeepActivity: Bool {
+            guard case .loaded(let receipt) = self else { return false }
+            return receipt.status == .available || receipt.status == .empty
+        }
+    }
 
     @State private var attempt = 0
     @State private var selectedWindow: BrokerageActivity.Window?
     @State private var result: (Request, Phase)?
+    @State private var loadID = UUID()
+    @State private var refreshFailed: Request?
     @State private var filter: ImportedBrokerageActivity.Filter = .all
     @State private var showsWholeAccount = false
 
@@ -65,6 +82,16 @@ struct BrokerageActivityView: View {
                     filteredTransactions(Self.sample)
                 } else if let request {
                     if let result, result.0 == request {
+                        if refreshFailed == request {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Refresh couldn’t finish. Showing the last activity received for this date range.")
+                                    .foregroundStyle(Palette.caution)
+                                    .accessibilityIdentifier("brokerage.activity.refreshFailed")
+                                Button("Retry refresh") { Task { await load(request, keepEarlier: true) } }
+                                    .foregroundStyle(Palette.focus).frame(minHeight: 44)
+                            }
+                            .font(.kea(.footnote))
+                        }
                         activity(result.1)
                     } else {
                         ProgressView("Reading account activity").tint(Palette.focus)
@@ -79,18 +106,35 @@ struct BrokerageActivityView: View {
         }
         .canvasBackground()
         .privacySensitive()
+        .scrollBounceBehavior(.always)
         .navigationTitle(balance != nil ? "Activity between balances" : scopedTicker.map { "\($0) activity" } ?? "Activity")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let request {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task { await load(request, keepEarlier: true) }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .accessibilityLabel("Refresh activity")
+                }
+            }
+        }
         .task(id: request) { if let request { await load(request) } }
+        .refreshable { if let request { await load(request, keepEarlier: true) } }
         .onChange(of: owner.sessionID) { _, _ in
             selectedWindow = nil
             filter = .all
             showsWholeAccount = false
             result = nil
+            refreshFailed = nil
         }
     }
 
-    @MainActor private func load(_ requested: Request) async {
+    @MainActor private func load(_ requested: Request, keepEarlier: Bool = false) async {
+        let read = UUID()
+        loadID = read
         let phase: Phase
         do {
             if let receipt = try await owner.readBrokerageActivity(account: requested.account, window: requested.window) {
@@ -103,7 +147,12 @@ struct BrokerageActivityView: View {
         } catch {
             phase = .failed
         }
-        guard !Task.isCancelled, request == requested else { return }
+        guard !Task.isCancelled, request == requested, loadID == read else { return }
+        if keepEarlier, phase.isRecoverableFailure, let result, result.0 == requested, result.1.canKeepActivity {
+            refreshFailed = requested
+            return
+        }
+        refreshFailed = nil
         result = (requested, phase)
     }
 
@@ -152,13 +201,15 @@ struct BrokerageActivityView: View {
                 if receipt.synchronization?.initialSyncCompleted == false {
                     Text("SnapTrade’s initial transaction sync is incomplete.")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                } else if receipt.syncPendingForWindow {
+                    Text("Newer activity in this date range may still be syncing.")
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        .accessibilityIdentifier("brokerage.activity.syncPending")
                 }
                 if let balance { reportedFunding(receipt.transactions, interval: balance.interval) }
                 let scoped = rowsInScope(receipt.transactions)
                 if scoped.isEmpty {
-                    Text(balance != nil ? "No dated transactions in this balance interval on the current page."
-                         : receipt.transactions.isEmpty ? "No transactions were reported for this period."
-                         : "No transactions for this ticker were reported in this list.")
+                    Text(emptyActivityMessage(receipt))
                         .font(.kea(.subheadline))
                 } else {
                     filteredTransactions(scoped)
@@ -181,6 +232,13 @@ struct BrokerageActivityView: View {
         case .failed:
             failedActivity
         }
+    }
+
+    private func emptyActivityMessage(_ receipt: BrokerageActivity) -> String {
+        if receipt.syncPendingForWindow { return "No matching transactions in the data received so far." }
+        if balance != nil { return "No dated transactions in this balance interval on the current page." }
+        return receipt.transactions.isEmpty ? "No transactions were reported for this period."
+            : "No transactions for this ticker were reported in this list."
     }
 
     private func historyControls(_ receipt: BrokerageActivity, pagination: BrokerageActivity.Pagination) -> some View {

@@ -260,6 +260,14 @@ final class ConnectStubProtocol: URLProtocol {
         let receipt = try await client.brokerageActivity(account: account)
         precondition(receipt?.transactions.first?.amountValue == Decimal(string: "-76.125"))
         precondition(receipt?.synchronization?.syncedThrough == "2026-11-22" && receipt?.synchronization?.initialSyncCompleted == false)
+        precondition(receipt?.syncPendingForWindow == true)
+        var synced = receipt!
+        synced.synchronization = .init(syncedThrough: "2026-11-23", initialSyncCompleted: true)
+        precondition(!synced.syncPendingForWindow)
+        synced.synchronization = .init(syncedThrough: "2026-11-22", initialSyncCompleted: true)
+        precondition(synced.syncPendingForWindow)
+        synced.synchronization = nil
+        precondition(!synced.syncPendingForWindow)
         typealias Transaction = BrokerageActivity.Transaction
         func row(_ id: String, _ kind: Transaction.Kind, _ amount: String?, _ currency: String?,
                  date: String? = "2026-11-23", isOption: Bool = false) -> Transaction {

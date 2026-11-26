@@ -274,6 +274,7 @@ flowchart TD
     LinkedAccounts --> AccountActivity["Activity · recent transactions for the selected account"]
     AccountActivity --> BrokerAdapter
     AccountActivity --> ActivityCash["Cash and dividends · signed subtotals by category and reported currency for the current page"]
+    AccountActivity --> ActivityRefresh["Refresh activity · exact account, date window and page · retain earlier receipt through temporary failures"]
     ValueHistory --> CombinedValue["All accounts · combine shared dates within each reported currency"]
     ValueHistory --> PortfolioHomeChart["Portfolio home chart · selected scope, dates and currency"]
     PortfolioHomeChart --> BalanceActivity["Activity between balances · exact account, chart values and reported funding"]

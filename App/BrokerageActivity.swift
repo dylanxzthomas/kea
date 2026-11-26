@@ -179,6 +179,12 @@ struct BrokerageActivity: Decodable {
     var synchronization: Synchronization? = nil
     var pagination: Pagination? = nil
 
+    var syncPendingForWindow: Bool {
+        if synchronization?.initialSyncCompleted == false { return true }
+        guard let through = synchronization?.syncedThrough, let endDate else { return false }
+        return through < endDate
+    }
+
     func validate(account: String, now: Date, window: Window = .latest) throws {
         guard schemaVersion == "brokerage-activity-v1", BrokerageValueHistory.validAccount(account), account == accountId else {
             throw OwnerResearchError.invalidResponse
