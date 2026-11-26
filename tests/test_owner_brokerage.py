@@ -25,6 +25,7 @@ DUPLICATE = "217c8734-8470-4a3e-a18f-57c3f2ee6602"
 RETIREMENT = "217c8734-8470-4a3e-a18f-57c3f2ee6603"
 STOCK = "1ef3a5d3-4a9b-40b2-b8d1-cc35f74d6324"
 INSTITUTION = "b6e1a9f0-6e2a-4c37-9b0a-6f1e2d3c4b5a"
+CONNECTION = "8b5f262d-4bb9-365d-888a-202bd3b15fa1"
 NOW = "2026-11-23T19:00:00Z"
 SIGNING_KEY = "test-key"
 PORTAL = "https://app.snaptrade.com/snapTrade/redeemToken?token=Fictional+Value%3D&sessionId=" + ACCOUNT
@@ -65,12 +66,16 @@ class BrokerReadChecks(unittest.TestCase):
             if parsed.path == "/accounts/all":
                 self.assertEqual((req.method, content), ("GET", None))
                 return Response(b'{"results":[]}')
+            if parsed.path == "/authorizations":
+                self.assertEqual((req.method, content), ("GET", None))
+                return Response(b"[]")
             self.assertEqual((req.method, parsed.path, content), ("POST", "/snapTrade/login", {"connectionType": "read"}))
             return Response(json.dumps({"redirectURI": PORTAL}).encode())
 
         client._opener = Mock()
         client._opener.open.side_effect = receive
         self.assertEqual(client.accounts(deadline=3), [])
+        self.assertEqual(client.connections(deadline=3), [])
         self.assertEqual(client._get("/snapTrade/partners", 3), {})
         self.assertEqual(client.connection_portal(deadline=3), PORTAL)
         self.assertNotEqual(client.account_id(ACCOUNT), SnapTradePersonalReader("authored-client", SIGNING_KEY).account_id(ACCOUNT))
@@ -280,6 +285,72 @@ class BrokerReadChecks(unittest.TestCase):
         expired = provider.read()
         self.assertEqual(expired["status"], "unavailable")
         self.assertEqual(expired["accounts"], [])
+
+    def test_connection_health_is_bound_to_the_exact_account_and_optional(self):
+        reader = Mock()
+        reader.account_id = SnapTradePersonalReader("test-client", SIGNING_KEY).account_id
+        reader.accounts.return_value = [
+            account(ACCOUNT, "Brokerage", connection_id=CONNECTION),
+            account(RETIREMENT, "Retirement", connection_id=INSTITUTION),
+        ]
+        reader.positions.return_value = ([position()], NOW)
+        reader.cash.return_value = []
+
+        disabled = {"id": CONNECTION, "disabled": True, "type": "read"}
+        active = {"id": INSTITUTION, "disabled": False, "type": "read"}
+        for records, first, second in (
+            ([disabled, active], "needs_reconnect", "active"),
+            ([{**disabled, "type": "trade"}, active], "disconnected", "active"),
+            ([disabled, {**disabled, "disabled": False}, active], None, "active"),
+            ([{**disabled, "disabled": "false"}], None, None),
+            (ValueError("Provider status unavailable."), None, None),
+        ):
+            with self.subTest(first=first, second=second):
+                reader.connections.side_effect = None
+                if isinstance(records, Exception):
+                    reader.connections.side_effect = records
+                else:
+                    reader.connections.return_value = records
+                result = OwnerBrokerage(reader, monotonic=lambda: 1, now=lambda: NOW).read()
+                self.assertEqual(result["status"], "available")
+                self.assertEqual([item.get("connection_status") for item in result["accounts"]], [first, second])
+                self.assertTrue(all(item["positions"] for item in result["accounts"]))
+                serialized = json.dumps(result)
+                self.assertNotIn(CONNECTION, serialized)
+                self.assertNotIn(INSTITUTION, serialized)
+
+    def test_reconnect_requires_a_disabled_read_only_connection_for_the_opaque_account(self):
+        client = SnapTradePersonalReader("test-client", SIGNING_KEY)
+        with patch.object(client, "_fetch", return_value={"redirectURI": PORTAL}) as send:
+            self.assertEqual(client.connection_portal(deadline=3, reconnect=CONNECTION), PORTAL)
+            send.assert_called_once_with("/snapTrade/login", 3, content={"connectionType": "read", "reconnect": CONNECTION})
+            with self.assertRaises(ValueError):
+                client.connection_portal(deadline=3, reconnect=CONNECTION, broker="ROBINHOOD")
+        reader = Mock()
+        reader.account_id = client.account_id
+        reader.accounts.return_value = [account(ACCOUNT, "Main", connection_id=CONNECTION)]
+        reader.connection_portal.return_value = PORTAL
+        owner = OwnerResearchService(Mock(), owner_inspection=True, now=lambda: NOW)
+        owner.brokerage = OwnerBrokerage(reader, monotonic=lambda: 1, now=lambda: NOW)
+        service = SimpleNamespace(owner=owner, listing_watch=None)
+        route = BROKERAGE_CONNECT_ROUTE
+        selection = {"account": client.account_id(ACCOUNT)}
+        self.assertEqual(assistant_request(service, route, method="POST", body=selection, authorization=False)[0], 401)
+        for invalid in ({"account": CONNECTION}, {**selection, "broker": "robinhood"}, {"reconnect": CONNECTION}):
+            self.assertEqual(assistant_request(service, route, method="POST", body=invalid)[0], 400)
+        self.assertEqual(assistant_request(service, route, method="POST", body={"account": "a" * 64})[1]["status"], "unavailable")
+        for row in ({"id": CONNECTION, "disabled": False, "type": "read"},
+                    {"id": CONNECTION, "disabled": True, "type": "trade"},
+                    {"id": INSTITUTION, "disabled": True, "type": "read"}):
+            reader.connections.return_value = [row]
+            self.assertEqual(assistant_request(service, route, method="POST", body=selection)[1]["status"], "unavailable")
+        reader.connection_portal.assert_not_called()
+        reader.connections.return_value = [{"id": CONNECTION, "disabled": True, "type": "read"}]
+        status, receipt, headers = assistant_request(service, route, method="POST", body=selection)
+        self.assertEqual((status, receipt["status"], receipt["portal_url"]), (200, "available", PORTAL))
+        self.assertIn(b"Cache-Control: no-store", headers)
+        reader.connection_portal.assert_called_once_with(deadline=11, reconnect=CONNECTION)
+        self.assertEqual(assistant_request(service, route, method="POST", body=selection)[1]["status"], "try_again")
 
     def test_empty_account_cache_expires_after_personal_dashboard_link(self):
         reader = Mock()

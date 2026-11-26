@@ -43,6 +43,7 @@ struct OwnerResearchLoaders {
     var brokerageConnect: (() async throws -> BrokerageConnectReceipt?)?
     var brokerageOptions: (() async throws -> BrokerageConnectionOptions?)?
     var brokerageConnectFor: ((BrokerageConnectionOptions.Broker) async throws -> BrokerageConnectReceipt?)?
+    var brokerageReconnect: ((String) async throws -> BrokerageConnectReceipt?)?
     var issuerHeadlines: ((Set<String>) async throws -> IssuerHeadlineReceipt?)?
     var reportingCalendar: ((Set<String>) async throws -> IssuerCalendarReceipt?)?
     /// Optional private assistant. Only explicit question and research actions use it.
@@ -90,6 +91,7 @@ struct OwnerResearchLoaders {
         brokerageConnect = { try await client.brokerageConnect() }
         brokerageOptions = { try await client.brokerageOptions() }
         brokerageConnectFor = { try await client.brokerageConnect(broker: $0) }
+        brokerageReconnect = { try await client.brokerageConnect(reconnectingAccount: $0) }
         issuerHeadlines = { try await client.issuerHeadlines(symbols: $0) }
         reportingCalendar = { try await client.reportingCalendar(symbols: $0) }
         assistant = OwnerAssistantTransport(
@@ -140,6 +142,7 @@ struct OwnerResearchLoaders {
          brokerageConnect: (() async throws -> BrokerageConnectReceipt?)? = nil,
          brokerageOptions: (() async throws -> BrokerageConnectionOptions?)? = nil,
          brokerageConnectFor: ((BrokerageConnectionOptions.Broker) async throws -> BrokerageConnectReceipt?)? = nil,
+         brokerageReconnect: ((String) async throws -> BrokerageConnectReceipt?)? = nil,
          issuerHeadlines: ((Set<String>) async throws -> IssuerHeadlineReceipt?)? = nil,
          reportingCalendar: ((Set<String>) async throws -> IssuerCalendarReceipt?)? = nil,
          assistant: OwnerAssistantTransport? = nil) {
@@ -170,6 +173,7 @@ struct OwnerResearchLoaders {
         self.brokerageConnect = brokerageConnect
         self.brokerageOptions = brokerageOptions
         self.brokerageConnectFor = brokerageConnectFor
+        self.brokerageReconnect = brokerageReconnect
         self.issuerHeadlines = issuerHeadlines
         self.reportingCalendar = reportingCalendar
         self.companies = companies; self.drafts = drafts; self.draft = draft; self.filings = filings; self.assistant = assistant
@@ -1090,12 +1094,17 @@ final class OwnerResearchStore: ObservableObject {
     /// Starts SnapTrade's read-only Connection Portal for the current session, only from an explicit tap.
     /// Reading or refreshing Portfolio never calls this. A completion that crosses a disconnect, a session
     /// switch or cancellation is discarded. The returned link is held only in memory by the caller.
-    func openBrokerageConnection(broker: BrokerageConnectionOptions.Broker? = nil) async throws -> BrokerageConnectOutcome {
+    func openBrokerageConnection(broker: BrokerageConnectionOptions.Broker? = nil,
+                                 reconnectingAccount: String? = nil) async throws -> BrokerageConnectOutcome {
         try Task.checkCancellation()
         guard isConnected else { throw CancellationError() }
         guard let loaders else { return .unsupported }
         let load: () async throws -> BrokerageConnectReceipt?
-        if let broker {
+        if let reconnectingAccount {
+            guard broker == nil, BrokerageValueHistory.validAccount(reconnectingAccount) else { throw OwnerResearchError.invalidResponse }
+            guard let reconnect = loaders.brokerageReconnect else { return .unsupported }
+            load = { try await reconnect(reconnectingAccount) }
+        } else if let broker {
             guard let direct = loaders.brokerageConnectFor else { return .unsupported }
             load = { try await direct(broker) }
         } else {

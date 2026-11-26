@@ -1,5 +1,9 @@
 # Kea build status
 
+## November 26 development
+
+Linked Portfolio shows the affected account when SnapTrade reports a disabled connection and keeps holdings and cash visible with their sync times. A reader can open the existing read-only brokerage login from the affected account. The backend checks that account against current SnapTrade connection status before creating the link. The iPhone simulator verified account-specific reconnect and its failure recovery with a controlled provider, plus the existing Connect a brokerage flow. The live private service returned the active Robinhood connection and its usual values after the update. Live reauthorization remains untested because the connected brokerage is healthy. The 1,077 backend tests passed with four optional skips.
+
 ## November 25 development
 
 The combined unsigned iPhone build 26 compiled from `b5bf5cd` and contains the new linked Portfolio, Activity, QQQ and IREN flows. Build 25 is the latest confirmed physical installation. The eight-flow simulator pass covered watchlist continuity, Updates from monitored filings, the selected Portfolio chart through an outage, account activity, QQQ research, IREN earnings, offline TSMC and Anthropic earnings, and the exact connected screener comparison. Focused checks verified ticker-scoped activity, linked price alerts and the connected IREN headline and source link. Four more simulator checks passed for peer search during an outage, company filters and portfolio briefing, reporting reminders, and saved targets triggered by a controlled quote. The private-owner Foundation suite and 1,075 backend checks passed, with four optional backend skips.

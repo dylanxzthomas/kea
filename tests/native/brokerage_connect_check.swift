@@ -124,6 +124,17 @@ final class ConnectStubProtocol: URLProtocol {
                      && sent.request.value(forHTTPHeaderField: "Authorization") == "Bearer " + String(repeating: "f", count: 64),
                      "an exact explicit POST to the private server")
         precondition(ConnectStubProtocol.requests.count == 1)
+        let account = String(repeating: "a", count: 64)
+        let repaired = try await client.brokerageConnect(reconnectingAccount: account)
+        let sentRepair = ConnectStubProtocol.requests.last!
+        precondition(repaired?.status == .available)
+        let repairBody = try JSONSerialization.jsonObject(with: sentRepair.body ?? Data()) as? [String: String]
+        precondition(repairBody == ["account": account] && sentRepair.request.url?.query == nil)
+        do {
+            _ = try await client.brokerageConnect(broker: .robinhood, reconnectingAccount: account)
+            preconditionFailure("repair and broker selections are mutually exclusive")
+        } catch {}
+        precondition(ConnectStubProtocol.requests.count == 2)
         for code in [404, 405, 501] {
             ConnectStubProtocol.status = code
             ConnectStubProtocol.body = Data(#"{"error":"Not found"}"#.utf8)

@@ -1499,6 +1499,7 @@ struct BrokerageConnectionOptions: Decodable {
 struct BrokeragePortfolioReceipt: Decodable {
     enum Status: String, Decodable { case available, notConfigured = "not_configured", unavailable }
     struct Account: Decodable, Identifiable {
+        enum ConnectionStatus: String, Decodable { case active, disconnected, needsReconnect = "needs_reconnect" }
         let id: String
         let name: String
         let positionsAsOf: String?
@@ -1507,6 +1508,7 @@ struct BrokeragePortfolioReceipt: Decodable {
         let cash: [Cash]?
         let unsupportedPositions: Int
         var reportedNetValue: ReportedNetValue? = nil
+        var connectionStatus: ConnectionStatus? = nil
     }
     struct ReportedNetValue: Decodable {
         let amount: String

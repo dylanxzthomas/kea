@@ -231,6 +231,8 @@ flowchart TD
     LinkedAccounts --> BrokerSnapshotValue["Reported account value and estimated position values · broker sync time"]
     LinkedAccounts --> BrokerChooser["Brokerage panel · available brokers and privacy scope"]
     BrokerChooser --> BrokerAdapter
+    LinkedAccounts --> BrokerageRepair["Disabled read-only login · reconnect the selected account"]
+    BrokerageRepair --> BrokerPortal
     BrokerAdapter --> BrokerPortal["After selection and panel exit · read-only provider consent"]
     LinkedAccounts --> LinkedPositions["Single-account holdings or all-account stock breakdown"]
     LinkedPositions --> LinkedHoldingDetails["Selected account and position · shares, cost and available value"]

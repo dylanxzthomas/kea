@@ -227,7 +227,7 @@ class SnapTradePersonalReader:
         remaining = deadline - self._monotonic()
         if remaining <= 0:
             raise ValueError("Brokerage read deadline passed.")
-        user = self._user_parameters if path.startswith("/accounts/") or path == "/snapTrade/login" else ()
+        user = self._user_parameters if path.startswith("/accounts/") or path in {"/authorizations", "/snapTrade/login"} else ()
         query = urlencode((("clientId", self._client_id), ("timestamp", int(self._unix_time())), *user, *params))
         data = None if content is None else json.dumps(content, separators=(",", ":"), sort_keys=True).encode()
         req = request.Request(_HOST + path + "?" + query, headers={
@@ -253,6 +253,9 @@ class SnapTradePersonalReader:
 
     def accounts(self, *, deadline):
         return _rows(_object(self._get("/accounts/all", deadline)).get("results"))
+
+    def connections(self, *, deadline):
+        return _rows(self._get("/authorizations", deadline))
 
     def positions(self, account, *, deadline):
         if _uuid(account) is None:
@@ -290,12 +293,16 @@ class SnapTradePersonalReader:
     def priority_brokers(self, *, deadline):
         return _priority_broker_slugs(_object(self._get("/snapTrade/partners", deadline)))
 
-    def connection_portal(self, *, deadline, broker=None):
+    def connection_portal(self, *, deadline, broker=None, reconnect=None):
         content = {"connectionType": "read"}
         if broker is not None:
             if _code(broker, _BROKER_SLUG) is None:
                 raise ValueError("Unknown provider broker identity.")
             content["broker"] = broker
+        if reconnect is not None:
+            if broker is not None or _uuid(reconnect) != reconnect:
+                raise ValueError("Invalid provider reconnect identity.")
+            content["reconnect"] = reconnect
         result = _object(self._fetch("/snapTrade/login", deadline, content=content))
         return _connection_portal_url(result.get("redirectURI"), broker)
 
@@ -486,9 +493,11 @@ class OwnerBrokerage:
         options = self._broker_options(self._monotonic() + _READ_DEADLINE_SECONDS)
         return brokerage_options_response("unavailable") if options is None else brokerage_options_response("available", options)
 
-    def connection_portal(self, broker=None):
+    def connection_portal(self, broker=None, *, account=None):
         if broker is not None and (type(broker) is not str or broker not in PRIORITY_BROKERS):
             raise ValueError("Unknown Kea brokerage option.")
+        if account is not None and (broker is not None or not valid_history_account(account)):
+            raise ValueError("Invalid linked account selection.")
         if not self._portal_lock.acquire(blocking=False):
             return brokerage_connect_response("try_again")
         try:
@@ -502,6 +511,14 @@ class OwnerBrokerage:
                 if options is None or broker not in options:
                     return brokerage_connect_response("unavailable")
                 selection["broker"] = options[broker]
+            elif account is not None:
+                try:
+                    reconnect = self._reconnect_identity(account, deadline)
+                except (ValueError, UnicodeError, OverflowError):
+                    reconnect = None
+                if reconnect is None:
+                    return brokerage_connect_response("unavailable")
+                selection["reconnect"] = reconnect
             self._portal_retry_at = self._monotonic() + _PORTAL_RETRY_SECONDS
             try:
                 url = self._reader.connection_portal(deadline=deadline, **selection)
@@ -516,8 +533,46 @@ class OwnerBrokerage:
         now = datetime.fromisoformat(self._now().replace("Z", "+00:00"))
         accounts = self._investment_accounts(now, deadline)
         snapshots = [self._account(*entry, now, deadline) for entry in accounts.values()]
+        connection_ids = [_uuid(item.get("connection_id")) for _, _, item in accounts.values()]
+        if any(connection_ids) and self._monotonic() < deadline:
+            connections = self._connections_by_id(min(deadline, self._monotonic() + 1.5))
+            for account, identifier in zip(snapshots, connection_ids):
+                if (connection := connections.get(identifier)) is not None:
+                    if not connection["disabled"]:
+                        account["connection_status"] = "active"
+                    else:
+                        account["connection_status"] = "needs_reconnect" if connection.get("type") == "read" else "disconnected"
         snapshots.sort(key=lambda entry: (entry["name"].casefold(), entry["id"]))
         return brokerage_response("available", captured_at=self._now(), accounts=snapshots)
+
+    def _connections_by_id(self, deadline):
+        try:
+            rows = self._reader.connections(deadline=deadline)
+        except (ValueError, UnicodeError, OverflowError):
+            return {}
+        connections, seen = {}, set()
+        for row in rows:
+            identifier = _uuid(row.get("id"))
+            if identifier is None:
+                continue
+            if identifier in seen:
+                connections.pop(identifier, None)
+            elif type(row.get("disabled")) is bool:
+                connections[identifier] = row
+            seen.add(identifier)
+        return connections
+
+    def _reconnect_identity(self, account, deadline):
+        now = datetime.fromisoformat(self._now().replace("Z", "+00:00"))
+        for raw_id, _, item in self._investment_accounts(now, deadline).values():
+            if hmac.compare_digest(self._reader.account_id(raw_id), account):
+                identifier = _uuid(item.get("connection_id"))
+                if identifier is not None:
+                    connection = self._connections_by_id(deadline).get(identifier)
+                    if connection is not None and connection["disabled"] and connection.get("type") == "read":
+                        return identifier
+                break
+        return None
 
     def _investment_accounts(self, now, deadline):
         accounts = {}

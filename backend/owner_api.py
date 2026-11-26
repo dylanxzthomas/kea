@@ -247,9 +247,11 @@ class OwnerResearchService:
             return brokerage_options_response("not_configured")
         return self.brokerage.connection_options()
 
-    def brokerage_connection_portal(self, broker=None):
+    def brokerage_connection_portal(self, broker=None, *, account=None):
         if self.brokerage is None:
             return brokerage_connect_response("not_configured")
+        if account is not None:
+            return self.brokerage.connection_portal(account=account)
         return self.brokerage.connection_portal() if broker is None else self.brokerage.connection_portal(broker)
 
     def listing_analyst(self, symbol, cik, exchange):

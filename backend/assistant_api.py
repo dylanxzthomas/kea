@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlsplit
 from .evidence_questions import EvidenceQuestion, MODEL_SCHEMA, run_question, validate_question, validate_answer_result
 from .http_limits import BoundedHTTPServer
 from .owner_api import make_handler as owner_handler
-from .owner_brokerage import BROKERAGE_CONNECT_ROUTE, PRIORITY_BROKERS
+from .owner_brokerage import BROKERAGE_CONNECT_ROUTE, PRIORITY_BROKERS, valid_history_account
 from .owner_listing_watch import LISTING_WATCH_BATCH_ROUTE, LISTING_WATCH_ROUTE, ListingWatchFull
 from .owner_listings import ListingNotFound
 from .owner_jobs import JobStore, JobCapacity, JobConflict, filing_watch_request_id, filing_watch_retry_request_id
@@ -428,10 +428,14 @@ def make_handler(service, *, token, limiter=None, request_policy=None):
                 body = json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs,
                                   parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
                 if self.path == BROKERAGE_CONNECT_ROUTE:
-                    if not isinstance(body, dict) or (body and (set(body) != {"broker"} or
-                            not isinstance(body["broker"], str) or body["broker"] not in PRIORITY_BROKERS)):
+                    if body == {}:
+                        portal = service.owner.brokerage_connection_portal()
+                    elif isinstance(body, dict) and set(body) == {"broker"} and isinstance(body["broker"], str) and body["broker"] in PRIORITY_BROKERS:
+                        portal = service.owner.brokerage_connection_portal(body["broker"])
+                    elif isinstance(body, dict) and set(body) == {"account"} and valid_history_account(body["account"]):
+                        portal = service.owner.brokerage_connection_portal(account=body["account"])
+                    else:
                         raise AssistantError("Choose a supported read-only brokerage option.")
-                    portal = service.owner.brokerage_connection_portal() if not body else service.owner.brokerage_connection_portal(body["broker"])
                     self.send_json(200, portal)
                     return
                 if self.path == LISTING_WATCH_ROUTE:

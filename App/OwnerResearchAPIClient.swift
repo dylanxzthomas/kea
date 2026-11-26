@@ -347,9 +347,18 @@ final class OwnerResearchAPIClient {
     }
 
     /// Starts a private, read-only portal after an explicit connection choice. The nil option opens the provider's list.
-    func brokerageConnect(broker: BrokerageConnectionOptions.Broker? = nil) async throws -> BrokerageConnectReceipt? {
+    func brokerageConnect(broker: BrokerageConnectionOptions.Broker? = nil,
+                          reconnectingAccount: String? = nil) async throws -> BrokerageConnectReceipt? {
+        let selection: [String: String]
+        if let reconnectingAccount {
+            guard broker == nil, BrokerageValueHistory.validAccount(reconnectingAccount) else {
+                throw OwnerResearchError.invalidResponse
+            }
+            selection = ["account": reconnectingAccount]
+        } else {
+            selection = broker.map { ["broker": $0.rawValue] } ?? [:]
+        }
         do {
-            let selection = broker.map { ["broker": $0.rawValue] } ?? [:]
             let receipt: BrokerageConnectReceipt = try await send(method: "POST", path: "owner/v1/brokerage-connect",
                                                                   body: JSONEncoder().encode(selection), accepted: [200])
             _ = try receipt.portal()

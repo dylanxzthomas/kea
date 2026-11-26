@@ -5290,6 +5290,7 @@ private struct LinkedBrokerageAccounts: View {
     @State private var chooserSession: UUID?
     @State private var chosen: (broker: BrokerageConnectionOptions.Broker?, picked: Bool) = (nil, false)
     @State private var attemptBroker: BrokerageConnectionOptions.Broker?
+    @State private var reconnectingAccount: String?
     @State private var portalSession: UUID?
     /// The short-lived portal link, held only in memory while the browser is open.
     @State private var portal: PortalLink?
@@ -5426,6 +5427,7 @@ private struct LinkedBrokerageAccounts: View {
             portalAttempt = nil
             portal = nil
             connect = .idle
+            reconnectingAccount = nil
             choosingBroker = false
             chosen = (nil, false)
             detailedHolding = nil
@@ -5436,6 +5438,7 @@ private struct LinkedBrokerageAccounts: View {
             defer { chooserSession = nil; chosen = (nil, false) }
             guard chosen.picked, owner.isConnected, chooserSession == owner.sessionID, portalAttempt == nil else { return }
             attemptBroker = chosen.broker
+            reconnectingAccount = nil
             portalAttempt = UUID()
         }) { close in
             BrokerageChooserPanel(close: close) { broker in
@@ -5616,6 +5619,11 @@ private struct LinkedBrokerageAccounts: View {
                 Text("The selected account is no longer in this response.")
                 Button("Show all accounts") { scope = "all" }
             }
+            if sample == nil {
+                ForEach(selected.filter { $0.connectionStatus == .needsReconnect || $0.connectionStatus == .disconnected }) { account in
+                    connectionWarning(account)
+                }
+            }
             reportedAccountValues(selected)
             if embedded, !selected.isEmpty {
                 CombinedBrokerageHistoryView(accounts: selected.map { .init(id: $0.id, name: $0.name) },
@@ -5751,11 +5759,11 @@ private struct LinkedBrokerageAccounts: View {
             }
             Text("Opens SnapTrade, where you choose a brokerage and grant read-only access. Kea can read holdings and balances but can’t place trades or move money.")
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-            if let note = connectNote {
+            if reconnectingAccount == nil, let note = connectNote {
                 Text(note).font(.kea(.footnote)).foregroundStyle(connect == .returned ? Palette.muted : Palette.caution)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if dashboard && (connect == .unsupported || connect == .notConfigured) {
+            if dashboard && reconnectingAccount == nil && (connect == .unsupported || connect == .notConfigured) {
                 Link("Open SnapTrade dashboard", destination: URL(string: "https://dashboard.snaptrade.com/")!)
                     .font(.kea(.footnote, weight: .semibold))
             }
@@ -5763,15 +5771,41 @@ private struct LinkedBrokerageAccounts: View {
         .padding(.top, 4)
     }
 
+    private func connectionWarning(_ account: BrokeragePortfolioReceipt.Account) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionStatusView(status: .unavailable, title: "\(account.name) needs to reconnect",
+                              message: "SnapTrade reported a disconnected brokerage login. Holdings and cash show the last available sync times.")
+                .accessibilityIdentifier("brokerage.connectionNeedsAttention.\(account.id)")
+            if account.connectionStatus == .needsReconnect {
+                if reconnectingAccount == account.id && connect == .opening {
+                    ProgressView("Opening SnapTrade")
+                } else {
+                    Button("Reconnect through SnapTrade") {
+                        guard owner.isConnected, portalAttempt == nil, chooserSession == nil else { return }
+                        attemptBroker = nil
+                        reconnectingAccount = account.id
+                        portalAttempt = UUID()
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .disabled(portal != nil || portalAttempt != nil || chooserSession != nil)
+                    .accessibilityIdentifier("brokerage.reconnect.\(account.id)")
+                }
+                if reconnectingAccount == account.id, let note = connectNote {
+                    Text(note).font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                }
+            }
+        }
+    }
+
     private var connectNote: String? {
         switch connect {
         case .idle, .opening: nil
-        case .returned: "Accounts were read again. If you finished linking in SnapTrade and don’t see a new account yet, refresh again in a moment."
+        case .returned: "Kea is checking your accounts again. If the change hasn’t appeared yet, refresh in a moment."
         case .tryAgain: "SnapTrade is already opening a connection. Try again in a few seconds."
         case .unavailable: "SnapTrade couldn’t open a connection. Try again."
         case .failed: "The connection couldn’t be opened. Try again."
         case .notConfigured: "Brokerage access hasn’t been configured for Kea."
-        case .unsupported: "This version of Kea’s server can’t open SnapTrade. Link from the SnapTrade dashboard."
+        case .unsupported: "This version of Kea’s server can’t open SnapTrade."
         }
     }
 
@@ -5780,7 +5814,7 @@ private struct LinkedBrokerageAccounts: View {
         let session = owner.sessionID
         connect = .opening
         do {
-            let outcome = try await owner.openBrokerageConnection(broker: attemptBroker)
+            let outcome = try await owner.openBrokerageConnection(broker: attemptBroker, reconnectingAccount: reconnectingAccount)
             guard owner.isConnected, session == owner.sessionID else { connect = .idle; return }
             switch outcome {
             case .portal(let url):
