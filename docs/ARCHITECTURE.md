@@ -316,6 +316,8 @@ flowchart TD
     ComparisonSEC --> RevenueYearOverYear["Revenue year over year · latest verified rate per issuer or a selected historical period"]
     ComparisonSEC --> PeerCashFlows["Operating cash flow, capital expenditure and calculated free cash flow · exact statements"]
     PeerCashFlows --> Evidence
+    ComparisonSEC --> PeerBalanceSheets["Balance sheets · as-of dates, common line items and original filings"]
+    PeerBalanceSheets --> Evidence
     ComparisonSEC --> PeerCSV["CSV export · selected mode, fiscal dates, exact values and original SEC links"]
     RevenueYearOverYear --> Evidence
     ComparisonSEC --> IndustryPeers["Suggested peers · same verified SEC industry code"]

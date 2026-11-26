@@ -404,12 +404,12 @@ enum SECPeerComparison {
     }
 
     /// Fiscal dates can align even when the currencies or accounting bases differ.
-    static func latestAlignedRow(in rows: [Row], period: ReportedScreenPeriod) -> Row? {
+    static func latestAlignedRow(in rows: [Row], period: ReportedScreenPeriod, asOf: Bool = false) -> Row? {
         rows.first { row in
             guard let first = row.first, let second = row.second,
                   let start = day(first.periodStart), let end = day(first.periodEnd),
                   let otherEnd = day(second.periodEnd), abs(end.timeIntervalSince(otherEnd)) <= 7 * 86_400 else { return false }
-            return matchingPeriods(start: start, end: end, other: second, period: period)
+            return asOf || matchingPeriods(start: start, end: end, other: second, period: period)
         }
     }
 
@@ -500,7 +500,8 @@ enum SECPeerComparison {
             let field = ComparisonCSVValue.field
             let number = ComparisonCSVValue.number
             let metadata = [figure.listing.symbol, figure.listing.exchange, figure.listing.cik, figure.metric.displayLabel, period.label,
-                            mode, figure.metric.unit, figure.metric.accountingBasis, current?.periodStart ?? "", current?.periodEnd ?? "",
+                            mode, figure.metric.unit, figure.metric.accountingBasis,
+                            isBalanceMetric(figure.metric.id) ? "" : current?.periodStart ?? "", current?.periodEnd ?? "",
                             current?.filedAt ?? ""].map(field)
             let values = [number(current?.decimal), field(original?.absoluteString ?? ""), field(baseline?.periodStart ?? ""),
                           field(baseline?.periodEnd ?? ""), number(baseline?.decimal), field(priorURL?.absoluteString ?? ""),
@@ -567,8 +568,37 @@ enum SECPeerComparison {
     ]
 
     static let metricOrder = (OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS]).map(\.rawValue) + marginMetrics.map(\.0)
+    private static let balanceFields: [OwnerFinancialHistory.BalanceSheets.Balance.Field] = [.cash, .assets, .liabilities, .equity, .parentEquity]
     static let peerMetricOrder = (OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS, .capitalExpenditure]).map(\.rawValue)
-        + ["free_cash_flow"] + marginMetrics.map(\.0)
+        + ["free_cash_flow"] + marginMetrics.map(\.0) + balanceFields.map { balanceMetricID($0) }
+
+    private static func balanceMetricID(_ field: OwnerFinancialHistory.BalanceSheets.Balance.Field) -> String {
+        "balance_" + field.rawValue
+    }
+
+    static func isBalanceMetric(_ id: String) -> Bool {
+        balanceFields.contains { balanceMetricID($0) == id }
+    }
+
+    static func balanceMetrics(_ reports: [OwnerFinancialHistory.BalanceSheets.Balance],
+                               listing: SECListing) -> [SECListingDetailReceipt.Metric] {
+        let valid = reports.filter { report in
+            day(report.asOf) != nil && listing.originalURL(report.filingUrl, accession: report.accession) != nil
+        }
+        guard let latest = valid.max(by: { $0.asOf < $1.asOf }) else { return [] }
+        let matching = valid.filter { $0.unit == latest.unit && $0.accountingBasis == latest.accountingBasis }
+        let dateCounts = Dictionary(grouping: matching, by: \.asOf).mapValues(\.count)
+        return balanceFields.compactMap { field in
+            let points = matching.compactMap { report -> OwnerFinancialHistory.Point? in
+                guard dateCounts[report.asOf] == 1, let amount = report.values[field.rawValue] else { return nil }
+                return .init(value: amount, periodStart: report.asOf, periodEnd: report.asOf, form: report.form,
+                             filedAt: report.filedAt, accession: report.accession, filingUrl: report.filingUrl)
+            }.filter { $0.decimal != nil }.sorted { $0.periodEnd > $1.periodEnd }
+            guard !points.isEmpty else { return nil }
+            return .init(id: balanceMetricID(field), label: field.label, unit: latest.unit,
+                         accountingBasis: latest.accountingBasis, points: points)
+        }
+    }
 
     static func addingCashStatements(to metrics: [SECListingDetailReceipt.Metric],
                                     reports: [OwnerFinancialHistory.CashFlowStatements.Report],
@@ -729,7 +759,12 @@ enum SECPeerComparison {
         if first.isNetRevenue != second.isNetRevenue { return .differentRevenue }
         guard let end = day(a.periodEnd), let otherEnd = day(b.periodEnd),
               abs(end.timeIntervalSince(otherEnd)) <= 7 * 86_400 else { return .differentClose }
-        guard let start = day(a.periodStart), matchingPeriods(start: start, end: end, other: b, period: period) else {
+        let aligned = if isBalanceMetric(first.id) {
+            first.id == second.id && a.periodStart == a.periodEnd && b.periodStart == b.periodEnd
+        } else {
+            day(a.periodStart).map { matchingPeriods(start: $0, end: end, other: b, period: period) } ?? false
+        }
+        guard aligned else {
             return .differentLength
         }
         guard let x = a.decimal, let y = b.decimal else { return .differentUnit }
@@ -755,6 +790,9 @@ enum SECPeerComparison {
         switch row.status {
         case .comparable: return nil
         case .differentClose:
+            if isBalanceMetric(first.id) {
+                return "The balance sheets use different reporting dates (\(row.first?.periodEnd ?? "") vs \(row.second?.periodEnd ?? ""))."
+            }
             let plural = period == .annual ? "Fiscal years" : "Fiscal quarters"
             return "\(plural) close on different dates (\(row.first?.periodEnd ?? "") vs \(row.second?.periodEnd ?? ""))."
         case .differentLength: return "A direct comparison needs two full \(cadence)s of similar length."
@@ -817,7 +855,7 @@ enum SECListingAbout {
 /// annual metrics; quarterly only from validated standalone 10-Q quarters, and only when present.
 enum SECListingSeries {
     static func includedMetrics(_ listing: SECListing, period: ReportedScreenPeriod, now: Date = .now,
-                                includePeerCash: Bool = false) -> [SECListingDetailReceipt.Metric] {
+                                includePeerStatements: Bool = false) -> [SECListingDetailReceipt.Metric] {
         if period == .quarterly, listing.id == "0002130357:ANT:Nasdaq", let prospectus = IncludedFinancialHistory.antQuarter {
             return SECPeerComparison.prospectusMetrics(prospectus, listing: listing, now: now)
         }
@@ -825,7 +863,7 @@ enum SECListingSeries {
             return SECPeerComparison.tsmQuarterMetrics(report, listing: listing, now: now)
         }
         if let receipt = IncludedListedFinancialHistory.history(for: listing) {
-            let rows = metrics(receipt, period: period == .annual ? .annual : .quarterly, now: now, includePeerCash: includePeerCash)
+            let rows = metrics(receipt, period: period == .annual ? .annual : .quarterly, now: now, includePeerStatements: includePeerStatements)
             if !rows.isEmpty { return rows }
         }
         if let company = ResearchCompany.initial.first(where: { $0.symbol == listing.symbol && $0.cik == listing.cik }),
@@ -839,9 +877,11 @@ enum SECListingSeries {
                 return .init(id: metric.id.rawValue, label: metric.label, unit: unit, accountingBasis: basis,
                              points: points, revenueConcept: concept)
             }
-            if includePeerCash {
+            if includePeerStatements {
                 let flows = history.cashFlows(for: period == .annual ? .annual : .quarterly, depth: .recent)
+                let balances = period == .annual ? history.balanceSheets?.annual : history.balanceSheets?.quarterly
                 let enriched = SECPeerComparison.addingCashStatements(to: rows, reports: flows, listing: listing, period: period)
+                    + SECPeerComparison.balanceMetrics(balances ?? [], listing: listing)
                 if !enriched.isEmpty { return enriched }
             } else if !rows.isEmpty { return rows }
         }
@@ -867,7 +907,7 @@ enum SECListingSeries {
 
     /// Revenue first, then the other reported lines.
     static func metrics(_ receipt: SECListingDetailReceipt, period: Period, now: Date,
-                        includePeerCash: Bool = false) -> [SECListingDetailReceipt.Metric] {
+                        includePeerStatements: Bool = false) -> [SECListingDetailReceipt.Metric] {
         let source = period == .annual ? receipt.annualMetrics : receipt.validatedQuarterlyMetrics(now: now)
         let figures = SECPeerComparison.metricOrder.compactMap { id -> SECListingDetailReceipt.Metric? in
             guard let metric = source.first(where: { $0.id == id }) else { return nil }
@@ -877,10 +917,12 @@ enum SECListingSeries {
             return .init(id: metric.id, label: metric.label, unit: metric.unit, accountingBasis: metric.accountingBasis,
                          points: restated, revenueConcept: metric.revenueConcept, revenueNetOfInterest: metric.revenueNetOfInterest)
         }
-        guard includePeerCash else { return figures }
+        guard includePeerStatements else { return figures }
         let flows = receipt.validatedCashFlows(now: now)
+        let balances = receipt.validatedBalanceSheets(now: now)
         return SECPeerComparison.addingCashStatements(to: figures, reports: period == .annual ? flows.annual : flows.interim,
                                                      listing: receipt.listing, period: period == .annual ? .annual : .quarterly)
+            + SECPeerComparison.balanceMetrics(period == .annual ? balances.annual : balances.interim, listing: receipt.listing)
     }
 
     /// The saved selection where it still applies; otherwise Annual (when quarterly is absent) and revenue or the first metric.
@@ -2229,7 +2271,7 @@ private struct SECPeerComparisonSection: View {
     private func verifiedSeries(_ receipt: SECListingDetailReceipt?) -> [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]] {
         guard let receipt, receipt.financialsRetrievedAt != nil else { return [:] }
         return Dictionary(uniqueKeysWithValues: ReportedScreenPeriod.allCases.compactMap { period in
-            let figures = SECListingSeries.metrics(receipt, period: period == .annual ? .annual : .quarterly, now: .now, includePeerCash: true)
+            let figures = SECListingSeries.metrics(receipt, period: period == .annual ? .annual : .quarterly, now: .now, includePeerStatements: true)
             return figures.isEmpty ? nil : (period, figures)
         })
     }
@@ -2237,7 +2279,7 @@ private struct SECPeerComparisonSection: View {
     private func series(_ listing: SECListing, verified: [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]]) -> [ReportedScreenPeriod: Series] {
         Dictionary(uniqueKeysWithValues: ReportedScreenPeriod.allCases.map { period in
             if let figures = verified[period] { return (period, Series(figures: figures, included: false)) }
-            return (period, Series(figures: SECListingSeries.includedMetrics(listing, period: period, includePeerCash: true), included: true))
+            return (period, Series(figures: SECListingSeries.includedMetrics(listing, period: period, includePeerStatements: true), included: true))
         })
     }
 
@@ -2499,7 +2541,8 @@ private struct SECPeerComparisonSection: View {
     @ViewBuilder private func reportedPeriods(_ rows: [SECPeerComparison.Row], firstMetric: SECListingDetailReceipt.Metric,
                                               peerMetric: SECListingDetailReceipt.Metric, peer: SECListing,
                                               period: ReportedScreenPeriod) -> some View {
-        let aligned = SECPeerComparison.latestAlignedRow(in: rows, period: period)
+        let asOf = SECPeerComparison.isBalanceMetric(firstMetric.id)
+        let aligned = SECPeerComparison.latestAlignedRow(in: rows, period: period, asOf: asOf)
         let latest = SECPeerComparison.latestReportedRow(first: firstMetric, second: peerMetric,
                                                          firstListing: first, secondListing: peer, period: period)
         let hasSeparateLatest = latest != nil && latest?.id != aligned?.id
@@ -2507,7 +2550,7 @@ private struct SECPeerComparisonSection: View {
         let active = (showsLatestReports ? latest : nil) ?? byDate ?? aligned ?? latest ?? rows.first
         if let active {
             if rows.count > 1 || hasSeparateLatest && active.id != rows.first?.id {
-                Picker("Fiscal period shown", selection: Binding(get: { active.id }, set: { id in
+                Picker(asOf ? "Statement date shown" : "Fiscal period shown", selection: Binding(get: { active.id }, set: { id in
                     showsLatestReports = hasSeparateLatest && id == latest?.id
                     selectedEnd = showsLatestReports ? nil
                         : rows.first { $0.id == id }.flatMap { OwnerFinancialHistory.calendarDay($0.periodEnd) }
@@ -2819,7 +2862,10 @@ private struct SECPeerComparisonSection: View {
                 Text(value(point, metric)).font(.display(.title3)).monospacedDigit()
                     .accessibilityIdentifier("sec.peer.amount." + listing.symbol)
                 if metric.isNetRevenue && metric.unit != "%" { Text(metric.displayLabel).font(.kea(.caption)).foregroundStyle(Palette.muted) }
-                Text("\(ResearchDate.display(point.periodStart)) – \(ResearchDate.display(point.periodEnd)) · \(metric.accountingBasis)")
+                let date = SECPeerComparison.isBalanceMetric(metric.id)
+                    ? "As of \(ResearchDate.display(point.periodEnd))"
+                    : "\(ResearchDate.display(point.periodStart)) – \(ResearchDate.display(point.periodEnd))"
+                Text("\(date) · \(metric.accountingBasis)")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 if let url = listing.originalURL(point.filingUrl, accession: point.accession) {
                     comparisonSource("\(point.form) · Filed \(ResearchDate.display(point.filedAt))", url: url)

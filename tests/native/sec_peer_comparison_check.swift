@@ -59,6 +59,25 @@
         precondition(!standalonePoints.contains { ["2026-05-02", "2026-08-01"].contains($0.periodEnd) })
         precondition(SECPeerComparison.addingCashStatements(to: [], reports: analogCash.annual,
                                                             listing: workday.listing, period: .annual).isEmpty)
+        let analogBalances = analog.validatedBalanceSheets(now: reportPairCheckDate).interim
+        let workdayBalances = workday.validatedBalanceSheets(now: reportPairCheckDate).interim
+        let analogLines = SECPeerComparison.balanceMetrics(analogBalances, listing: analog.listing)
+        let workdayLines = SECPeerComparison.balanceMetrics(workdayBalances, listing: workday.listing)
+        let analogAssets = analogLines.first { $0.id == "balance_assets" }!
+        let workdayAssets = workdayLines.first { $0.id == "balance_assets" }!
+        precondition(SECPeerComparison.sharedMetrics(analogLines, workdayLines) == ["balance_cash", "balance_assets", "balance_parent_equity"])
+        precondition(SECPeerComparison.balanceMetrics(analogBalances, listing: workday.listing).isEmpty)
+        let assetRows = SECPeerComparison.rows(first: analogAssets, second: workdayAssets, firstListing: analog.listing,
+                                               secondListing: workday.listing, period: .quarterly)
+        let assetPair = SECPeerComparison.latestAlignedRow(in: assetRows, period: .quarterly, asOf: true)!
+        precondition(assetPair.first?.decimal == 48_424_417_000 && assetPair.second?.decimal == 15_857_000_000)
+        precondition(assetPair.status == .comparable(difference: 32_567_417_000, higher: analog.listing))
+        precondition(SECPeerComparison.latestReportedRow(first: analogAssets, second: workdayAssets, firstListing: analog.listing,
+                                                         secondListing: workday.listing, period: .quarterly)?.status == .differentClose)
+        let assetCSV = SECPeerComparison.csv(period: .quarterly, mode: "Reported", figures: [
+            .init(listing: analog.listing, metric: analogAssets, current: assetPair.first),
+        ])!
+        precondition(assetCSV.contains("\"US GAAP\",\"\",\"2026-08-01\"") && assetCSV.contains(analogBalances[0].filingUrl))
         let analogRevenue = analog.validatedQuarterlyMetrics(now: reportPairCheckDate).first { $0.id == "revenue" }!
         let workdayRevenue = workday.validatedQuarterlyMetrics(now: reportPairCheckDate).first { $0.id == "revenue" }!
         let mismatchedLatest = SECPeerComparison.rows(first: analogRevenue, second: workdayRevenue,
