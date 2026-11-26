@@ -322,7 +322,8 @@ flowchart TD
     Compare --> ComparisonSEC
     Hub --> AddPosition["Add to portfolio · exact company and named local book"]
     AddPosition --> Portfolio
-    Hub --> StockPositions["Your positions · shares and average cost by account"]
+    Hub --> StockPositions["Your positions · shares, cost and valued weight by account"]
+    StockPositions --> AccountActivity
     StockPositions --> Portfolio
     Portfolio --> Hub
     Portfolio --> HoldingsDigest["Portfolio updates · filings and company news for held tickers"]

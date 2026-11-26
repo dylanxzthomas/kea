@@ -1742,9 +1742,8 @@ private struct CompanyPositionsSheet: View {
         let currentReceipt = owner.isConnected && receiptSession == owner.sessionID ? receipt : nil
         let accounts = currentReceipt?.accounts ?? []
         let linked = context.linked(accounts, directory: directory)
-        let dates = Dictionary(uniqueKeysWithValues: accounts.compactMap { account in
-            account.positionsAsOf.map { (account.id, $0) }
-        })
+        let accountsByID = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
+        let unreadableAccounts = accounts.filter { $0.positions == nil }.count
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text(context.company.name).font(.display(.title2))
@@ -1752,10 +1751,11 @@ private struct CompanyPositionsSheet: View {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionHeader(title: "Brokerage accounts", detail: currentReceipt?.source)
                         ForEach(linked) { lot in
+                            let account = accountsByID[lot.accountID]
                             let cost = lot.position.averageCost.flatMap { Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX")) }
                             VStack(alignment: .leading, spacing: 7) {
                                 position(lot.accountName, shares: lot.shares, cost: cost, currency: lot.position.currency,
-                                         date: dates[lot.accountID])
+                                         date: account?.positionsAsOf)
                                 if let value = lot.position.brokerageValue, let currency = lot.position.currency {
                                     LabeledContent("Estimated brokerage value", value: value.formatted(.currency(code: currency).presentation(.isoCode).locale(locale)))
                                         .monospacedDigit()
@@ -1763,7 +1763,17 @@ private struct CompanyPositionsSheet: View {
                                 if let change = HoldingRowAmount.Change.brokerage(lot.position, locale: locale) {
                                     LabeledContent(change.label, value: change.fullText).monospacedDigit()
                                 }
+                                if let account {
+                                    if let allocation = BrokerageHoldingsAllocation.make(account), let match = allocation.position(lot.position.id) {
+                                        LinkedHoldingWeight(weight: match.holding.weight, currency: match.group.currency)
+                                            .accessibilityIdentifier("company.position.linkedWeight")
+                                        Text("\(allocation.included) of \(allocation.reported) reported positions valued")
+                                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                                    }
+                                    LinkedTickerActivityLink(account: account, ticker: lot.position.ticker)
+                                }
                             }
+                            .accessibilityElement(children: .contain)
                             .accessibilityIdentifier("company.position.linked")
                             Hairline()
                         }
@@ -1782,6 +1792,12 @@ private struct CompanyPositionsSheet: View {
                 if book.loadError {
                     Text("Kea couldn’t read your manual portfolios.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
+                if unreadableAccounts > 0 {
+                    Text(unreadableAccounts == 1 ? "Holdings unavailable for one brokerage account."
+                         : "Holdings unavailable for \(unreadableAccounts) brokerage accounts.")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                        .accessibilityIdentifier("company.position.coverage")
+                }
                 if owner.isConnected {
                     switch phase {
                     case .idle, .loading:
@@ -1794,7 +1810,11 @@ private struct CompanyPositionsSheet: View {
                             Text("Brokerage positions are currently unavailable.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                             Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle())
                         } else if currentReceipt?.status == .available, !accounts.isEmpty, linked.isEmpty {
-                            Text("No linked position matched this stock.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                            if unreadableAccounts < accounts.count {
+                                Text(unreadableAccounts == 0 ? "No linked position matched this stock."
+                                     : "No position matched this stock in the accounts Kea could read.")
+                                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                            }
                         } else if manual.isEmpty && !book.loadError {
                             Text("Add shares in Portfolio or link a brokerage to see them here.")
                                 .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
@@ -1814,6 +1834,7 @@ private struct CompanyPositionsSheet: View {
         .navigationTitle("\(context.company.symbol) positions")
         .navigationBarTitleDisplayMode(.inline)
         .canvasBackground()
+        .privacySensitive()
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         .task(id: ReadKey(session: owner.sessionID, connected: owner.isConnected, attempt: retry)) {
             await refreshLinked()
@@ -1874,6 +1895,33 @@ private struct CompanyPositionsSheet: View {
         } catch {
             guard !Task.isCancelled, owner.isConnected, session == owner.sessionID else { return }
             phase = .failed
+        }
+    }
+}
+
+private struct LinkedHoldingWeight: View {
+    let weight: Decimal
+    let currency: String
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        LabeledContent("Share of valued \(currency) holdings", value: weight.formatted(.percent.precision(.fractionLength(1)).locale(locale)))
+            .font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
+    }
+}
+
+private struct LinkedTickerActivityLink: View {
+    let account: BrokeragePortfolioReceipt.Account
+    let ticker: String
+
+    var body: some View {
+        if account.positions?.filter({ $0.ticker == ticker }).count == 1 {
+            NavigationLink {
+                BrokerageActivityView(accountName: account.name, accountID: account.id, isSample: false, holdingTicker: ticker)
+            } label: {
+                Label("\(ticker) activity", systemImage: "clock.arrow.circlepath").frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("brokerage.holding.activity")
         }
     }
 }
@@ -6978,16 +7026,8 @@ private struct LinkedBrokerageAccounts: View {
                         if let allocation, let exposure {
                             holdingExposure(exposure.holding, in: exposure.group, allocation: allocation, account: account)
                         }
-                        if sample == nil, account.positions?.filter({ $0.ticker == position.ticker }).count == 1 {
-                            NavigationLink {
-                                BrokerageActivityView(accountName: account.name, accountID: account.id, isSample: false,
-                                                      holdingTicker: position.ticker)
-                            } label: {
-                                Label("\(position.ticker) activity", systemImage: "clock.arrow.circlepath").frame(minHeight: 44)
-                            }
-                            .accessibilityIdentifier("brokerage.holding.activity")
-                        }
                         if sample == nil {
+                            LinkedTickerActivityLink(account: account, ticker: position.ticker)
                             if let company = position.researchCompany(in: owner.companies) {
                                 HoldingUpdatesEntry(symbol: company.symbol, company: company)
                                 NavigationLink {
@@ -7036,9 +7076,7 @@ private struct LinkedBrokerageAccounts: View {
     private func holdingExposure(_ position: BrokerageHoldingsAllocation.Holding, in group: BrokerageHoldingsAllocation.Group,
                                  allocation: BrokerageHoldingsAllocation, account: BrokeragePortfolioReceipt.Account) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            LabeledContent("Share of valued \(group.currency) holdings",
-                           value: position.weight.formatted(.percent.precision(.fractionLength(1)).locale(locale)))
-                .font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
+            LinkedHoldingWeight(weight: position.weight, currency: group.currency)
                 .accessibilityIdentifier("brokerage.holding.exposureWeight")
             Text("\(position.value < 0 ? "Short" : "Long") · \(allocation.included) of \(allocation.reported) reported positions valued")
                 .font(.kea(.caption)).foregroundStyle(Palette.muted)
