@@ -102,7 +102,24 @@ What it does not show:
 - It tests the mechanical core with ten years of advantage for everyone. The AI analysts differ from a cheapness sort more than this does (0.46 to 0.64 against 0.89), because they argue durability company by company. Whether that judgment helps is untested.
 - Market value is rebuilt from a public page's price-to-sales ratios and ignores buybacks, dilution and dividends.
 
-What follows from it: the ranking is stable and transparent, but it is not validated, and its lean toward cheap stocks is a real exposure. The earlier project's own conclusion applies here too: returns over a few years often come from things a value model does not see. Signals about change, such as estimate revisions, price momentum and insider buying, have research support and are not in the rating. Testing those properly needs a price history across many companies, which Kea does not have.
+**A second check, year by year.** Also specified before it ran. On the same sixty companies it took four one-year windows and asked which plain signals related to the following year's change in market value.
+
+| Signal at the start of the year | Year 1 | Year 2 | Year 3 | Year 4 | Average |
+|---|---|---|---|---|---|
+| Earnings yield (cheapness) | +0.39 | -0.46 | +0.17 | +0.20 | +0.08 |
+| Return on equity (quality) | +0.33 | -0.31 | +0.17 | +0.14 | +0.08 |
+| Revenue growth | -0.26 | +0.20 | +0.43 | +0.07 | +0.11 |
+| Momentum (prior year's change) | n/a | -0.37 | +0.34 | +0.10 | +0.02 |
+| Change in operating margin | -0.20 | -0.07 | +0.57 | +0.10 | +0.10 |
+| Value model, mechanical inputs | +0.38 | -0.38 | +0.07 | +0.28 | +0.09 |
+
+Figures are rank correlations. The median company fell 17% in year 1 and rose 29%, 10% and 16% in the next three.
+
+- **No signal stands out.** Every one changes sign between years, and the averages are within noise for about fifty companies.
+- **The value model was positive in three of the four years** and sharply negative in the rebound year, when the stocks that had fallen furthest recovered most. That one year is what made the three-year result negative.
+- **This data cannot separate a good signal from a poor one.** It is sixty surviving companies over four adjacent years.
+
+What follows from both checks: the ranking is stable and transparent, but it is not validated, and its lean toward cheap stocks is a real exposure that hurt in a rebound. The earlier project's own conclusion applies here too: returns over a few years often come from things a value model does not see. Signals about change, such as estimate revisions, price momentum and insider buying, have research support and are not in the rating. Testing those, and the value model itself, properly needs a price history across many companies and many years, which Kea does not have.
 
 ### What is not established
 

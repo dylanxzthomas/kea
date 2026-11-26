@@ -42,6 +42,16 @@ An analyst that rates a company by arguing about the business and leaving the ar
 - **Cheaper models.** DeepSeek V4 Pro was slow and overran its output limit. Haiku used four times Sonnet's output. Neither is proven in any role.
 - **Short holding periods.** Under a year needs a different method and data Kea does not have.
 
+## The historical test to run once price data exists
+
+The two history checks in the proposal were too small to settle anything. With a licensed price history the same test becomes meaningful, and it should be run before any rating reaches a user.
+
+- **Universe:** every company in Kea's store with the figures, at every fiscal year end for which prices exist. Include companies that later failed or were delisted if the feed has them.
+- **Signals, fixed in advance:** the value model with mechanical inputs; earnings yield; return on equity; revenue growth; price momentum; change in margin; insider buying.
+- **Outcome:** total return over the next one and three years, against the market's.
+- **Pass:** a signal's rank correlation with outcomes is positive in most years and across market conditions, not on average only.
+- **No AI in this test.** A model already knows what happened in past years, so its judgment can only be tested forward, through the frozen records.
+
 ## Build order
 
 | Step | What | Depends on |
