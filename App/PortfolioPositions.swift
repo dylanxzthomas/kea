@@ -1558,9 +1558,15 @@ private struct CompanyPositionsSheet: View {
                         SectionHeader(title: "Brokerage accounts", detail: currentReceipt?.source)
                         ForEach(linked) { lot in
                             let cost = lot.position.averageCost.flatMap { Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX")) }
-                            position(lot.accountName, shares: lot.shares, cost: cost, currency: lot.position.currency,
-                                     date: dates[lot.accountID])
-                                .accessibilityIdentifier("company.position.linked")
+                            VStack(alignment: .leading, spacing: 7) {
+                                position(lot.accountName, shares: lot.shares, cost: cost, currency: lot.position.currency,
+                                         date: dates[lot.accountID])
+                                if let value = lot.position.brokerageValue, let currency = lot.position.currency {
+                                    LabeledContent("Estimated brokerage value", value: value.formatted(.currency(code: currency).presentation(.isoCode).locale(locale)))
+                                        .monospacedDigit()
+                                }
+                            }
+                            .accessibilityIdentifier("company.position.linked")
                             Hairline()
                         }
                     }
@@ -5584,6 +5590,12 @@ private struct LinkedBrokerageAccounts: View {
                     .id(scope)
             }
             marketSummary(selected)
+            let stockPositions = PositionsByStock.make(accounts: selected, directory: sample == nil ? owner.companies : ResearchCompany.initial, mark: mark)
+            if scope == "all" && receipt.accounts.count > 1 {
+                positionsByStock(stockPositions)
+            } else if let account = selected.first {
+                accountHoldings(account)
+            }
             if scope == "all" && receipt.accounts.count > 1 {
                 NavigationLink {
                     CombinedBrokerageHistoryView(accounts: receipt.accounts.map { .init(id: $0.id, name: $0.name) },
@@ -5596,7 +5608,7 @@ private struct LinkedBrokerageAccounts: View {
             } else if let account = selected.first {
                 accountHistory(account)
             }
-            // Keep verified disclosure context with the selected account's headline.
+            // Show verified disclosure context for the same selection as the holdings above.
             if sample == nil {
                 PortfolioChangesSection(scope: changesScope, unreadableAccounts: selected.filter { $0.positions == nil }.count)
             }
@@ -5608,12 +5620,6 @@ private struct LinkedBrokerageAccounts: View {
                     Label("Upcoming reports", systemImage: "calendar").frame(minHeight: 44)
                 }
                 .accessibilityIdentifier("brokerage.calendar")
-            }
-            let stockPositions = PositionsByStock.make(accounts: selected, directory: sample == nil ? owner.companies : ResearchCompany.initial, mark: mark)
-            if scope == "all" && receipt.accounts.count > 1 {
-                positionsByStock(stockPositions)
-            } else if let account = selected.first {
-                accountHoldings(account)
             }
             if sample == nil {
                 let held = stockPositions.rows.compactMap { row -> SECListing? in
@@ -6062,8 +6068,7 @@ private struct LinkedBrokerageAccounts: View {
             return .init(basis: "Market value", text: markAmount(mark.value), value: mark.value,
                          context: "\(context)|USD|\(mark.feed)")
         }
-        if let value = position.reportedMarketValue, let currency = position.currency,
-           let amount = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")) {
+        if let amount = position.brokerageValue, let currency = position.currency {
             return .init(basis: "Est. brokerage value", text: markAmount(amount, currency: currency), value: amount,
                          context: "\(context)|\(currency)|brokerage-snapshot")
         }
@@ -6077,57 +6082,64 @@ private struct LinkedBrokerageAccounts: View {
 
     private func linkedHoldingDetails(_ selection: HoldingSelection) -> some View {
         NavigationStack {
-            List {
-                if case .received(let session, let receipt) = state, session == owner.sessionID,
-                   let account = receipt.accounts.first(where: { $0.id == selection.accountID }),
-                   let position = account.positions?.first(where: { $0.id == selection.positionID }) {
-                    Section(account.name) {
-                        Text("\(position.ticker) · \(position.name)").font(.kea(.headline))
-                        LabeledContent("Shares", value: position.quantity)
-                        if let cost = position.averageCost {
-                            LabeledContent("Average cost", value: position.currency.map { "\($0) \(cost)" } ?? "\(cost) · currency unavailable")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if case .received(let session, let receipt) = state, session == owner.sessionID,
+                       let account = receipt.accounts.first(where: { $0.id == selection.accountID }),
+                       let position = account.positions?.first(where: { $0.id == selection.positionID }) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(position.name).font(.display(.title2))
+                            Text("\(position.ticker) · \(account.name)")
+                                .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                            LabeledContent("Shares", value: position.quantity)
+                            if let cost = position.averageCost {
+                                LabeledContent("Average cost", value: position.currency.map { "\($0) \(cost)" } ?? "\(cost) · currency unavailable")
+                            } else {
+                                LabeledContent("Average cost", value: "Unavailable")
+                            }
+                        }
+                        Hairline()
+                        if let mark = mark(position) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                LabeledContent("Market value", value: markAmount(mark.value))
+                                LabeledContent("Last trade", value: "USD " + mark.price.formatted(.number.precision(.fractionLength(2...8))))
+                                if let percent = mark.dailyPercent {
+                                    LabeledContent("Since previous close", value: percent.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always(includingZero: false))) + "%")
+                                }
+                                if let change = mark.change, !change.isNaN {
+                                    LabeledContent("Unrealized change", value: markAmount(change))
+                                }
+                                Text("\(mark.feed) · \(mark.trade.formatted(.dateTime.month().day().year().hour().minute().timeZone()))")
+                                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                            }
+                        } else if let amount = position.brokerageValue, let currency = position.currency {
+                            VStack(alignment: .leading, spacing: 8) {
+                                LabeledContent("Estimated brokerage value", value: markAmount(amount, currency: currency))
+                                Text(account.positionsAsOf.map { "SnapTrade · Positions synced \(displayTime($0))" }
+                                     ?? "SnapTrade · Positions sync time unavailable")
+                                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                            }
                         } else {
-                            LabeledContent("Average cost", value: "Unavailable")
+                            LabeledContent("Market value", value: "Price unavailable")
                         }
-                    }
-                    if let mark = mark(position) {
-                        Section {
-                            LabeledContent("Market value", value: markAmount(mark.value))
-                            LabeledContent("Last trade", value: "USD " + mark.price.formatted(.number.precision(.fractionLength(2...8))))
-                            if let percent = mark.dailyPercent {
-                                LabeledContent("Since previous close", value: percent.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always(includingZero: false))) + "%")
+                        if sample == nil {
+                            if let company = position.researchCompany(in: owner.companies) {
+                                HoldingUpdatesEntry(symbol: company.symbol, company: company)
+                            } else if let held = position.heldSECListing(outside: owner.companies) {
+                                HoldingUpdatesEntry(symbol: held.symbol, holding: held)
                             }
-                            if let change = mark.change, !change.isNaN {
-                                LabeledContent("Unrealized change", value: markAmount(change))
-                            }
-                        } footer: {
-                            Text("\(mark.feed) · \(mark.trade.formatted(.dateTime.month().day().year().hour().minute().timeZone()))")
                         }
-                    } else if let value = position.reportedMarketValue, let currency = position.currency,
-                              let amount = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")) {
-                        Section {
-                            LabeledContent("Estimated brokerage value", value: markAmount(amount, currency: currency))
-                        } footer: {
-                            Text(account.positionsAsOf.map { "SnapTrade · Positions synced \(displayTime($0))" }
-                                 ?? "SnapTrade · Positions sync time unavailable")
-                        }
+                        holdingAlertLink(position)
                     } else {
-                        Section("Market value") { Text("Price unavailable").foregroundStyle(Palette.muted) }
+                        Text("This position is no longer available in the selected account.")
                     }
-                    if sample == nil {
-                        if let company = position.researchCompany(in: owner.companies) {
-                            HoldingUpdatesEntry(symbol: company.symbol, company: company)
-                        } else if let held = position.heldSECListing(outside: owner.companies) {
-                            HoldingUpdatesEntry(symbol: held.symbol, holding: held)
-                        }
-                    }
-                    holdingAlertLink(position)
-                } else {
-                    Text("This position is no longer available in the selected account.")
                 }
+                .padding(20)
+                .readableWidth()
             }
             .withRouteDestinations(in: .portfolio)
             .monospacedDigit()
+            .canvasBackground()
             .navigationTitle("Position details").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { detailedHolding = nil } }

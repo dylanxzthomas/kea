@@ -1526,6 +1526,10 @@ struct BrokeragePortfolioReceipt: Decodable {
         /// Derived from SnapTrade's position snapshot, independently from live quotes.
         var reportedMarketValue: String? = nil
 
+        var brokerageValue: Decimal? {
+            reportedMarketValue.flatMap { Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX")) }
+        }
+
         func marketValue(at price: Decimal) -> Decimal? {
             guard currency == "USD", !price.isNaN, price > 0,
                   var units = Decimal(string: quantity, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
