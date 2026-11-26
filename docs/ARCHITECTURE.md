@@ -310,7 +310,7 @@ flowchart TD
     SECCompany --> ComparisonSEC["Compare a listed peer · separate fiscal dates and sources"]
     ComparisonSEC --> PeerLookup["Exact peer selection · included directory and same-session checked figures"]
     PeerLookup --> IncludedFacts
-    ComparisonSEC --> RevenueYearOverYear["Revenue year over year · each issuer’s current and comparable prior fiscal period"]
+    ComparisonSEC --> RevenueYearOverYear["Revenue year over year · latest verified rate per issuer or a selected historical period"]
     RevenueYearOverYear --> Evidence
     ComparisonSEC --> IndustryPeers["Suggested peers · same verified SEC industry code"]
     Hub --> IndustryPeers

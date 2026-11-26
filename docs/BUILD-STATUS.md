@@ -4,6 +4,8 @@
 
 The requested overnight development window extends through Saturday, November 28, 2026 at 8:48 AM Pacific. The current goal tracker still lists 1:35 AM Pacific on November 28 and declined to replace the unfinished goal.
 
+The peer revenue chart opens with each company’s latest verified year-over-year rate. The iPhone simulator compared Analog Devices through August and Workday through October from Portfolio, switched back to the aligned summer periods, opened Workday’s original SEC filing, and returned with the selected growth period intact. The existing reported-amount comparison and native currency, accounting and period checks passed.
+
 An open Portfolio Updates reader now refreshes its exact filing watch on the same two-minute cadence as Portfolio. A timed iPhone simulator run received a newer Rocket Lab filing without leaving the reader, kept the manually selected older date and its original filing link, then opened the newer source from the new date. The Apple-only portfolio and transcript regression, native digest tests and playback source checks passed. This change follows staged build 35.
 
 Combined iPhone build 35 compiled from `f02cc2e`. The unsigned arm64 package is staged at `.cache/kea-device-build-35-ready/derived/Build/Products/Release-iphoneos/Kea.app`. It includes activity between linked balance dates and exact held-company filings in Portfolio updates. Build 25 remains the latest confirmed physical iPhone installation.
