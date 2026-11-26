@@ -404,6 +404,11 @@ flowchart TD
     LinkedHoldingsFeed --> PortfolioFollowPicker["Review exact holdings and opt into automatic filing checks"]
     LinkedHoldingsFeed --> HeldNews
     LinkedHoldingsFeed --> Evidence
+    LinkedHoldingsFeed --> HeldFilingSelection["Exact held listing check · fresh verified monitor result or bounded lookup"]
+    PortfolioHome --> HeldFilingSelection
+    HoldingsDigest --> HeldFilingSelection
+    HeldFilingSelection --> RetainedEarnings["Verified earnings archive · included or private, exact SEC accession"]
+    RetainedEarnings --> Evidence
     Updates --> UpdatesUpcoming["Upcoming · followed stocks, confirmed dates and last releases"]
     UpdatesNow --> Events["Automatic SEC filing changes"]
     UpdatesNow --> PriceAlerts
