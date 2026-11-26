@@ -605,60 +605,63 @@ private struct FollowedListingWatchlistSection: View {
     }
 
     private func row(_ listing: SECListing, watched: SECListingWatchReceipt.Entry?) -> some View {
-        HStack {
-            Button { router.push(.secListing(listing), in: .today) } label: {
-                HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("\(listing.symbol) · \(listing.exchange)")
-                            .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
-                        Text(listing.name).font(.kea(.headline)).foregroundStyle(Palette.ink)
-                        if let report = financialLine(listing, watched: watched) {
-                            Text(report).font(.kea(.footnote)).foregroundStyle(Palette.muted).monospacedDigit()
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right").font(.kea(.footnote)).foregroundStyle(Palette.muted).accessibilityHidden(true)
-                }
-                .frame(minHeight: 48, alignment: .leading).contentShape(Rectangle())
-            }
-            .buttonStyle(RowPressStyle())
-            .accessibilityIdentifier(watched == nil ? "today.includedWatch.\(listing.id)" : "today.followedStock.\(listing.id)")
-            Menu {
-                Button("Remove from watchlist", role: .destructive) {
-                    Task { await remove(listing, remote: watched != nil) }
-                }
-            } label: {
-                Image(systemName: "ellipsis").foregroundStyle(Palette.muted)
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }
-            .disabled(removing.contains(listing.id))
-            .accessibilityLabel("Manage \(listing.symbol)")
-        }
-    }
-
-    private func financialLine(_ listing: SECListing, watched: SECListingWatchReceipt.Entry?) -> String? {
         let now = Date()
-        let quarterly = IncludedReportedScreens.latestFact(for: listing, period: .quarterly)
-        if let newest = IncludedListedEarnings.newest(for: listing, after: quarterly?.result.periodEnd,
-                                                      checked: watched?.verifiedEarningsRelease(now: now), now: now) {
-            let revenue = newest.revenue
-            let value = revenue.current.amountMillions * 1_000_000
-            return reported(value, currency: revenue.currency, periodEnd: revenue.current.periodEnd)
-        }
-        if let fact = quarterly ?? IncludedReportedScreens.latestFact(for: listing, period: .annual),
-           let revenue = fact.result.reportedRevenue {
-            return reported(revenue, currency: fact.result.unit, periodEnd: fact.result.periodEnd)
-        }
-        return watched?.filings.max(by: { ($0.filedAt, $0.accession) < ($1.filedAt, $1.accession) }).map {
-            "\($0.form) filed \(ResearchDate.display($0.filedAt))"
+        let revenue = WatchlistRevenue.included(for: listing, checked: watched?.verifiedEarningsRelease(now: now), now: now)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 4) {
+                Button { router.push(.secListing(listing), in: .today) } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("\(listing.symbol) · \(listing.exchange)")
+                                .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                            Text(listing.name).font(.kea(.headline)).foregroundStyle(Palette.ink)
+                            if let revenue {
+                                Text("\(revenue.label) · \(revenue.period.rawValue) \(ResearchDate.display(revenue.end))")
+                                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                reportedFigure(revenue)
+                            } else if let filing = watched?.filings.max(by: { ($0.filedAt, $0.accession) < ($1.filedAt, $1.accession) }) {
+                                Text("\(filing.form) filed \(ResearchDate.display(filing.filedAt))")
+                                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                            }
+                        }
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right").font(.kea(.footnote)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                    }
+                    .padding(.vertical, 5)
+                    .frame(minHeight: 48, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(RowPressStyle())
+                .accessibilityIdentifier(watched == nil ? "today.includedWatch.\(listing.id)" : "today.followedStock.\(listing.id)")
+                Menu {
+                    Button("Remove from watchlist", role: .destructive) {
+                        Task { await remove(listing, remote: watched != nil) }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis").foregroundStyle(Palette.muted)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .disabled(removing.contains(listing.id))
+                .accessibilityLabel("Manage \(listing.symbol)")
+            }
+            if let revenue {
+                CompactSECFilingLink(title: "SEC source", url: revenue.source)
+                    .accessibilityLabel("\(listing.symbol) original SEC source")
+            }
         }
     }
 
-    private func reported(_ value: Decimal, currency: String?, periodEnd: String) -> String {
-        let amount = value.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale))
-        let unit = currency.map { "\($0) " } ?? ""
-        return "\(unit)\(amount) revenue · \(ResearchDate.display(periodEnd))"
+    private func reportedFigure(_ revenue: WatchlistRevenue) -> some View {
+        let amount = Text(revenue.displayAmount(locale: locale))
+            .font(.kea(.subheadline, weight: .semibold)).monospacedDigit().foregroundStyle(Palette.ink)
+        let change = revenue.change.map {
+            let percent = $0.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
+            return KeaChangePill(change: $0, text: "\(percent) YoY").accessibilityLabel("\(percent) year over year")
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { amount; change }
+            VStack(alignment: .leading, spacing: 5) { amount; change }
+        }
     }
 
     @MainActor private func remove(_ listing: SECListing, remote: Bool) async {

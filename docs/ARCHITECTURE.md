@@ -82,6 +82,9 @@ flowchart TD
     Root --> Settings["Settings · source and private connection"]
     Today --> Watch["Watched companies · reported revenue and YoY"]
     Watch --> IncludedFacts["Included SEC figures · available before connecting"]
+    Today --> ExchangeWatch["Followed stocks · exact listing, reported period and original source"]
+    ExchangeWatch --> IncludedFacts
+    ExchangeWatch --> Evidence
     Today --> MarketMoves["Watchlist market moves · latest common trading day"]
     Today --> Highlights["What changed · up to three followed issuers"]
     Today --> CorporateTransaction["Corporate transaction · matched to either exact SEC issuer"]

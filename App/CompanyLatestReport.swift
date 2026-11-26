@@ -180,6 +180,7 @@ struct WatchlistRevenue: Equatable {
     let change: Decimal?
     let source: URL
     var isUnaudited = false
+    var label = "Revenue"
 
     static func latest(for company: ResearchCompany, filed: CompanyLatestReport?,
                        watch: OwnerFilingWatch?, now: Date) -> Self? {
@@ -207,6 +208,23 @@ struct WatchlistRevenue: Equatable {
             return release(earnings)
         }
         return latest
+    }
+
+    static func included(for listing: SECListing, checked: OwnerFilingWatch.Item?, now: Date) -> Self? {
+        let quarterly = IncludedReportedScreens.latestFact(for: listing, period: .quarterly)
+        if let newest = IncludedListedEarnings.newest(for: listing, after: quarterly?.result.periodEnd,
+                                                     checked: checked, now: now) {
+            return release(newest.revenue)
+        }
+        let period: ReportedScreenPeriod = quarterly == nil ? .annual : .quarterly
+        guard let fact = quarterly ?? IncludedReportedScreens.latestFact(for: listing, period: period),
+              let amount = fact.result.reportedRevenue, let source = fact.result.filing else { return nil }
+        let growth = IncludedReportedScreens.facts(for: listing, period: period).first {
+            $0.metric == .revenueGrowth && $0.sameRevenue(as: fact)
+        }?.result.signedRate
+        return Self(period: period == .quarterly ? .quarter : .year, end: fact.result.periodEnd,
+                    amount: amount, currency: fact.result.unit, change: growth.map { $0 / 100 },
+                    source: source, label: fact.result.revenueLabel)
     }
 
     private static func statement(_ filed: CompanyLatestReport?) -> Self? {
