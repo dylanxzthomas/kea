@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Combined iPhone build 62 compiled from `0582f42`. It includes the last-reported holdings scope, signed amount and percentage hues, dated briefing controls and exact statement comparisons in the transcript. The app identity, build number, arm64 executable, privacy manifest and bundled earnings archive passed verification. The paired iPhone was unavailable. The unsigned package is staged at `.cache/kea-device-build-62-ready/derived/Build/Products/Release-iphoneos/Kea.app`.
+
 Portfolio updates and Watchlist digest can add verified year-over-year figures and an attributed management excerpt to a periodic filing notice. The selected day uses included and monitored evidence first, then checks up to two more exact filings through the existing private read route. The simulator opened a fictional holding’s SEC comparison from its dated transcript and returned to the same day. Native checks accepted only the matching original document and verified the spoken per-share comparison.
 
 Portfolio updates and Watchlist digest put playback and the transcript near the selected date. Earlier days keep their own sourced updates. Open today’s briefing returns to the current view, where Briefing options holds stock ideas and upcoming reports. The simulator opened an earlier holding’s transcript, added stock ideas from the bundled screen on today’s view, returned to the earlier transcript and confirmed that today’s options were remembered on return. Native checks verified date boundaries, original links, current calendar inclusion and the existing audio controls.
