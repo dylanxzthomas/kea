@@ -2,6 +2,12 @@
 
 ## November 27 development
 
+Combined iPhone build 63 compiled from `d2638c8`. It includes the reviewed Portfolio funding readout, the comparison-first layout with compatible archived periods, and signed hues on compact earnings summaries and filing cards. The app identifier, build number, arm64 executable, privacy manifest and bundled earnings archive passed verification. The paired iPhone tunnel was unavailable. The unsigned package is staged at `.cache/kea-device-build-63-ready/derived/Build/Products/Release-iphoneos/Kea.app`.
+
+The simulator verified both signed figures on the primary Portfolio screen with fictional gain and loss balances. The screenshots contained the distinct dollar and percentage colors in dark and light mode. Native checks verified contrast, sign and amount roles in earnings rows. The simulator opened Microsoft’s exact October earnings release from its calendar date and returned, and opened the newest filing from both Portfolio and Updates. The calendar’s broader company-menu interaction was not verified by this pass.
+
+Connected holding comparisons lead with the selected pair, period controls and exact financial figures. Both figures fit above the tab bar on the simulator. The latest quarterly results expand below the chart and keep their own original sources. The simulator also checked the earlier report dates and original links, and returned to Portfolio.
+
 Compare holdings keeps compatible quarterly and annual SEC archive periods visible when the private service supplies a shorter series. Connected figures win for overlapping periods, and an archive label identifies individual reported figures. Revenue growth links to the original baseline filing. The simulator opened connected ADI and WDAY from Portfolio, selected the latest and aligned periods, opened the archived original and the growth baseline, and returned to the same comparison. The verification used a simulated short connected response and the bundled archive. The native comparison suite passed.
 
 Portfolio shows the reviewed net deposits and withdrawals under the same chart when a reader returns from Activity. If comparable balance dates and complete transaction coverage allow it, the chart also shows balance change after funding. The simulator verified one account, combined accounts, an incomplete sync, retry, and return to the same range. Both chart dates, currency and account membership are required to reuse a review. The native combined history checks and 21 backend brokerage checks passed. This follows build 62.
