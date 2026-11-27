@@ -648,7 +648,8 @@ def build_runtime(config, *, api_key, token, market_environment=None):
     issuer_news = IssuerNewsProvider()
     issuer_calendar = IssuerCalendar()
     issuer_dividends = IssuerDividends()
-    listings = OwnerSECListings(sec, history_archive=market_history, earnings_archive=financials.earnings_archive)
+    listings = OwnerSECListings(sec, history_archive=market_history, earnings_archive=financials.earnings_archive,
+                                report_documents=documents)
     listing_watch = None
     if watch is not None:
         listing_documents = DocumentClient(config.user_agent, throttle=sec.throttle, stream_budget_seconds=8.0)

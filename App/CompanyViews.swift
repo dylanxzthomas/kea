@@ -3204,6 +3204,10 @@ struct SECListingStatementView: View {
                 try Task.checkCancellation()
                 guard readKey == key, owner.isConnected else { return }
                 if receipt?.status == .unavailable || (receipt == nil && result?.receipt != nil) {
+                    if let receipt, result?.receipt?.comparison == nil,
+                       !receipt.verifiedManagementNotes(now: Date.now).isEmpty {
+                        result = (key, receipt)
+                    }
                     failure = key
                     return
                 }

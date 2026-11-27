@@ -24,6 +24,29 @@ def report_lines(form, *notes):
 
 
 class ManagementPassageTests(unittest.TestCase):
+    def test_adjacent_reason_binds_same_paragraph_quarter_and_same_metric(self):
+        revenue = ("Subscription revenues were $2.5 billion for the three months ended October 31, compared to $2.2 billion. "
+                   "The increase in subscription revenues was attributable to renewals from customers in existing markets.")
+        operating = ("GAAP operating income was $329 million for the three months ended October 31, compared to $259 million. "
+                     "The increase is primarily due to revenue growth and lower expenses across the company.")
+        misleading = (
+            "Total revenues were $7.9 billion for the nine months ended October 31. "
+            "The increase in subscription revenues was attributable to a different group of customers.",
+            "Non-GAAP operating income was $850 million for the three months ended October 31. "
+            "The increase is primarily due to factors across the full business.",
+            "Total revenues were $2.7 billion for the three months ended October 31.",
+            "The increase in revenue was due to acquisitions across many regions during the period.",
+            "Total revenues were $2.7 billion for the three months ended October 31. "
+            "The increase in operating income was due to costs across many regions during the period.",
+            "Total revenues were $2.7 billion for the three months ended October 31. "
+            "The increase in commission expense was due to a larger sales team in every region.",
+        )
+        lines = report_lines("10-Q", *misleading, revenue, operating)
+        result = management_passages("\n".join(lines), "10-Q")
+        self.assertEqual([entry["topic"] for entry in result], ["revenue", "operating_income"])
+        self.assertIn("customers in existing markets", result[0]["text"])
+        self.assertIn("revenue growth and lower expenses", result[1]["text"])
+
     def test_exact_reason_is_from_body_not_the_contents_or_forecast(self):
         accepted = "Revenue increased during the third quarter due to higher paid subscriptions and renewal rates."
         lines = report_lines("10-Q", "Revenue could increase next year due to faster subscription growth and market demand.",

@@ -356,6 +356,7 @@ flowchart TD
     HoldingsDigest --> DigestCompany["Company filter · separate selected date per issuer"]
     HoldingsDigest --> DigestSourceMerge["Included reports plus connected updates · merge by original filing identity"]
     DigestSourceMerge -->|Verified figures and management excerpts| ExactHoldingWatch
+    Evidence -->|Connected exact 10-Q or 10-K| ManagementReceipt["Management excerpts · verified cache or a bounded read of the original SEC filing"]
     DigestCompany --> Audio
     Audio --> MiniPlayer["Bottom playback controls · same script across tabs"]
     MiniPlayer --> Evidence

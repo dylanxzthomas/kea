@@ -1,5 +1,5 @@
 """Read-only company discovery and issuer records from the SEC's public stock listing data."""
-from collections import Counter
+from collections import Counter, OrderedDict
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, DecimalException
 from hashlib import sha256
@@ -53,6 +53,10 @@ _REPORT_FORMS = _FORMS - {"6-K", "6-K/A", "8-K", "8-K/A"}
 _BUSINESS_REPORTS = {"10-K", "20-F", "40-F"}
 _SEARCH_SECONDS = 8
 _DETAIL_SECONDS = 12
+_MANAGEMENT_MIN_SECONDS = 2
+_MANAGEMENT_MAX_SECONDS = 8
+_MANAGEMENT_RETRY_SECONDS = 120
+_MANAGEMENT_RECENT_LIMIT = 64
 _FIELDS = ("cik", "name", "ticker", "exchange")
 _ISSUER_METRICS = (*METRICS, next(metric for metric in SUPPLEMENTAL_METRICS if metric.identifier == "diluted_eps"))
 
@@ -293,7 +297,7 @@ def _empty_financial_fields(retrieved_at=None):
 
 
 class OwnerSECListings:
-    def __init__(self, sec_client, *, now=utc_now, history_archive=None, earnings_archive=None):
+    def __init__(self, sec_client, *, now=utc_now, history_archive=None, earnings_archive=None, report_documents=None):
         self._sec = sec_client
         self._now = now
         self._history_archive = history_archive
@@ -302,6 +306,9 @@ class OwnerSECListings:
         self._catalog_path = Path(sec_client.cache_dir) / "sec-listings.json"
         self._business = ListedBusinessSources(sec_client.cache_dir)
         self._management = ListedReportContext(sec_client.cache_dir)
+        self._report_documents = report_documents
+        self._report_attempts = OrderedDict()
+        self._report_attempt_lock = threading.Lock()
         self._insider = InsiderHistory(Path(sec_client.cache_dir) / "insider-history.sqlite3")
         self._lock = threading.Lock()
         self._cached = None
@@ -520,9 +527,30 @@ class OwnerSECListings:
         result = {"schema_version": "sec-listing-report-v1", "listing": listing, "filing": filing,
                   "financials_retrieved_at": checked, "comparison": report,
                   "status": "available" if report is not None else "no_comparable_period" if checked is not None else "unavailable"}
-        if (management := self.read_report_context(cik, filing)) is not None:
+        management = self.read_report_context(cik, filing)
+        if management is None and self._management.supports(filing):
+            management = self._acquire_report_context(cik, filing, deadline)
+        if management is not None:
             result["management_context"] = management
         return result
+
+    def _acquire_report_context(self, cik, filing, deadline):
+        if self._report_documents is None:
+            return None
+        key = (cik, filing["accession"])
+        with self._report_attempt_lock:
+            now = self._sec.monotonic()
+            if deadline - now < _MANAGEMENT_MIN_SECONDS or self._report_attempts.get(key, 0) > now:
+                return None
+            self._report_attempts[key] = now + _MANAGEMENT_RETRY_SECONDS
+            self._report_attempts.move_to_end(key)
+            if len(self._report_attempts) > _MANAGEMENT_RECENT_LIMIT:
+                self._report_attempts.popitem(last=False)
+        try:
+            return self.retain_report_context(cik, filing, self._report_documents,
+                                              deadline=min(deadline, now + _MANAGEMENT_MAX_SECONDS))
+        except (ResearchError, OSError, ValueError, RecursionError):
+            return None
 
     def _exact_report_comparison(self, listing, filing, deadline, *, as_reported, refresh_missing_comparison=False):
         accession, filed, form = (filing[key] for key in ("accession", "filed_at", "form"))
@@ -594,8 +622,8 @@ class OwnerSECListings:
             return None
         return self._business.acquire(listing["cik"], report, documents)
 
-    def retain_report_context(self, cik, filing, documents):
-        return self.read_report_context(cik, filing) or self._management.acquire(cik, filing, documents)
+    def retain_report_context(self, cik, filing, documents, *, deadline=None):
+        return self.read_report_context(cik, filing) or self._management.acquire(cik, filing, documents, deadline=deadline)
 
     def read_report_context(self, cik, filing):
         return self._management.read(cik, filing, now=self._now())

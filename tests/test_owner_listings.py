@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock
 
+from backend.documents import DocumentClient, DocumentError, FetchResponse
 from backend.market_history import MarketHistory
 from backend.owner_api import OwnerResearchService
 from backend.owner_listings import (DETAIL_ROUTE, EARNINGS_ARCHIVE_ROUTE, HOLDINGS_FILINGS_ROUTE, LISTING_REPORT_ROUTE,
@@ -64,10 +65,10 @@ class SECListingTests(unittest.TestCase):
             raise response
         return json.dumps(response).encode()
 
-    def new_service(self, *, history_archive=None, earnings_archive=None):
+    def new_service(self, *, history_archive=None, earnings_archive=None, report_documents=None):
         return OwnerSECListings(SECClient("Authored Fixture contact@invalid.invalid", cache_dir=self.directory,
                                           fetcher=self.fetch), now=lambda: self.now, history_archive=history_archive,
-                                earnings_archive=earnings_archive)
+                                earnings_archive=earnings_archive, report_documents=report_documents)
 
     def test_search_alias_limit_order_and_one_retained_acquisition(self):
         endpoint = SEARCH_ROUTE + "?q="
@@ -352,6 +353,41 @@ class SECListingTests(unittest.TestCase):
         self.assertEqual((pair["metrics"][0]["current"], pair["metrics"][0]["previous"]), ("800", "780"))
         status, later, _ = request(self.owner, route + FILING_ID)
         self.assertEqual((status, later["status"], later["comparison"]), (200, "no_comparable_period", None))
+
+    def test_exact_report_acquires_management_before_any_watch_and_reuses_the_receipt(self):
+        note = "Total revenue increased in the fiscal year due to demand for annual subscriptions and hosting."
+        lines = ["Item 7. Management's Discussion and Analysis",
+                 note, *(["The filed discussion continues with the issuer's full annual context."] * 36),
+                 "Item 8. Financial Statements"]
+        html = ("<html><body><p>" + "</p><p>".join(lines) + "</p></body></html>").encode()
+        transport = Mock(side_effect=lambda req, **bounds: FetchResponse(200, html, req.full_url))
+        throttle = Mock()
+        documents = DocumentClient("Authored Fixture contact@invalid.invalid", throttle=throttle, fetcher=transport, now=lambda: self.now)
+        self.owner.listings = self.new_service(report_documents=documents)
+        route = f"{LISTING_REPORT_ROUTE}?symbol=PLTR&cik={CIK}&exchange=Nasdaq&accession="
+        self.assertEqual(request(self.owner, route + FILING_ID, headers=[])[0], 401)
+        self.assertEqual(request(self.owner, route + "0001321655-26-000002")[0], 404)
+        transport.assert_not_called()
+        status, report, _ = request(self.owner, route + FILING_ID)
+        self.assertEqual((status, report["status"]), (200, "no_comparable_period"))
+        self.assertEqual(report["management_context"]["notes"][0]["text"], note)
+        self.assertEqual(report["management_context"]["filing"], report["filing"])
+        self.assertEqual(transport.call_args.args[0].full_url, report["filing"]["document_url"])
+        self.assertIsNotNone(throttle.wait.call_args.kwargs["deadline"])
+        self.assertEqual(request(self.owner, route + FILING_ID)[1], report)
+        self.assertEqual(request(self.owner, route.replace("PLTR", "OTHER") + FILING_ID)[0], 404)
+        transport.assert_called_once()
+
+    def test_an_unreadable_original_leaves_comparison_and_does_not_refetch_on_reopen(self):
+        documents = Mock()
+        documents._acquire.side_effect = DocumentError("SEC unavailable")
+        self.owner.listings = self.new_service(report_documents=documents)
+        route = f"{LISTING_REPORT_ROUTE}?symbol=PLTR&cik={CIK}&exchange=Nasdaq&accession={FILING_ID}"
+        for _ in range(2):
+            status, report, _ = request(self.owner, route)
+            self.assertEqual((status, report["status"], report["filing"]["accession"]), (200, "no_comparable_period", FILING_ID))
+            self.assertNotIn("management_context", report)
+        documents._acquire.assert_called_once()
 
     def test_extended_listing_history_is_negotiated_and_keeps_the_short_shape(self):
         quarterly_ranges = (("01-01", "03-31", "05-01"), ("04-01", "06-30", "08-01"), ("07-01", "09-30", "11-01"))

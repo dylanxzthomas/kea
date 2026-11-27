@@ -16,7 +16,7 @@ from typing import Callable, Mapping, Protocol
 from urllib import error, request
 
 from .research_api import (
-    NoRedirect, RequestThrottle, ResearchError, utc_now,
+    NoRedirect, RequestThrottle, ResearchError, _remaining, utc_now,
     valid_filing_date, valid_iso_timestamp, validate_user_agent,
 )
 
@@ -88,7 +88,7 @@ class FetchResponse:
 
 
 class Throttle(Protocol):
-    def wait(self) -> None: ...
+    def wait(self, *, deadline=None, monotonic=None) -> None: ...
 
 
 def validate_filing_url(url: str) -> str:
@@ -375,7 +375,7 @@ class DocumentClient:
         return bind_exhibit(response.body, index_url=filing.index_url, retrieved_at=retrieved_at,
                             content_type=response.content_type, filing=filing, selection=selection)
 
-    def _acquire(self, url, *, published_at, max_bytes=MAX_DOCUMENT_BYTES):
+    def _acquire(self, url, *, published_at, max_bytes=MAX_DOCUMENT_BYTES, deadline=None):
         validate_filing_url(url)
         if not (valid_filing_date(published_at) or valid_iso_timestamp(published_at)):
             raise DocumentError("A valid source publication date or timestamp is required.")
@@ -391,10 +391,15 @@ class DocumentClient:
             "User-Agent": user_agent, "Accept": "text/html, application/xhtml+xml",
             "Accept-Encoding": "identity",
         })
-        self.throttle.wait()
+        if deadline is None:
+            self.throttle.wait()
+        else:
+            self.throttle.wait(deadline=deadline, monotonic=self.monotonic)
         started = self.monotonic()
         try:
-            response = self.fetcher(req, timeout=SOCKET_TIMEOUT_SECONDS, max_bytes=max_bytes)
+            timeout = SOCKET_TIMEOUT_SECONDS if deadline is None else min(SOCKET_TIMEOUT_SECONDS, _remaining(deadline, self.monotonic))
+            bounds = {"deadline": deadline} if deadline is not None and self.fetcher == self._network_fetch else {}
+            response = self.fetcher(req, timeout=timeout, max_bytes=max_bytes, **bounds)
         except DocumentError:
             raise
         except error.HTTPError as exc:
@@ -421,12 +426,12 @@ class DocumentClient:
             raise DocumentError(message)
         if not response.body or len(response.body) > max_bytes:
             raise DocumentError("The SEC document is empty or exceeds its byte limit.")
-        if self.monotonic() - started > self.stream_budget_seconds:
+        if self.monotonic() - started > self.stream_budget_seconds or (deadline is not None and self.monotonic() >= deadline):
             raise TransientSECDocumentError("SEC document acquisition exceeded the streaming time budget.", source_url=url)
         retrieved_at = self.now()
         return response, retrieved_at
 
-    def _network_fetch(self, req: request.Request, *, timeout: float, max_bytes: int) -> FetchResponse:
+    def _network_fetch(self, req: request.Request, *, timeout: float, max_bytes: int, deadline=None) -> FetchResponse:
         started = self.monotonic()
         # NoRedirect disables following all 30x destinations, including other
         # sec.gov hosts. geturl is checked as an additional postcondition.
@@ -450,9 +455,17 @@ class DocumentClient:
             # HTTPResponse.read1 does at most one underlying buffer read, so
             # the elapsed budget is checked between bounded socket reads.
             read_chunk = getattr(response, "read1", response.read)
+            set_timeout = None
+            if deadline is not None:
+                try:
+                    set_timeout = response.fp.raw._sock.settimeout
+                except AttributeError:
+                    raise DocumentError("The SEC document transport cannot enforce its read deadline.") from None
             while True:
                 if self.monotonic() - started > self.stream_budget_seconds:
                     raise TransientSECDocumentError("SEC document acquisition exceeded the streaming time budget.", source_url=req.full_url)
+                if set_timeout is not None:
+                    set_timeout(min(timeout, _remaining(deadline, self.monotonic)))
                 chunk = read_chunk(min(READ_CHUNK_BYTES, max_bytes + 1 - size))
                 if not chunk:
                     break

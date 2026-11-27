@@ -27,6 +27,16 @@ _WRONG_CONTEXT = re.compile(r"\b(?:expect\w*|anticipat\w*|may|could|will|would|g
 _REVENUE_EXPENSE = re.compile(r"\b(?:costs? of (?:total |net )?revenues?|cost of (?:net )?sales|revenue costs?)\b", re.I)
 _QUARTER = re.compile(r"\b(?:(?:the )?three months|(?:first|second|third|fourth|current) quarter|q[1-4])\b", re.I)
 _QUARTER_HEADING = re.compile(r"^\s*three months ended\s+[^\t]{1,90}\s+compared (?:with|to)\s+[^\t]{1,80}\s*$", re.I)
+_RESULT_SUBJECT = re.compile(
+    r"^(?:(?:total |net |subscription |subscription services )?revenues?|net sales|"
+    r"(?:gaap )?(?:operating income|income from operations|operating loss))\b", re.I,
+)
+_RESULT_AMOUNT = re.compile(r"\b(?:was|were|increased|decreased|grew|rose|fell)\b[^.!?]{0,32}\$\s*[0-9]", re.I)
+_PRIOR_CHANGE = re.compile(
+    r"^the (?:increase|decrease|improvement|decline|growth)\s+"
+    r"(?:(?:was|is)\s+)?(?:(?:primarily|largely|mainly|partly)\s+)?$", re.I,
+)
+_NON_GAAP = re.compile(r"\bnon[-‑ ]gaap\b", re.I)
 _HEAD_MAX = 220_000
 _CIK = re.compile(r"[0-9]{10}\Z", re.ASCII)
 _ACCESSION = re.compile(r"[0-9]{10}-[0-9]{2}-[0-9]{6}\Z", re.ASCII)
@@ -34,6 +44,14 @@ _HASH = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
 _SCHEMA = "sec-report-management-v1"
 _PARSER = "sec-mda-quoted-reasons/1"
 _LIMIT = 25
+
+
+def _quarter_result_subject(sentence):
+    subject = _RESULT_SUBJECT.match(sentence)
+    if (not subject or not _RESULT_AMOUNT.search(sentence) or not _QUARTER.search(sentence)
+            or _WRONG_CONTEXT.search(sentence) or _NON_GAAP.search(sentence)):
+        return None
+    return next((topic for topic, label in _TOPICS.items() if re.search(label, subject[0], re.I)), None)
 
 
 def management_passages(text, form):
@@ -55,11 +73,12 @@ def management_passages(text, form):
                 quarter_context = max(0, quarter_context - 1)
             if "\t" in line or not 10 <= len(line.split()) <= 300 or not _DRIVER.search(line):
                 continue
+            previous_quarter_topic = None
             for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z“])", line.strip()):
+                previous_topic = previous_quarter_topic
+                previous_quarter_topic = _quarter_result_subject(sentence) if form == "10-Q" else None
                 driver = _DRIVER.search(sentence)
-                if driver is None or _WRONG_CONTEXT.search(sentence):
-                    continue
-                if form == "10-Q" and not quarter_context and not _QUARTER.search(sentence):
+                if driver is None or _WRONG_CONTEXT.search(sentence) or _NON_GAAP.search(sentence):
                     continue
                 leading = sentence[:driver.start()]
                 if not _CHANGED.search(leading):
@@ -78,7 +97,11 @@ def management_passages(text, form):
                 for topic, label in _TOPICS.items():
                     if topic == "revenue" and _REVENUE_EXPENSE.search(leading):
                         continue
-                    if topic not in notes and re.search(rf"\b(?:{label})\b", leading, re.I):
+                    named = re.search(rf"\b(?:{label})\b", leading, re.I)
+                    inherited = previous_topic == topic and (named or _PRIOR_CHANGE.match(leading))
+                    if form == "10-Q" and not quarter_context and not _QUARTER.search(sentence) and not inherited:
+                        continue
+                    if topic not in notes and (named or inherited):
                         notes[topic] = {"topic": topic, "text": excerpt,
                                         "truncated": last < len(words), "leading_omitted": first > 0}
         if notes:
@@ -90,6 +113,10 @@ class ListedReportContext:
     def __init__(self, cache_dir):
         # Rebuild legacy excerpts with the narrower revenue topic filter. The wire format is unchanged.
         self.directory = Path(cache_dir) / "report-management-v2"
+
+    @staticmethod
+    def supports(filing):
+        return filing["form"] in _HEADING
 
     def _path(self, cik, filing):
         accession, form, filed, original = (filing[key] for key in ("accession", "form", "filed_at", "document_url"))
@@ -124,9 +151,10 @@ class ListedReportContext:
         except (ResearchError, OSError, ValueError, KeyError, AttributeError, TypeError, RecursionError):
             return None
 
-    def acquire(self, cik, filing, documents):
+    def acquire(self, cik, filing, documents, *, deadline=None):
         path = self._path(cik, filing)
-        response, retrieved = documents._acquire(filing["document_url"], published_at=filing["filed_at"])
+        bounds = {} if deadline is None else {"deadline": deadline}
+        response, retrieved = documents._acquire(filing["document_url"], published_at=filing["filed_at"], **bounds)
         if response.final_url != filing["document_url"] or not valid_iso_timestamp(retrieved) or retrieved[:10] < filing["filed_at"]:
             raise ValueError("The source did not bind to the selected report.")
         text, digest = _normalize_snapshot(response.body, response.content_type)
