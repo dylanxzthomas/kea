@@ -610,7 +610,8 @@ private struct BrokerageFundingAmounts: View {
         BrokerageFundingLine(label: "Net deposits and withdrawals", amount: funding.netDepositsAndWithdrawals, currency: context.currency)
         if let remaining = funding.changeLessFunding(opening: context.opening, closing: context.closing,
                                                      isSnapshot: context.closingIsBrokerageSnapshot) {
-            BrokerageFundingLine(label: "Change less reported funding", amount: remaining, currency: context.currency)
+            BrokerageFundingLine(label: "Change less reported funding", amount: remaining, currency: context.currency,
+                                 relativePercent: ChangeMagnitude.relativePercent(change: remaining, baseline: context.opening))
             Text("Includes changes in market value, dividends, fees and other activity.").foregroundStyle(Palette.muted)
         } else if funding.hasOtherMovements {
             Text("Transfers, adjustments or uncategorized activity may also have changed this balance.").foregroundStyle(Palette.muted)
@@ -625,13 +626,14 @@ struct BrokerageFundingLine: View {
     let label: String
     let amount: Decimal
     let currency: String
+    var relativePercent: Decimal? = nil
 
     var body: some View {
         LabeledContent(label) {
             let style = Decimal.FormatStyle.Currency.currency(code: currency).locale(locale)
                 .presentation(currency == "USD" ? .standard : .isoCode)
             let text = amount.formatted(amount == 0 ? style : style.sign(strategy: .always()))
-            Text(text).foregroundStyle(ChangeTint.forAmount(amount)).monospacedDigit()
+            Text(text).foregroundStyle(ChangeTint.forAmount(amount, relativePercent: relativePercent)).monospacedDigit()
         }
         .font(.kea(.subheadline, weight: .semibold))
     }

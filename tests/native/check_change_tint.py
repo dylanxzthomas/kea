@@ -1,5 +1,6 @@
 """Check the shared movement rules and contrast for signed figures and pills."""
 
+from colorsys import rgb_to_hsv
 from pathlib import Path
 import re
 import subprocess
@@ -44,6 +45,10 @@ def check_contrast(source):
         assert len({pair[index] for pairs in shades.values() for pair in pairs}) == 12, "Each unit, direction and magnitude has its own shade"
         for direction in ("Gain", "Loss"):
             for amount, percent in zip(shades["amount" + direction], shades["percent" + direction]):
+                amount_hue = rgb_to_hsv(*rgb(amount[index]))[0]
+                percent_hue = rgb_to_hsv(*rgb(percent[index]))[0]
+                hue_gap = abs(amount_hue - percent_hue)
+                assert min(hue_gap, 1 - hue_gap) * 360 >= 15, (direction, amount[index], percent[index])
                 for background in backgrounds:
                     base = rgb(background)
                     pill = tuple(tint * 0.12 + surface * 0.88 for tint, surface in zip(rgb(amount[index]), base))

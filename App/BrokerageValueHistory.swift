@@ -1380,7 +1380,8 @@ struct CombinedBrokerageHistoryView: View {
             let change = review.changeLessFunding(opening: baseline.amount, closing: selected.amount, isSnapshot: isSnapshot)
             VStack(alignment: .leading, spacing: 4) {
                 if let change {
-                    BrokerageFundingLine(label: "Balance change after funding", amount: change, currency: group.currency)
+                    BrokerageFundingLine(label: "Balance change after funding", amount: change, currency: group.currency,
+                                         relativePercent: ChangeMagnitude.relativePercent(change: change, baseline: baseline.amount))
                 }
                 BrokerageFundingLine(label: "Net deposits and withdrawals", amount: review.netDepositsAndWithdrawals, currency: group.currency)
                 let sync = "Activity synced through \(ResearchDate.display(review.syncedThrough))"

@@ -1226,22 +1226,32 @@ struct RevenueMixSection: View {
         let changes = report.growthContributions(for: period)
         if let largest = changes.first {
             let net = changes.reduce(Decimal.zero) { $0 + $1.difference }
+            let prior = report.periods.first { $0.fiscalYear == period.fiscalYear - 1 }
+            let netPercent = prior?.revenue.flatMap { ChangeMagnitude.relativePercent(change: net, baseline: $0) }
             DisclosureGroup("What drove the change") {
                 VStack(alignment: .leading, spacing: 10) {
-                    LabeledContent("Consolidated change", value: signedAmount(net))
-                        .font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
+                    LabeledContent("Consolidated change") {
+                        Text(signedAmount(net)).foregroundStyle(ChangeTint.forAmount(net, relativePercent: netPercent))
+                    }
+                    .font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
                     Text("Compared with the same period last year")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     ForEach(changes) { row in
+                        let percent = prior?.value(row.component).flatMap {
+                            ChangeMagnitude.relativePercent(change: row.difference, baseline: $0)
+                        }
+                        let tint = ChangeTint.forAmount(row.difference, relativePercent: percent)
                         VStack(alignment: .leading, spacing: 4) {
-                            LabeledContent(row.component.label, value: signedAmount(row.difference))
-                                .font(.kea(.footnote)).monospacedDigit()
+                            LabeledContent(row.component.label) {
+                                Text(signedAmount(row.difference)).foregroundStyle(tint)
+                            }
+                            .font(.kea(.footnote)).monospacedDigit()
                             GeometryReader { geometry in
                                 let fraction = NSDecimalNumber(decimal: abs(row.difference) / abs(largest.difference)).doubleValue
                                 let width = geometry.size.width * fraction / 2
                                 Capsule().fill(Palette.raised)
                                     .overlay {
-                                        Capsule().fill(row.difference > 0 ? Palette.focus : Palette.caution)
+                                        Capsule().fill(tint)
                                             .frame(width: width)
                                             .offset(x: row.difference > 0 ? width / 2 : -width / 2)
                                     }
