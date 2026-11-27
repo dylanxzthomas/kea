@@ -388,6 +388,16 @@ Written and committed before the second pair of runs.
 
 The result stands. A published memo is the average of two runs, and for Rivian the published conviction is low with the disagreement stated. What stays open is a fixed, code-set starting point for companies with no earnings, which needs its own test on companies other than these six.
 
+### Next: a starting point set by code for companies with no earnings (specified, not run)
+
+**Why.** Seven of the 61 lab companies have trailing losses: Rivian, Cloudflare, Snowflake, Moderna, Intel, Ford and IREN. For these each run chooses a normal margin and then a growth rate on top of it, two free choices for one judgement. Read from the four Rivian runs without a model call: three of them end the base case at about the same earnings a share in year eight ($0.84, $0.95 and $1.01), yet their base-case implied returns are 4.49%, 5.73% and 5.18%, because the same end point was split differently between margin and growth. The fourth chose the highest margin and the highest growth together and ends at $1.73.
+
+**Proposed rule.** When trailing earnings are zero or negative, the roles do not choose a starting margin. Each case states where the business ends: revenue a share and net margin in the last year of its advantage period. Code sets one starting point for every run, and derives each case's earnings growth from that start to the stated end. The convention for the start is to be fixed before the test and is the same for every such company.
+
+**Test, to be written in full and committed before it runs.** Three loss-making companies that were not used here, of different kinds (proposed: Cloudflare, Snowflake and Ford), four runs each, compared as the averaging test was: the average of two against the average of two, inside the 1.12-point spread with the same conviction. Rivian's four runs are redone under the rule and reported, not counted, since the rule was prompted by them.
+
+**Budget.** About $23: driver steps, news and reading for three new companies, and sixteen runs of the roles. Lab spend is $142.29 against the $145 stop, so this needs the user to raise the stop to about $170.
+
 ## Data sources
 
 | Need | Source for the test | Source for the product | Cost |
@@ -409,7 +419,7 @@ Transcript prices and limits above come from vendor and comparison pages and are
 | 3 | News step with the search cap and the two-source rule | `analyst-lab/` |
 | 4 | Company file assembler; memo structure; role prompts updated to require the build under each case | `analyst-lab/`; structure and citation checks also in `backend/analyst/` |
 | 5 | Run the three memos once, score against the pass conditions, report the memos and measured cost | `analyst-lab/` |
-| 6 | Update `tasks/GPT-ANALYST-01-WIRING.md` so the GPT lane wires the pipeline as jobs with batch and caching | Handoff |
+| 6 | Update `tasks/GPT-ANALYST-01-WIRING.md` so the GPT lane wires the pipeline as jobs with batch and caching. Done for the driver-first steps and the two-run rule on November 27, 2026 | Handoff |
 | 7 | App views for the memo: one screen first, detail a tap away | Claude lane, native experience |
 | 8 | Track record: freeze every memo, score monthly, publish good and bad | Code done in `backend/analyst/track_record.py`; scoring waits on the price feed |
 
@@ -444,6 +454,8 @@ Steps 1 to 4 need no model spend beyond a few cents. Step 5 needs the test budge
 1. Raise `LAB_BUDGET_USD` in `analyst-lab/.env` from 100 to 115.
 2. Add an `SEC_USER_AGENT` line to `analyst-lab/.env`, the same value the backend uses.
 3. Get a free Alpha Vantage key and add it as `ALPHAVANTAGE_API_KEY` in `analyst-lab/.env`.
+
+4. To test the starting point for companies with no earnings, raise the spend stop from $145 to about $170 (`SPEND_STOP_USD` in `analyst-lab/memo.py`, and `LAB_BUDGET_USD` in `analyst-lab/.env`).
 
 Later, before launch: a licensed feed for prices, estimates and transcripts; a monthly model budget; and a securities lawyer's view on the words Buy and Avoid, published buy-below prices and the target-return filter.
 

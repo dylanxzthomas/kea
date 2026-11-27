@@ -1,6 +1,6 @@
 # GPT-ANALYST-01: wire the analyst into the backend
 
-**Status:** prepared November 26, 2026 by the Claude lane and extended the same day with the researched memo, which the user approved for wiring after reading three test memos. Not started. A prepared task is not an active run.
+**Status:** prepared November 26, 2026 by the Claude lane and extended the same day with the researched memo, which the user approved for wiring after reading three test memos. Extended November 27, 2026 with the driver-first steps and the two-run publishing rule, both adopted by tests whose conditions were fixed beforehand. Not started. A prepared task is not an active run.
 
 ## Background
 
@@ -22,8 +22,10 @@ On branch `claude/analyst-redesign` ([dylanxzthomas/kea#2](https://github.com/dy
   - `latest.py`: `figure_in_quote`, `verify_latest_quarter` and `roll_forward`, which bring trailing figures up to date from a results release only when code can confirm them.
   - `refresh.py`: `decide(last_price=..., documents_read=..., change_conditions=..., price_now=..., today=..., filings_now=...)` returns `research`, `recalculate` or `none` with plain reasons; `what_changed(before, after)` says whether the word or the conviction moved, which is the only time a reader should be told.
   - `track_record.py`: `freeze(memo)` keeps the call with a fingerprint, `intact` detects any later edit, `outcomes` sets each call's return against the market's, and `summary` reports every label and conviction level, marking groups under 20 calls as too few to judge.
+  - `drivers.py`: `verify_readings` (keeps a driver's reported figure only if it is in its quote and the quote is in the release), `series`, `history_test` (did the driver go with revenue growth or operating margin, in level and in quarter-to-quarter change) and `check_structure` (every driver has a sourced reading or is declared unknowable, every case sets every driver, every change condition names a driver).
+  - `pooled.py`: `publish(runs, share_price=..., required_return=..., calibration_spread=...)` turns two or more runs of the four roles into the one published view: averaged cases, the calculation on them, whether the runs agree, and conviction.
   - `sources.py`: `verify_notes` (keeps a note only if its quote is in the document word for word), `label_sources` (drops any source the search did not return and labels the rest corroborated or single source), and `check_memo` (quotes, figures, citations and structure of a finished memo).
-- `tests/test_analyst_calculation.py`, `test_analyst_conviction.py`, `test_analyst_evidence.py`, `test_analyst_sources.py`, `test_analyst_latest.py`, `test_analyst_refresh.py`, `test_analyst_track_record.py` — 127 offline tests. The full offline suite (386 tests) passes with `python3 -m unittest discover -s tests -p 'test_*.py'`.
+- `tests/test_analyst_calculation.py`, `test_analyst_conviction.py`, `test_analyst_evidence.py`, `test_analyst_sources.py`, `test_analyst_latest.py`, `test_analyst_refresh.py`, `test_analyst_track_record.py`, `test_analyst_drivers.py`, `test_analyst_pooled.py` — 150 offline tests. The full offline suite (409 tests) passes with `python3 -m unittest discover -s tests -p 'test_*.py'`.
 - `analyst-lab/` — the test harness the design came from. Reference only. `docs/TEAM.md` forbids runtime links to it.
 
 The backend port was checked against the lab on all sixty test companies: required return, earnings multiple, market value and revenue per share match exactly. `sources.check_memo` gives the same verdicts as the lab on the three test memos.
@@ -69,6 +71,32 @@ The figures-only analyst ranked companies much as a cheapness sort does. The app
 - The test used Alpha Vantage's free transcript endpoint. Showing transcript quotes to users needs a feed with display rights.
 
 **Memo fields for the contract**, in addition to the shape below: `what_the_price_assumes`; `reasons` (up to three, each with citations); `risks`; `change_conditions` (each with a measure, a threshold and a date); `competitors`; `versus_consensus`; each case's `build`; and a `sources` map from citation id to the document quote or the news item with its URLs and corroboration label. See `final.memo` and `sources` in `analyst-lab/memos-v1/NVDA.json`.
+
+## The driver-first analyst, adopted November 27, 2026
+
+Read "The driver-first analyst" in `docs/ANALYST-BUILD-PLAN.md` first. On six companies the checks passed on all memos, and a blind judge on another model family preferred the driver-first memo to the earlier one for three of three. Twenty-four finished examples, four runs for each of six companies, are in `analyst-lab/memos-v5/`; the stored output of every step is in `analyst-lab/memos-work/`.
+
+**Steps added between the company file and the roles.** Prompts and the call order are in `analyst-lab/driverstep.py` (`gather` runs them all). Each step's output is stored per company and reused until the next research refresh.
+
+1. **Doctrine.** `analyst-lab/doctrine.md` is prepended to the rules every role and every driver step receives. It is part of the cached prefix, so it must be byte-identical across calls.
+2. **Driver map** (`driver_map`). One Sonnet call on the company file names three to five drivers, the reported number that measures each, and what the price assumes about it.
+3. **History** (`history`). Fetch the last sixteen results releases (`past_releases`). Haiku extracts each driver's reported figure, plus total revenue and operating income, with a quote. `drivers.verify_readings` keeps only figures found in their quotes, `drivers.series` builds the series and `drivers.history_test` reports the result. Map the reader's labels onto driver names as `history` does: the reader sometimes labels a reading by the measure's name.
+4. **Research by driver** (`research`). One Sonnet call per driver with web search capped at five searches. Sources go through `sources.label_sources` as news does.
+5. **Blind spots** (`blind_spots`). One Sonnet call with search. It may propose a driver to add or drop; the roles decide.
+6. **Roles.** Prompts are `LEAD_PRO` and `CHAIR_PRO` in `analyst-lab/memo.py`, with the forensic and opposing prompts unchanged. The drivers block goes at the head of each role's task, after the cached company file.
+7. **Checks.** `sources.check_memo` as before, plus `drivers.check_structure`. For the checks, driver research and blind-spot items count as sources and the verified history counts as figures (see `run_pro` in `analyst-lab/memo.py`).
+
+**Publish from two runs.** Two runs of the four roles on the same evidence gave different conviction for three of six companies. Run the roles twice from the same driver steps and pass both to `pooled.publish`. Store its averaged cases and its calculation as the analysis; rank on its `implied_annual_return`; show its conviction. When `runs_agree.agree` is false, say so to the reader in plain words. `analyst-lab/poolscore.py` shows the call. Show the memo text of the run whose own implied return is nearer the published one; this choice was not tested. Freeze the published view, with both runs kept beside it.
+
+**Measured, list prices, live:** driver steps $0.77 to $1.20 a company, and each run of the four roles about $0.70 to $1.80. With reading, news and two runs, a full refresh is roughly $3.50 to $5. Batch and caching apply as before.
+
+**Known gaps to carry into the build:**
+
+- **Companies with no earnings.** Rivian's four runs implied 4.96% to 8.14%, because each run chose its own normal margin. Two-run averaging did not bring that inside the calibration spread. Until the fix specified in the plan is tested, publish these companies as the rule gives them: low conviction, with the disagreement stated. Seven of the 61 lab companies have trailing losses.
+- **Earnings calls.** The free transcript source allows 25 requests a day, so three of the six test companies were analysed without calls.
+- **Two runs is thin for conviction.** Pairing the four runs other ways still gave medium against low for Alphabet and Lam Research.
+
+**Memo fields for the contract, added:** `drivers` (each with `name`, `why_it_matters`, `what_the_price_assumes`, `current_reading` with `summary`, `direction` and `citations`, `what_history_shows`, `unknowable`, `why_unknowable`); `blind_spots_dealt_with`; a `driver` name on every change condition; and from `pooled.publish`, `runs`, `single_run_implied_returns` and `runs_agree`. See `final.memo` in `analyst-lab/memos-v5/WING-a.json`.
 
 ## Proposed shape of one analysis
 

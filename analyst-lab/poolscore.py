@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 import convictioncheck
-from convictioncheck import SPREAD, conviction, ratings
+from convictioncheck import SPREAD
 
 LAB = Path(__file__).resolve().parent
 sys.path.insert(0, str(LAB.parent))
@@ -21,34 +21,23 @@ TICKERS = ("NVDA", "WING", "RIVN", "GOOGL", "AAPL", "LRCX")
 INPUTS = ("name",) + pooled.CASE_INPUTS
 
 
-def _evaluate(cases: list, price: float, eps: float, required: float) -> dict:
-    return ratings.evaluate({"earnings_basis": "reported", "cases": cases}, share_price=price, required_return=required,
-                            reported_earnings_per_share=eps, revenue_per_share=None)
-
-
 def _inputs(calc: dict) -> list:
     return [{k: c[k] for k in INPUTS} for c in calc["cases"]]
 
 
 def pool(records: list) -> dict:
-    """The published view from these runs."""
+    """The published view from these runs, by the backend rule."""
     first = records[0]["calculated"]
-    price, required = first["multiple_of_those_earnings_today"] * first["earnings_per_share_used"], first["required_return"]
-    out = _evaluate(pooled.average_cases([_inputs(r["calculated"]) for r in records]), price,
-                    pooled.average_starting_earnings([r["calculated"]["earnings_per_share_used"] for r in records]), required)
-    leads = [r["lead"].get("calculated_by_code") for r in records]
-    lead = None
-    if all(l and l.get("cases") for l in leads):
-        lead = _evaluate(pooled.average_cases([_inputs(l) for l in leads]), price,
-                         pooled.average_starting_earnings([l["earnings_per_share_used"] for l in leads]), required)["implied_annual_return"]
-    base = next(c for c in out["cases"] if c["name"] == "base")
-    single = [convictioncheck.fresh(r["calculated"])["implied_annual_return"] for r in records]
-    got = conviction.conviction_by_implied_return(
-        implied_return=out["implied_annual_return"], required_return=required, base_case_implied_return=base["implied_return"],
-        cases=out["cases"], figure_problems=sum(len(r["checks"]["2_figures"]["problems"]) for r in records),
-        calibration_spread=SPREAD, lead_implied_return=lead)
-    got = pooled.with_agreement(got, pooled.runs_agree(single, SPREAD))
-    return {"implied_return": out["implied_annual_return"], "conviction": got["level"], "failed": got["failed"], "single_runs": single}
+    runs = []
+    for r in records:
+        lead = r["lead"].get("calculated_by_code")
+        runs.append({"cases": _inputs(r["calculated"]), "earnings_per_share": r["calculated"]["earnings_per_share_used"],
+                     "figure_problems": len(r["checks"]["2_figures"]["problems"]),
+                     "lead": {"cases": _inputs(lead), "earnings_per_share": lead["earnings_per_share_used"]} if lead and lead.get("cases") else None})
+    out = pooled.publish(runs, share_price=records[0]["share_price"]["usd"],
+                         required_return=first["required_return"], calibration_spread=SPREAD)
+    return {"implied_return": out["implied_annual_return"], "conviction": out["conviction"]["level"], "failed": out["conviction"]["failed"],
+            "single_runs": out["single_run_implied_returns"]}
 
 
 def score() -> dict:

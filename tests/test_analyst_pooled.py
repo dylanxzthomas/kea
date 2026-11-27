@@ -49,6 +49,44 @@ class PooledTests(unittest.TestCase):
         fragile = {"level": "low", "failed": ["growth is funded by the business's own returns"], "checks": {"growth is funded by the business's own returns": False}}
         self.assertEqual(pooled.with_agreement(fragile, {"agree": True})["level"], "low")
 
+    def one_run(self, growth, roi, earnings=1.0, lead=None):
+        return {"cases": cases(growth, roi), "earnings_per_share": earnings, "figure_problems": 0, "lead": lead}
+
+    def test_publish_from_one_run_matches_the_single_calculation(self):
+        from backend.analyst import ratings
+        one = self.one_run((0.03, 0.10, 0.15), (0.12, 0.25, 0.35))
+        out = pooled.publish([one], share_price=20.0, required_return=0.07, calibration_spread=0.0112)
+        alone = ratings.evaluate({"earnings_basis": "reported", "cases": one["cases"]}, share_price=20.0, required_return=0.07,
+                                 reported_earnings_per_share=1.0, revenue_per_share=None)
+        self.assertEqual(out["implied_annual_return"], alone["implied_annual_return"])
+        self.assertEqual(out["single_run_implied_returns"], [alone["implied_annual_return"]])
+        self.assertTrue(out["runs_agree"]["agree"])
+
+    def test_publish_averages_and_reports_disagreement(self):
+        low = self.one_run((0.00, 0.06, 0.10), (0.12, 0.25, 0.35), earnings=0.8)
+        high = self.one_run((0.06, 0.16, 0.24), (0.12, 0.25, 0.35), earnings=1.2)
+        out = pooled.publish([low, high], share_price=20.0, required_return=0.07, calibration_spread=0.0112)
+        self.assertEqual(out["runs"], 2)
+        self.assertAlmostEqual(out["earnings_per_share"], 1.0)
+        self.assertAlmostEqual(next(c for c in out["cases"] if c["name"] == "base")["earnings_growth"], 0.11)
+        a, b = out["single_run_implied_returns"]
+        self.assertTrue(a < out["implied_annual_return"] < b)
+        self.assertFalse(out["runs_agree"]["agree"])
+        self.assertIn("separate runs of the analysis agree within the calibration spread", out["conviction"]["failed"])
+        self.assertNotEqual(out["conviction"]["level"], "high")
+
+    def test_publish_uses_the_averaged_lead_for_the_challenger_check(self):
+        lead = {"cases": cases((0.03, 0.10, 0.15), (0.12, 0.25, 0.35)), "earnings_per_share": 1.0}
+        moved = self.one_run((0.10, 0.20, 0.28), (0.12, 0.25, 0.35), lead=lead)
+        out = pooled.publish([moved, moved], share_price=20.0, required_return=0.07, calibration_spread=0.0112)
+        self.assertFalse(out["conviction"]["checks"]["the challengers moved the implied return by less than the calibration spread"])
+        without = pooled.publish([self.one_run((0.10, 0.20, 0.28), (0.12, 0.25, 0.35))], share_price=20.0, required_return=0.07, calibration_spread=0.0112)
+        self.assertNotIn("the challengers moved the implied return by less than the calibration spread", without["conviction"]["checks"])
+
+    def test_publish_refuses_no_runs(self):
+        with self.assertRaises(pooled.PoolError):
+            pooled.publish([], share_price=20.0, required_return=0.07, calibration_spread=0.0112)
+
 
 if __name__ == "__main__":
     unittest.main()
