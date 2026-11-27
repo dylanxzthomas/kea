@@ -74,14 +74,14 @@ enum ChangeTint {
     }
 
     // Ordered from subtle to strong. Dollar changes use jade and red, percentages use leaf and coral.
-    private static let amountGain: [Color] = [Color(light: 0x25634F, dark: 0x82B9A4),
-        Color(light: 0x076043, dark: 0x52D6A0), Color(light: 0x00604A, dark: 0x48F0B9)]
-    private static let amountLoss: [Color] = [Color(light: 0x863D4A, dark: 0xD997A1),
-        Color(light: 0xA3233A, dark: 0xFF787F), Color(light: 0xAB1837, dark: 0xFF6D85)]
-    private static let percentGain: [Color] = [Color(light: 0x4B612E, dark: 0xAABF83),
-        Color(light: 0x41641C, dark: 0xA3D969), Color(light: 0x3E6400, dark: 0xBAEE64)]
-    private static let percentLoss: [Color] = [Color(light: 0x874A3F, dark: 0xD9A296),
-        Color(light: 0xA23225, dark: 0xFFA087), Color(light: 0xA42419, dark: 0xFF886E)]
+    private static let amountGain: [Color] = [Color(light: 0x3A6459, dark: 0x83B9AA),
+        Color(light: 0x09614B, dark: 0x56D9AE), Color(light: 0x00523D, dark: 0x43F2BA)]
+    private static let amountLoss: [Color] = [Color(light: 0x874856, dark: 0xD49AA8),
+        Color(light: 0x9D2544, dark: 0xEA7993), Color(light: 0x941031, dark: 0xFF749C)]
+    private static let percentGain: [Color] = [Color(light: 0x4A633A, dark: 0xA5BC92),
+        Color(light: 0x3A6122, dark: 0x9DDA76), Color(light: 0x2C5312, dark: 0xACF274)]
+    private static let percentLoss: [Color] = [Color(light: 0x874C42, dark: 0xD7A497),
+        Color(light: 0xA1362B, dark: 0xFF9B84), Color(light: 0x962218, dark: 0xFF836D)]
 
     static func paired(amount: String?, percent: String?, amountChange: Decimal?, percentChange: Decimal?) -> Text {
         let amountTint = amountChange.map { forAmount($0, relativePercent: percentChange) } ?? Palette.muted

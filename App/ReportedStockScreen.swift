@@ -148,18 +148,29 @@ enum ReportedScreenPreset: String, CaseIterable, Identifiable {
         if metric == .operatingMarginChange {
             return rate.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale)) + " pp"
         }
-        return (rate / 100).formatted(.percent.precision(.fractionLength(1)).locale(locale))
+        let format = Decimal.FormatStyle.Percent.percent.precision(.fractionLength(1)).locale(locale)
+        return (rate / 100).formatted(metric == .revenueGrowth ? format.sign(strategy: .always(includingZero: false)) : format)
     }
 
     /// The first ranked results of a receipt, in its own order.
-    static func top(_ receipt: ReportedStockScreenReceipt?, count: Int = 3, locale: Locale) -> [(symbol: String, figure: String)] {
+    static func top(_ receipt: ReportedStockScreenReceipt?, count: Int = 3, locale: Locale) -> [(symbol: String, figure: String, rate: Decimal)] {
         guard let receipt else { return [] }
         return receipt.results.prefix(count).compactMap { row in
-            row.signedRate.map { (row.listing.symbol, figureText($0, metric: receipt.metric, locale: locale)) }
+            row.signedRate.map { (row.listing.symbol, figureText($0, metric: receipt.metric, locale: locale), $0) }
         }
     }
 }
 // END FOUNDATION SCREEN RESULT PRESENTATION
+
+extension ReportedScreenPreset {
+    /// The ranked figure is a change only for metrics that compare two reporting periods.
+    static func figureTint(_ rate: Decimal, metric: ReportedScreenMetric) -> Color {
+        switch metric {
+        case .revenueGrowth, .operatingMarginChange: ChangeTint.forPercent(rate)
+        default: Palette.ink
+        }
+    }
+}
 
 struct ReportedStockScreenView: View {
     let originTab: AppTab
@@ -699,12 +710,15 @@ private struct ScreenResultRow: View {
                     .accessibilityIdentifier("screen.compare.note.\(row.listing.id)")
             }
             if let growth = row.growthRate, let margin = row.operatingMarginRate {
+                let growthFigure = ReportedScreenPreset.figureText(growth, metric: .revenueGrowth, locale: locale)
+                let growthText = Text(growthFigure).foregroundStyle(ChangeTint.forPercent(growth)) + Text(" revenue growth")
+                let marginText = Text("\(rateText(margin)) operating margin")
                 let context = switch metric {
-                case .revenueGrowth: "\(rateText(margin)) operating margin"
-                case .operatingMargin: "\(rateText(growth)) revenue growth"
-                default: "\(rateText(growth)) revenue growth · \(rateText(margin)) operating margin"
+                case .revenueGrowth: marginText
+                case .operatingMargin: growthText
+                default: growthText + Text(" · ") + marginText
                 }
-                Text(context)
+                context
                     .font(.kea(.footnote)).foregroundStyle(Palette.ink).monospacedDigit()
             } else if metric == .operatingMarginChange, let revenue = row.reportedRevenue,
                       let income = row.reportedOperatingIncome, let priorRevenue = row.priorRevenue,
@@ -746,7 +760,8 @@ private struct ScreenResultRow: View {
             if let rate = row.signedRate {
                 let formatted = ReportedScreenPreset.figureText(rate, metric: metric, locale: locale)
                 Text(formatted)
-                    .font(.display(.title2, weight: .regular)).foregroundStyle(Palette.ink).monospacedDigit()
+                    .font(.display(.title2, weight: .regular))
+                    .foregroundStyle(ReportedScreenPreset.figureTint(rate, metric: metric)).monospacedDigit()
                     .accessibilityLabel("\(metric.label), \(formatted)")
             }
             if choosing {
@@ -812,6 +827,7 @@ private struct ScreenComparisonSheet: View {
             if let rate = row.signedRate {
                 Text(ReportedScreenPreset.figureText(rate, metric: snapshot.metric, locale: locale))
                     .font(.display(.title2, weight: .light)).monospacedDigit()
+                    .foregroundStyle(ReportedScreenPreset.figureTint(rate, metric: snapshot.metric))
                     .accessibilityIdentifier("screen.snapshot.rate.\(row.id)")
             }
             Text(ScreenResultPresentation.dateLine(metric: snapshot.metric, period: snapshot.period,

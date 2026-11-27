@@ -43,6 +43,9 @@ def check_contrast(source):
                     assert contrast(foreground, tile) >= 4.5, (family, value, "heat map")
     for index, backgrounds in enumerate((("F6F8FC", "EDF1F8", "E4E9F2"), ("0B0C0F", "151821", "222634"))):
         assert len({pair[index] for pairs in shades.values() for pair in pairs}) == 12, "Each unit, direction and magnitude has its own shade"
+        for family, pairs in shades.items():
+            saturation = [rgb_to_hsv(*rgb(pair[index]))[1] for pair in pairs]
+            assert saturation[0] < saturation[1] < saturation[2], (family, index, "magnitude saturation")
         for direction in ("Gain", "Loss"):
             for amount, percent in zip(shades["amount" + direction], shades["percent" + direction]):
                 amount_hue = rgb_to_hsv(*rgb(amount[index]))[0]

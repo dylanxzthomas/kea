@@ -32,16 +32,16 @@ The spectral field has a specific job. Use it for the lead dated value and plot 
 | Secondary text | #515B6F | #A5ACBC |
 | Source focus | #263FBA | #A5BAFF |
 | Sample text | #45454A | #C2C2C7 |
-| Currency gain | #076043 | #52D6A0 |
-| Percentage gain | #41641C | #A3D969 |
-| Currency loss | #A3233A | #FF787F |
-| Percentage loss | #A23225 | #FFA087 |
+| Currency gain | #09614B | #56D9AE |
+| Percentage gain | #3A6122 | #9DDA76 |
+| Currency loss | #9D2544 | #EA7993 |
+| Percentage loss | #A1362B | #FF9B84 |
 
 The native launch screen fills the display with the ultramarine field and centers the ice-white mark while iOS starts Kea. Welcome uses the same artwork and leads to private research. Today shows a progress indicator when its feed is checking. Sources and figures use flat light or dark reading surfaces.
 
 Primary actions remain monochrome. Source links use blue and caution keeps its contextual treatment. Fictional status is textual. Dark is the initial appearance, with Light and Match system available.
 
-Currency gains use jade and losses use red. Percentages and percentage-point changes use leaf green for increases and coral red for decreases. The shading is quieter under 1%, stronger at 5% and above, and uses the middle shade in between. Use the same thresholds for percentage points. A currency move uses its linked percentage for intensity when Kea has a valid baseline, including the opening balance for change after funding and the prior reported revenue for a segment change. Otherwise it uses the middle shade in its currency hue. Pair both changes beside the headline value when they share a baseline. Match the signed dollar figure to its single-series plot or revenue contribution bar. Color the signed percentage on filing cards and compact earnings summaries, where it sits alongside neutral reported levels and period labels. Prices, balances, holdings weights, peer identities, comparison periods and zero changes stay neutral. Keep signed text and units visible. Blue marks focus or Kea branding.
+Currency gains use jade and losses use rose red. Percentages and percentage-point changes use leaf green for increases and coral red for decreases. The shading is quieter under 1%, stronger at 5% and above, and uses the middle shade in between. Use the same thresholds for percentage points. A currency move uses its linked percentage for intensity when Kea has a valid baseline, including the opening balance for change after funding and the prior reported revenue for a segment change. Otherwise it uses the middle shade in its currency hue. Pair both changes beside the headline value when they share a baseline. Match the signed dollar figure to its single-series plot or revenue contribution bar. Color signed changes on filing cards, earnings summaries, and in both ranked screener results and their comparison. Prices, balances, margin levels, holdings weights, peer identities, comparison periods and zero changes stay neutral. Keep signed text and units visible. Blue marks focus or Kea branding.
 
 Linked Portfolio opens with Kea’s wordmark and one balance above a screen-width chart. The range controls and reported cash sit just below it. Scrubbing shows the selected date and change with the bold part of the line ending at that date. The full history view keeps axes and detailed sources. Kea shows a matching latest balance once, chart dates use UTC, and account sync time is shown in the local zone.
 

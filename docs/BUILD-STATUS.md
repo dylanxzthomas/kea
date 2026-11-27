@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Kea uses separate jade and leaf-green shades for dollar and percentage gains, and rose-red and coral-red shades for the corresponding losses. Stronger changes use more saturated shades. Companies’ preset cards, ranked screener rows and the screener comparison use these colors for growth and margin changes. The primary Portfolio simulator captures verified both shades beside the balance in dark and light appearance with fictional account histories. The simulator checked the stock price scrubber and improving-margins screener. Native checks verified direction, magnitude and contrast. This follows build 66.
+
 The full private-owner native regression suite passed after the filing coverage changes. A separate live read of the iPhone’s private service returned extended reported revenue history for AAPL, NVDA and GOOG, TSMC’s original quarterly report and Anthropic’s unaudited prospectus quarters. The latest standalone Company Facts revenue quarters returned for AAPL and NVDA ended June 27 and July 26, 2026. Their earnings exhibits keep their separate dates and sources. The live check made no model requests.
 
 The follow picker can select eligible stocks that fall outside the built-in issuer watch. The simulator started with fictional Apple and NVIDIA holdings, selected just the uncovered stock, and added it only after confirmation. The picker kept Apple's existing coverage visible, and Portfolio showed one new follow awaiting its first check. Native checks covered stale issuer receipts, share classes, unknown coverage and the watch limit. This follows build 66.

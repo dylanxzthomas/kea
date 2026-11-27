@@ -1483,7 +1483,8 @@ private struct ScreenPresetsRail: View {
                             Text("\(index + 1)").font(.mono(.caption2, weight: .semibold)).foregroundStyle(Palette.muted)
                             Text(item.symbol).font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                             Spacer(minLength: 6)
-                            Text(item.figure).font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink).monospacedDigit()
+                            Text(item.figure).font(.kea(.footnote, weight: .semibold)).monospacedDigit()
+                                .foregroundStyle(ReportedScreenPreset.figureTint(item.rate, metric: preset.metric))
                         }
                     }
                     if top.isEmpty {

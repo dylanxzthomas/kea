@@ -82,7 +82,10 @@
               && P.chosenLine(count: 1, period: .quarterly) == "1 of 2 chosen · quarterly figures", "selection progress")
         // Shared presets: the same figure wording as the screener, and the same saved settings.
         let en = Locale(identifier: "en_US")
-        check(ReportedScreenPreset.figureText(345.7, metric: .revenueGrowth, locale: en) == "345.7%", "percent figure")
+        check(ReportedScreenPreset.figureText(345.7, metric: .revenueGrowth, locale: en) == "+345.7%"
+              && ReportedScreenPreset.figureText(-4.1, metric: .revenueGrowth, locale: en) == "-4.1%"
+              && ReportedScreenPreset.figureText(0, metric: .revenueGrowth, locale: en) == "0.0%", "growth keeps visible direction")
+        check(ReportedScreenPreset.figureText(31.2, metric: .operatingMargin, locale: en) == "31.2%", "margin is a level")
         check(ReportedScreenPreset.figureText(4.1, metric: .operatingMarginChange, locale: en) == "+4.1 pp"
               && ReportedScreenPreset.figureText(-2, metric: .operatingMarginChange, locale: en) == "-2.0 pp", "margin change in points")
         let defaults = UserDefaults(suiteName: "kea.preset.check.\(UUID().uuidString)")!
