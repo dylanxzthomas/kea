@@ -1,0 +1,64 @@
+{
+ "calibration_spread": 0.0112,
+ "sets": {
+  "tuning, four roles": {
+   "companies": 30,
+   "old_rule": {
+    "high": 16,
+    "medium": 6,
+    "low": 8
+   },
+   "new_rule": {
+    "medium": 14,
+    "high": 4,
+    "low": 12
+   },
+   "largest_share_on_one_level": 0.47,
+   "checks_failed": {
+    "the view is the same under every market calibration": 19,
+    "every cited figure traced to the evidence": 6,
+    "growth is funded by the business's own returns": 7,
+    "the challengers moved the implied return by less than the calibration spread": 3,
+    "the base case alone points the same way as the weighted result": 4
+   }
+  },
+  "hold-out, one analyst": {
+   "companies": 30,
+   "old_rule": {
+    "medium": 4,
+    "high": 26
+   },
+   "new_rule": {
+    "high": 14,
+    "medium": 13,
+    "low": 3
+   },
+   "largest_share_on_one_level": 0.47,
+   "checks_failed": {
+    "the view is the same under every market calibration": 16,
+    "the base case alone points the same way as the weighted result": 3
+   }
+  }
+ },
+ "memos": {
+  "NVDA": {
+   "old_rule": "high",
+   "new_rule": "high",
+   "failed": []
+  },
+  "WING": {
+   "old_rule": "medium",
+   "new_rule": "medium",
+   "failed": [
+    "the view is the same under every market calibration"
+   ]
+  },
+  "RIVN": {
+   "old_rule": "low",
+   "new_rule": "low",
+   "failed": [
+    "growth is funded by the business's own returns"
+   ]
+  }
+ }
+}

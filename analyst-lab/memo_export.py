@@ -17,6 +17,8 @@ sys.path.insert(0, str(LAB.parent))
 
 from backend.analyst import conviction, ratings, value_model  # noqa: E402
 
+import convictioncheck  # noqa: E402
+
 SOURCE = LAB / "memos-v1"
 # Nvidia's memo was rerun with trailing figures brought up to date; the other two were current.
 MEMO_FILES = [LAB / "memos-v3" / "NVDA.json", LAB / "memos-v1" / "RIVN.json", LAB / "memos-v1" / "WING.json"]
@@ -49,6 +51,7 @@ def contract(record: dict, ranks: dict) -> dict:
     fresh = ratings.evaluate({"earnings_basis": "reported", "cases": stated_cases}, share_price=record["share_price"]["usd"],
                              required_return=calc["required_return"], reported_earnings_per_share=calc["earnings_per_share_used"], revenue_per_share=None)
     offers, place = fresh["price_that_offers"], ranks[record["company"]]
+    firmness = convictioncheck.level(calc, record["lead"].get("calculated_by_code"), len(record["checks"]["2_figures"]["problems"]))
     multiple = record["share_price"]["usd"] / calc["earnings_per_share_used"]
     docs = {d["doc_id"]: d for d in record["documents"]}
     stated = {c["name"]: c for c in final["scenarios"]["cases"]}
@@ -67,7 +70,7 @@ def contract(record: dict, ranks: dict) -> dict:
         "ticker": record["ticker"], "company": record["company"], "written_on": record["written_on"],
         "share_price": record["share_price"]["usd"], "price_date": record["share_price"]["close_date"],
         "label": place["label"], "rank": place["rank"], "ranked_among": place["ranked_among"],
-        "conviction": record["conviction"]["level"], "conviction_failed_checks": record["conviction"]["failed"],
+        "conviction": firmness["level"], "conviction_failed_checks": firmness["failed"],
         "implied_annual_return": fresh["implied_annual_return"], "required_return": calc["required_return"],
         "buy_below": offers["required_return_plus_two_points"], "priced_about_right_at": offers["required_return"],
         "avoid_above": offers["required_return_minus_two_points"],

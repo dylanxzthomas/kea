@@ -18,7 +18,7 @@ from datetime import date
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import conviction
+import convictioncheck
 import documents
 import latest
 import news as news_step
@@ -35,9 +35,6 @@ NEWS_SETUP = "memo-v1"   # a rerun that changes only the figures reuses the same
 TODAY = "2026-11-26"
 COMPANIES = [("0001045810", "NVDA"), ("0001636222", "WING"), ("0001874178", "RIVN")]
 COST_LIMIT_USD = 0.75
-# The market calibrations already used in the track record: the market's multiple
-# read as paying for 10, 15 or 20 years of advantage. Offsets from the 20-year one.
-CALIBRATION_OFFSETS = (-0.0112, -0.0050, 0.0)
 
 INTRO = """THE COMPANY FILE HAS FOUR PARTS.
 
@@ -234,14 +231,9 @@ def cost_of(cik: str) -> dict:
     return out
 
 
-def _conviction(final: dict, evidence: dict, figure_problems: int, lead_label: str | None) -> dict:
-    calc = final["calculated_by_code"]
-    k = calc["required_return"]
-    labels = [scenarios.evaluate(final["scenarios"], evidence, required_return=k + offset)["rating"] for offset in CALIBRATION_OFFSETS]
-    cases = [{**c, "annual_return_minus_required": c["annual_return"] - k} for c in calc["cases"]]
-    return {**conviction.conviction(labels_by_calibration=labels, cases=cases, expected_minus_required=calc["expected_return_minus_required"],
-                                    figure_problems=figure_problems, lead_label=lead_label, label=calc["rating"]),
-            "labels_under_the_three_calibrations": labels}
+def _conviction(final: dict, lead: dict, figure_problems: int) -> dict:
+    """Conviction on the implied return; see backend/analyst/conviction.py."""
+    return convictioncheck.level(final["calculated_by_code"], lead.get("calculated_by_code"), figure_problems)
 
 
 def run(cik: str, ticker: str) -> dict:
@@ -264,7 +256,7 @@ def run(cik: str, ticker: str) -> dict:
     record = {
         "setup": SETUP, "cik": cik, "ticker": ticker, "company": evidence["company"]["short_name"], "written_on": TODAY,
         "share_price": evidence["share_price"], "rating": calc.get("rating"), "calculated": calc,
-        "conviction": _conviction(final, evidence, len(result["2_figures"]["problems"]), (lead.get("calculated_by_code") or {}).get("rating")) if calc.get("rating") else None,
+        "conviction": _conviction(final, lead, len(result["2_figures"]["problems"])) if calc.get("rating") else None,
         "checks": result, "figures_freshness": parts["freshness"], "cost_usd": cost_of(cik), "seconds": round(time.time() - started, 1),
         "documents": [{**{k: d.get(k) for k in ("doc_id", "kind", "period", "filed", "approx_tokens")},
                        "notes_kept": len(r["notes"]), "quotes_dropped": r["quotes_not_found_and_dropped"]} for d, r in zip(parts["docs"], parts["read"])],

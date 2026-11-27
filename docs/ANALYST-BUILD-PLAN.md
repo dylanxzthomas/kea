@@ -173,6 +173,25 @@ The rating compared a three-year expected return with the required return. The r
 
 The holding-period returns stay as a secondary view, labelled as assuming the price reaches the cases' value within the period. The memo screen and the contract examples in `analyst-lab/memos-v1/contract/` now lead with the rank label and the implied return.
 
+## Conviction on the implied return, November 26, 2026
+
+The old conviction rule asked whether a fixed-threshold label held under three market calibrations. The label a reader sees now comes from rank, which a calibration cannot move, so that check tested something no reader sees. The new rule (`conviction_by_implied_return`) uses the spread between those calibrations, 1.12 points, as its one yardstick:
+
+- the implied return sits further than the spread from the required return;
+- the base case alone falls on the same side;
+- the challengers moved the implied return by no more than the spread;
+- growth is funded by the business's own returns, and every figure traced, as before.
+
+Measured on the stored ratings with no model called. The change was adopted either way; what was fixed beforehand is that a level more than 80% of a set receives would be recorded as a weakness.
+
+| Set | Old rule | New rule |
+|---|---|---|
+| 30 tuning companies, four roles | 16 high, 6 medium, 8 low | 4 high, 14 medium, 12 low |
+| 30 hold-out companies, one analyst | 26 high, 4 medium | 14 high, 13 medium, 3 low |
+| Nvidia, Wingstop, Rivian memos | high, medium, low | high, medium, low |
+
+No level takes more than 47% of a set. The old rule's weakness, 26 of 30 hold-out companies on high, is gone. The commonest reason for a lower level is that the implied return sits within the calibration spread of the required return: 19 of the tuning set and 16 of the hold-out set.
+
 ## Data sources
 
 | Need | Source for the test | Source for the product | Cost |

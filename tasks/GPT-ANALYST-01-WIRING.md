@@ -17,11 +17,11 @@ On branch `claude/analyst-redesign` ([dylanxzthomas/kea#2](https://github.com/dy
   - `risk.py`: the market's required return and a company's risk premium.
   - `evidence.py`: `annual_ratios`, `valuation` and `multiple_model` turn plain annual rows into everything the analyst argues from.
   - `ratings.py`: `evaluate(scenarios, share_price=..., required_return=..., reported_earnings_per_share=..., revenue_per_share=...)` returns returns for 1, 3, 5 and 10 years, investor-target checks and price levels. Raises `CaseError` with a reason.
-  - `conviction.py`: `relative_labels` (the label from rank), `conviction` (high, medium or low from fixed checks), `spearman`, `fragile`.
+  - `conviction.py`: `relative_labels` (the label from rank), `conviction_by_implied_return` (high, medium or low from fixed checks; use this one), `spearman`, `fragile`. The older `conviction` is kept only because the frozen track records used it. `analyst-lab/convictioncheck.py` shows the call, including the calibration spread.
   - `figures.py`: `check_figures(cited, evidence, tables)`.
   - `latest.py`: `figure_in_quote`, `verify_latest_quarter` and `roll_forward`, which bring trailing figures up to date from a results release only when code can confirm them.
   - `sources.py`: `verify_notes` (keeps a note only if its quote is in the document word for word), `label_sources` (drops any source the search did not return and labels the rest corroborated or single source), and `check_memo` (quotes, figures, citations and structure of a finished memo).
-- `tests/test_analyst_calculation.py`, `test_analyst_conviction.py`, `test_analyst_evidence.py`, `test_analyst_sources.py`, `test_analyst_latest.py` — 95 offline tests. The full offline suite (354 tests) passes with `python3 -m unittest discover -s tests -p 'test_*.py'`.
+- `tests/test_analyst_calculation.py`, `test_analyst_conviction.py`, `test_analyst_evidence.py`, `test_analyst_sources.py`, `test_analyst_latest.py` — 103 offline tests. The full offline suite (362 tests) passes with `python3 -m unittest discover -s tests -p 'test_*.py'`.
 - `analyst-lab/` — the test harness the design came from. Reference only. `docs/TEAM.md` forbids runtime links to it.
 
 The backend port was checked against the lab on all sixty test companies: required return, earnings multiple, market value and revenue per share match exactly. `sources.check_memo` gives the same verdicts as the lab on the three test memos.
