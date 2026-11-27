@@ -1055,8 +1055,12 @@ struct FollowedListingFilingsView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @Environment(\.locale) private var locale
+    @Environment(\.scenePhase) private var scenePhase
     @State private var failed = false
+    @State private var refreshingSession: UUID?
     @State private var expanded: Set<String> = []
+
+    private var activeSession: UUID? { owner.isConnected && scenePhase == .active ? owner.sessionID : nil }
 
     var body: some View {
         ScrollView {
@@ -1073,7 +1077,10 @@ struct FollowedListingFilingsView: View {
                             .foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     }
                     ForEach(receipt.results) { entry in group(entry); Hairline() }
-                    if failed { Text("Couldn’t refresh. Showing the last list read in this session.").font(.kea(.footnote)).foregroundStyle(Palette.caution) }
+                    if failed {
+                        Text("Couldn’t refresh. Showing the last list read in this session.").font(.kea(.footnote)).foregroundStyle(Palette.caution)
+                        Button("Try again") { Task { await refresh() } }
+                    }
                 } else if failed {
                     Text("Followed filings couldn’t be read.").foregroundStyle(Palette.muted)
                     Button("Try again") { Task { await refresh() } }
@@ -1088,14 +1095,28 @@ struct FollowedListingFilingsView: View {
         .navigationTitle("Followed stock filings")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await refresh() }
-        .task(id: owner.sessionID) { await refresh() }
+        .task(id: activeSession) {
+            guard let session = activeSession else { return }
+            while !Task.isCancelled, activeSession == session {
+                await refresh()
+                guard !owner.listingWatchUnsupported,
+                      owner.currentListingWatch?.results.contains(where: { $0.status == .starting }) == true else { return }
+                do { try await Task.sleep(for: .seconds(20)) }
+                catch { return }
+            }
+        }
     }
 
     private func refresh() async {
-        guard owner.isConnected else { return }
-        do { _ = try await owner.readListingWatch(); failed = false }
+        guard let session = activeSession, refreshingSession != session else { return }
+        refreshingSession = session
+        defer { if refreshingSession == session { refreshingSession = nil } }
+        do {
+            _ = try await owner.readListingWatch()
+            if activeSession == session { failed = false }
+        }
         catch is CancellationError { return }
-        catch { failed = true }
+        catch { if activeSession == session { failed = true } }
     }
 
     @ViewBuilder private func group(_ entry: SECListingWatchReceipt.Entry) -> some View {

@@ -300,9 +300,10 @@ class PrivateAssistantService:
                             # or existing reads. A job remains durable if admitted.
                             self._filing_watch_failed = True
                         next_watch_tick = time.monotonic() + 60
+                    if self._stop.is_set():
+                        break
                     try:
-                        while not self._stop.is_set() and self.run_one() is not None:
-                            pass
+                        job = self.run_one()
                     except Exception:
                         # A store failure leaves durable state for explicit
                         # restart recovery; never spin/retry the provider call.
@@ -315,6 +316,9 @@ class PrivateAssistantService:
                         except Exception:
                             logging.getLogger(__name__).warning("The listed-stock filing watch could not refresh.")
                         next_listing_tick = time.monotonic() + 60
+                    if job is not None:
+                        # Recheck both monitor clocks between bounded jobs even when the queue stays busy.
+                        continue
                     self._wake.wait(1)
                     self._wake.clear()
             finally:

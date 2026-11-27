@@ -6,8 +6,10 @@ import hashlib
 import json
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 import uuid
+from unittest.mock import Mock, patch
 
 from backend.assistant_api import PrivateAssistantService, QuestionDependencies, QuestionPolicy, make_handler, AssistantError
 from backend.budget import PilotBudgetLedger, enable_open_ended
@@ -104,6 +106,36 @@ class AssistantServiceTests(AssistantFixture):
         with self.assertRaises(AssistantError):other.start()
         other.close()
         self.assertIsNotNone(self.service._thread)
+
+    def test_busy_job_queue_keeps_both_filing_monitors_running(self):
+        events = []
+        done = threading.Event()
+        completed_jobs = 0
+        clock = 0
+
+        def run_one():
+            nonlocal completed_jobs, clock
+            completed_jobs += 1
+            clock += 35
+            events.append(f"job {completed_jobs}")
+            if completed_jobs == 4:
+                self.service._stop.set()
+                done.set()
+            return object()
+
+        self.service.filing_watch = Mock()
+        self.service.filing_watch.tick.side_effect = lambda _: events.append("issuer check")
+        self.service.listing_watch = Mock()
+        self.service.listing_watch.tick.side_effect = lambda: events.append("listing check")
+        with patch("backend.assistant_api.time", Mock(monotonic=lambda: clock)), patch.object(self.service, "run_one", run_one):
+            self.service.start()
+            try:
+                self.assertTrue(done.wait(5), "worker did not process the test jobs")
+            finally:
+                self.service.close()
+        self.assertEqual(events, ["issuer check", "job 1", "listing check", "job 2",
+                                  "issuer check", "job 3", "listing check", "job 4"])
+        self.assertFalse(self.costs.exists())
 
     def test_interrupted_job_is_failed_without_automatic_model_retry(self):
         job=self.service.submit_question(self.body());self.jobs.claim(job.job_id)

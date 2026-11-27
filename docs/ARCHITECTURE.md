@@ -471,6 +471,8 @@ flowchart TD
     RetainedStatement --> Evidence
     Updates --> UpdatesUpcoming["Upcoming · followed stocks, confirmed dates and last releases"]
     UpdatesNow --> Events["Automatic SEC filing changes"]
+    UpdatesNow --> FollowedStockReader["Followed stock filings · refresh pending first checks while visible"]
+    FollowedStockReader --> Events
     UpdatesNow --> PriceAlerts
     UpdatesNow --> IncludedRecentFilings["Recent included filings · exact followed issuers · original SEC documents"]
     IncludedRecentFilings --> ExactQuarter

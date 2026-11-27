@@ -38,6 +38,8 @@ Kea can request an iOS background refresh using the active private connection. I
 
 Already-followed rows show whether they are waiting for the first check, current, due, or need verification. When available, the row also shows the last completed check. The picker rereads the private monitor while open. **Refresh check status** rereads it immediately and keeps the current selection for any holdings still eligible to follow.
 
+**Updates → Followed stock filings** refreshes the displayed read-only receipt while the reader is open and a first check is pending. The server checks the issuer and exact-listing monitor schedules between assistant jobs, including when more jobs are waiting. Each listing tick still checks at most one due listing and uses the existing SEC throttle. Reading a first-check status does not schedule extra SEC calls or use the AI balance.
+
 Open **Position details → Follow [ticker] filings** to review just that holding. It uses the same confirmation and status checks as the portfolio picker. Both screens can read an existing subscription directly from the private monitor when they know the exact issuer, ticker and venue. A holding without that identity still needs a directory check before it can be selected. Opening either screen does not change a subscription.
 
 The exact monitor also supplies updates for the built-in company directory. The linked account's held symbol and SEC issuer must match the followed listing, including the share class. A fresh check can establish current coverage even if the separate issuer watch has no check. A newer classified notice or quarterly or annual report can lead ahead of that issuer’s older earnings, with its original source and the figures actually verified for that filing.
