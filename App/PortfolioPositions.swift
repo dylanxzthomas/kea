@@ -2693,7 +2693,8 @@ struct PortfolioChangesSection: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @Environment(\.scenePhase) private var scenePhase
-    @State private var result: (key: Key, changes: [PortfolioChange], checkedThrough: Date?, checkingWider: Bool)?
+    @State private var result: (key: Key, changes: [PortfolioChange], checkedThrough: Date?, checkingWider: Bool,
+                                showingEarlierMonitor: Bool)?
     @State private var policy = TodayFilingReadPolicy()
     @State private var showOtherFilings = false
 
@@ -2792,6 +2793,10 @@ struct PortfolioChangesSection: View {
                     }
                     if result.checkingWider {
                         ProgressView("Checking other holdings").font(.kea(.caption))
+                    } else if result.showingEarlierMonitor {
+                        Text("The filing monitor couldn’t refresh. Showing earlier verified filings.")
+                            .font(.kea(.caption)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("portfolio.changes.earlierMonitor")
                     } else if let checked = result.checkedThrough, unreadableAccounts == 0 {
                         Text("SEC coverage checked through \(checked.formatted(date: .abbreviated, time: .shortened))")
                             .font(.kea(.caption)).foregroundStyle(Palette.muted)
@@ -3080,14 +3085,15 @@ struct PortfolioChangesSection: View {
             _ = try? await owner.readListingWatch()
         }
         let listingWatch = owner.currentListingWatch
-        let watch = await companyRead
+        let freshWatch = await companyRead
         guard !Task.isCancelled, owner.isConnected, requested == key else { return }
+        let watch = freshWatch ?? owner.currentFilingWatch
         let remaining = PortfolioChanges.holdingsNeedingLookup(requested.scope, listingWatch: listingWatch, now: .now)
         if newScope, !remaining.isEmpty || !archiveListings.isEmpty {
             let changes = PortfolioChanges.select(watch: watch, directory: owner.companies, scope: requested.scope,
                                                   listed: [], listingWatch: listingWatch, session: requested.session, readAt: .now,
                                                   latestMaterialFirst: linkedFilingsNewestFirst)
-            if !changes.isEmpty { result = (requested, changes, nil, true) }
+            if !changes.isEmpty { result = (requested, changes, nil, true, false) }
         }
         var listed: [HeldSECFilingReceipt.Entry] = []
         for batch in LinkedAccountPricing.batches(remaining) {
@@ -3103,13 +3109,17 @@ struct PortfolioChangesSection: View {
         let latestWatch = owner.currentListingWatch
         let at = Date.now
         let retained = owner.retainedHeldSECFilings(for: requested.scope.listings, expectedIssuers: requested.scope.expectedIssuers)
-        let changes = PortfolioChanges.select(watch: watch, directory: owner.companies, scope: requested.scope,
+        let changes = PortfolioChanges.select(watch: freshWatch ?? owner.currentFilingWatch, directory: owner.companies, scope: requested.scope,
                                               listed: listed, listingWatch: latestWatch, retained: retained, archive: archive,
                                               archiveListings: archiveListings, session: requested.session, readAt: at,
                                               latestMaterialFirst: linkedFilingsNewestFirst)
-        let coverage = PortfolioChanges.checkedThrough(watch: watch, scope: requested.scope, listed: listed,
+        let coverage = PortfolioChanges.checkedThrough(watch: freshWatch, scope: requested.scope, listed: listed,
                                                        listingWatch: latestWatch, now: at)
-        result = (requested, changes, coverage, false)
+        let showingEarlierMonitor = freshWatch == nil && changes.contains {
+            if case .watch = $0.source { return true }
+            return false
+        }
+        result = (requested, changes, coverage, false, showingEarlierMonitor)
     }
 }
 

@@ -79,6 +79,7 @@ struct AutomatedFilingUpdates: View {
                 if phase == .failed {
                     NoticeView(text: "Couldn’t refresh automatic updates. Showing the previous result.",
                                symbol: "exclamationmark.triangle", tone: .caution)
+                        .accessibilityIdentifier("updates.automatic.earlierReceipt")
                 }
                 if focus == nil { monitorWarnings(receipt) }
                 if let selected {
@@ -576,11 +577,10 @@ struct AutomatedFilingUpdates: View {
 
     @MainActor private func watchWhileVisible(session: UUID) async {
         while !Task.isCancelled && owner.sessionID == session && owner.isConnected {
+            showEarlierReceiptIfAvailable()
             do {
                 guard let value = try await owner.readFilingWatch() else {
-                    receipt = nil
-                    lead = nil
-                    phase = .unavailable
+                    phase = receipt == nil ? .unavailable : .failed
                     return
                 }
                 guard !Task.isCancelled, owner.sessionID == session else { return }
@@ -592,12 +592,21 @@ struct AutomatedFilingUpdates: View {
                 return
             } catch {
                 guard !Task.isCancelled, owner.sessionID == session else { return }
+                showEarlierReceiptIfAvailable()
                 phase = .failed
             }
             let inProgress = receipt?.items.contains { includes($0) && ($0.status == .queued || $0.status == .running) } == true
             do { try await Task.sleep(for: .seconds(inProgress ? 30 : 120)) }
             catch { return }
         }
+    }
+
+    @MainActor private func showEarlierReceiptIfAvailable() {
+        guard receipt == nil, let earlier = owner.currentFilingWatch else { return }
+        let at = Date.now
+        if let focus, earlier.filingUpdate(symbol: focus.symbol, eventID: focus.eventID, now: at) == nil { return }
+        receipt = earlier
+        receiptReadAt = at
     }
 
     @MainActor private func readLead(_ value: OwnerFilingWatch, session: UUID) async {
