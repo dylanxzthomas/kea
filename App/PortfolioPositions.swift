@@ -2852,7 +2852,7 @@ struct PortfolioChangesSection: View {
 
     private func digestLink(_ digest: PortfolioDigestScope) -> some View {
         NavigationLink {
-            InvestorDigestView(portfolio: digest, openHolding: openHolding)
+            InvestorDigestView(portfolio: digest, openHolding: openHolding, origin: origin)
         } label: {
             Label("Portfolio updates", systemImage: "arrow.right")
                 .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
@@ -3629,11 +3629,20 @@ private struct HoldingUpdatesEntry: View {
     var issuer: String? = nil
     var linkedPosition: PortfolioDigestScope.LinkedPosition? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var monitor: (session: UUID, receipt: OwnerFilingWatch)?
+
+    private var monitorSession: UUID? { company != nil && owner.isConnected ? owner.sessionID : nil }
 
     var body: some View {
         let listing = holding.flatMap { PortfolioChangesScope.includedListing(for: $0, issuer: issuer) }
         if company != nil || listing != nil || (owner.isConnected && holding != nil) {
             updates(listing: listing)
+                .task(id: monitorSession) {
+                    guard let session = monitorSession, owner.currentFilingWatch == nil,
+                          let receipt = try? await owner.readFilingWatch(), !Task.isCancelled,
+                          monitorSession == session else { return }
+                    monitor = (session, receipt)
+                }
         }
     }
 
@@ -3647,13 +3656,20 @@ private struct HoldingUpdatesEntry: View {
         let retained = owner.retainedHeldSECFilings(for: holdings.listings, expectedIssuers: holdings.expectedIssuers)
         let followed = InvestorDigest.explicitlyFollowedFilings(watch, holdings: companies, now: now)
             + PortfolioChanges.resolvedListings(holdings, listed: [], listingWatch: watch, retained: retained, now: now).map(\.entry)
+        let currentMonitor = monitorSession.flatMap { session in
+            owner.currentFilingWatch ?? (monitor?.session == session ? monitor?.receipt : nil)
+        }
+        let monitored = currentMonitor.flatMap {
+            try? InvestorDigest.from(receipt: $0, directory: owner.companies, watched: companies, now: now)
+        }
         let report = InvestorDigest.holdingFilingPreview(included: InvestorDigest.includedTimeline(companies: companies, listings: listings, now: now),
-                                                         followed: followed, watch: watch, now: now)
+                                                         followed: followed, watch: watch, monitored: monitored, now: now)
         let scope = PortfolioDigestScope(name: company?.displayName ?? listing?.name ?? symbol,
                                          symbols: company.map { [$0.symbol] } ?? [], isSample: false,
                                          extraListings: holding.map { [$0] } ?? [], expectedListedIssuers: issuers,
                                          selectionID: "holding:\(listing?.id ?? holding?.id ?? company?.cik ?? symbol)",
-                                         positionSymbol: symbol, openingFilingDay: report?.day, linkedPosition: linkedPosition)
+                                         positionSymbol: symbol, openingFilingDay: report?.day, linkedPosition: linkedPosition,
+                                         linkedHoldingsSession: linkedPosition?.session)
 
         return Section("Company updates") {
             NavigationLink {

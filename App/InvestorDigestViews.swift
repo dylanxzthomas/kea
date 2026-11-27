@@ -422,8 +422,8 @@ struct InvestorDigest {
     }
 
     static func holdingFilingPreview(included: Self, followed: [HeldSECFilingReceipt.Entry],
-                                     watch: SECListingWatchReceipt?, now: Date) -> Entry? {
-        let checked = Self(entries: []).addingListedFilings(followed, listingWatch: watch, now: now)
+                                     watch: SECListingWatchReceipt?, monitored: Self? = nil, now: Date) -> Entry? {
+        let checked = (monitored ?? Self(entries: [])).addingListedFilings(followed, listingWatch: watch, now: now)
         let material = checked.addingIncludedTimeline(included).entries.filter { entry in
             entry.source != nil && (entry.figures != nil || entry.managementNote != nil || entry.priority <= 2)
         }
@@ -1550,6 +1550,7 @@ struct PlayingBriefingView: View {
 struct InvestorDigestView: View {
     var portfolio: PortfolioDigestScope?
     var openHolding: ((String) -> Void)?
+    let origin: AppTab
     @State private var openingFilingDate: Date?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -1621,9 +1622,10 @@ struct InvestorDigestView: View {
     }
     @State private var periodicRead: (session: UUID, results: [SECListingStatementReceipt])?
 
-    init(portfolio: PortfolioDigestScope? = nil, openHolding: ((String) -> Void)? = nil) {
+    init(portfolio: PortfolioDigestScope? = nil, openHolding: ((String) -> Void)? = nil, origin: AppTab? = nil) {
         self.portfolio = portfolio
         self.openHolding = openHolding
+        self.origin = origin ?? (portfolio == nil ? .updates : .portfolio)
         _openingFilingDate = State(initialValue: portfolio?.openingFilingDay.flatMap(InvestorDigest.pickerDate))
     }
 
@@ -1640,8 +1642,7 @@ struct InvestorDigestView: View {
         return owner.sessionID
     }
     private var filingRefreshScope: FilingRefreshScope? {
-        let tab: AppTab = portfolio == nil ? .updates : .portfolio
-        guard scenePhase == .active, router.tab == tab, let session = listedWatchSession else { return nil }
+        guard scenePhase == .active, router.tab == origin, let session = listedWatchSession else { return nil }
         return .init(session: session, selectionID: portfolio?.selectionID, listed: listedScope)
     }
     private var resolvedHoldings: [PortfolioChanges.ResolvedListing] {
@@ -1733,8 +1734,9 @@ struct InvestorDigestView: View {
     }
     private var selectedDay: String { InvestorDigest.day(digestDate) }
     private var current: OwnerFilingWatch? {
-        guard !isSample, owner.isConnected, load?.session == owner.sessionID else { return nil }
-        return load?.watch
+        guard !isSample, owner.isConnected else { return nil }
+        let local = load?.session == owner.sessionID ? load?.watch : nil
+        return local ?? owner.currentFilingWatch
     }
     private var watched: [ResearchCompany] {
         if let portfolio { return portfolio.companies(in: isSample || !owner.isConnected ? store.companies : owner.companies) }
@@ -2154,20 +2156,21 @@ struct InvestorDigestView: View {
         let title = "\(company.displayName) · \(company.symbol)"
         let scoped = (connectedListings?.compactMap(\.listing) ?? []) + locallyMatchedListings
         let exactListings = portfolio == nil ? scoped + IncludedReportedScreens.exactListings(symbol: company.symbol) : scoped
+        let isWatched = watched.contains { $0.symbol == company.symbol && $0.cik == company.cik }
         if let listing = exactListings
             .first(where: { $0.symbol == company.symbol && $0.cik == company.cik }),
-           !watched.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) {
-            NavigationLink { SECListingView(listing: listing) } label: {
+           !isWatched {
+            NavigationLink { SECListingView(listing: listing, originTab: origin) } label: {
                 Text(title).font(.kea(.headline))
             }.foregroundStyle(Palette.focus)
-        } else if portfolio?.positionSymbol != nil, watched.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) {
-            NavigationLink { CompanyView(symbol: company.symbol, originTab: .portfolio) } label: {
+        } else if portfolio?.positionSymbol != nil, isWatched {
+            NavigationLink { CompanyView(symbol: company.symbol, originTab: origin) } label: {
                 Text(title).font(.kea(.headline))
             }.foregroundStyle(Palette.focus)
-        } else if portfolio == nil || openHolding != nil {
+        } else if portfolio == nil || openHolding != nil || isWatched {
             Button {
-                if portfolio != nil { openHolding?(company.symbol) }
-                else { router.push(.company(company.symbol), in: .updates) }
+                if let openHolding, portfolio != nil { openHolding(company.symbol) }
+                else { router.push(.company(company.symbol), in: origin) }
             } label: { Text(title).font(.kea(.headline)) }
                 .foregroundStyle(Palette.focus)
         } else {
@@ -2484,6 +2487,7 @@ struct InvestorDigestView: View {
                 }
             } else if let item = row.filing {
                 CompactSECFilingLink(title: "Original filing · \(item.form)", url: url)
+                    .accessibilityIdentifier("digest.original.\(row.id)")
             } else if row.id.hasPrefix("sec:") {
                 CompactSECFilingLink(title: "Original SEC filing", url: url)
                     .accessibilityIdentifier("digest.original.\(row.id)")

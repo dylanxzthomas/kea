@@ -452,6 +452,10 @@ import Foundation
         let preview = InvestorDigest.holdingFilingPreview(included: included, followed: [newer], watch: listingWatch, now: latest)
         precondition(preview?.title == "Material agreement" && preview?.day == "2026-11-24" && preview?.source?.absoluteString == newerURL)
         precondition(preview?.isIncludedReport == false && preview?.figures == nil)
+        let monitored = empty.addingListedFilings([newer], now: latest)
+        let monitoredPreview = InvestorDigest.holdingFilingPreview(included: included, followed: [own], watch: listingWatch,
+                                                                    monitored: monitored, now: latest)
+        precondition(monitoredPreview?.id == preview?.id && monitoredPreview?.source == preview?.source)
         let checkedPreview = InvestorDigest.holdingFilingPreview(included: included, followed: [own], watch: listingWatch, now: latest)
         precondition(checkedPreview?.figures == release.figures && checkedPreview?.isIncludedReport == false)
         let notices = InvestorDigest(entries: [.init(id: release.id, day: release.day, company: zscaler,

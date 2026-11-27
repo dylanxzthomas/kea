@@ -205,6 +205,7 @@ flowchart TD
     HoldingDetails --> PositionUpdates["Company updates · one held issuer, previewed filing day and account position"]
     PositionUpdates --> FilingWatch["Reuse the current session's checked filings for the exact listing"]
     PositionUpdates --> HoldingsDigest
+    HoldingsDigest -->|Keep the last verified receipt through a failed refresh| FilingWatch
     ManualHoldings --> Hub
     ManualHoldings --> IncludedStock
     Portfolio --> HeldNews["Recent issuer news for the selected account or manual portfolio"]
@@ -493,6 +494,7 @@ flowchart TD
     LinkedFilingScope --> HeldFilingSelection["Exact held listing check · fresh verified monitor result or bounded lookup"]
     LinkedFilingScope --> HoldingsDigest
     HoldingsDigest --> HeldFilingSelection
+    HoldingsDigest --> DigestOrigin["Keep the Portfolio or Updates tab that opened the digest"]
     HeldFilingSelection --> HeldMaterialLead["Linked surfaces rank material filings from both monitors by SEC filing day"]
     HeldMaterialLead --> ListedFilingNotice
     HeldFilingSelection --> RetainedEarnings["Verified earnings archive · included or private, exact SEC accession"]
