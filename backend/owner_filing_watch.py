@@ -7,6 +7,7 @@ import re
 import tempfile
 
 from .disclosure_check import BASELINE_SCHEMA, DisclosureCheckConfig, check_disclosures
+from .current_report_facts import MAX_CURRENT_REPORT_BYTES, extract_current_report, filing_candidate, verified_current_report
 from .documents import DocumentError
 from .earnings_headline import (
     EARNINGS_ARCHIVE_SYMBOLS, LISTED_EARNINGS_ISSUERS, EarningsHeadline, earnings_figures, verified_broadcom_guidance, verified_cash_distribution,
@@ -178,7 +179,8 @@ class OwnerFilingWatch:
     Normal HTTP reads do not perform an SEC check or admit any work.
     """
     def __init__(self, *, path, research_db, sec_client, source_basis, policies,
-                 budget_snapshot, open_ended=False, now=utc_now, monthly_documents=None, read_earnings_archive=None):
+                 budget_snapshot, open_ended=False, now=utc_now, monthly_documents=None, read_earnings_archive=None,
+                 current_report_documents=None):
         self.path, self.research_db = Path(path), research_db
         self.sec_client, self.source_basis = sec_client, source_basis
         self.policies = {policy.cik: policy for policy in policies}
@@ -186,6 +188,7 @@ class OwnerFilingWatch:
         self.open_ended, self.now = open_ended, now
         self.monthly_documents = monthly_documents
         self.read_earnings_archive = read_earnings_archive
+        self.current_report_documents = current_report_documents
 
     def _load(self):
         try:
@@ -337,7 +340,42 @@ class OwnerFilingWatch:
                 checked[key] = state[key]
         if any(issuer["cik"] == _TSM_CIK and issuer["checked_at"] is not None for issuer in issuers):
             self._retain_tsm_monthly(checked, monthly_candidates)
+        self._retain_current_reports(checked, now=current_time)
         return checked
+
+    def _retain_current_reports(self, state, *, now):
+        if self.current_report_documents is None:
+            return
+        fresh_issuers = {issuer["cik"] for issuer in state["issuers"] if issuer["checked_at"] is not None}
+        if not fresh_issuers:
+            return
+        candidates = sorted(state["items"], key=lambda item: (item["published_at"], item["event_id"]), reverse=True)
+        attempts_this_check = 0
+        for item in candidates:
+            source = filing_candidate(item)
+            attempts = item.get("current_report_attempts", 0)
+            if (source is None or source.cik not in fresh_issuers or "current_report" in item or attempts >= 3
+                    or _instant(source.published_at, date_allowed=True) < now - timedelta(days=14)):
+                continue
+            policy = self.policies.get(source.cik)
+            if policy is None or not policy.template.source_permissions.permits_model(self.now()):
+                continue
+            attempts_this_check += 1
+            item["current_report_attempts"] = attempts + 1
+            try:
+                response, retrieved = self.current_report_documents._acquire(item["source_url"], published_at=source.published_at,
+                                                                           max_bytes=MAX_CURRENT_REPORT_BYTES)
+            except DocumentError:
+                pass
+            else:
+                item["current_report_attempts"] = 3
+                report = extract_current_report(item, response, retrieved_at=retrieved)
+                if report is not None and policy.template.source_permissions.permits_model(self.now()):
+                    item["current_report"] = {"expires_at": policy.template.source_permissions.expires_at, "facts": report}
+                    if item["status"] in {"pending", "needs_source_selection"}:
+                        item["status"] = "filing_available"
+            if attempts_this_check == 3:
+                break
 
     def _retain_tsm_monthly(self, state, candidates):
         policy = self.policies.get(_TSM_CIK)
@@ -572,6 +610,18 @@ class OwnerFilingWatch:
 
     def _reported_figures(self, item, monthly, read_at, archived):
         figures = {}
+        retained = item.get("current_report")
+        if isinstance(retained, dict):
+            policy = self.policies.get(COMPANY_BY_SYMBOL[item["symbol"]]["cik"])
+            try:
+                expiry = retained["expires_at"]
+                if (policy is not None and policy.template.source_permissions.permits_model(_stamp(read_at))
+                        and (expiry is None or read_at < _instant(expiry))):
+                    facts = verified_current_report(item, retained.get("facts"), read_at=read_at)
+                    if facts is not None:
+                        figures["reported_current_event"] = facts
+            except (KeyError, TypeError, ValueError):
+                pass
         if monthly is not None and item["event_id"] == monthly["event_id"] and item["source_url"] == monthly["source_url"]:
             figures["reported_monthly_revenue"] = monthly["reported_monthly_revenue"]
         earnings = item.get("earnings")
@@ -648,7 +698,8 @@ class OwnerFilingWatch:
             is_ready = version is not None and not found_ready
             if index < VISIBLE_ITEMS or is_ready or has_figure:
                 projected = {key: value for key, value in item.items()
-                             if key not in {"earnings", "reported_eps", "reported_outlook", "reported_guidance", "reported_cash_distribution"}}
+                             if key not in {"earnings", "reported_eps", "reported_outlook", "reported_guidance", "reported_cash_distribution",
+                                            "current_report", "current_report_attempts"}}
                 projected.update(figures, version_id=version)
                 if index < VISIBLE_ITEMS:
                     recent.append(projected)
@@ -681,6 +732,8 @@ class OwnerFilingWatch:
                 status = "filing_available"
             elif status == "pending":
                 status = "queued"
+            if "reported_current_event" in item and status in {"needs_source_selection", "budget_exhausted", "failed"}:
+                status = "filing_available"
             item["status"] = status
         try:
             balance = self.budget_snapshot()["remaining_usd"]

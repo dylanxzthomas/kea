@@ -588,7 +588,8 @@ def build_runtime(config, *, api_key, token, market_environment=None):
                             research_db=config.research_db, sec_client=sec, source_basis=config.source_basis,
                             policies=config.auto_policies, budget_snapshot=balance,
                             open_ended=config.open_ended, monthly_documents=documents,
-                            read_earnings_archive=financials.earnings_archive.releases) if config.filing_watch_enabled else None
+                            read_earnings_archive=financials.earnings_archive.releases,
+                            current_report_documents=documents) if config.filing_watch_enabled else None
 
     def retain_reported_release(reported, *, expires_at):
         watch.retain_earnings(reported, expires_at=expires_at)

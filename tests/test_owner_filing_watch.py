@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from backend.assistant_api import PrivateAssistantService
-from backend.documents import DocumentError
+from backend.documents import DocumentError, FetchResponse
 from backend.earnings_headline import EarningsHeadline, ReportedDilutedEPS, ReportedQuarterEPS, ReportedQuarterRevenue, earnings_figures
 from backend.owner_api import DatabaseOwnerReader, OwnerResearchService
 from backend.owner_filing_watch import OwnerFilingWatch, PEER_WATCH_SYMBOLS, VISIBLE_ITEMS, WATCH_SYMBOLS, _stamp, _verified_eps
@@ -99,6 +99,36 @@ class OwnerFilingWatchTests(unittest.TestCase):
         archived["source_url"] = filing.document_url("other.htm")
         self.assertEqual(watch.snapshot(self.service)["items"][0], base)
         self.generation.submit.assert_not_called()
+
+    def test_verified_debt_offering_is_retained_without_submitting_research(self):
+        self.first()
+        self.clock += timedelta(minutes=30)
+        new_item = (2, "8-K", "2026-11-18T20:20:00Z", "primary.htm")
+        self.sec.snapshots = {COMPANY_BY_SYMBOL[symbol]["cik"]: fixture(
+            symbol, [new_item] if symbol == "GOOG" else [], retrieved=self.now()) for symbol in MONITORED_SYMBOLS}
+        watch = self.watch(policy=watched("GOOG", form="8-K"))
+        documents = Mock()
+        watch.current_report_documents = documents
+        body = b"""<html><body><h2>Item 8.01. Other Events.</h2><h3>Alphabet Inc. Canadian Dollar Senior Notes Offering</h3>
+            <p>On November 18, 2026, Alphabet Inc. (Alphabet) closed its underwritten public offering of C$2.5 billion
+            aggregate principal amount of Canadian dollar-denominated senior notes.</p></body></html>"""
+        documents._acquire.side_effect = lambda url, **_: (FetchResponse(200, body, url), self.now())
+        self.balance = Decimal(0)
+        watch.tick(self.service)
+        notice = watch.snapshot(self.service)["items"][0]
+        self.assertEqual(notice["status"], "filing_available")
+        self.assertEqual(notice["reported_current_event"]["amount"], "2500000000.0")
+        self.assertEqual(notice["reported_current_event"]["source_url"], notice["source_url"])
+        self.assertNotIn("current_report", notice)
+        self.assertNotIn("current_report_attempts", notice)
+        watch.snapshot(self.service)
+        documents._acquire.assert_called_once()
+        self.generation.submit.assert_not_called()
+
+        state = watch._load()
+        state["items"][0]["current_report"]["facts"]["source_url"] += "?different"
+        watch._save(state)
+        self.assertNotIn("reported_current_event", watch.snapshot(self.service)["items"][0])
 
     def tick_at(self, minutes, rows, *, acquisition="network"):
         self.clock += timedelta(minutes=minutes)
