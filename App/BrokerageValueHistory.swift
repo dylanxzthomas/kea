@@ -791,7 +791,11 @@ struct ValueHistoryChart: View {
                 .symbol(selected.day == brokeragePoint ? .diamond : .circle)
                 .foregroundStyle(tint)
         }
-        .keaChartDateSelection($picked)
+        .keaChartDateSelection(Binding(get: { picked }, set: { target in
+            picked = target.flatMap { date in
+                values.min { abs($0.day.timeIntervalSince(date)) < abs($1.day.timeIntervalSince(date)) }?.day
+            }
+        }))
         .chartXScale(range: .plotDimension(padding: integrated ? 7 : 14))
         .chartYAxis {
             if !integrated {
@@ -852,25 +856,28 @@ struct ValueHistoryChart: View {
     }
 }
 
-/// Shows linked balance history inline or in the account reader. Reads each confirmed account on open and on
-/// Retry or pull to refresh only, never on a timer. Each currency is combined on its own shared dates.
+/// Shows linked balance history inline or in the account reader. Each currency is combined on its own shared dates.
 struct CombinedBrokerageHistoryView: View {
     enum Presentation { case inline, account, total }
 
-    let accounts: [CombinedBrokerageHistory.Account]
+    private let offeredAccounts: [CombinedBrokerageHistory.Account]
     /// Fictional sample histories, read locally instead of the private server; the view is labeled as such.
     let sampleRead: ((String) async throws -> BrokerageValueHistory?)?
     let presentation: Presentation
     let portfolioRefresh: Int
-    let recordedAccounts: [BrokeragePortfolioReceipt.Account]
+    private let sampleAccounts: [BrokeragePortfolioReceipt.Account]
     let selectAccount: ((String) -> Void)?
 
     @Environment(\.locale) private var locale
     @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var openedAccounts: [CombinedBrokerageHistory.Account]
+    @State private var openedSession: UUID?
     @State private var attempt = 0
     @State private var result: (request: Request, state: LoadState)?
     @State private var localHistories: LocalHistories?
     @State private var selection = Selection()
+    @State private var refreshingBalances = false
+    @State private var balanceRefreshFailed = false
 
     private struct Selection {
         var range = ValueHistoryRange.threeMonths
@@ -882,16 +889,26 @@ struct CombinedBrokerageHistoryView: View {
 
     init(accounts: [CombinedBrokerageHistory.Account], sampleRead: ((String) async throws -> BrokerageValueHistory?)? = nil,
          presentation: Presentation = .total, portfolioRefresh: Int = 0,
-         recordedAccounts: [BrokeragePortfolioReceipt.Account] = [], selectAccount: ((String) -> Void)? = nil) {
-        self.accounts = accounts
+         recordedAccounts: [BrokeragePortfolioReceipt.Account] = [], selectAccount: ((String) -> Void)? = nil,
+         session: UUID? = nil) {
+        self.offeredAccounts = accounts
         self.sampleRead = sampleRead
         self.presentation = presentation
         self.portfolioRefresh = portfolioRefresh
-        self.recordedAccounts = recordedAccounts
+        self.sampleAccounts = sampleRead == nil ? [] : recordedAccounts
         self.selectAccount = selectAccount
+        _openedAccounts = State(initialValue: accounts)
+        _openedSession = State(initialValue: session)
     }
 
     private var inline: Bool { presentation == .inline }
+    private var accounts: [CombinedBrokerageHistory.Account] { inline ? offeredAccounts : openedAccounts }
+    private var sameSession: Bool { inline || openedSession == owner.sessionID }
+    private var recordedAccounts: [BrokeragePortfolioReceipt.Account] {
+        if sampleRead != nil { return sampleAccounts }
+        guard sameSession, owner.isConnected, let receipt = owner.recentBrokeragePortfolio, receipt.status == .available else { return [] }
+        return accounts.compactMap { member in receipt.accounts.first { $0.id == member.id } }
+    }
 
     private struct InlineBalance {
         let amount: Decimal
@@ -1024,7 +1041,8 @@ struct CombinedBrokerageHistoryView: View {
     }
 
     private var request: Request {
-        .init(session: owner.sessionID, connected: sampleRead != nil || owner.hasBrokerageAccounts(accounts.map(\.id)),
+        let available = sameSession && !accounts.isEmpty && recordedAccounts.count == accounts.count
+        return .init(session: owner.sessionID, connected: sampleRead != nil || available,
               ids: accounts.map(\.id), attempt: attempt, portfolioRefresh: portfolioRefresh)
     }
     private var localRequest: LocalRequest? {
@@ -1085,7 +1103,19 @@ struct CombinedBrokerageHistoryView: View {
             } else {
                 ScrollView { historyContent.padding(20).readableWidth() }
                     .canvasBackground().navigationTitle(presentation == .account ? "Account value" : "Total value").navigationBarTitleDisplayMode(.inline)
-                    .refreshable { attempt += 1 }
+                    .refreshable { await refreshHistory() }
+                    .toolbar {
+                        if sampleRead == nil, owner.isConnected, sameSession {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button { Task { await refreshHistory() } } label: {
+                                    if refreshingBalances { ProgressView() } else { Image(systemName: "arrow.clockwise") }
+                                }
+                                .disabled(refreshingBalances)
+                                .accessibilityLabel("Refresh account history")
+                                .accessibilityIdentifier("brokerage.history.refresh")
+                            }
+                        }
+                    }
             }
         }
         .task(id: request) {
@@ -1114,12 +1144,33 @@ struct CombinedBrokerageHistoryView: View {
             }
         }
         .task(id: localRequest) { readLocalHistories() }
+        .onReceive(owner.brokeragePortfolioUpdates) { update in
+            if update.session == openedSession { balanceRefreshFailed = false }
+        }
         .onReceive(NotificationCenter.default.publisher(for: RecordedBrokerageBalances.recordingsChanged)) { _ in
             readLocalHistories()
         }
         .onReceive(NotificationCenter.default.publisher(for: RecordedBrokerageBalances.statementsChanged)) { _ in
             readLocalHistories()
         }
+    }
+
+    @MainActor private func refreshHistory() async {
+        if sampleRead != nil { attempt += 1; return }
+        guard sameSession, owner.isConnected, !refreshingBalances else { return }
+        refreshingBalances = true
+        defer { refreshingBalances = false }
+        do {
+            let receipt = try await owner.readBrokeragePortfolio()
+            guard sameSession, owner.isConnected, !Task.isCancelled else { return }
+            balanceRefreshFailed = receipt?.status == .unavailable
+        } catch is CancellationError {
+            return
+        } catch {
+            guard sameSession, owner.isConnected, !Task.isCancelled else { return }
+            balanceRefreshFailed = true
+        }
+        if request.connected { attempt += 1 }
     }
 
     @ViewBuilder private var fullHistoryLink: some View {
@@ -1136,7 +1187,7 @@ struct CombinedBrokerageHistoryView: View {
 
     private func fullHistory(single: Bool) -> Self {
         var view = Self(accounts: accounts, sampleRead: sampleRead, presentation: single ? .account : .total,
-                        portfolioRefresh: portfolioRefresh, recordedAccounts: recordedAccounts)
+                        portfolioRefresh: portfolioRefresh, recordedAccounts: recordedAccounts, session: owner.sessionID)
         var opening = selection
         opening.source = selectedSource
         view._selection = State(initialValue: opening)
@@ -1162,7 +1213,13 @@ struct CombinedBrokerageHistoryView: View {
                 }
                 Text("Value over time").font(.kea(.subheadline, weight: .semibold))
             } else if !inline {
-                Text(presentation == .account ? (accounts.first?.name ?? "Linked account") : "All accounts").font(.display(.title2))
+                if request.connected {
+                    let scope = if presentation == .account { accounts.first?.name ?? "Linked account" }
+                        else if let count = owner.recentBrokeragePortfolio?.accounts.count, sampleRead == nil, count > accounts.count {
+                            "\(accounts.count) selected accounts"
+                        } else { "All accounts" }
+                    Text(scope).font(.display(.title2))
+                }
                 if sampleRead != nil { SampleBanner(text: "Fictional sample accounts and balances, dated as shown.") }
             }
             if !owner.isConnected && sampleRead == nil {
@@ -1171,6 +1228,11 @@ struct CombinedBrokerageHistoryView: View {
                 Text("This account selection is no longer available. Return to Portfolio to choose accounts.")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             } else {
+                if balanceRefreshFailed {
+                    Text("Couldn’t refresh linked balances. Showing the last reported balances.")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.caution)
+                        .accessibilityIdentifier("brokerage.history.lastBalanceRead")
+                }
                 if let source = selectedSource, availableSources.count > 1 {
                     Picker("Balance history source", selection: Binding(get: { selectedSource ?? source }, set: {
                         selection.source = $0
@@ -1337,17 +1399,21 @@ struct CombinedBrokerageHistoryView: View {
                                      inlineBalance: InlineBalance? = nil, matchesEndpoint: Bool = false) -> some View {
         if let latest = group.points.last?.day {
             let visible = selection.range.samples(group.points.map { ($0.date, $0.day, $0.amount) }, latest: latest)
-            let selected = selection.picked.flatMap { target in
-                visible.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) }
-            } ?? visible.last
+            let picked = selection.picked.flatMap { target in visible.first { $0.day == target } }
+            let selected = picked ?? visible.last
             if let selected {
                 let displayValue = selected.amount.formatted(.currency(code: group.currency).locale(locale)
                     .presentation(group.currency == "USD" ? .standard : .isoCode))
-                let showsCurrent = matchesEndpoint && selection.picked == nil
+                let showsCurrent = matchesEndpoint && picked == nil
                 VStack(alignment: .leading, spacing: 3) {
+                    if selection.picked != nil, picked == nil {
+                        Text("The selected date is no longer in this chart.")
+                            .font(.kea(.caption)).foregroundStyle(Palette.caution)
+                            .accessibilityIdentifier("brokerage.history.dateUnavailable")
+                    }
                     if inline && !showsCurrent {
                         let reading = ResearchDate.display(selected.date) + " UTC"
-                        Text(selection.picked == nil ? "Chart through \(reading)" : reading)
+                        Text(picked == nil ? "Chart through \(reading)" : reading)
                             .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                             .accessibilityIdentifier("brokerage.history.readingDate")
                     }
@@ -1373,7 +1439,8 @@ struct CombinedBrokerageHistoryView: View {
                         .accessibilityIdentifier("brokerage.history.readingDate")
                 }
                 if source == .snapTrade || visible.count > 1 {
-                    ValueHistoryChart(values: visible, selected: selected, picked: $selection.picked,
+                    ValueHistoryChart(values: visible, selected: selected,
+                                      picked: Binding(get: { picked?.day }, set: { selection.picked = $0 }),
                                       accessibilityText: group.points.last?.isBrokerageSnapshot == true
                                         ? "Statement and brokerage balances in \(group.currency) by date"
                                         : "\(source.chartLabel) in \(group.currency) by date",
@@ -1434,7 +1501,8 @@ struct CombinedBrokerageHistoryView: View {
 
     private func individualHistory(_ account: CombinedBrokerageHistory.Account, currency: String, source: Source) -> Self {
         var view = Self(accounts: [account], sampleRead: sampleRead, presentation: .account,
-                        portfolioRefresh: portfolioRefresh, recordedAccounts: recordedAccounts.filter { $0.id == account.id })
+                        portfolioRefresh: portfolioRefresh, recordedAccounts: recordedAccounts.filter { $0.id == account.id },
+                        session: owner.sessionID)
         view._selection = State(initialValue: .init(range: selection.range, currency: currency, source: source))
         return view
     }

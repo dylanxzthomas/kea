@@ -301,6 +301,8 @@ flowchart TD
     LinkedHoldingDetails --> LinkedAlertIdentity["USD stock or ADR · verified directory or SEC ticker and venue"]
     LinkedAlertIdentity --> PriceAlerts
     LinkedAccounts --> LinkedHistory["Account history · selected accounts and original currencies"]
+    SharedBrokerageRead --> LinkedHistory
+    LinkedHistory --> OpenedHistoryDate["Full history · exact selected date, refreshed balances and chart cutoff"]
     LinkedPositions --> HoldingDetails
     ManualHoldings --> HoldingsCompare["Compare holdings · two distinct issuers with included figures"]
     LinkedPositions --> HoldingsCompare

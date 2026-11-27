@@ -7650,7 +7650,8 @@ private struct LinkedBrokerageAccounts: View {
                 if scope == "all" && receipt.accounts.count > 1 {
                     NavigationLink {
                         CombinedBrokerageHistoryView(accounts: selected.map { .init(id: $0.id, name: $0.name) },
-                                                     sampleRead: sample.map { sample in { sample.history($0) } }, recordedAccounts: selected)
+                                                     sampleRead: sample.map { sample in { sample.history($0) } },
+                                                     recordedAccounts: selected, session: owner.sessionID)
                     } label: {
                         Label("Total value over time", systemImage: "chart.line.uptrend.xyaxis")
                             .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
@@ -8247,7 +8248,7 @@ private struct LinkedBrokerageAccounts: View {
         NavigationLink {
             CombinedBrokerageHistoryView(accounts: [.init(id: account.id, name: account.name)],
                                          sampleRead: sample.map { sample in { sample.history($0) } },
-                                         presentation: .account, recordedAccounts: [account])
+                                         presentation: .account, recordedAccounts: [account], session: owner.sessionID)
         } label: {
             Label("Account value over time", systemImage: "chart.line.uptrend.xyaxis")
                 .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
