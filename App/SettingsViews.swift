@@ -365,7 +365,9 @@ struct SettingsView: View {
                     }
                     #endif
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")")
+                        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+                        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
+                        Text("Version \(version) · Build \(build)")
                             .font(.kea(.footnote)).foregroundStyle(Palette.muted).monospacedDigit()
                         Text("Kea helps you read research. Nothing here is investment advice.")
                             .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)

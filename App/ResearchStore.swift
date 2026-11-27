@@ -123,7 +123,7 @@ final class ResearchStore: ObservableObject {
 
     // MARK: Mode and connection
 
-    func configure(address: String, mode newMode: FeedMode) throws {
+    func configure(address: String, mode newMode: FeedMode?) throws {
         let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
         if newMode == .live { _ = try ResearchAPI(address: trimmed) }
         let changedDataset = newMode != mode || trimmed != server
@@ -144,6 +144,11 @@ final class ResearchStore: ObservableObject {
     }
 
     func exploreSamples() { try? configure(address: server, mode: .demo) }
+
+    func exitSamples() {
+        guard mode == .demo else { return }
+        try? configure(address: server, mode: nil)
+    }
 
     func completeOnboarding() {
         onboardingComplete = true

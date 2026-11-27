@@ -1,5 +1,5 @@
 /// Compatibility and validation for listed-company statements and business passages (CLAUDE-81).
-/// Authored receipts only; no network.
+/// Authored receipts and bundled SEC examples. No network.
 @main enum SECListingStatementsCheck {
     static let listing = SECListing(symbol: "NVDA", name: "NVIDIA CORP", cik: "0001045810", exchange: "Nasdaq")
     static let now = OwnerFilingCheckValidator.timestamp("2026-11-23T12:00:00Z")!
@@ -119,6 +119,31 @@
         var altered = event
         altered["comparison"] = changedReport
         precondition((try? eventReceipt(altered).validate(listing: full.listing, filing: selected, now: now)) == nil)
+
+        let archiveClock = OwnerFilingCheckValidator.timestamp("2026-11-26T22:00:00Z")!
+        let archiveFile = URL(fileURLWithPath: "App/IncludedFinancials/Listed-histories.json")
+        let archive = try! ResearchJSON.decoder.decode([String: SECListingDetailReceipt].self, from: Data(contentsOf: archiveFile))
+        let autodesk = archive["0000769397:ADSK:Nasdaq"]!
+        let exactQuarter = autodesk.filings.first { $0.accession == "0000769397-26-000061" }!
+        let exactComparison = autodesk.archivedReportedChange(for: exactQuarter, now: archiveClock)!
+        precondition(exactComparison.periodEnd == "2026-07-31" && exactComparison.previousEnd == "2025-07-31")
+        precondition(exactComparison.filingUrl == url(exactQuarter.accession, issuer: "769397"))
+        precondition(exactComparison.metrics.map(\.id) == ["revenue", "operating_income", "net_income", "diluted_eps"])
+        precondition(exactComparison.metrics.first?.amounts?.current == 2_046_000_000 && exactComparison.metrics.first?.amounts?.prior == 1_763_000_000)
+        let applied = archive["0000006951:AMAT:Nasdaq"]!
+        let exactAnnual = applied.filings.first { $0.accession == "0001628280-25-056742" }!
+        let annualComparison = applied.archivedReportedChange(for: exactAnnual, now: archiveClock)!
+        precondition(annualComparison.periodEnd == "2025-10-26" && annualComparison.previousEnd == "2024-10-27")
+        precondition(annualComparison.metrics.first?.amounts?.prior == 27_176_000_000)
+        let alternate = SECListingDetailReceipt.Filing(form: exactQuarter.form, accession: exactQuarter.accession,
+            filedAt: exactQuarter.filedAt, documentUrl: url(exactQuarter.accession, "another.htm", issuer: "769397"))
+        precondition(autodesk.archivedReportedChange(for: alternate, now: archiveClock) == nil)
+        precondition(applied.archivedReportedChange(for: exactQuarter, now: archiveClock) == nil)
+        precondition(autodesk.archivedReportedChange(for: exactQuarter, now: now) == nil)
+        let archivedReports = autodesk.archivedReportedChanges(for: autodesk.filings, now: archiveClock)
+        precondition(archivedReports[exactQuarter.accession]?.periodEnd == exactComparison.periodEnd)
+        precondition(autodesk.filings.filter { $0.form == "8-K" }.allSatisfy { archivedReports[$0.accession] == nil })
+
         let b = full.validatedBalanceSheets(now: now), c = full.validatedCashFlows(now: now)
         precondition(b.annual.map(\.asOf) == ["2026-01-25", "2025-01-26"] && b.interim.map(\.asOf) == ["2026-07-27"])
         precondition(b.annual[0].values["cash"] == "8589000000")

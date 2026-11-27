@@ -3279,11 +3279,13 @@ struct PortfolioHomeView: View {
 
     private var source: Source {
         guard store.mode != .demo else { return .manual }
-        return savedSource.flatMap(Source.init(rawValue:)) ?? (owner.isConnected ? .linked : .manual)
+        let hasLink = owner.isConnected || owner.rememberedConnectionOrigin != nil
+        return savedSource.flatMap(Source.init(rawValue:)) ?? (hasLink ? .linked : .manual)
     }
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
+            sourceSelector
             switch source {
             case .linked:
                 LinkedBrokerageAccounts(embedded: true, openCompany: openCompany,
@@ -3297,20 +3299,38 @@ struct PortfolioHomeView: View {
                                        openLinked: store.mode == .demo ? nil : { savedSource = Source.linked.rawValue })
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if store.mode != .demo {
+        .task(id: store.mode) {
+            if store.mode != .demo && !owner.isConnected { owner.loadRememberedConnection() }
+        }
+        .overviewBackground()
+        .keaTabTitle("Portfolio")
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
+    }
+
+    private var sourceSelector: some View {
+        Group {
+            if store.mode == .demo {
+                HStack {
+                    Text("Sample mode").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    Spacer()
+                    Button("Open linked accounts") {
+                        savedSource = Source.linked.rawValue
+                        store.exitSamples()
+                    }
+                    .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
+                    .accessibilityHint("Exits Sample mode and opens your linked brokerage accounts")
+                    .accessibilityIdentifier("portfolio.openLinkedFromSamples")
+                }
+            } else {
                 Picker("Portfolio source", selection: Binding(get: { source }, set: { savedSource = $0.rawValue })) {
                     Text("Linked accounts").tag(Source.linked)
                     Text("Manual portfolios").tag(Source.manual)
                 }
                 .pickerStyle(.segmented).accessibilityIdentifier("portfolio.home.source")
-                .padding(.horizontal, 20).padding(.vertical, 10).readableWidth()
-                .frame(maxWidth: .infinity).background { OverviewBarBackground() }
             }
         }
-        .overviewBackground()
-        .keaTabTitle("Portfolio")
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
+        .padding(.horizontal, 20).padding(.vertical, 10).readableWidth()
+        .background { OverviewBarBackground() }
     }
 
     private func openCompany(_ ticker: String) { router.push(.company(ticker), in: .portfolio) }
@@ -6070,7 +6090,6 @@ private struct LinkedBrokerageAccounts: View {
     @State private var accountRefreshFailed = false
     @State private var scope = "all"
     @State private var pass = 0
-    @State private var showConnection = false
     @State private var detailedHolding: HoldingSelection?
     /// Rereads the account snapshot after the SnapTrade portal closes, without bumping the quote refresh.
     @State private var snapshotPass = 0
@@ -6149,8 +6168,8 @@ private struct LinkedBrokerageAccounts: View {
                     SampleBanner(text: "Fictional sample accounts, positions, prices and balances.")
                 }
                 if sample == nil && !owner.isConnected {
-                    Text("Connect Kea to read linked accounts.")
-                    Button("Connect Kea") { showConnection = true }
+                    UpdatesConnectionPrompt(portfolio: true)
+                        .accessibilityIdentifier("brokerage.privateConnection")
                     manualEntry
                     sampleEntry
                 } else {
@@ -6202,7 +6221,6 @@ private struct LinkedBrokerageAccounts: View {
                 }
             }
         }
-        .sheet(isPresented: $showConnection) { NavigationStack { OwnerConnectionView() } }
         .sheet(item: $detailedHolding) { selection in
             linkedHoldingDetails(selection)
         }

@@ -943,6 +943,66 @@ struct SECListingDetailReceipt: Decodable {
         return report
     }
 
+    /// Rebuild comparable columns only from figures that the included archive attributes to the selected filing.
+    func archivedReportedChange(for requested: Filing, now: Date) -> ReportedChanges.Report? {
+        archivedReportedChanges(for: [requested], now: now)[requested.accession]
+    }
+
+    func archivedReportedChanges(for requested: [Filing], now: Date) -> [String: ReportedChanges.Report] {
+        guard let checked = statementClock(now: now) else { return [:] }
+        let periods = Set(requested.compactMap { SECListingStatementReceipt.comparisonPeriod($0.form) })
+        let quarters = periods.contains(.quarterly) ? validatedQuarterlyMetrics(now: now) : []
+        var reports: [String: ReportedChanges.Report] = [:]
+        for filing in requested {
+            guard let period = SECListingStatementReceipt.comparisonPeriod(filing.form),
+                  filings.contains(where: { $0.namesSameDocument(as: filing) }) else { continue }
+            reports[filing.accession] = archivedReportedChange(for: filing, period: period,
+                metrics: period == .quarterly ? quarters : annualMetrics, checked: checked)
+        }
+        return reports
+    }
+
+    private func archivedReportedChange(for requested: Filing, period: ReportedChanges.Period,
+                                        metrics: [Metric], checked: Date) -> ReportedChanges.Report? {
+        guard let original = listing.originalURL(requested.documentUrl, accession: requested.accession) else { return nil }
+        let supported = OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS]
+        let indexNames = ["\(requested.accession)-index.html", "\(requested.accession)-index.htm"]
+        let columns = metrics.map { metric in
+            (metric: metric, points: metric.points.filter { point in
+                guard point.accession == requested.accession, point.form == requested.form, point.filedAt == requested.filedAt,
+                      let source = listing.originalURL(point.filingUrl, accession: point.accession) else { return false }
+                return source == original || indexNames.contains(source.lastPathComponent)
+            })
+        }
+        guard let latestEnd = columns.flatMap(\.points).map(\.periodEnd).max() else { return nil }
+        let pairs = supported.compactMap { definition -> ReportedChanges.Report? in
+            guard let column = columns.first(where: { $0.metric.id == definition.rawValue }),
+                  let current = column.points.first(where: { $0.periodEnd == latestEnd }) else { return nil }
+            let metric = column.metric
+            let matching = column.points.compactMap { previous -> ReportedChanges.Report? in
+                guard previous.filingUrl == current.filingUrl, previous.periodEnd < current.periodEnd else { return nil }
+                let line = ReportedChanges.Report.Metric(id: metric.id, label: metric.label, unit: metric.unit,
+                    accountingBasis: metric.accountingBasis, current: current.value, previous: previous.value,
+                    revenueConcept: metric.revenueConcept, revenueNetOfInterest: metric.revenueNetOfInterest)
+                let pair = ReportedChanges.Report(periodStart: current.periodStart, periodEnd: current.periodEnd,
+                    previousStart: previous.periodStart, previousEnd: previous.periodEnd, filedAt: requested.filedAt,
+                    accession: requested.accession, form: requested.form, filingUrl: current.filingUrl, metrics: [line])
+                return Self.validReportedChange(pair, period: period, listing: listing, checked: checked) ? pair : nil
+            }
+            return matching.count == 1 ? matching.first : nil
+        }
+        guard let reference = pairs.first, let head = reference.metrics.first else { return nil }
+        let aligned = pairs.filter { pair in
+            pair.periodStart == reference.periodStart && pair.periodEnd == reference.periodEnd
+                && pair.previousStart == reference.previousStart && pair.previousEnd == reference.previousEnd
+                && pair.filingUrl == reference.filingUrl && pair.metrics.first?.unit.prefix(3) == head.unit.prefix(3)
+                && pair.metrics.first?.accountingBasis == head.accountingBasis
+        }
+        return .init(periodStart: reference.periodStart, periodEnd: reference.periodEnd, previousStart: reference.previousStart,
+                     previousEnd: reference.previousEnd, filedAt: reference.filedAt, accession: reference.accession,
+                     form: reference.form, filingUrl: reference.filingUrl, metrics: aligned.flatMap(\.metrics))
+    }
+
     static func validReportedChange(_ report: ReportedChanges.Report, period: ReportedChanges.Period, listing: SECListing, checked: Date) -> Bool {
         guard
               let filed = Self.statementDay(report.filedAt), filed <= checked,

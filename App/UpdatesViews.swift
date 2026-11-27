@@ -901,6 +901,7 @@ private struct UpdatesPrivateBriefs: View {
 
 struct UpdatesConnectionPrompt: View {
     var filingSymbol: String? = nil
+    var portfolio: Bool = false
     @EnvironmentObject private var owner: OwnerResearchStore
     @State private var showConnection = false
     @State private var reconnectFailure: String?
@@ -908,7 +909,7 @@ struct UpdatesConnectionPrompt: View {
     var body: some View {
         Group {
             if owner.connection == .connecting {
-                Label("Connecting to the private desk…", systemImage: "arrow.triangle.2.circlepath")
+                Label(portfolio ? "Connecting Kea…" : "Connecting to the private desk…", systemImage: "arrow.triangle.2.circlepath")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     .accessibilityAddTraits(.updatesFrequently)
             } else {
@@ -920,6 +921,11 @@ struct UpdatesConnectionPrompt: View {
     }
 
     private func description(for state: UpdatesReconnect.State) -> String {
+        if portfolio {
+            if state.failure != nil { return "Try connecting to Kea again to load your brokerage accounts." }
+            return state.action == .connect ? "Connect Kea to see your linked brokerage accounts."
+                                            : "Reconnect Kea to see your brokerage holdings and activity."
+        }
         if let filingSymbol {
             return "Connect your private desk to open this \(filingSymbol) filing."
         }
@@ -964,7 +970,9 @@ struct UpdatesConnectionPrompt: View {
                     Label("Reconnect", systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                .accessibilityHint("Sends the remembered session token only to the exact origin shown. It reads your updates and does not start AI.")
+                .accessibilityHint(portfolio
+                    ? "Connects to the remembered server shown above and reads your linked accounts."
+                    : "Sends the remembered session token only to the exact origin shown. It reads your updates and does not start AI.")
                 if let reconnectFailure {
                     Text(reconnectFailure).font(.kea(.footnote)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
                 }
@@ -974,7 +982,7 @@ struct UpdatesConnectionPrompt: View {
                 Button {
                     showConnection = true
                 } label: {
-                    Label("Connect", systemImage: "lock.open")
+                    Label(portfolio ? "Connect Kea" : "Connect", systemImage: "lock.open")
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .accessibilityHint("Opens the verified connection sheet")

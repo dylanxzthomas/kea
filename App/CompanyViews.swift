@@ -1486,6 +1486,7 @@ private struct IncludedListingSourcesLink: View {
 private struct IncludedListingSourcesScreen: View {
     let listing: SECListing
     @State private var receipt: SECListingDetailReceipt?
+    @State private var comparisons: [String: SECListingDetailReceipt.ReportedChanges.Report] = [:]
     @State private var checked = false
 
     var body: some View {
@@ -1494,7 +1495,8 @@ private struct IncludedListingSourcesScreen: View {
                 if let receipt, receipt.filingsRetrievedAt != nil {
                     SECListingAboutContent(listing: listing, receipt: receipt, included: true)
                     Hairline()
-                    SECListingFilingList(listing: listing, receipt: receipt, showsRetrievalTime: false)
+                    SECListingFilingList(listing: listing, receipt: receipt, showsRetrievalTime: false,
+                                        archivedComparisons: comparisons)
                 } else if checked {
                     SectionHeader(title: "Company sources unavailable", detail: "Kea has no verified included filings for this listing.")
                 } else {
@@ -1506,7 +1508,9 @@ private struct IncludedListingSourcesScreen: View {
         .navigationTitle("\(listing.symbol) sources").navigationBarTitleDisplayMode(.inline)
         .task {
             await Task.yield()
-            receipt = IncludedListedFinancialHistory.history(for: listing)
+            let history = IncludedListedFinancialHistory.history(for: listing)
+            comparisons = history?.archivedReportedChanges(for: history?.filings ?? [], now: .now) ?? [:]
+            receipt = history
             checked = true
         }
     }
@@ -3032,19 +3036,30 @@ private struct SECReportedChangeFigures: View {
 struct SECListingStatementView: View {
     let listing: SECListing
     let filing: SECListingDetailReceipt.Filing
+    var includedComparison: SECListingDetailReceipt.ReportedChanges.Report? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.locale) private var locale
     @ScaledMetric(relativeTo: .largeTitle) private var figureSize: CGFloat = 44
-    @State private var result: (session: UUID, receipt: SECListingStatementReceipt?)?
-    @State private var failed = false
+    @State private var result: (key: String, receipt: SECListingStatementReceipt?)?
+    @State private var failure: String?
     @State private var attempt = 0
 
+    private var readKey: String { "\(owner.sessionID)|\(listing.id)|\(filing.accession)|\(filing.form)|\(filing.filedAt)|\(filing.documentUrl)" }
+
+    private func archivedComparison(now: Date) -> SECListingDetailReceipt.ReportedChanges.Report? {
+        if let includedComparison { return includedComparison }
+        let archiveListing = IncludedSECComparisonPage.canonicalListing(listing) ?? listing
+        return IncludedListedFinancialHistory.history(for: archiveListing)?.archivedReportedChange(for: filing, now: now)
+    }
+
     var body: some View {
-        let active = result?.session == owner.sessionID && owner.isConnected ? result?.receipt : nil
+        let active = owner.isConnected && result?.key == readKey ? result?.receipt : nil
         let watched = owner.currentListingWatch?.entry(for: listing)
-        let comparison = active?.comparison ?? watched?.verifiedStatementPreview(for: filing, now: .now)
-        let readNotes = active?.verifiedManagementNotes(now: .now) ?? []
-        let notes = readNotes.isEmpty ? watched?.verifiedManagementNotes(for: filing, now: .now) ?? [] : readNotes
+        let now = Date.now
+        let monitored = watched?.verifiedStatementPreview(for: filing, now: now)
+        let comparison = active?.comparison ?? monitored ?? archivedComparison(now: now)
+        let readNotes = active?.verifiedManagementNotes(now: now) ?? []
+        let notes = readNotes.isEmpty ? watched?.verifiedManagementNotes(for: filing, now: now) ?? [] : readNotes
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: "\(listing.symbol) · \(filing.form)", detail: "Filed \(ResearchDate.display(filing.filedAt))")
@@ -3065,19 +3080,19 @@ struct SECListingStatementView: View {
                     }
                 }
                 if let comparison {
-                    SectionHeader(title: "Reported figures")
+                    SectionHeader(title: "Reported figures", detail: active?.comparison == nil && monitored == nil ? "From Kea’s included SEC archive" : nil)
                     SECReportedChangeFigures(listing: listing, comparison: comparison, showsSource: false)
                 }
-                if failed {
+                if owner.isConnected, failure == readKey {
                     Text(comparison == nil ? "The financial comparison couldn’t be read." : "Kea couldn’t check for more detail.")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
                 } else if !owner.isConnected && comparison == nil {
                     Text("Connect to load the reported comparison.").foregroundStyle(Palette.muted)
-                } else if comparison == nil && result?.session == owner.sessionID {
+                } else if comparison == nil && result?.key == readKey {
                     Text(active?.status == .noComparablePeriod ? "The available SEC data has no comparable prior-year figures for this filing."
                          : "A reported comparison is unavailable for this filing.").foregroundStyle(Palette.muted)
-                } else if owner.isConnected && result?.session != owner.sessionID {
+                } else if owner.isConnected && result?.key != readKey {
                     ProgressView(comparison == nil ? "Reading this filing’s figures" : "Checking for management commentary")
                         .font(.kea(.footnote))
                 }
@@ -3088,17 +3103,22 @@ struct SECListingStatementView: View {
             .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
         }
         .canvasBackground().navigationTitle("What changed").navigationBarTitleDisplayMode(.inline)
-        .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(filing.id)|\(attempt)") {
-            result = nil
-            failed = false
+        .task(id: "\(readKey)|\(owner.isConnected)|\(attempt)") {
+            let key = readKey
+            if result?.key != key { result = nil }
+            failure = nil
             guard owner.isConnected else { return }
-            let session = owner.sessionID
             do {
                 let receipt = try await owner.readListingStatement(listing, filing: filing)
                 try Task.checkCancellation()
-                result = (session, receipt)
+                guard readKey == key, owner.isConnected else { return }
+                if receipt?.status == .unavailable || (receipt == nil && result?.receipt != nil) {
+                    failure = key
+                    return
+                }
+                result = (key, receipt)
             } catch is CancellationError { return }
-            catch { if !Task.isCancelled && owner.sessionID == session { failed = true } }
+            catch { if !Task.isCancelled && readKey == key && owner.isConnected { failure = key } }
         }
     }
 
@@ -3484,6 +3504,8 @@ private struct SECListingFilingList: View {
     let listing: SECListing
     let receipt: SECListingDetailReceipt
     var showsRetrievalTime = true
+    var archivedComparisons: [String: SECListingDetailReceipt.ReportedChanges.Report] = [:]
+    @EnvironmentObject private var owner: OwnerResearchStore
 
     var body: some View {
         SectionHeader(title: "Recent SEC filings", detail: "Up to 12 annual, interim and current reports, including amendments.")
@@ -3497,6 +3519,17 @@ private struct SECListingFilingList: View {
                     VStack(alignment: .leading, spacing: 2) {
                         CompactSECFilingLink(title: "\(filing.form) · Filed \(ResearchDate.display(filing.filedAt))", url: url)
                         Text(filing.accession).font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
+                        let archived = archivedComparisons[filing.accession]
+                        if archived != nil || (owner.isConnected && SECListingStatementReceipt.comparisonPeriod(filing.form) != nil) {
+                            NavigationLink {
+                                SECListingStatementView(listing: listing, filing: filing, includedComparison: archived)
+                            } label: {
+                                Label("What changed", systemImage: "chart.line.uptrend.xyaxis")
+                                    .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
+                            }
+                            .accessibilityLabel("What changed in the \(filing.form) filed \(ResearchDate.display(filing.filedAt))")
+                            .accessibilityIdentifier("sec.listing.archivedReport.\(filing.accession)")
+                        }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     Hairline()
                 }

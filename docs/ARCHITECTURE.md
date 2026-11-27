@@ -207,6 +207,7 @@ flowchart TD
     PortfolioHome --> LinkedAccounts
     Today --> Portfolio
     Portfolio --> LinkedAccounts["Linked accounts · private holdings and cash"]
+    LinkedAccounts --> PortfolioReconnect["Private session · reconnect at the remembered address or choose a session file"]
     LinkedAccounts --> LinkedActivityPeriods["Brokerage activity · exact account, bounded 90-day request and 100-row pages"]
     LinkedAccounts --> CombinedBalances["Same-currency combined balances · exact shared UTC report date"]
     LinkedAccounts --> LinkedAllocation["Estimated allocation · positions sync time and separate currencies"]
@@ -434,6 +435,8 @@ flowchart TD
     Research --> CompanyNotes["Company notes · thesis, evidence and questions"]
     Hub --> Sources["Company Sources"]
     Sources --> FilingBrowser["Company filing browser · forms and dates"]
+    Sources --> IncludedFilingChanges["About and filings · exact annual or quarterly comparisons from the included archive"]
+    IncludedFilingChanges --> ReportedChanges
     Hub --> Activity["Overview activity · recent filings, insider transactions and same-industry stocks"]
     SECCompany --> Activity
     Activity --> FilingBrowser
@@ -510,6 +513,7 @@ flowchart TD
     Research --> Desk
     Sources --> Evidence
     FilingBrowser --> Evidence
+    IncludedFilingChanges --> Evidence
     Watch --> Evidence
     Financials --> Evidence
     Statements --> Evidence
