@@ -59,6 +59,38 @@
         precondition(!standalonePoints.contains { ["2026-05-02", "2026-08-01"].contains($0.periodEnd) })
         precondition(SECPeerComparison.addingCashStatements(to: [], reports: analogCash.annual,
                                                             listing: workday.listing, period: .annual).isEmpty)
+        let disney = histories["0001744489:DIS:NYSE"]!
+        let netflix = histories["0001065280:NFLX:Nasdaq"]!
+        let disneyCash = disney.validatedCashFlows(now: reportPairCheckDate)
+        let existingFlow = disney.annualMetrics.first { $0.id == "operating_cash_flow" }!
+        let shorterFlow = metric(existingFlow.id, Array(existingFlow.points.dropFirst()))
+        let disneyMetrics = SECPeerComparison.addingCashStatements(to: [shorterFlow], reports: disneyCash.annual,
+                                                                    listing: disney.listing, period: .annual)
+        let augmented = disneyMetrics.first { $0.id == "operating_cash_flow" }!
+        precondition(augmented.points.first?.periodEnd == "2026-10-03" && augmented.points.first?.decimal == 19_270_000_000)
+        let originalOperating = disneyCash.annual.first { $0.periodEnd == "2026-10-03" }!
+        precondition(augmented.points.first?.filingUrl == (originalOperating.documentUrl ?? originalOperating.filingUrl))
+        func cashPointKeys(_ points: [Point]) -> [[String]] {
+            points.map { [$0.periodStart, $0.periodEnd, $0.value, $0.accession, $0.filingUrl] }
+        }
+        precondition(cashPointKeys(Array(augmented.points.dropFirst())) == cashPointKeys(shorterFlow.points))
+        let incompatible = metric(existingFlow.id, unit: "EUR", shorterFlow.points)
+        let otherBasis = SECPeerComparison.addingCashStatements(to: [incompatible], reports: disneyCash.annual,
+                                                                 listing: disney.listing, period: .annual)
+        precondition(cashPointKeys(otherBasis.first!.points) == cashPointKeys(incompatible.points))
+        let netflixMetrics = SECPeerComparison.addingCashStatements(to: netflix.annualMetrics,
+            reports: netflix.validatedCashFlows(now: reportPairCheckDate).annual, listing: netflix.listing, period: .annual)
+        let investingID = "investing_cash_flow", financingID = "financing_cash_flow"
+        let earlierInvesting = disneyMetrics.first { $0.id == investingID }?.points.first { $0.periodEnd == "2024-09-28" }
+        precondition(earlierInvesting?.decimal == -6_881_000_000 && earlierInvesting?.form == "10-K")
+        for (id, disAmount, nflxAmount) in [(investingID, -7_893_000_000, 1_041_688_000), (financingID, -10_299_000_000, -10_345_623_000)] {
+            let a = disneyMetrics.first { $0.id == id }!, b = netflixMetrics.first { $0.id == id }!
+            let row = SECPeerComparison.latestReportedRow(first: a, second: b, firstListing: disney.listing,
+                                                          secondListing: netflix.listing, period: .annual)!
+            precondition(SECPeerComparison.isCashMetric(id) && SECPeerComparison.sharedMetrics([a], [b]) == [id])
+            precondition(row.first?.decimal == Decimal(disAmount) && row.second?.decimal == Decimal(nflxAmount))
+            precondition(row.status == .differentClose)
+        }
         let cashMarginID = "free_cash_flow_margin"
         func annualCashMargin(_ receipt: SECListingDetailReceipt) -> Metric? {
             let cash = receipt.validatedCashFlows(now: reportPairCheckDate)

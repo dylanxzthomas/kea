@@ -353,7 +353,7 @@ flowchart TD
     ComparisonSEC --> PeerLookup["Exact peer selection · same-session checked figures and exact included fallback by metric"]
     PeerLookup --> IncludedFacts
     ComparisonSEC --> RevenueYearOverYear["Revenue year over year · latest verified rate per issuer or a selected historical period"]
-    ComparisonSEC --> PeerCashFlows["Operating cash flow, capital expenditure and calculated free cash flow · exact statements"]
+    ComparisonSEC --> PeerCashFlows["Operating, investing and financing cash flow · exact filed intervals · capital expenditure and calculated free cash flow"]
     PeerCashFlows --> Evidence
     ComparisonSEC --> PeerBalanceSheets["Balance sheets · as-of dates, common line items and same-statement liabilities to assets"]
     PeerBalanceSheets --> Evidence

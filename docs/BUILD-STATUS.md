@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Peer comparisons group the metric choices under Income statement, Cash flow and Balance sheet. Cash flow now includes each issuer’s filed investing and financing totals. Compatible statement periods can fill gaps in a shorter operating or capex series while overlapping points keep their original values and links. The simulator compared Disney and Netflix, opened both original filings, and withheld a direct difference across the different fiscal closes. The connected peer-history, cross-currency liabilities ratio and native comparison checks passed. This follows build 64.
+
 Portfolio and Updates can reopen a previously verified issuer-monitor filing when the refresh fails in the same private connection. The filing reader keeps the exact original document link, and the earlier receipt does not advance the coverage timestamp. The simulator opened a fictional material agreement from both linked feeds after the monitor stopped responding and returned to the same card. The newer periodic-filing route, 119 portfolio checks and the filing presentation checks passed. A separate live read confirmed an active monitor with retained filing records. This follows build 64.
 
 Combined iPhone build 64 compiled from `d0b75d8` with the searchable earnings calendar and per-currency balance-history recovery. The staged app’s identifier, build number, arm64 executable, privacy manifest and included earnings archive passed verification. The unsigned package is at `.cache/kea-device-build-64-ready/derived/Build/Products/Release-iphoneos/Kea.app`. The paired iPhone’s developer connection was unavailable.

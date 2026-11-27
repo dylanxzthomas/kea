@@ -605,8 +605,13 @@ enum SECPeerComparison {
     static let metricOrder = (OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS]).map(\.rawValue) + profitMargins.map(\.0)
     private static let balanceFields: [OwnerFinancialHistory.BalanceSheets.Balance.Field] = [.cash, .assets, .liabilities, .equity, .parentEquity]
     private static let liabilitiesToAssetsID = "balance_liabilities_to_assets"
-    static let peerMetricOrder = (OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS, .capitalExpenditure]).map(\.rawValue)
-        + ["free_cash_flow"] + marginMetrics.map(\.id) + balanceFields.map { balanceMetricID($0) } + [liabilitiesToAssetsID]
+    private static let cashFields: [(String, OwnerFinancialHistory.CashFlowStatements.Report.Field)] = [
+        ("operating_cash_flow", .operating), ("investing_cash_flow", .investing), ("financing_cash_flow", .financing),
+        ("capital_expenditure", .capitalExpenditure),
+    ]
+    static let peerMetricOrder = (OwnerFinancialHistory.Metric.ID.core.filter { $0 != .cashFlow } + [.dilutedEPS]).map(\.rawValue)
+        + cashFields.map(\.0) + ["free_cash_flow"] + marginMetrics.map(\.id)
+        + balanceFields.map { balanceMetricID($0) } + [liabilitiesToAssetsID]
 
     private static func balanceMetricID(_ field: OwnerFinancialHistory.BalanceSheets.Balance.Field) -> String {
         "balance_" + field.rawValue
@@ -614,6 +619,10 @@ enum SECPeerComparison {
 
     static func isBalanceMetric(_ id: String) -> Bool {
         id == liabilitiesToAssetsID || balanceFields.contains { balanceMetricID($0) == id }
+    }
+
+    static func isCashMetric(_ id: String) -> Bool {
+        id == "free_cash_flow" || id == freeCashMarginID || cashFields.contains { $0.0 == id }
     }
 
     static func balanceMetrics(_ reports: [OwnerFinancialHistory.BalanceSheets.Balance],
@@ -657,11 +666,9 @@ enum SECPeerComparison {
         guard let reference = valid.max(by: { $0.periodEnd < $1.periodEnd }) else { return metrics }
         let matching = valid.filter { $0.unit == reference.unit && $0.accountingBasis == reference.accountingBasis }
         let byEnd = Dictionary(grouping: matching, by: \.periodEnd)
-        let candidates = [("operating_cash_flow", "Operating cash flow", { (report: Report) in report.amount(.operating) }),
-                          ("capital_expenditure", "Capital expenditure", { (report: Report) in report.amount(.capitalExpenditure) }),
-                          ("free_cash_flow", "Free cash flow (calculated)", { (report: Report) in report.freeCashFlow })]
+        let reported = cashFields.map { id, field in (id, field.label, { (report: Report) in report.amount(field) }) }
+        let candidates = reported + [("free_cash_flow", "Free cash flow (calculated)", { (report: Report) in report.freeCashFlow })]
         let additions = candidates.compactMap { id, label, value -> SECListingDetailReceipt.Metric? in
-            guard !metrics.contains(where: { $0.id == id }) else { return nil }
             let points = matching.compactMap { report -> OwnerFinancialHistory.Point? in
                 guard byEnd[report.periodEnd]?.count == 1, let amount = value(report), !amount.isNaN,
                       let source = listing.originalURL(report.documentUrl ?? report.filingUrl, accession: report.accession) else { return nil }
@@ -672,7 +679,7 @@ enum SECPeerComparison {
             guard !points.isEmpty else { return nil }
             return .init(id: id, label: label, unit: reference.unit, accountingBasis: reference.accountingBasis, points: points)
         }
-        return metrics + additions
+        return addingIncludedHistory(verified: metrics, included: additions, listing: listing, period: period).figures
     }
 
     static func includingMargins(_ metrics: [SECListingDetailReceipt.Metric]) -> [SECListingDetailReceipt.Metric] {
@@ -2302,6 +2309,7 @@ private struct SECPeerComparisonSection: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The chosen peer per first stock, kept when sources open and close and when returning here.
     @SceneStorage("kea.secPeerComparison.v1") private var stored = Data()
     @State private var query = ""
@@ -2311,6 +2319,7 @@ private struct SECPeerComparisonSection: View {
     @State private var checkedPeer: CheckedPeer?
     @State private var monitoredReleases: (session: UUID, items: [OwnerFilingWatch.Item])?
     @State private var metricID: String?
+    @State private var choosingMetric = false
     @State private var period: ReportedScreenPeriod
     @State private var chartScale: ChartScale?
     @State private var selectedEnd: Date?
@@ -2432,6 +2441,7 @@ private struct SECPeerComparisonSection: View {
         peerRead = nil
         checkedPeer = nil
         metricID = nil
+        choosingMetric = false
         chartScale = nil
         selectedEnd = nil
         revenueRateSelection = nil
@@ -2587,6 +2597,7 @@ private struct SECPeerComparisonSection: View {
                         FilterChip(title: choice.label, isSelected: selected == choice) {
                             guard selected != choice else { return }
                             period = choice
+                            choosingMetric = false
                             selectedEnd = nil
                             revenueRateSelection = nil
                             showsLatestReports = false
@@ -2730,12 +2741,7 @@ private struct SECPeerComparisonSection: View {
         if let id = shared.contains(metricID ?? "") ? metricID : shared.first,
            let lhs = firstMetrics.first(where: { $0.id == id }), let rhs = peerMetrics.first(where: { $0.id == id }) {
             if shared.count > 1 {
-                Picker("Metric", selection: Binding(get: { id }, set: {
-                    metricID = $0; selectedEnd = nil; revenueRateSelection = nil; showsLatestReports = false; chartScale = nil; showsEarlierPeriods = false
-                })) {
-                    ForEach(shared, id: \.self) { key in Text(firstMetrics.first { $0.id == key }?.displayLabel ?? key).tag(key) }
-                }
-                .pickerStyle(.menu).tint(Palette.accent).accessibilityIdentifier("sec.peer.metric")
+                metricPicker(current: lhs, candidates: shared.compactMap { key in firstMetrics.first { $0.id == key } })
             } else {
                 Text(lhs.displayLabel).font(.kea(.subheadline, weight: .semibold))
                     .accessibilityIdentifier("sec.peer.metricName")
@@ -2801,6 +2807,59 @@ private struct SECPeerComparisonSection: View {
             }
         }
         coverage(a, b, shared: shared, period: period, peer: peer)
+    }
+
+    private func metricPicker(current: SECListingDetailReceipt.Metric, candidates: [SECListingDetailReceipt.Metric]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                withMotion(Motion.disclose, reduceMotion: reduceMotion) { choosingMetric.toggle() }
+            } label: {
+                HStack(spacing: 10) {
+                    Text(current.displayLabel).font(.kea(.subheadline, weight: .semibold))
+                    Spacer(minLength: 0)
+                    Image(systemName: choosingMetric ? "chevron.up" : "chevron.down")
+                        .font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.focus)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(RowPressStyle())
+            .accessibilityLabel("Metric, \(current.displayLabel)")
+            .accessibilityValue(choosingMetric ? "Expanded" : "Collapsed")
+            .accessibilityIdentifier("sec.peer.metric")
+
+            if choosingMetric {
+                let cash = candidates.filter { SECPeerComparison.isCashMetric($0.id) }
+                let balance = candidates.filter { SECPeerComparison.isBalanceMetric($0.id) }
+                let income = candidates.filter { !SECPeerComparison.isCashMetric($0.id) && !SECPeerComparison.isBalanceMetric($0.id) }
+                VStack(alignment: .leading, spacing: 12) {
+                    metricGroup("Income statement", metrics: income, selected: current.id)
+                    metricGroup("Cash flow", metrics: cash, selected: current.id)
+                    metricGroup("Balance sheet", metrics: balance, selected: current.id)
+                }
+                .padding(.bottom, 8)
+            }
+        }
+    }
+
+    @ViewBuilder private func metricGroup(_ title: String, metrics: [SECListingDetailReceipt.Metric], selected: String) -> some View {
+        if !metrics.isEmpty {
+            Text(title).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted).accessibilityAddTraits(.isHeader)
+            FlowLayout(spacing: 6) {
+                ForEach(metrics, id: \.id) { metric in
+                    FilterChip(title: metric.displayLabel, isSelected: selected == metric.id) {
+                        withMotion(Motion.disclose, reduceMotion: reduceMotion) { choosingMetric = false }
+                        guard selected != metric.id else { return }
+                        metricID = metric.id
+                        selectedEnd = nil
+                        revenueRateSelection = nil
+                        showsLatestReports = false
+                        chartScale = nil
+                        showsEarlierPeriods = false
+                    }
+                }
+            }
+        }
     }
 
     @ViewBuilder private func reportedPeriods(_ rows: [SECPeerComparison.Row], firstMetric: SECListingDetailReceipt.Metric,
