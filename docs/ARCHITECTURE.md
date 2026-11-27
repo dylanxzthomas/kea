@@ -306,6 +306,8 @@ flowchart TD
     PortfolioHomeChart --> LinkedHistoryDetail["Account or Total value · carry source, range, currency and selected date"]
     LinkedHistoryDetail --> BalanceActivity
     PortfolioHomeChart --> BalanceActivity["Activity between balances · exact account, chart values and reported funding"]
+    PortfolioHomeChart --> InlineFunding["Explain balance change · on-demand check for selected dates, currency and accounts"]
+    InlineFunding --> CombinedFundingReview
     StatementHistory --> BalanceActivity
     BalanceActivity --> AccountActivity
     BalanceActivity --> LinkedFundingReview["Automatic interval funding review · deposits and withdrawals from confirmed complete pages"]

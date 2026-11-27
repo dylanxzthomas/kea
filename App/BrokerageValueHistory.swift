@@ -1374,23 +1374,13 @@ struct CombinedBrokerageHistoryView: View {
 
     @ViewBuilder private func chartFunding(baseline: ValueHistorySample?, selected: ValueHistorySample,
                                            group: CombinedBrokerageHistory.Group, source: Source) -> some View {
-        if sampleRead == nil, let baseline, let interval = BrokerageActivity.BalanceInterval(after: baseline.date, through: selected.date),
-           let review = owner.brokerageFunding(accounts: group.accounts.map(\.id), interval: interval, currency: group.currency) {
-            let isSnapshot = source == .recorded || group.includesBrokerageSnapshot(on: selected.date)
-            let change = review.changeLessFunding(opening: baseline.amount, closing: selected.amount, isSnapshot: isSnapshot)
-            VStack(alignment: .leading, spacing: 4) {
-                if let change {
-                    BrokerageFundingLine(label: "Balance change after funding", amount: change, currency: group.currency,
-                                         relativePercent: ChangeMagnitude.relativePercent(change: change, baseline: baseline.amount))
-                }
-                BrokerageFundingLine(label: "Net deposits and withdrawals", amount: review.netDepositsAndWithdrawals, currency: group.currency)
-                let sync = "Activity synced through \(ResearchDate.display(review.syncedThrough))"
-                Text(change == nil ? sync : "Includes market moves, dividends and fees. \(sync).")
-                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.top, 4)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("brokerage.history.reviewedFunding")
+        if sampleRead == nil, owner.isConnected, !group.accounts.isEmpty,
+           let baseline, let interval = BrokerageActivity.BalanceInterval(after: baseline.date, through: selected.date) {
+            let scope = ChartFundingReview.Scope(session: owner.sessionID, accounts: group.accounts.map(\.id),
+                                                 interval: interval, currency: group.currency)
+            ChartFundingReview(scope: scope, opening: baseline.amount, closing: selected.amount,
+                               isSnapshot: source == .recorded || group.includesBrokerageSnapshot(on: selected.date))
+                .id(scope)
         }
     }
 
@@ -1485,6 +1475,96 @@ struct CombinedBrokerageHistoryView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("brokerage.total.coverage")
+    }
+}
+
+private struct ChartFundingReview: View {
+    struct Scope: Hashable {
+        let session: UUID
+        let accounts: [String]
+        let interval: BrokerageActivity.BalanceInterval
+        let currency: String
+    }
+
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @State private var attempt = 0
+    @State private var completed = 0
+    @State private var issue: BrokerageActivity.BalanceFundingReview.Unavailable?
+    let scope: Scope
+    let opening: Decimal
+    let closing: Decimal
+    let isSnapshot: Bool
+
+    var body: some View {
+        Group {
+            if let review = funding(scope.accounts) {
+                breakdown(review)
+            } else if attempt != completed {
+                ProgressView("Checking deposits and withdrawals")
+                    .font(.kea(.footnote)).frame(minHeight: 44)
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let issue {
+                        Text(issue.activityMessage).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Button { attempt += 1 } label: {
+                        Label(attempt == 0 ? "Explain balance change" : "Retry funding check", systemImage: "arrow.left.arrow.right")
+                            .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
+                            .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(RowPressStyle())
+                    .accessibilityIdentifier("brokerage.history.checkFunding")
+                }
+            }
+        }
+        .task(id: attempt) {
+            guard attempt != completed else { return }
+            await check(attempt)
+        }
+    }
+
+    private func funding(_ accounts: [String]) -> BrokerageActivity.BalanceFundingReview? {
+        owner.brokerageFunding(accounts: accounts, interval: scope.interval, currency: scope.currency)
+    }
+
+    private func breakdown(_ review: BrokerageActivity.BalanceFundingReview) -> some View {
+        let change = review.changeLessFunding(opening: opening, closing: closing, isSnapshot: isSnapshot)
+        let sync = "Activity synced through \(ResearchDate.display(review.syncedThrough))."
+        let detail: String? = if change != nil { "Includes market moves, dividends and fees." }
+            else if isSnapshot { "The closing balance is an intraday snapshot." }
+            else if review.hasOtherMovements { "Transfers, adjustments or uncategorized activity also appear in this interval." }
+            else { nil }
+        return VStack(alignment: .leading, spacing: 4) {
+            if let change {
+                BrokerageFundingLine(label: "Balance change after funding", amount: change, currency: scope.currency,
+                                     relativePercent: ChangeMagnitude.relativePercent(change: change, baseline: opening))
+            }
+            BrokerageFundingLine(label: "Net deposits and withdrawals", amount: review.netDepositsAndWithdrawals, currency: scope.currency)
+            Text([detail, sync].compactMap { $0 }.joined(separator: " "))
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.top, 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("brokerage.history.reviewedFunding")
+    }
+
+    @MainActor private func check(_ number: Int) async {
+        guard owner.isConnected, owner.sessionID == scope.session else { return }
+        let missing = scope.accounts.filter { funding([$0]) == nil }
+        let outcomes = try? await BrokerageActivity.BalanceFundingReview.readCombined(accounts: missing, interval: scope.interval,
+                                                                                       currency: scope.currency) {
+            try await owner.readBrokerageActivity(account: $0, window: $1)
+        }
+        guard !Task.isCancelled, owner.isConnected, owner.sessionID == scope.session, attempt == number else { return }
+        owner.recordBrokerageFunding(outcomes ?? [:], interval: scope.interval, currency: scope.currency, session: scope.session)
+        if funding(scope.accounts) == nil {
+            issue = missing.compactMap { account in
+                if case .unavailable(let reason) = outcomes?[account] { return reason }
+                return nil
+            }.first ?? .missingActivity
+        }
+        completed = number
     }
 }
 

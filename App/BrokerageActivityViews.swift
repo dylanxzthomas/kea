@@ -639,7 +639,7 @@ struct BrokerageFundingLine: View {
     }
 }
 
-private extension BrokerageActivity.BalanceFundingReview.Unavailable {
+extension BrokerageActivity.BalanceFundingReview.Unavailable {
     var activityMessage: String {
         switch self {
         case .missingActivity: "The complete transaction history couldn’t be read."
