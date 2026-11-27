@@ -4,6 +4,8 @@
 
 Claude’s separate analyst branch supplied the memo source checks and backend wiring handoff in `e8c664d`. The 75 dedicated offline tests passed on that branch. The signed-out listing Overview worktree remained at its task assignment, and the Claude CLI reported it was signed out. Codex continued iPhone account history in the integration worktree. The analyst branch’s model-based memo generation is outside the current iPhone package.
 
+Codex imported the source and calculation modules and their tests at `e8c664d` into its branch. The private evidence endpoint feeds real SEC history to that calculation layer and names newer archived results when they precede a refresh of the filed financials. Claude exported the three development memos in its proposed app contract in `f181610`. Those outputs and the model job remain on its separate lane.
+
 ## November 25 work in progress
 
 The user sent Claude the separate signed-out listing Overview assignment in the evening. The worktree still contained the assignment commit `52b046b` at the 11:43 PM Pacific checkpoint. Codex verified and staged build 26 from its separate Portfolio, brokerage, issuer-source and release lane.

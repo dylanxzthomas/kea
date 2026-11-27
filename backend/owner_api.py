@@ -14,6 +14,7 @@ import re
 from urllib.parse import parse_qs, urlsplit
 
 from .annual_revenue_mix import EXPANDED_MIX_SYMBOLS
+from .analyst.filing_evidence import ANALYST_EVIDENCE_ROUTE
 from .earnings_headline import PEER_EARNINGS_SYMBOLS
 from .financial_history import FinancialHistoryBusy, FinancialHistoryUnavailable, OwnerFinancialHistory
 from .http_limits import BoundedHTTPServer, PrivateHTTPSOriginPolicy, RateLimits, RequestLimiter
@@ -436,6 +437,21 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                         self.send_json(404, {"error": "The SEC did not confirm this listing's exact analyst identity."})
                     except ResearchError:
                         self.send_json(503, {"error": "SEC analyst listing identity is temporarily unavailable."})
+                    return
+                if target.path == ANALYST_EVIDENCE_ROUTE:
+                    values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)
+                    required = ("symbol", "cik", "exchange")
+                    if set(values) != set(required) or any(len(value) != 1 for value in values.values()):
+                        raise ValueError()
+                    if service.listings is None:
+                        self.send_json(404, {"error": "SEC listing evidence is not configured."})
+                        return
+                    try:
+                        self.send_json(200, service.listings.analyst_evidence(*(values[key][0] for key in required)))
+                    except ListingNotFound:
+                        self.send_json(404, {"error": "No verified analyst evidence for this listing identity."})
+                    except ResearchError:
+                        self.send_json(503, {"error": "SEC listing identity is temporarily unavailable."})
                     return
                 if target.path == INSIDER_ROUTE:
                     values = parse_qs(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)

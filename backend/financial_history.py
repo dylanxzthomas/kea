@@ -41,6 +41,7 @@ DEEP_QUARTERLY_LIMIT = 40
 _ACCESSION = re.compile(r"[0-9]{10}-[0-9]{2}-[0-9]{6}\Z")
 _ANNUAL_FORMS = {"10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"}
 _QUARTERLY_FORMS = {"10-Q", "10-Q/A"}
+_CURRENCY_CODE = re.compile(r"[A-Z]{3}\Z", re.ASCII)
 _BASIS = {"us-gaap": "US GAAP", "ifrs-full": "IFRS"}
 _PRESENTATION_CURRENCY = {"0001046179": "TWD"}
 _RECEIPT_SCHEMA = "sec-company-facts-receipt-v1"
@@ -178,6 +179,43 @@ def _point(raw, cik, as_of):
         "form": form, "filed_at": filed, "accession": accession,
         "filing_url": filing_url(cik, accession, f"{accession}-index.html"),
     }
+
+
+def statement_currency(facts, cik, as_of, *, accession=None, metrics=METRICS):
+    if cik in _PRESENTATION_CURRENCY:
+        return _PRESENTATION_CURRENCY[cik]
+    # Use currencies attached to verified financial statements for the newest period and filing.
+    # SEC can include two currencies for the same period. A tie stays unresolved.
+    latest = None
+    options = set()
+    for metric in metrics:
+        for taxonomy in ("us-gaap", "ifrs-full"):
+            group = facts.get(taxonomy)
+            if not isinstance(group, dict):
+                continue
+            for concept in metric_concepts(metric, taxonomy, cik):
+                tag = group.get(concept)
+                units = tag.get("units") if isinstance(tag, dict) else None
+                if not isinstance(units, dict):
+                    continue
+                for currency, rows in units.items():
+                    if not _CURRENCY_CODE.fullmatch(currency) or not isinstance(rows, list):
+                        continue
+                    for row in rows:
+                        if accession is not None and (not isinstance(row, dict) or row.get("accn") != accession):
+                            continue
+                        matched = _point(row, cik, as_of)
+                        if matched is None:
+                            continue
+                        _, point = matched
+                        timing = (point["period_end"], point["filed_at"])
+                        if latest is None or timing > latest:
+                            latest, options = timing, {currency}
+                        elif timing == latest:
+                            options.add(currency)
+    if latest is None:
+        return "USD"  # The readers still require an actual tagged USD value for every displayed line.
+    return next(iter(options)) if len(options) == 1 else None
 
 
 def _filed_comparison(current, rows, scope, cik, as_of):
