@@ -248,6 +248,8 @@ final class OwnerResearchStore: ObservableObject {
     private var financialHistoryReads: [FinancialHistoryCacheKey: Task<OwnerFinancialHistory, Error>] = [:]
     private var listingDetailCache: [String: (receipt: SECListingDetailReceipt, expiresAt: Date)] = [:]
     private var listingDetailReads: [String: Task<SECListingDetailReceipt?, Error>] = [:]
+    private var listedEarningsRead: Task<ListedEarningsArchiveReceipt?, Error>?
+    private(set) var currentListedEarningsArchive: ListedEarningsArchiveReceipt?
     private var heldFilingReads: [String: HeldSECFilingReceipt.Entry] = [:]
     private var heldFilingRequests: [String: UUID] = [:]
     private var brokeragePortfolioRead: Task<BrokeragePortfolioReceipt?, Error>?
@@ -401,6 +403,8 @@ final class OwnerResearchStore: ObservableObject {
         listingDetailCache.removeAll()
         listingDetailReads.values.forEach { $0.cancel() }
         listingDetailReads.removeAll()
+        listedEarningsRead?.cancel(); listedEarningsRead = nil
+        currentListedEarningsArchive = nil
         heldFilingReads.removeAll()
         heldFilingRequests.removeAll()
         brokeragePortfolioRead?.cancel(); brokeragePortfolioRead = nil
@@ -991,10 +995,25 @@ final class OwnerResearchStore: ObservableObject {
         try Task.checkCancellation()
         guard isConnected, let load = loaders?.listedEarningsArchive else { return nil }
         let session = sessionID
-        let result = try await load()
+        let task: Task<ListedEarningsArchiveReceipt?, Error>
+        if let listedEarningsRead {
+            task = listedEarningsRead
+        } else {
+            task = Task { [weak self] in
+                guard let self else { throw CancellationError() }
+                defer { if self.sessionID == session { self.listedEarningsRead = nil } }
+                let result = try await load()
+                try Task.checkCancellation()
+                guard self.isConnected, self.sessionID == session else { throw CancellationError() }
+                try result?.validate()
+                if let result { self.currentListedEarningsArchive = result }
+                return result
+            }
+            listedEarningsRead = task
+        }
+        let result = try await task.value
         try Task.checkCancellation()
         guard isConnected, sessionID == session else { throw CancellationError() }
-        try result?.validate()
         return result
     }
 
@@ -1116,8 +1135,7 @@ final class OwnerResearchStore: ObservableObject {
         try result?.validate(expected: listings, now: now())
         for entry in result?.results ?? [] where heldFilingRequests[entry.id] == request {
             switch entry.status {
-            case .available: heldFilingReads[entry.id] = entry
-            case .unconfirmed: heldFilingReads[entry.id] = nil
+            case .available, .unconfirmed: heldFilingReads[entry.id] = entry
             case .unavailable: break
             }
         }
@@ -1134,6 +1152,15 @@ final class OwnerResearchStore: ObservableObject {
                   let checked = entry.filingsRetrievedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
                   checked <= at else { return nil }
             return entry
+        }
+    }
+
+    /// A failed refresh cannot restore a holding whose latest usable check rejected its identity.
+    func rejectedHeldSECFilings(for listings: [HeldSECListing], expectedIssuers: [String: String]) -> [HeldSECFilingReceipt.Entry] {
+        guard isConnected else { return [] }
+        return listings.compactMap { listing in
+            guard let entry = heldFilingReads[listing.id] else { return nil }
+            return entry.rejectsIssuer(expectedIssuers[listing.id]) ? entry : nil
         }
     }
 

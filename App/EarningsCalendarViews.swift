@@ -859,56 +859,7 @@ struct EarningsSummaryPart: Hashable {
     var text: String { figure + suffix }
 }
 
-/// Revenue and EPS are paired only when they share that exhibit, currency and both quarter ends; any
-/// year-over-year figure compares only those two same-exhibit quarters. No estimate, surprise or price.
-struct EarningsCalendarResult: Equatable {
-    let periodEnd: String
-    let priorEnd: String
-    let revenue: OwnerFilingWatch.VerifiedRevenue?
-    let eps: OwnerFilingWatch.VerifiedEPS?
-    let exhibit: URL
-    /// EPS was present but didn't match the revenue's exhibit or quarters, so it isn't shown.
-    let epsWithheld: Bool
-
-    static func pair(revenue: OwnerFilingWatch.VerifiedRevenue?, eps: OwnerFilingWatch.VerifiedEPS?) -> Self? {
-        switch (revenue, eps) {
-        case (nil, nil):
-            return nil
-        case (let revenue?, nil):
-            return .init(periodEnd: revenue.current.periodEnd, priorEnd: revenue.prior.periodEnd, revenue: revenue, eps: nil,
-                         exhibit: revenue.exhibit, epsWithheld: false)
-        case (nil, let eps?):
-            return .init(periodEnd: eps.current.end, priorEnd: eps.prior.end, revenue: nil, eps: eps, exhibit: eps.exhibit, epsWithheld: false)
-        case (let revenue?, let eps?):
-            let matches = eps.exhibit == revenue.exhibit && eps.currency == revenue.currency
-                && eps.current.end == revenue.current.periodEnd && eps.prior.end == revenue.prior.periodEnd
-            return .init(periodEnd: revenue.current.periodEnd, priorEnd: revenue.prior.periodEnd, revenue: revenue,
-                         eps: matches ? eps : nil, exhibit: revenue.exhibit, epsWithheld: !matches)
-        }
-    }
-
-    /// Only this filing item's own verified figures; nothing is joined from another filing.
-    static func from(_ item: OwnerFilingWatch.Item, now: Date) -> Self? {
-        pair(revenue: item.verifiedRevenue(now: now), eps: item.verifiedDilutedEPS(now: now))
-    }
-
-    /// A complete receipt can supply fields absent from other entries for the same filing.
-    /// Return one existing result so each displayed pair stays bound to its original receipt.
-    static func reconcile(_ results: [Self]) -> Self? {
-        guard let best = results.first(where: { $0.revenue != nil && $0.eps != nil }) ?? results.first,
-              results.allSatisfy({ candidate in
-                  candidate.periodEnd == best.periodEnd && candidate.priorEnd == best.priorEnd
-                      && candidate.exhibit == best.exhibit
-                      && (candidate.revenue == nil || candidate.revenue == best.revenue)
-                      && (candidate.eps == nil || candidate.eps == best.eps)
-                      && (!candidate.epsWithheld || best.eps == nil)
-              }) else { return nil }
-        return best
-    }
-
-    /// Per-share change between the two same-exhibit quarters.
-    var epsChange: Decimal? { eps.map { $0.current.amount - $0.prior.amount } }
-
+extension EarningsCalendarResult {
     // MARK: Text
 
     static func revenueText(_ amountMillions: Decimal, currency: String?, locale: Locale) -> String {

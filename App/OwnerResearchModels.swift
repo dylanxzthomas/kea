@@ -1783,6 +1783,11 @@ struct HeldSECFilingReceipt: Decodable {
         let filings: [SECListingDetailReceipt.Filing]
         var requested: HeldSECListing { .init(symbol: requestedSymbol, exchange: exchange) }
         var id: String { requested.id }
+
+        func rejectsIssuer(_ expected: String?) -> Bool {
+            if status == .unconfirmed { return true }
+            return status == .available && expected.map { listing?.cik != $0 } == true
+        }
     }
     let schemaVersion: String
     let results: [Entry]

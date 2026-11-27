@@ -28,7 +28,7 @@ def main() -> int:
         binary = temporary / "check"
         resources = temporary / "IncludedFinancials"
         resources.mkdir()
-        for name in ("Listed-histories.json", "Stock-screens.json"):
+        for name in ("Listed-earnings.json", "Listed-histories.json", "Stock-screens.json"):
             shutil.copyfile(ROOT / "App" / "IncludedFinancials" / name, resources / name)
         subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-parse-as-library", *SOURCES, str(source), "-o", str(binary)],
                        cwd=ROOT, check=True, timeout=300)

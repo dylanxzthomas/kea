@@ -441,10 +441,11 @@
         let archive = try ResearchJSON.decoder.decode(ListedEarningsArchiveReceipt.self, from: JSONSerialization.data(withJSONObject:
             ["schema_version": "sec-listed-earnings-v1", "releases": [dell.id: releases[dell.id]!, rocketLab.id: releases[rocketLab.id]!]]))
         func archiveChanges(_ held: HeldSECListing, cik: String?, checked: [HeldSECFilingReceipt.Entry] = [],
+                            retained: ListedEarningsArchiveReceipt? = nil,
                             date: String = "2026-11-25T09:00:00Z") -> [PortfolioChange] {
             let scope = PortfolioChangesScope(companies: [], listings: [held], expectedIssuers: cik.map { [held.id: $0] } ?? [:])
             return PortfolioChanges.select(watch: nil, directory: directory, scope: scope, listed: checked,
-                                           archive: archive, archiveListings: [dell, rocketLab], session: session, readAt: ResearchDate.parse(date)!)
+                                           archive: retained ?? archive, archiveListings: [dell, rocketLab], session: session, readAt: ResearchDate.parse(date)!)
         }
         let archived = archiveChanges(knownDELL, cik: dell.cik)
         check(archived.count == 1 && archived.first?.isVerified == true, "verified archive stays visible if the holdings filing check is unavailable")
@@ -452,10 +453,51 @@
               "Portfolio opens the retained exact earnings release rather than resolving the latest quarter again")
         check(archived.first?.amounts.first?.current == 54_937_000_000 && archived.first?.earningsExhibit?.lastPathComponent == "exhibit991earnings8kq3fy27.htm",
               "the portfolio figures preserve the exact financial result and its original exhibit")
+        check(archived.first?.periods == .init(kind: .quarterly, currentEnd: "2026-10-30", priorEnd: "2025-10-31"),
+              "the filing preview dates both comparable quarters separately from the filing day")
         let dellNotice = try entry(dell, requested: dell.symbol, exchange: dell.exchange, filed: "2026-11-24",
                                    accession: "0001571996-26-000050", document: "dell-20261124.htm")
         check(archiveChanges(knownDELL, cik: dell.cik, checked: [dellNotice]) == archived,
               "the original filing notice and retained earnings appear once, with figures")
+        func dellArchive(changing modify: (inout [String: Any]) -> Void) throws -> ListedEarningsArchiveReceipt {
+            var items = releases[dell.id] as! [[String: Any]]
+            modify(&items[0])
+            return try ResearchJSON.decoder.decode(ListedEarningsArchiveReceipt.self, from: JSONSerialization.data(withJSONObject:
+                ["schema_version": "sec-listed-earnings-v1", "releases": [dell.id: items]]))
+        }
+        let revenueOnlyArchive = try dellArchive { $0.removeValue(forKey: "reported_eps") }
+        check(archiveChanges(knownDELL, cik: dell.cik, checked: [dellNotice], retained: revenueOnlyArchive).first?.amounts.count == 2,
+              "an agreeing bundled copy adds its own verified EPS to an incomplete archived copy")
+        let different = try dellArchive { item in
+            var revenue = item["reported_revenue"] as! [String: Any]
+            var current = revenue["current"] as! [String: Any]
+            current["amount_millions"] = "54938"
+            revenue["current"] = current
+            item["reported_revenue"] = revenue
+        }
+        let withheld = archiveChanges(knownDELL, cik: dell.cik, checked: [dellNotice], retained: different)
+        check(withheld.count == 1 && withheld.first?.earningsWithheld == true && withheld.first?.amounts.isEmpty == true
+              && withheld.first?.earningsRelease == nil && withheld.first?.eventID == archived.first?.eventID,
+              "different available records preserve only the exact filing identity and original route")
+        let conflictingItem = different.releases(for: dell, now: checkedAt).first!
+        var watchedDell = dellNotice.filings[0]
+        watchedDell.earningsExhibitUrl = .init(conflictingItem.verifiedRevenue(now: checkedAt)?.exhibit.absoluteString)
+        let followedDell = SECListingWatchReceipt.Entry(listing: dell, followedAt: "2026-11-24T12:00:00Z",
+            filingsRetrievedAt: "2026-11-25T08:30:00Z", status: .watching, filings: [watchedDell], earningsRelease: .init(conflictingItem))
+        check(followedDell.verifiedEarningsRelease(now: checkedAt) != nil, "a checked exhibit can contribute a different verified copy")
+        let dellWatch = SECListingWatchReceipt(schemaVersion: "sec-listing-watch-v1", results: [followedDell])
+        let exactDellScope = PortfolioChangesScope(companies: [], listings: [knownDELL], expectedIssuers: [knownDELL.id: dell.cik])
+        let watchConflict = PortfolioChanges.select(watch: nil, directory: directory, scope: exactDellScope,
+            listed: [dellNotice], listingWatch: dellWatch, archive: archive, archiveListings: [dell], session: session, readAt: checkedAt)
+        check(watchConflict.count == 1 && watchConflict[0].earningsWithheld && watchConflict[0].amounts.isEmpty,
+              "a disagreement between the exact monitor and archives withholds their figures")
+        let differentDocument = try entry(dell, requested: dell.symbol, exchange: dell.exchange, filed: "2026-11-24",
+                                          accession: "0001571996-26-000050", document: "alternate.htm")
+        check(archiveChanges(knownDELL, cik: dell.cik, checked: [differentDocument]).first?.earningsWithheld == true,
+              "same accession with a different primary document cannot borrow archive figures")
+        let unconfirmedDell = try entry(nil, requested: dell.symbol, exchange: dell.exchange, status: "unconfirmed")
+        check(archiveChanges(knownDELL, cik: dell.cik, checked: [unconfirmedDell]).isEmpty,
+              "an authoritative identity rejection prevents an old archive highlight")
         check(archiveChanges(wrongDELL, cik: dell.cik).isEmpty && archiveChanges(knownDELL, cik: "0000000001").isEmpty,
               "the archive cannot cross a holdings exchange or issuer boundary")
         check(archiveChanges(knownDELL, cik: nil).isEmpty, "an unbound holding cannot borrow a listed earnings receipt")
@@ -503,10 +545,18 @@
         var next = available
         var pauseRead = false
         var releaseRead: CheckedContinuation<Void, Never>?
+        var archiveReads = 0
+        var archiveUnavailable = false
         let store = OwnerResearchStore(files: ResearchFileStore(directory: root), now: { now }, factory: { _, _ in
             OwnerResearchLoaders(companies: { directory },
                                  drafts: { _ in throw OwnerResearchError.offline },
                                  draft: { _, _ in throw OwnerResearchError.offline },
+                                 listedEarningsArchive: {
+                                     archiveReads += 1
+                                     try await Task.sleep(for: .milliseconds(30))
+                                     if archiveUnavailable { throw OwnerResearchError.offline }
+                                     return different
+                                 },
                                  heldSECFilings: { _ in
                                      let answer = next
                                      if pauseRead { await withCheckedContinuation { releaseRead = $0 } }
@@ -515,6 +565,17 @@
         })
         try store.connect(address: "http://127.0.0.1:8788", sessionToken: String(repeating: "a", count: 64))
         for _ in 0..<200 where !store.isConnected { try await Task.sleep(for: .milliseconds(5)) }
+        async let portfolioArchive = store.readListedEarningsArchive()
+        async let updatesArchive = store.readListedEarningsArchive()
+        _ = try await (portfolioArchive, updatesArchive)
+        check(archiveReads == 1 && store.currentListedEarningsArchive != nil,
+              "Portfolio and Updates share their exact retained archive read")
+        archiveUnavailable = true
+        do { _ = try await store.readListedEarningsArchive(); check(false, "the archive refresh should fail") }
+        catch OwnerResearchError.offline { }
+        let afterArchiveFailure = archiveChanges(knownDELL, cik: dell.cik, retained: store.currentListedEarningsArchive)
+        check(afterArchiveFailure.first?.earningsWithheld == true,
+              "the last verified archive preserves a known disagreement during an outage")
         let holdings = listedOnly.listings
         func retainedRead() -> [HeldSECFilingReceipt.Entry] {
             store.retainedHeldSECFilings(for: holdings, expectedIssuers: listedOnly.expectedIssuers)
@@ -536,10 +597,15 @@
         releaseRead?.resume()
         _ = try await earlierRead.value
         check(retainedRead().isEmpty, "a late result cannot revive a rejected identity")
+        next = absent
+        _ = try await store.readHeldSECFilings(holdings)
+        check(store.rejectedHeldSECFilings(for: holdings, expectedIssuers: listedOnly.expectedIssuers).first?.status == .unconfirmed,
+              "a provider outage preserves the latest identity rejection")
         next = available
         _ = try await store.readHeldSECFilings(holdings)
         store.disconnect()
         check(retainedRead().isEmpty, "changing connections clears direct filings")
+        check(store.currentListedEarningsArchive == nil, "changing connections clears the retained exact earnings archive")
 
         print("Portfolio changes: \(passed) checks passed (account scope, exact SEC sources, coverage, outage fallback, identity rejection and session isolation).")
     }
