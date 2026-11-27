@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+The general earnings calendar uses a searchable Kea side panel for company, Following and named-portfolio scopes. Company matches show ticker and name, with venue for exact listings. The simulator searched Microsoft by name, cleared a no-match query, opened the exact archived October quarter and returned to the same month and company. It also verified that a named portfolio selected in the panel scoped the calendar to its holdings and that the fixed Portfolio entry still led to the same company. Native calendar and linked-scope checks passed. This follows build 63.
+
 Combined iPhone build 63 compiled from `d2638c8`. It includes the reviewed Portfolio funding readout, the comparison-first layout with compatible archived periods, and signed hues on compact earnings summaries and filing cards. The app identifier, build number, arm64 executable, privacy manifest and bundled earnings archive passed verification. The paired iPhone tunnel was unavailable. The unsigned package is staged at `.cache/kea-device-build-63-ready/derived/Build/Products/Release-iphoneos/Kea.app`.
 
 The simulator verified both signed figures on the primary Portfolio screen with fictional gain and loss balances. The screenshots contained the distinct dollar and percentage colors in dark and light mode. Native checks verified contrast, sign and amount roles in earnings rows. The simulator opened Microsoft’s exact October earnings release from its calendar date and returned, and opened the newest filing from both Portfolio and Updates. The calendar’s broader company-menu interaction was not verified by this pass.

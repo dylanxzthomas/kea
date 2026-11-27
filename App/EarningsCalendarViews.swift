@@ -941,6 +941,108 @@ struct EarningsCalendarResult: Equatable {
 #if canImport(UIKit)
 import SwiftUI
 
+private struct CalendarScopeOption: Identifiable {
+    let id: String
+    let title: String
+    var detail: String? = nil
+
+    static let all = Self(id: "all", title: "All covered companies")
+    static let following = Self(id: "following", title: "Following")
+}
+
+private struct CalendarScopePanel: View {
+    let selected: String
+    let defaults: [CalendarScopeOption]
+    let portfolios: [CalendarScopeOption]
+    let companies: [CalendarScopeOption]
+    let close: () -> Void
+    let select: (String) -> Void
+    @State private var query = ""
+
+    private var search: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var matches: [CalendarScopeOption] {
+        guard !search.isEmpty else { return companies }
+        let ticker = search.uppercased()
+        func rank(_ option: CalendarScopeOption) -> Int {
+            if option.title == ticker { return 0 }
+            return option.title.hasPrefix(ticker) ? 1 : 2
+        }
+        return companies.filter { $0.title.localizedStandardContains(search) || $0.detail?.localizedStandardContains(search) == true }
+            .sorted { (rank($0), $0.title, $0.id) < (rank($1), $1.title, $1.id) }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            KeaPanelBar(title: "Calendar scope", close: close)
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").foregroundStyle(Palette.muted).accessibilityHidden(true)
+                TextField("Search ticker or company", text: $query)
+                    .font(.kea(.body)).autocorrectionDisabled().textInputAutocapitalization(.never)
+                    .accessibilityIdentifier("calendar.scope.search")
+                if !query.isEmpty {
+                    Button { query = "" } label: {
+                        Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain).foregroundStyle(Palette.muted).accessibilityLabel("Clear search")
+                }
+            }
+            .padding(.horizontal, 12).frame(minHeight: 48)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal, 20).padding(.vertical, 12).readableWidth()
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if search.isEmpty {
+                        ForEach(defaults) { option in row(option) }
+                        if !portfolios.isEmpty {
+                            SectionHeader(title: "Portfolios").padding(.top, 18)
+                            ForEach(portfolios) { option in row(option) }
+                        }
+                        if !companies.isEmpty { SectionHeader(title: "Companies").padding(.top, 18) }
+                    }
+                    ForEach(matches) { option in row(option) }
+                    if !search.isEmpty && matches.isEmpty {
+                        Text("No covered companies match this search.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                            .padding(.vertical, 16)
+                    }
+                }
+                .padding(.horizontal, 20).padding(.bottom, 24).readableWidth()
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .foregroundStyle(Palette.ink)
+    }
+
+    @ViewBuilder private func row(_ option: CalendarScopeOption) -> some View {
+        Button {
+            select(option.id)
+            close()
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(option.title).font(.kea(.subheadline, weight: .semibold))
+                    if let detail = option.detail {
+                        Text(detail).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if selected == option.id {
+                    Image(systemName: "checkmark").foregroundStyle(Palette.focus).accessibilityHidden(true)
+                }
+            }
+            .frame(minHeight: 48, alignment: .leading).padding(.vertical, 5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityAddTraits(selected == option.id ? .isSelected : [])
+        .accessibilityIdentifier("calendar.scope.option.\(option.id)")
+        Hairline()
+    }
+}
+
 extension EarningsSummaryPart {
     var styled: Text {
         guard let percent else { return Text(text) }
@@ -969,6 +1071,8 @@ struct EarningsCalendarView: View {
     @SceneStorage("kea.calendar.sample.page.v1") private var samplePage = Data()
     @State private var scopedPage = EarningsCalendarPage(month: .now, upcoming: true)
     @State private var openedManualCalendar = false
+    @State private var choosingScope = false
+    @State private var coveringCalendar = false
     @AppStorage(PrivateWatchlistSelection.storageKey) private var watchlist = Data()
     @AppStorage(IncludedListingWatchlist.storageKey) private var includedWatchlist = Data()
     @State private var preview = false
@@ -1269,6 +1373,10 @@ struct EarningsCalendarView: View {
         }
         .navigationTitle("Earnings calendar")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(coveringCalendar ? .hidden : .automatic, for: .navigationBar, .tabBar)
+        .keaSidePanel(isPresented: $choosingScope, onDismiss: { coveringCalendar = false }) { close in
+            scopePanel(close: close)
+        }
         .fullScreenCover(item: $selectedSource) { source in
             SafariView(url: source.url).ignoresSafeArea()
         }
@@ -1280,8 +1388,8 @@ struct EarningsCalendarView: View {
                 EarningsDocumentReader(company: company, openingReleaseID: report.id, retainedIssuerReleases: report.releases)
             }
         }
-        .onChange(of: sample) { _, _ in selectedSource = nil; selectedQuarter = nil }
-        .onChange(of: owner.sessionID) { _, _ in selectedSource = nil; selectedQuarter = nil; dividendRead = nil }
+        .onChange(of: sample) { _, _ in selectedSource = nil; selectedQuarter = nil; choosingScope = false }
+        .onChange(of: owner.sessionID) { _, _ in selectedSource = nil; selectedQuarter = nil; choosingScope = false; dividendRead = nil }
         .onChange(of: owner.sessionID) { _, _ in if linked != nil { dismiss() } }
         .task(id: request) { await load(request) }
         .task(id: scheduleRequest) { await loadSchedule(scheduleRequest) }
@@ -1338,23 +1446,56 @@ struct EarningsCalendarView: View {
     }
 
     private var companyScopePicker: some View {
-        Picker("Company", selection: Binding(get: { page.filter }, set: { page.filter = $0 })) {
-            Text("All covered companies").tag("all")
-            Text("Following").tag("following")
-            if missingCompany { Text("\(page.filter) · outside coverage").tag(page.filter) }
-            if !sample && !savedPortfolios.isEmpty {
-                Section("Portfolios") {
-                    ForEach(savedPortfolios) { book in Text(book.name).tag(EarningsCalendarPage.portfolioFilter(book.id)) }
-                }
+        let selection = selectedScopeOption
+        return Button {
+            coveringCalendar = true
+            choosingScope = true
+        } label: {
+            HStack(spacing: 8) {
+                Text(selection.title).fixedSize(horizontal: false, vertical: true)
+                Image(systemName: "chevron.down").font(.kea(.caption, weight: .semibold)).accessibilityHidden(true)
             }
-            if let id = page.portfolioID, sample || !savedPortfolios.contains(where: { $0.id == id }) {
-                Text("Unavailable portfolio").tag(page.filter)
-            }
-            ForEach(companies) { company in Text(company.symbol).tag(company.symbol) }
-            ForEach(widerCompanies) { listing in Text(listing.symbol).tag(listing.id) }
+            .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+            .padding(.horizontal, 14).frame(minHeight: 44)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
         }
-        .pickerStyle(.menu)
+        .buttonStyle(RowPressStyle())
+        .accessibilityLabel("Calendar scope, \(selection.title)")
+        .accessibilityHint("Choose companies or a portfolio")
         .accessibilityIdentifier("earnings.company.scope")
+    }
+
+    private var scopePortfolios: [CalendarScopeOption] {
+        sample ? [] : savedPortfolios.map { .init(id: EarningsCalendarPage.portfolioFilter($0.id), title: $0.name) }
+    }
+
+    private var scopeCompanies: [CalendarScopeOption] {
+        let directory = companies.map { CalendarScopeOption(id: $0.symbol, title: $0.symbol, detail: $0.displayName) }
+        let exact = widerCompanies.map { CalendarScopeOption(id: $0.id, title: $0.symbol, detail: "\($0.name) · \($0.exchange)") }
+        return (directory + exact).sorted { ($0.title, $0.id) < ($1.title, $1.id) }
+    }
+
+    private var selectedScopeOption: CalendarScopeOption {
+        let id = page.filter
+        if id == "all" { return .all }
+        if id == "following" { return .following }
+        if page.portfolioID != nil {
+            return scopePortfolios.first { $0.id == id } ?? .init(id: id, title: "Unavailable portfolio")
+        }
+        return scopeCompanies.first { $0.id == id } ?? .init(id: id, title: "\(id) · outside coverage")
+    }
+
+    private func scopePanel(close: @escaping () -> Void) -> some View {
+        let portfolios = scopePortfolios
+        let companies = scopeCompanies
+        var defaults: [CalendarScopeOption] = [.all, .following]
+        let selection = page.filter
+        if !(defaults + portfolios + companies).contains(where: { $0.id == selection }) {
+            let title = page.portfolioID == nil ? "\(selection) · outside coverage" : "Unavailable portfolio"
+            defaults.append(.init(id: selection, title: title))
+        }
+        return CalendarScopePanel(selected: selection, defaults: defaults, portfolios: portfolios,
+                                  companies: companies, close: close) { page.filter = $0 }
     }
 
     @ViewBuilder private var reports: some View {
