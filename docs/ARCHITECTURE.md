@@ -157,7 +157,9 @@ flowchart TD
     ListedEarningsArchive --> LastReported
     ListedExhibits --> FiledCalendar
     ListedEarnings --> Evidence
-    ListedEarnings --> PinnedPeerQuarter["Compare this quarter · keep the original SEC earnings exhibit and fiscal end"]
+    ListedEarnings --> PinnedPeerQuarter["Compare this quarter · exact SEC exhibit and fiscal end"]
+    HoldingsDigest --> PinnedPeerQuarter
+    PinnedPeerQuarter --> QuarterlyGrowthGap["Growth gap · two verified year-over-year rates and prior filing when separate"]
     ListedSources --> Evidence
     SECCompany --> ConnectedSections["Overview shortcuts · Financials, Compare, Analysts, Filings"]
     ConnectedSections --> Evidence

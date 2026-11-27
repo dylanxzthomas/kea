@@ -479,8 +479,9 @@ enum SECPeerComparison {
         let amount: Decimal
         let revenueLabel: String
         let currency: String
-        let priorRevenue: Decimal?
+        let revenueGrowth: RevenueYearOverYear?
         let dilutedEPS: Decimal?
+        var priorRevenue: Decimal? { revenueGrowth?.prior.decimal }
     }
 
     struct QuarterlyRelease {
@@ -535,12 +536,12 @@ enum SECPeerComparison {
             candidates.max { $0.0.periodEnd < $1.0.periodEnd }
         }
         guard let (point, source, amount) = quarter else { return nil }
-        let priorRevenue: Decimal? = if let comparison = yearOverYearRevenue(revenue, listing: listing, period: .quarterly)[point.periodEnd],
-                                        comparison.current.periodStart == point.periodStart,
-                                        comparison.current.accession == point.accession,
-                                        comparison.current.decimal == amount,
-                                        listing.originalURL(comparison.current.filingUrl, accession: point.accession) == source {
-            comparison.prior.decimal
+        let growth: RevenueYearOverYear? = if let comparison = yearOverYearRevenue(revenue, listing: listing, period: .quarterly)[point.periodEnd],
+                                             comparison.current.periodStart == point.periodStart,
+                                             comparison.current.accession == point.accession,
+                                             comparison.current.decimal == amount,
+                                             listing.originalURL(comparison.current.filingUrl, accession: point.accession) == source {
+            comparison
         } else {
             nil
         }
@@ -552,7 +553,7 @@ enum SECPeerComparison {
                 && listing.originalURL($0.filingUrl, accession: $0.accession) == source
         }?.decimal
         return .init(point: point, source: source, amount: amount, revenueLabel: revenue.displayLabel,
-                     currency: revenue.unit, priorRevenue: priorRevenue, dilutedEPS: eps)
+                     currency: revenue.unit, revenueGrowth: growth, dilutedEPS: eps)
     }
 
     struct RevenueRatePair: Identifiable {
@@ -2771,12 +2772,19 @@ private struct SECPeerComparisonSection: View {
         let counterpart = SECPeerComparison.nearbyQuarter(releases, endingNear: end) { $0.revenue.current.periodEnd }
         let nearestEnd = SECPeerComparison.nearbyQuarter([statement?.point.periodEnd, counterpart?.revenue.current.periodEnd].compactMap { $0 },
                                                          endingNear: end) { $0 }
+        let alignedStatement = statement.flatMap { $0.point.periodEnd == nearestEnd ? $0 : nil }
+        let peerRate = alignedStatement == nil ? counterpart?.revenue.changePercent : alignedStatement?.revenueGrowth?.percent
         return VStack(alignment: .leading, spacing: 8) {
             SectionHeader(title: "Quarter from earnings")
             releaseRow(first, quarter: quarter, identifier: "sec.peer.openingQuarter.anchor")
             Hairline()
-            if let statement, statement.point.periodEnd == nearestEnd {
-                quarterRow(peer, release: nil, statement: statement, identifier: "sec.peer.openingQuarter.peer.\(peer.symbol)")
+            if let alignedStatement {
+                quarterRow(peer, release: nil, statement: alignedStatement, identifier: "sec.peer.openingQuarter.peer.\(peer.symbol)")
+                if let prior = alignedStatement.revenueGrowth?.prior,
+                   let original = peer.originalURL(prior.filingUrl, accession: prior.accession), original != alignedStatement.source {
+                    CompactSECFilingLink(title: "\(peer.symbol) prior-year filing", url: original)
+                        .accessibilityIdentifier("sec.peer.openingQuarter.prior.\(peer.symbol)")
+                }
             } else if let counterpart {
                 releaseRow(peer, quarter: counterpart, identifier: "sec.peer.openingQuarter.peer.\(peer.symbol)")
             } else if checking {
@@ -2785,8 +2793,30 @@ private struct SECPeerComparisonSection: View {
                 Text("\(peer.symbol) · No verified quarter ending within 45 days")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
+            if let peerRate {
+                let gap = quarter.revenue.changePercent - peerRate
+                if !gap.isNaN {
+                    Hairline()
+                    revenueGrowthGap(gap, peer: peer)
+                }
+            }
             Hairline()
         }
+    }
+
+    private func revenueGrowthGap(_ gap: Decimal, peer: SECListing) -> some View {
+        let signed = gap.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
+        return VStack(alignment: .leading, spacing: 3) {
+            Text("Revenue growth gap").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+            (Text("\(first.symbol) vs \(peer.symbol) ").foregroundStyle(Palette.ink)
+             + Text("\(signed) pp").foregroundStyle(ChangeTint.forPercent(gap)))
+                .font(.mono(.subheadline, weight: .semibold))
+            Text("Year-over-year revenue growth for the quarters above.")
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(first.symbol) versus \(peer.symbol), \(signed) percentage points in year-over-year revenue growth")
+        .accessibilityIdentifier("sec.peer.openingQuarter.revenueGrowthGap")
     }
 
     private func releaseRow(_ listing: SECListing, quarter: SECPeerComparison.QuarterlyRelease, identifier: String) -> some View {

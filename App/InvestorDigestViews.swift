@@ -2901,19 +2901,29 @@ struct InvestorDigestView: View {
         }
     }
 
-    @ViewBuilder private func quarterLink(_ release: OwnerFilingWatch.Item, company: ResearchCompany) -> some View {
-        if let listing = scopedEarningsListings.first(where: {
+    private func quarterLink(_ release: OwnerFilingWatch.Item, company: ResearchCompany) -> some View {
+        let listed = scopedEarningsListings.first {
             $0.cik == company.cik && $0.symbol == company.symbol && IncludedListedEarnings.supports($0)
-        }) {
-            NavigationLink("Read this quarter") {
-                ListedEarningsHistoryReader(listing: listing, openingReleaseID: release.eventId,
-                                            retainedReleases: [release], embedded: true)
-            }.accessibilityIdentifier("digest.quarter.\(release.eventId)")
-        } else if IssuerEarningsRelease.supports(company) {
-            NavigationLink("Read this quarter") {
-                EarningsDocumentReader(company: company, openingReleaseID: release.eventId, embedded: true,
-                                       retainedIssuerReleases: [release])
-            }.accessibilityIdentifier("digest.quarter.\(release.eventId)")
+        }
+        let exact = listed ?? IncludedReportedScreens.comparisonListing(symbol: company.symbol, cik: company.cik)
+        return FlowLayout(spacing: 16) {
+            if let listed {
+                NavigationLink("Read this quarter") {
+                    ListedEarningsHistoryReader(listing: listed, openingReleaseID: release.eventId,
+                                                retainedReleases: [release], embedded: true)
+                }.accessibilityIdentifier("digest.quarter.\(release.eventId)")
+            } else if IssuerEarningsRelease.supports(company) {
+                NavigationLink("Read this quarter") {
+                    EarningsDocumentReader(company: company, openingReleaseID: release.eventId, embedded: true,
+                                           retainedIssuerReleases: [release])
+                }.accessibilityIdentifier("digest.quarter.\(release.eventId)")
+            }
+            if let exact, let quarter = SECPeerComparison.QuarterlyRelease(release, listing: exact, now: .now) {
+                NavigationLink("Compare this quarter") {
+                    ListedPeerComparison(listing: exact, startingPeriod: .quarterly, openingQuarter: quarter)
+                        .id(quarter.id)
+                }.accessibilityIdentifier("digest.compareQuarter.\(release.eventId)")
+            }
         }
     }
 

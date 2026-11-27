@@ -207,6 +207,8 @@
             in: [revenueForGlance, metric("diluted_eps", unit: "USD/shares", [originalEPS])], listing: googl)
         precondition(singleQuarter?.amount == 125 && singleQuarter?.priorRevenue == 100 && singleQuarter?.dilutedEPS == Decimal(2.5))
         precondition(singleQuarter?.point.accession == firstQuarter.accession && singleQuarter?.source.absoluteString == firstQuarter.filingUrl)
+        precondition(singleQuarter?.revenueGrowth?.percent == 25
+                     && singleQuarter?.revenueGrowth?.prior.filingUrl == priorQuarter.filingUrl)
         let anotherFilingEPS = point("3.75", firstQuarter.periodStart, firstQuarter.periodEnd, issuer: "1652044",
                                      accession: "0001652044-26-000090", form: "10-Q/A")
         precondition(SECPeerComparison.latestQuarterlyStatement(
@@ -215,7 +217,7 @@
                                   accession: "0001652044-26-000090", form: "10-Q/A")
         let conflictingRevenue = metric("revenue", [priorQuarter, firstQuarter, revisedQuarter])
         let conflictingQuarter = SECPeerComparison.latestQuarterlyStatement(in: [conflictingRevenue], listing: googl)
-        precondition(conflictingQuarter?.amount == 125 && conflictingQuarter?.priorRevenue == nil)
+        precondition(conflictingQuarter?.amount == 125 && conflictingQuarter?.revenueGrowth == nil)
         let fullYear = point("500", "2025-01-01", "2025-12-31", issuer: "1652044")
         precondition(SECPeerComparison.latestQuarterlyStatement(in: [metric("revenue", [fullYear])], listing: goog) == nil)
         let nearby = SECPeerComparison.quarterlyStatement(in: [revenueForGlance], listing: googl, endingNear: "2025-10-15")
