@@ -71,7 +71,7 @@ import Foundation
         let wrongVenue = DigestBriefingScript.UpcomingReport.block(mixed, scope: [], listed: [wrongAnalogVenue],
                                                                     briefingDay: "2026-11-23", now: now, timeZone: utc)
         precondition(wrongVenue.reports.isEmpty && wrongVenue.incomplete.isEmpty)
-        let listedScript = DigestBriefingScript.make(groups: [], day: "2026-11-23", scope: "your portfolio", isSample: false, upcoming: wider)!
+        let listedScript = DigestBriefingScript.make(groups: [], day: "2026-11-23", scope: "your portfolio", isSample: false, upcoming: wider, now: now)!
         precondition(listedScript.segments.contains { $0.text.contains("UBS Global Technology and AI Conference") && $0.text == $0.speech
                                                        && $0.source?.host == "investor.analog.com" })
         // A failed read: nothing invented, every in-scope calendar reported.
@@ -83,7 +83,7 @@ import Foundation
 
         // The transcript is exactly what's spoken; local dates only, never a time.
         let script = DigestBriefingScript.make(groups: [], day: "2026-11-23", scope: "your portfolio Main", isSample: false, upcoming: block,
-                                                locale: Locale(identifier: "en_US"))!
+                                                locale: Locale(identifier: "en_US"), now: now)!
         let upcoming = script.segments.filter { $0.id.hasPrefix("upcoming") }
         precondition(upcoming.map(\.id) == ["upcoming:amd-fy2027-q1-call", "upcoming:amd-fy2026-q4-call", "upcoming:avgo-fy2026-q3-call", "upcoming-status"])
         precondition(upcoming.allSatisfy { $0.text == $0.speech }, "the transcript shows exactly what will be spoken")
@@ -92,15 +92,17 @@ import Foundation
         precondition(upcoming[0].text.contains(amd.displayName) && upcoming[0].text.contains("earnings call") && upcoming[0].text.contains("Fiscal 2027, Q1"))
         precondition(upcoming.last?.text == "The issuer calendar for TSM couldn’t be confirmed for this briefing.")
         let none = DigestBriefingScript.make(groups: [], day: "2026-11-23", scope: "your portfolio Main", isSample: false,
-                                             upcoming: .init(reports: [], incomplete: []))!
+                                             upcoming: .init(reports: [], incomplete: []), now: now)!
         precondition(none.segments.contains { $0.text == "Upcoming reports: no verified upcoming dates in the next 30 days." })
         let monthly = DigestBriefingScript.UpcomingReport(id: "tsm-sales-2026-11-30", name: "TSMC", symbol: "TSM", kind: .monthlySales, day: "2026-12-10",
                                                            fiscalPeriod: nil, periodEnd: "2026-11-30", source: URL(string: IssuerCalendarReceipt.sourcesBySymbol["TSM"]!)!)
         precondition(monthly.sentence(locale: Locale(identifier: "en_US")).hasPrefix("Upcoming: TSMC monthly revenue report on "))
 
         // A sample briefing never includes real events.
-        let sample = DigestBriefingScript.make(groups: [], day: "2026-11-23", scope: "the fictional sample portfolio", isSample: true, upcoming: block)
+        let sample = DigestBriefingScript.make(groups: [], day: "2026-11-23", scope: "the fictional sample portfolio", isSample: true, upcoming: block, now: now)
         precondition(sample == nil || !(sample!.segments.contains { $0.id.hasPrefix("upcoming") }), "no real dates in a sample")
+        precondition(DigestBriefingScript.make(groups: [], day: "2026-11-22", scope: "your portfolio Main", isSample: false,
+                                               upcoming: block, now: now) == nil, "today's schedule does not belong to the earlier briefing")
         // Without the opt-in, nothing is added.
         let off = DigestBriefingScript.make(groups: [], day: "2026-11-23", scope: "your portfolio Main", isSample: false)
         precondition(off == nil)

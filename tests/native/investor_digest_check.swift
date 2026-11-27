@@ -346,16 +346,24 @@ import Foundation
                       ])
         let ideas = DigestBriefingScript.StockIdea.from(screen: screen, excluding: ["BRK.B"], issuers: ["0001652044"])
         precondition(ideas.map(\.listing.symbol) == ["PLTR", "HOOD"])
-        let withIdeas = DigestBriefingScript.make(groups: groups, day: "2026-11-19", scope: "your watchlist", isSample: false,
-                                                   market: [move], ideas: ideas, locale: locale)!
-        precondition(withIdeas.itemCount == 5 && withIdeas.segments[0].text.hasSuffix("Followed by 2 stock screen ideas."))
+        let screenNow = OwnerFilingCheckValidator.timestamp("2026-11-21T01:35:00Z")!
+        let withIdeas = DigestBriefingScript.make(groups: groups, day: "2026-11-20", scope: "your watchlist", isSample: false,
+                                                   market: [move], ideas: ideas, locale: locale, now: screenNow)!
+        precondition(withIdeas.itemCount == 2 && withIdeas.segments[0].text.hasSuffix("Followed by 2 stock screen ideas."))
+        precondition(withIdeas.segments.first?.text.contains("No updates for this date.") == true)
         let idea = withIdeas.segments.first { $0.id.hasPrefix("screen:") }!
         precondition(idea.text.contains("Revenue grew 50% year over year") && idea.text.contains("Screen checked Nov 20, 2026"))
         precondition(idea.speech.contains("Authored PLTR") && idea.source == ideas[0].source)
-        precondition(DigestBriefingScript.make(groups: [], day: "2026-11-19", scope: "sample", isSample: true, ideas: ideas, locale: locale) == nil)
-        let ideasOnly = DigestBriefingScript.make(groups: [], day: "2026-11-19", scope: "your watchlist", isSample: false,
-                                                  ideas: ideas, locale: locale)!
-        precondition(ideasOnly.segments.first?.text.contains("No updates for this date.") == true)
+        let earlier = DigestBriefingScript.make(groups: groups, day: "2026-11-19", scope: "your watchlist", isSample: false,
+                                                 market: [move], ideas: ideas, locale: locale, now: screenNow)!
+        precondition(earlier.itemCount == 3 && earlier.segments.contains { $0.id == "market-moves" })
+        precondition(!earlier.segments.contains { $0.id.hasPrefix("screen:") || $0.speech.contains("Authored PLTR") })
+        precondition(earlier.segments.contains { $0.source?.absoluteString == exhibit })
+        precondition(DigestBriefingScript.make(groups: [], day: "2026-11-20", scope: "sample", isSample: true,
+                                               ideas: ideas, locale: locale, now: screenNow) == nil)
+        let beforeScreen = OwnerFilingCheckValidator.timestamp("2026-11-20T01:45:00Z")!
+        precondition(DigestBriefingScript.make(groups: [], day: "2026-11-19", scope: "your watchlist", isSample: false,
+                                               ideas: ideas, locale: locale, now: beforeScreen) == nil)
         // A portfolio scope and the monthly figures.
         let monthScript = DigestBriefingScript.make(groups: paired.groups(on: "2026-11-10"), day: "2026-11-10", scope: "your portfolio Core", isSample: false, locale: locale)!
         precondition(monthScript.segments[0].text.hasPrefix("Kea briefing for Nov 10, 2026, your portfolio Core. 1 update"))

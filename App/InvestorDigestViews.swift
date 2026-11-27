@@ -844,17 +844,17 @@ struct DigestBriefingScript: Equatable {
     /// Rough listening time at about 150 spoken words a minute.
     var estimatedMinutes: Int { max(1, Int((Double(segments.map { $0.speech.split(separator: " ").count }.reduce(0, +)) / 150).rounded(.up))) }
 
-    /// Market moves match the selected day. Optional stock screen ideas identify their own check date.
+    /// Reports and market moves match the selected day. Current discovery and scheduling are live additions.
     static func make(groups: [InvestorDigest.Group], day: String, scope: String, isSample: Bool,
                      market: [MarketMove] = [], ideas: [StockIdea] = [], upcoming: UpcomingReport.Block? = nil,
-                     locale: Locale = .current) -> Self? {
-        // Upcoming dates are only for a live briefing that asked for them; a sample never mixes in real events.
-        let upcoming = isSample ? nil : upcoming
-        let entries = groups.flatMap(\.entries).sorted {
+                     locale: Locale = .current, now: Date = .now) -> Self? {
+        let isCurrentBriefing = !isSample && day == InvestorDigest.day(now)
+        let upcoming = isCurrentBriefing ? upcoming : nil
+        let entries = groups.flatMap(\.entries).filter { $0.day == day }.sorted {
             ($0.priority, $0.company.symbol, $0.id) < ($1.priority, $1.company.symbol, $1.id)
         }
         let moves = isSample ? [] : Array(market.filter { $0.day == day }.prefix(4))
-        let candidates = isSample ? [] : Array(ideas.prefix(2))
+        let candidates = isCurrentBriefing ? Array(ideas.filter { $0.checkedDay <= day }.prefix(2)) : []
         guard !entries.isEmpty || !moves.isEmpty || !candidates.isEmpty || upcoming != nil else { return nil }
         let spokenDay = DigestReportedFigures.day(day, locale: locale)
         let fiction = isSample ? "Fictional sample. " : ""
@@ -1497,7 +1497,8 @@ struct InvestorDigestView: View {
     @ObservedObject private var speech = DigestSpeechSession.shared
     @State private var marketRead: (scope: MarketReadScope, moves: [DigestBriefingScript.MarketMove])?
     @State private var includeScreenIdeas = false
-    @State private var screenRead: (session: UUID, screen: ReportedStockScreenReceipt?)?
+    @State private var screenRead: (scope: LiveDayScope, screen: ReportedStockScreenReceipt?)?
+    @State private var showBriefingOptions = false
     /// Opt-in upcoming reports from first-party issuer calendars. The preference holds no holdings or accounts.
     @AppStorage("kea.digest.upcomingReports.v1") private var includeUpcoming = false
     private struct CalendarScope: Equatable {
@@ -1527,8 +1528,12 @@ struct InvestorDigestView: View {
         let selectionID: String?
         let listed: ListedScope?
     }
-    private struct MarketReadScope: Equatable {
+    private struct LiveDayScope: Equatable {
         let session: UUID
+        let day: String
+    }
+    private struct MarketReadScope: Equatable {
+        let live: LiveDayScope
         let companies: [ResearchCompany]
         let listed: ListedScope?
     }
@@ -1579,9 +1584,13 @@ struct InvestorDigestView: View {
     private var hasSelectedCompanies: Bool {
         !watched.isEmpty || !locallyMatchedListings.isEmpty || !(connectedListings?.isEmpty ?? true)
     }
+    private var liveDayScope: LiveDayScope? {
+        guard !isSample, owner.isConnected, selectedDay == InvestorDigest.day(.now) else { return nil }
+        return .init(session: owner.sessionID, day: selectedDay)
+    }
     private var marketReadScope: MarketReadScope? {
-        guard !isSample, owner.isConnected, !watched.isEmpty || listedScope != nil else { return nil }
-        return .init(session: owner.sessionID, companies: watched, listed: listedScope)
+        guard let liveDayScope, !watched.isEmpty || listedScope != nil else { return nil }
+        return .init(live: liveDayScope, companies: watched, listed: listedScope)
     }
     private var marketBriefingMoves: [DigestBriefingScript.MarketMove] {
         guard let marketReadScope, marketRead?.scope == marketReadScope else { return [] }
@@ -1589,7 +1598,7 @@ struct InvestorDigestView: View {
     }
     /// Today's live briefing only, for the scope's companies with an issuer calendar. Past and sample briefings never read it.
     private var calendarScope: CalendarScope? {
-        guard includeUpcoming, !isSample, owner.isConnected, selectedDay == InvestorDigest.day(Date()) else { return nil }
+        guard includeUpcoming, let liveDayScope else { return nil }
         let supported = watched.filter { company in
             includesIssuer(company.cik) && IssuerCalendarReceipt.issuersBySymbol.values.contains(company.cik)
         }
@@ -1598,7 +1607,7 @@ struct InvestorDigestView: View {
         let listings = (locallyMatchedListings + checked).filter { listing in
             includesIssuer(listing.cik) && IssuerCalendarReceipt.supports(listing) && seen.insert(listing.id).inserted
         }
-        return .init(session: owner.sessionID, companies: supported, listings: listings, day: selectedDay, selectionID: portfolio?.selectionID)
+        return .init(session: liveDayScope.session, companies: supported, listings: listings, day: liveDayScope.day, selectionID: portfolio?.selectionID)
     }
     private var upcomingBlock: DigestBriefingScript.UpcomingReport.Block? {
         guard let calendarScope, !calendarScope.isEmpty, let calendarRead, calendarRead.scope == calendarScope else { return nil }
@@ -1615,17 +1624,18 @@ struct InvestorDigestView: View {
         calendarRead = (scope, receipt)
     }
 
-    private var screenSession: UUID? {
-        !isSample && owner.isConnected && focusedIssuer == nil && includeScreenIdeas ? owner.sessionID : nil
+    private var screenScope: LiveDayScope? {
+        focusedIssuer == nil && includeScreenIdeas ? liveDayScope : nil
     }
     private var briefingIdeas: [DigestBriefingScript.StockIdea] {
-        guard let screenSession, screenRead?.session == screenSession, let screen = screenRead?.screen else { return [] }
+        guard let screenScope, screenRead?.scope == screenScope, let screen = screenRead?.screen else { return [] }
         let extra = portfolio?.extraListings.map(\.symbol) ?? []
         let symbols = (portfolio?.symbols ?? Set(watched.map(\.symbol))).union(extra)
         var issuers = Set(watched.map(\.cik))
         issuers.formUnion(portfolio?.expectedListedIssuers.values.map { $0 } ?? [])
         issuers.formUnion((listed ?? []).compactMap(\.listing?.cik))
         return DigestBriefingScript.StockIdea.from(screen: screen, excluding: symbols, issuers: issuers)
+            .filter { $0.checkedDay <= screenScope.day }
     }
     private var checkScope: CheckScope? {
         guard portfolio != nil, !isSample, owner.isConnected, !watched.isEmpty else { return nil }
@@ -1801,6 +1811,7 @@ struct InvestorDigestView: View {
     private var digestPage: some View {
         let shown = digest
         let companies = filterCompanies
+        let onDay = shown?.groups(on: selectedDay) ?? []
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let portfolio {
@@ -1822,6 +1833,17 @@ struct InvestorDigestView: View {
                            in: ...Date(), displayedComponents: .date)
                     .environment(\.timeZone, InvestorDigest.zone)
                 quickDates(shown)
+                if liveDayScope == nil, !isSample, owner.isConnected, hasSelectedCompanies {
+                    Button("Open today’s briefing") { selectDay(InvestorDigest.day(.now)) }
+                        .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.focus)
+                        .accessibilityIdentifier("digest.upcoming.today")
+                }
+                if speech.isCurrent(speechKey) || !onDay.isEmpty || !marketBriefingMoves.isEmpty || !briefingIdeas.isEmpty || upcomingBlock != nil {
+                    listen(onDay)
+                }
+                if liveDayScope != nil {
+                    briefingOptions
+                }
                 if isSample {
                     Text("Sample digest · fictional events").font(.kea(.subheadline, weight: .semibold))
                 } else if !owner.isConnected && shown != nil {
@@ -1876,44 +1898,6 @@ struct InvestorDigestView: View {
                         }.font(.kea(.footnote))
                     }
                 }
-                let playing = speech.isCurrent(speechKey)
-                let onDay = shown?.groups(on: selectedDay) ?? []
-                if !isSample, owner.isConnected, focusedIssuer == nil {
-                    Toggle("Include stock screen ideas", isOn: $includeScreenIdeas).font(.kea(.subheadline, weight: .medium))
-                    if let screenSession {
-                        if screenRead?.session != screenSession {
-                            ProgressView("Reading the current stock screen")
-                        } else if screenRead?.screen == nil {
-                            Text("The current stock screen couldn’t be read.").font(.kea(.caption)).foregroundStyle(Palette.muted)
-                            Button("Try stock screen again") { Task { await readBriefingIdeas(screenSession) } }.buttonStyle(.borderless)
-                        } else if briefingIdeas.isEmpty {
-                            Text("No additional rising-revenue companies were available from this screen.").font(.kea(.caption)).foregroundStyle(Palette.muted)
-                        } else {
-                            Text("The current screen adds up to two companies outside this list, ranked by reported quarterly revenue growth.")
-                                .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                        }
-                    }
-                }
-                if !isSample, owner.isConnected {
-                    Toggle("Include upcoming reports", isOn: $includeUpcoming).font(.kea(.subheadline, weight: .medium))
-                        .accessibilityIdentifier("digest.upcoming")
-                    if let calendarScope {
-                        if calendarScope.isEmpty {
-                            Text("None of these companies has an issuer reporting calendar in Kea yet.").font(.kea(.caption)).foregroundStyle(Palette.muted)
-                        } else if calendarRead?.scope != calendarScope {
-                            ProgressView("Reading issuer calendars")
-                        } else if let block = upcomingBlock {
-                            Text(block.reports.isEmpty ? "No verified upcoming dates in the next \(DigestBriefingScript.UpcomingReport.windowDays) days."
-                                 : "Adds the next \(block.reports.count == 1 ? "date" : "\(block.reports.count) dates") from the issuers’ own calendars.")
-                                .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                        }
-                    } else if includeUpcoming && selectedDay != InvestorDigest.day(Date()) {
-                        Button("Open today’s briefing") { selectDay(InvestorDigest.day(.now)) }
-                            .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
-                            .accessibilityIdentifier("digest.upcoming.today")
-                    }
-                }
-                if playing || !onDay.isEmpty || !marketBriefingMoves.isEmpty || !briefingIdeas.isEmpty || upcomingBlock != nil { listen(onDay) }
                 if let portfolio, portfolio.symbols.isEmpty && portfolio.extraListings.isEmpty {
                     Text("Add a holding to see this portfolio’s updates.")
                     managePositions
@@ -1974,7 +1958,7 @@ struct InvestorDigestView: View {
             if let listedScope { await readListedHoldings(listedScope) }
             else if let session = listedWatchSession { await readExactFilingWatch(session) }
             if let marketReadScope { await readBriefingMoves(marketReadScope) }
-            if let screenSession { await readBriefingIdeas(screenSession) }
+            if let screenScope { await readBriefingIdeas(screenScope) }
             if let calendarScope { await readUpcoming(calendarScope) }
             await readRetainedEarnings(listedEarningsSession)
         }
@@ -2009,8 +1993,8 @@ struct InvestorDigestView: View {
             if let marketReadScope { await readBriefingMoves(marketReadScope) }
             else { marketRead = nil }
         }
-        .task(id: screenSession) {
-            if let screenSession { await readBriefingIdeas(screenSession) }
+        .task(id: screenScope) {
+            if let screenScope { await readBriefingIdeas(screenScope) }
             else { screenRead = nil }
         }
         .task(id: calendarScope) {
@@ -2184,10 +2168,50 @@ struct InvestorDigestView: View {
         return "\(owner.sessionID)|\(isSample)|\(portfolio?.selectionID ?? portfolio?.name ?? "watchlist")|\(watched.map(\.symbol).sorted().joined(separator: ","))|\(listed)|\(includedListed.map(\.id).joined(separator: ","))|\(focusedIssuer ?? "all")|\(selectedDay)|\(includeScreenIdeas)|\(includeUpcoming)|\(portfolio?.holdingsNotice ?? "")"
     }
 
-    private func readBriefingIdeas(_ session: UUID) async {
+    private func readBriefingIdeas(_ scope: LiveDayScope) async {
         let receipt = try? await owner.readReportedStockScreen(metric: .revenueGrowth, period: .quarterly)
-        guard !Task.isCancelled, screenSession == session else { return }
-        screenRead = (session, receipt)
+        guard !Task.isCancelled, screenScope == scope else { return }
+        screenRead = (scope, receipt)
+    }
+
+    private var briefingOptions: some View {
+        DisclosureGroup("Briefing options", isExpanded: $showBriefingOptions) {
+            VStack(alignment: .leading, spacing: 8) {
+                if focusedIssuer == nil {
+                    Toggle("Include stock screen ideas", isOn: $includeScreenIdeas)
+                        .accessibilityIdentifier("digest.stockIdeas")
+                    if let screenScope {
+                        if screenRead?.scope != screenScope {
+                            ProgressView("Reading the current stock screen")
+                        } else if screenRead?.screen == nil {
+                            Text("The current stock screen couldn’t be read.").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                            Button("Try stock screen again") { Task { await readBriefingIdeas(screenScope) } }.buttonStyle(.borderless)
+                        } else if briefingIdeas.isEmpty {
+                            Text("No additional rising-revenue companies were available from this screen.")
+                                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        } else {
+                            Text("Adds up to two stocks outside this list, ranked by reported quarterly revenue growth.")
+                                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        }
+                    }
+                }
+                Toggle("Include upcoming reports", isOn: $includeUpcoming)
+                    .accessibilityIdentifier("digest.upcoming")
+                if let calendarScope {
+                    if calendarScope.isEmpty {
+                        Text("None of these companies has an issuer reporting calendar in Kea yet.")
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    } else if calendarRead?.scope != calendarScope {
+                        ProgressView("Reading issuer calendars")
+                    } else if let block = upcomingBlock, block.reports.isEmpty {
+                        Text("No verified upcoming dates in the next \(DigestBriefingScript.UpcomingReport.windowDays) days.")
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    }
+                }
+            }
+            .padding(.top, 6)
+        }
+        .font(.kea(.subheadline, weight: .medium))
     }
 
     private var scopeName: String {
