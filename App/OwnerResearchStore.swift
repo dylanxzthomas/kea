@@ -251,6 +251,11 @@ final class OwnerResearchStore: ObservableObject {
     private var heldFilingRequests: [String: UUID] = [:]
     private var brokeragePortfolioRead: Task<BrokeragePortfolioReceipt?, Error>?
     private var lastBrokerageRead: Date?
+    static let brokerageRefreshInterval: TimeInterval = 120
+    private let brokerageReceipts = PassthroughSubject<(session: UUID, receipt: BrokeragePortfolioReceipt), Never>()
+    var brokeragePortfolioUpdates: AnyPublisher<(session: UUID, receipt: BrokeragePortfolioReceipt), Never> {
+        brokerageReceipts.eraseToAnyPublisher()
+    }
     private var recordedBrokerageBalances: RecordedBrokerageBalances {
         .recordings(in: files)
     }
@@ -1092,7 +1097,7 @@ final class OwnerResearchStore: ObservableObject {
         }
     }
 
-    /// Share overlapping reads within one private session. Completed holdings remain only in their callers.
+    /// Coalesce reads and deliver a validated result to open consumers without retaining account data in the store.
     func readBrokeragePortfolio() async throws -> BrokeragePortfolioReceipt? {
         try Task.checkCancellation()
         guard isConnected, let loader = loaders?.brokeragePortfolio else { return nil }
@@ -1110,9 +1115,12 @@ final class OwnerResearchStore: ObservableObject {
                 guard self.isConnected, session == self.sessionID else { throw CancellationError() }
                 let checked = self.now()
                 try receipt?.validate(now: checked)
-                if let receipt, receipt.status == .available, let origin = self.returnOrigin,
-                   self.recordedBrokerageBalances.record(receipt.accounts, origin: origin, now: checked) {
-                    NotificationCenter.default.post(name: RecordedBrokerageBalances.recordingsChanged, object: nil)
+                if let receipt, receipt.status != .unavailable {
+                    if receipt.status == .available, let origin = self.returnOrigin,
+                       self.recordedBrokerageBalances.record(receipt.accounts, origin: origin, now: checked) {
+                        NotificationCenter.default.post(name: RecordedBrokerageBalances.recordingsChanged, object: nil)
+                    }
+                    self.brokerageReceipts.send((session, receipt))
                 }
                 return receipt
             }

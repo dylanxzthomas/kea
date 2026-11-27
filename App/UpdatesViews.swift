@@ -419,6 +419,10 @@ private struct LinkedHoldingsFilingUpdates: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("updates.linkedHoldings")
         .task(id: Trigger(visible: visible, retries: retries)) { await read() }
+        .onReceive(owner.brokeragePortfolioUpdates) { result in
+            guard owner.isConnected, result.session == owner.sessionID, visible || previous != nil else { return }
+            accept(result.receipt)
+        }
     }
 
     @ViewBuilder private func holdings(_ snapshot: HoldingsScope) -> some View {
@@ -446,7 +450,7 @@ private struct LinkedHoldingsFilingUpdates: View {
 
     @MainActor private func read() async {
         guard visible, owner.isConnected else { return }
-        if !failed, let readAt, Date.now.timeIntervalSince(readAt) < 120 { return }
+        if !failed, let readAt, Date.now.timeIntervalSince(readAt) < OwnerResearchStore.brokerageRefreshInterval { return }
         let session = owner.sessionID
         do {
             guard let result = try await owner.readBrokeragePortfolio(), result.status != .unavailable else {
@@ -454,17 +458,21 @@ private struct LinkedHoldingsFilingUpdates: View {
                 return
             }
             guard !Task.isCancelled, session == owner.sessionID else { return }
-            previous = .init(scope: .linked(result.accounts, directory: owner.companies),
-                             accountCount: result.accounts.count,
-                             unreadable: result.accounts.filter { $0.positions == nil }.count,
-                             holdingCount: Set(result.accounts.flatMap { $0.positions ?? [] }.map(\.ticker)).count)
-            readAt = .now
-            failed = false
+            accept(result)
         } catch is CancellationError {
             return
         } catch {
             if !Task.isCancelled, session == owner.sessionID { failed = true }
         }
+    }
+
+    private func accept(_ receipt: BrokeragePortfolioReceipt) {
+        previous = .init(scope: .linked(receipt.accounts, directory: owner.companies),
+                         accountCount: receipt.accounts.count,
+                         unreadable: receipt.accounts.filter { $0.positions == nil }.count,
+                         holdingCount: Set(receipt.accounts.flatMap { $0.positions ?? [] }.map(\.ticker)).count)
+        readAt = .now
+        failed = false
     }
 }
 

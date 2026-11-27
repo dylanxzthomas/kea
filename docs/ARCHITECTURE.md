@@ -207,6 +207,8 @@ flowchart TD
     PortfolioHome --> LinkedAccounts
     Today --> Portfolio
     Portfolio --> LinkedAccounts["Linked accounts · private holdings and cash"]
+    LinkedAccounts --> SharedBrokerageRead["Validated account read · shared with open views in the same private session"]
+    SharedBrokerageRead --> LinkedFilingGlance
     LinkedAccounts --> PortfolioReconnect["Private session · reconnect at the remembered address or choose a session file"]
     LinkedAccounts --> LinkedActivityPeriods["Brokerage activity · exact account, bounded 90-day request and 100-row pages"]
     LinkedAccounts --> CombinedBalances["Same-currency combined balances · exact shared UTC report date"]

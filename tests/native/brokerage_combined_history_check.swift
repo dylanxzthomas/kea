@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// Authored account histories for All accounts → Total value over time (CLAUDE-87): same-currency combination on
 /// shared provider dates only, explicit coverage, bounded and cancellable reads, and session scope. No provider call.
@@ -276,6 +277,7 @@ import Foundation
         var holdPortfolioRead: CheckedContinuation<Void, Never>?
         var portfolioDelay = false
         var malformedPortfolio = false
+        var portfolioStatus = BrokeragePortfolioReceipt.Status.available
         var includedBalance = balance("172", at: "2026-11-26T10:00:00Z")
         let store = OwnerResearchStore(files: fileStore, now: { receiptClock }, factory: { _, _ in
             OwnerResearchLoaders(companies: { ResearchCompany.initial }, drafts: { _ in throw OwnerResearchError.offline },
@@ -283,6 +285,10 @@ import Foundation
                                  brokeragePortfolio: {
                                      portfolioReads += 1
                                      if portfolioDelay { await withCheckedContinuation { holdPortfolioRead = $0 } }
+                                     if portfolioStatus != .available {
+                                         return .init(schemaVersion: "brokerage-portfolio-v1", status: portfolioStatus, source: nil,
+                                                      retrievedAt: nil, accounts: [])
+                                     }
                                      let account = BrokeragePortfolioReceipt.Account(id: a.id, name: a.name,
                                          positionsAsOf: nil, cashAsOf: nil, positions: nil, cash: nil,
                                          unsupportedPositions: 0, reportedNetValue: includedBalance)
@@ -298,6 +304,11 @@ import Foundation
                                      return try history(Combined.Account(id: account, name: ""), points: [("2026-11-01", "1")])
                                  })
         })
+        var delivered: [(session: UUID, retrievedAt: String?, accountCount: Int)] = []
+        let observation = store.brokeragePortfolioUpdates.sink { update in
+            delivered.append((update.session, update.receipt.retrievedAt, update.receipt.accounts.count))
+        }
+        defer { observation.cancel() }
         try store.connect(address: connectedOrigin, sessionToken: String(repeating: "e", count: 64))
         for _ in 0..<200 where !store.isConnected { try await Task.sleep(for: .milliseconds(5)) }
         await store.refreshRecordedBrokerageBalances()
@@ -317,6 +328,9 @@ import Foundation
         await foreground.value
         _ = try await explicitRead.value
         precondition(portfolioReads == 1, "the active screen shares the foreground request")
+        precondition(delivered.count == 1 && delivered[0].session == store.sessionID
+                     && delivered[0].retrievedAt == receiptClock.formatted(.iso8601) && delivered[0].accountCount == 2,
+                     "one validated snapshot from a coalesced read reaches listeners in the same session")
         let savedBalances = try optIns.read(opted)
         let unrecorded = try optIns.read(ignored)
         precondition(savedBalances?.snapshots.map(\.amount) == ["150", "172"] && unrecorded == nil)
@@ -328,17 +342,26 @@ import Foundation
         includedBalance = balance("999", at: "2026-11-26T11:00:00Z")
         await store.refreshRecordedBrokerageBalances()
         let afterMalformed = try optIns.read(opted)
-        precondition(portfolioReads == 2 && afterMalformed == savedBalances)
+        precondition(portfolioReads == 2 && afterMalformed == savedBalances && delivered.count == 1)
         try optIns.erase(opted)
         receiptClock += 3_600
         await store.refreshRecordedBrokerageBalances()
         precondition(portfolioReads == 2, "stopping the last recording for an origin stops its automatic reads")
+
+        portfolioStatus = .unavailable
+        _ = try await store.readBrokeragePortfolio()
+        precondition(delivered.count == 1, "a provider outage does not replace another reader's verified findings")
+        portfolioStatus = .notConfigured
+        _ = try await store.readBrokeragePortfolio()
+        precondition(delivered.count == 2 && delivered.last?.accountCount == 0,
+                     "a confirmed unavailable connection clears the account scope")
 
         let fresh = try await Combined.read([a, b]) { try await store.readBrokerageHistory(account: $0) }
         precondition(Combined.combine([a, b], outcomes: fresh, now: now)?.title(Combined.combine([a, b], outcomes: fresh, now: now)!.groups[0]) == "Total value")
         let beforeDisconnect = try optIns.enable(opted, value: balance("172", at: "2026-11-26T10:00:00Z"), now: receiptClock)
         portfolioDelay = true
         malformedPortfolio = false
+        portfolioStatus = .available
         let latePortfolio = Task { try await store.readBrokeragePortfolio() }
         for _ in 0..<200 where holdPortfolioRead == nil { try await Task.sleep(for: .milliseconds(5)) }
         precondition(holdPortfolioRead != nil)
@@ -351,7 +374,7 @@ import Foundation
         do { _ = try await stale.value; preconditionFailure("a stale response crossed a disconnect") } catch is CancellationError {}
         do { _ = try await latePortfolio.value; preconditionFailure("a portfolio read crossed a disconnect") } catch is CancellationError {}
         let afterDisconnect = try optIns.read(opted)
-        precondition(afterDisconnect == beforeDisconnect)
+        precondition(afterDisconnect == beforeDisconnect && delivered.count == 2)
 
         print("Combined brokerage history: shared dates, currency and coverage checks, older receipts, opt-in migration, foreground refresh with shared in-flight reads, validation, deletion and disconnect isolation passed.")
     }

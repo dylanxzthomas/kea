@@ -6162,6 +6162,7 @@ private struct LinkedBrokerageAccounts: View {
     @State private var detailedHolding: HoldingSelection?
     /// Rereads the account snapshot after the SnapTrade portal closes, without bumping the quote refresh.
     @State private var snapshotPass = 0
+    @State private var previousAccountRead: (request: AccountRead, at: Date)?
     @State private var connect: ConnectState = .idle
     @State private var portalAttempt: UUID?
     /// The chooser keeps its session until the panel finishes closing.
@@ -6228,6 +6229,18 @@ private struct LinkedBrokerageAccounts: View {
     private enum LoadState {
         case loading, notConfigured, failed
         case received(UUID, BrokeragePortfolioReceipt)
+    }
+
+    private struct AccountRead: Equatable {
+        let session: UUID
+        let refresh: Int
+        let afterPortal: Int
+    }
+
+    private var accountRead: AccountRead? {
+        let visible = !embedded || (router.tab == .portfolio && router.portfolio.isEmpty)
+        guard sample != nil || (owner.isConnected && visible && scenePhase == .active) else { return nil }
+        return .init(session: owner.sessionID, refresh: pass, afterPortal: snapshotPass)
     }
 
     var body: some View {
@@ -6327,7 +6340,13 @@ private struct LinkedBrokerageAccounts: View {
         }
         .onDisappear { if portal == nil { portalAttempt = nil } }
         .privacySensitive()
-        .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(pass)|\(snapshotPass)") { await load() }
+        .task(id: accountRead) { await refreshAccounts() }
+        .refreshable { if sample == nil { await refreshAccounts(force: true) } }
+        .onReceive(owner.brokeragePortfolioUpdates) { result in
+            guard sample == nil, owner.isConnected, result.session == owner.sessionID,
+                  accountRead != nil || previousAccountRead?.request.session == result.session else { return }
+            acceptAccountRead(result.receipt, session: result.session)
+        }
         .task(id: portalAttempt) {
             guard let attempt = portalAttempt else { return }
             await openPortal()
@@ -6441,20 +6460,37 @@ private struct LinkedBrokerageAccounts: View {
             let receipt = try await owner.readBrokeragePortfolio()
             try Task.checkCancellation()
             guard owner.isConnected, session == owner.sessionID else { return }
-            switch receipt?.status {
-            case .available:
-                if let receipt { state = .received(session, receipt) }
-                accountRefreshFailed = false
-            case .notConfigured, nil:
-                state = .notConfigured
-                accountRefreshFailed = false
-            case .unavailable:
-                retainAccountsOnFailure(in: session)
-            }
+            acceptAccountRead(receipt, session: session)
         } catch is CancellationError {
             return
         } catch {
             guard !Task.isCancelled, owner.isConnected, owner.sessionID == session else { return }
+            retainAccountsOnFailure(in: session)
+        }
+    }
+
+    @MainActor private func refreshAccounts(force: Bool = false) async {
+        guard let request = accountRead else { return }
+        if !force, !accountRefreshFailed, let previousAccountRead, previousAccountRead.request == request,
+           Date.now.timeIntervalSince(previousAccountRead.at) < OwnerResearchStore.brokerageRefreshInterval {
+            switch state {
+            case .received, .notConfigured: return
+            case .loading, .failed: break
+            }
+        }
+        previousAccountRead = (request, .now)
+        await load()
+    }
+
+    private func acceptAccountRead(_ receipt: BrokeragePortfolioReceipt?, session: UUID) {
+        switch receipt?.status {
+        case .available:
+            if let receipt { state = .received(session, receipt) }
+            accountRefreshFailed = false
+        case .notConfigured, nil:
+            state = .notConfigured
+            accountRefreshFailed = false
+        case .unavailable:
             retainAccountsOnFailure(in: session)
         }
     }
