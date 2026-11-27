@@ -49,6 +49,7 @@ struct OwnerFilingWatch: Decodable, Equatable {
         let reportedOutlook: OutlookWire?
         let reportedGuidance: BroadcomGuidanceWire?
         let reportedCashDistribution: CashDistributionWire?
+        let reportedCurrentEvent: CurrentEventWire?
 
         var id: String { eventId }
 
@@ -61,18 +62,20 @@ struct OwnerFilingWatch: Decodable, Equatable {
 
         var isMaterialDisclosure: Bool {
             ["10-K", "10-Q", "20-F", "40-F"].contains(form.replacingOccurrences(of: "/A", with: "")) || noticeKind != nil
+                || verifiedCurrentEvent(now: .now)?.shouldLead == true
         }
 
         private enum CodingKeys: String, CodingKey {
             case symbol, eventId, form, publishedAt, sourceUrl, status, versionId, noticeKind
             case reportedRevenue, reportedOperatingIncome, reportedEps, reportedMonthlyRevenue, reportedOutlook, reportedGuidance, reportedCashDistribution
+            case reportedCurrentEvent
         }
 
         init(symbol: String, eventId: String, form: String, publishedAt: String, sourceUrl: String,
              status: Status, versionId: String?, reportedRevenue: ReportedRevenueWire? = nil, reportedMonthlyRevenue: MonthlyRevenueWire? = nil,
              noticeKind: NoticeKind? = nil, reportedEps: ReportedEPSWire? = nil, reportedOutlook: OutlookWire? = nil,
              reportedCashDistribution: CashDistributionWire? = nil, reportedGuidance: BroadcomGuidanceWire? = nil,
-             reportedOperatingIncome: OperatingIncomeWire? = nil) {
+             reportedOperatingIncome: OperatingIncomeWire? = nil, reportedCurrentEvent: CurrentEventWire? = nil) {
             self.symbol = symbol; self.eventId = eventId; self.form = form; self.publishedAt = publishedAt
             self.sourceUrl = sourceUrl; self.status = status; self.versionId = versionId; self.reportedRevenue = reportedRevenue
             self.reportedMonthlyRevenue = reportedMonthlyRevenue
@@ -82,6 +85,7 @@ struct OwnerFilingWatch: Decodable, Equatable {
             self.reportedGuidance = reportedGuidance
             self.reportedCashDistribution = reportedCashDistribution
             self.reportedOperatingIncome = reportedOperatingIncome
+            self.reportedCurrentEvent = reportedCurrentEvent
         }
 
         init(from decoder: Decoder) throws {
@@ -101,11 +105,44 @@ struct OwnerFilingWatch: Decodable, Equatable {
             reportedOutlook = (try? values.decodeIfPresent(OutlookWire.self, forKey: .reportedOutlook)) ?? nil
             reportedGuidance = (try? values.decodeIfPresent(BroadcomGuidanceWire.self, forKey: .reportedGuidance)) ?? nil
             reportedCashDistribution = (try? values.decodeIfPresent(CashDistributionWire.self, forKey: .reportedCashDistribution)) ?? nil
+            reportedCurrentEvent = (try? values.decodeIfPresent(CurrentEventWire.self, forKey: .reportedCurrentEvent)) ?? nil
         }
 
         func matches(_ draft: OwnerDraft, issuer: ResearchCompany?) -> Bool {
             draft.versionId == versionId && draft.eventId == eventId && draft.company.symbol == symbol &&
                 draft.company.cik == issuer?.cik
+        }
+    }
+
+    struct CurrentEventWire: Decodable, Equatable {
+        let schemaVersion: String
+        let kind: String
+        let sourceUrl: String
+        let sourceSha256: String
+        let retrievedAt: String
+        let currency: String
+        let amount: String
+        let activityDate: String?
+        let previousAmount: String?
+        let period: String?
+    }
+
+    enum VerifiedCurrentEvent: Equatable {
+        case debtOffering(amount: Decimal, date: String)
+        case dividendAdjustment(amount: Decimal, previous: Decimal, fiscalPeriod: String, payment: String)
+        case buildingAcquisitions(amount: Decimal, month: String)
+
+        var title: String {
+            switch self {
+            case .debtOffering: "Canadian-dollar debt offering"
+            case .dividendAdjustment: "Cash dividend adjustment"
+            case .buildingAcquisitions: "Buildings and facilities acquisitions"
+            }
+        }
+
+        var shouldLead: Bool {
+            if case .dividendAdjustment = self { return false }
+            return true
         }
     }
 
@@ -463,6 +500,60 @@ struct OwnerFilingWatch: Decodable, Equatable {
 }
 
 extension OwnerFilingWatch.Item {
+    func verifiedCurrentEvent(now: Date) -> OwnerFilingWatch.VerifiedCurrentEvent? {
+        guard noticeKind == nil, let wire = reportedCurrentEvent, wire.schemaVersion == "sec-current-report-facts-v1",
+              wire.sourceUrl == sourceUrl, Self.matches(wire.sourceSha256, #"\A[0-9a-f]{64}\z"#),
+              let published = OwnerFilingCheckValidator.timestamp(publishedAt, dateAllowed: true),
+              let retrieved = OwnerFilingCheckValidator.timestamp(wire.retrievedAt),
+              retrieved >= published, retrieved <= now.addingTimeInterval(5 * 60),
+              let filedDay, let filed = OwnerFilingCheckValidator.timestamp(filedDay, dateAllowed: true),
+              let amount = Self.currentEventAmount(wire.amount) else { return nil }
+        let issuer = switch (symbol, form, wire.currency) {
+        case ("GOOG", "8-K", "CAD"): "0001652044"
+        case ("TSM", "6-K", "TWD"): "0001046179"
+        default: ""
+        }
+        guard let cik = UInt64(issuer), Self.matches(eventId, "\\Asec:" + issuer + #":[0-9]{10}-[0-9]{2}-[0-9]{6}\z"#) else { return nil }
+        let accession = eventId.suffix(20).replacingOccurrences(of: "-", with: "")
+        let prefix = "https://www.sec.gov/Archives/edgar/data/\(cik)/\(accession)/"
+        let filename = String(sourceUrl.dropFirst(prefix.count))
+        guard sourceUrl.hasPrefix(prefix), Self.matches(filename, #"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,194}\.html?\z"#),
+              !filename.contains("..") else { return nil }
+
+        switch (symbol, wire.kind) {
+        case ("GOOG", "debt_offering_closed"):
+            guard wire.activityDate == filedDay, wire.previousAmount == nil, wire.period == nil, amount >= 1_000_000 else { return nil }
+            return .debtOffering(amount: amount, date: filedDay)
+        case ("TSM", "dividend_adjustment"):
+            guard Self.matches(filename, #"\Atsm-dividendadjustment[a-z0-9-]{1,48}\.htm\z"#),
+                  let period = wire.period, Self.matches(period, #"\A[0-9]{4}-Q[1-4]\z"#),
+                  let fiscal = Int(period.prefix(4)), let year = Int(filedDay.prefix(4)), (year - 1...year).contains(fiscal),
+                  let old = wire.previousAmount.flatMap(Self.currentEventAmount), old != amount,
+                  let payment = wire.activityDate, payment.count == 10,
+                  let paymentDate = OwnerFilingCheckValidator.timestamp(payment, dateAllowed: true),
+                  (0...(365 * 86_400)).contains(paymentDate.timeIntervalSince(filed)) else { return nil }
+            return .dividendAdjustment(amount: amount, previous: old, fiscalPeriod: period, payment: payment)
+        case ("TSM", "monthly_building_acquisitions"):
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = .gmt
+            guard Self.matches(filename, #"\Atsm-monthend6k[a-z0-9-]{1,48}\.htm\z"#),
+                  let month = wire.period, Self.matches(month, #"\A[0-9]{4}-(?:0[1-9]|1[0-2])\z"#),
+                  wire.activityDate == nil, wire.previousAmount == nil, amount >= 1_000_000,
+                  let first = OwnerFilingCheckValidator.timestamp(month + "-01", dateAllowed: true),
+                  let end = calendar.dateInterval(of: .month, for: first)?.end.addingTimeInterval(-86_400),
+                  (0...(62 * 86_400)).contains(filed.timeIntervalSince(end)) else { return nil }
+            return .buildingAcquisitions(amount: amount, month: month)
+        default:
+            return nil
+        }
+    }
+
+    private static func currentEventAmount(_ raw: String) -> Decimal? {
+        guard matches(raw, #"\A(?:0|[1-9][0-9]{0,13})(?:\.[0-9]{1,8})?\z"#),
+              let amount = Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX")), amount > 0 else { return nil }
+        return amount
+    }
+
     func verifiedMonthlyRevenue(now: Date) -> OwnerFilingWatch.VerifiedMonthlyRevenue? {
         guard symbol == "TSM", form == "6-K", matchesMonthlyReportID,
               let wire = reportedMonthlyRevenue, wire.schemaVersion == "sec-tsm-monthly-revenue-v1", wire.currency == "TWD",
@@ -709,7 +800,8 @@ extension OwnerFilingWatch {
               preferNewestMaterial: Bool = false) -> Item? {
         let eligible = items.filter(include)
         let ready = eligible.filter { $0.status == .ready && $0.versionId != nil }.max { Self.published($0) < Self.published($1) }
-        let verified = eligible.filter { $0.id != ready?.id && ($0.verifiedRevenue(now: now) != nil || $0.verifiedMonthlyRevenue(now: now) != nil) }
+        let verified = eligible.filter { $0.id != ready?.id && ($0.verifiedRevenue(now: now) != nil
+            || $0.verifiedMonthlyRevenue(now: now) != nil || $0.verifiedCurrentEvent(now: now)?.shouldLead == true) }
         let featured = ([ready].compactMap { $0 } + verified).max { Self.published($0) < Self.published($1) }
         if preferNewestMaterial,
            let newest = eligible.filter(\.isMaterialDisclosure).max(by: { Self.published($0) < Self.published($1) }),

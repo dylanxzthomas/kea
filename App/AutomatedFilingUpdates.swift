@@ -221,7 +221,8 @@ struct AutomatedFilingUpdates: View {
         let readable = lead.flatMap { item.matches($0, issuer: company) ? owner.availableDraft($0) : nil }
         let monthly = item.verifiedMonthlyRevenue(now: receiptReadAt)
         let release = item.verifiedRevenue(now: receiptReadAt)
-        let description = monthly == nil ? item.filingTitle : "Form 6-K"
+        let event = item.verifiedCurrentEvent(now: receiptReadAt)
+        let description = monthly == nil && event == nil ? item.filingTitle : "Form \(item.form)"
         let figure = reportedFigure.flatMap { figureRequest == $0.request ? $0.value : nil }
         let comparison = readable?.comparisons.first
         let hero = FilingHero.kind(monthly: monthly != nil, briefComparison: comparison != nil,
@@ -254,6 +255,11 @@ struct AutomatedFilingUpdates: View {
             case .releaseRevenue: if let release { releaseRevenue(release, item: item) }
             case .none: EmptyView()
             }
+            if let event {
+                Text(event.detail(locale: locale)).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("updates.currentEvent.details")
+            }
             if let release {
                 if let eps = item.verifiedDilutedEPS(now: receiptReadAt) {
                     releaseEPS(eps, item: item, sourceHash: release.sourceSHA256, showPeriods: hero != .releaseRevenue)
@@ -275,7 +281,7 @@ struct AutomatedFilingUpdates: View {
                 Label("AI-generated Kea brief · review not verified", systemImage: "sparkles")
                     .font(.kea(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("updates.automatic.reviewState")
-            } else if hero != .none {
+            } else if hero != .none || event != nil {
                 Label("Reported figures from the SEC filing · no AI interpretation", systemImage: "checkmark.seal")
                     .font(.kea(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("updates.automatic.reviewState")
@@ -283,7 +289,7 @@ struct AutomatedFilingUpdates: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .keaFeaturedSurface(hero != .none || readable?.draft.updateFinding != nil)
+        .keaFeaturedSurface(hero != .none || event?.shouldLead == true || readable?.draft.updateFinding != nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("updates.automatic.featured")
     }
@@ -484,6 +490,7 @@ struct AutomatedFilingUpdates: View {
                     // The release's own reported number, readable before (or without) its Kea brief.
                     if let revenue = item.verifiedRevenue(now: receiptReadAt) { compactRevenue(revenue, item: item) }
                     if let monthly { TSMMonthlyRevenueFigure(report: monthly) }
+                    if let event = item.verifiedCurrentEvent(now: receiptReadAt) { note(event.detail(locale: locale)) }
                     if item.status == .ready { briefButton(item) }
                     originalLink(item)
                 }
@@ -665,6 +672,7 @@ enum FilingHero {
 extension OwnerFilingWatch.Item {
     /// Plain-language kind of this filing. Shared by Updates and Today so both name it the same way.
     var filingTitle: String {
+        if let event = verifiedCurrentEvent(now: .now) { return event.title }
         if form == "8-K", let kind = noticeKind {
             switch kind {
             case .earningsRelease: return "Earnings release"

@@ -4,6 +4,7 @@ import Foundation
     static func main() throws {
         let today = "2026-11-23"
         try verifyQuarterStatement()
+        try verifyCurrentReport()
         precondition(InvestorDigest.publishedDay(today) == today)
         precondition(InvestorDigest.publishedDay("2026-11-23T01:00:00Z") == "2026-11-22")
         precondition(InvestorDigest.pickerDate(today).map(InvestorDigest.day) == today)
@@ -134,6 +135,38 @@ import Foundation
         try reportedFigureChecks()
         try checkTransaction()
         print("Digest checks passed for filing day, ranking, issuer selection, sample routes, date gaps, source identity, reported figures and the spoken briefing script.")
+    }
+
+    static func verifyCurrentReport() throws {
+        let company = ResearchCompany.initial.first { $0.symbol == "GOOG" }!
+        let timestamp = "2026-11-18T20:30:00Z"
+        let now = ISO8601DateFormatter().date(from: timestamp)!
+        let url = "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000002/primary.htm"
+        var fact = ["schema_version": "sec-current-report-facts-v1", "kind": "debt_offering_closed", "source_url": url,
+                    "source_sha256": String(repeating: "a", count: 64), "retrieved_at": timestamp, "currency": "CAD",
+                    "amount": "2500000000.0", "activity_date": "2026-11-18"]
+        var item: [String: Any] = ["symbol": company.symbol, "event_id": "sec:0001652044:0001652044-26-000002",
+                                    "form": "8-K", "published_at": "2026-11-18", "source_url": url, "status": "filing_available"]
+        func decode() throws -> OwnerFilingWatch {
+            item["reported_current_event"] = fact
+            let receipt: [String: Any] = ["schema_version": "owner-filing-watch-v1", "status": "active", "last_checked_at": timestamp,
+                         "issuers": [["cik": company.cik, "symbols": [company.symbol], "state": "quiet"]], "items": [item]]
+            return try ResearchJSON.decoder.decode(OwnerFilingWatch.self, from: JSONSerialization.data(withJSONObject: receipt))
+        }
+        let receipt = try decode()
+        let digest = try InvestorDigest.from(receipt: receipt, directory: [company], watched: [company], now: now,
+                                             locale: Locale(identifier: "en_US"))
+        precondition(digest.entries.count == 1 && digest.entries[0].title == "Canadian-dollar debt offering")
+        precondition(digest.entries[0].detail?.contains("CAD 2.5B") == true && digest.entries[0].source?.absoluteString == url)
+        let script = DigestBriefingScript.make(groups: digest.groups(on: "2026-11-18"), day: "2026-11-18", scope: "Portfolio",
+                                              isSample: false, locale: Locale(identifier: "en_US"), now: now)
+        precondition(script?.segments.contains { $0.text.contains("CAD 2.5B") && $0.source?.absoluteString == url } == true)
+        precondition(receipt.lead(now: now)?.eventId == receipt.items[0].id)
+        fact["source_url"] = url.replacingOccurrences(of: "primary", with: "different")
+        let mismatched = try decode()
+        precondition(mismatched.items[0].verifiedCurrentEvent(now: now) == nil)
+        let fallback = try InvestorDigest.from(receipt: mismatched, directory: [company], watched: [company], now: now)
+        precondition(fallback.entries[0].source?.absoluteString == url && fallback.entries[0].title == "Form 8-K")
     }
 
     private static func verifyQuarterStatement() throws {

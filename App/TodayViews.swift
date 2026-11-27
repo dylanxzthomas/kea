@@ -1133,6 +1133,7 @@ struct TodayFilingCard: View {
     }
 
     private var item: OwnerFilingWatch.Item { filing.item }
+    private var currentEvent: String? { item.verifiedCurrentEvent(now: filing.readAt)?.detail(locale: locale) }
 
     private var title: String {
         if case .month? = filing.figure { return "TSMC monthly revenue" }
@@ -1190,7 +1191,7 @@ struct TodayFilingCard: View {
     }
 
     private var spokenLabel: String {
-        [eyebrow, title, reported?.spoken, detail, showsBriefTitle ? "AI-generated brief, review not verified" : nil, stale]
+        [eyebrow, title, reported?.spoken, currentEvent, detail, showsBriefTitle ? "AI-generated brief, review not verified" : nil, stale]
             .compactMap { $0 }.joined(separator: ". ")
     }
 
@@ -1218,12 +1219,13 @@ struct TodayFilingCard: View {
                             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                if let currentEvent { currentEventLine(currentEvent) }
                 Text(detail).font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 if showsBriefTitle {
                     Label("AI-generated brief · review not verified", systemImage: "sparkles")
                         .font(.kea(.caption, weight: .medium)).foregroundStyle(Palette.muted)
-                } else if reported != nil {
+                } else if reported != nil || currentEvent != nil {
                     Label("Reported in the SEC filing · no AI interpretation", systemImage: "checkmark.seal")
                         .font(.kea(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                 }
@@ -1234,7 +1236,7 @@ struct TodayFilingCard: View {
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .keaFeaturedSurface(reported != nil || showsBriefTitle)
+            .keaFeaturedSurface(reported != nil || currentEvent != nil || showsBriefTitle)
             .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle())
@@ -1272,6 +1274,7 @@ struct TodayFilingCard: View {
                             }
                         }
                     }
+                    if let currentEvent { currentEventLine(currentEvent) }
                     Text(detail).font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     if showsBriefTitle {
@@ -1310,6 +1313,11 @@ struct TodayFilingCard: View {
             .font(featured ? .display(.title2, weight: .regular) : .kea(.subheadline, weight: .semibold))
             .foregroundStyle(reported.tint)
         Text(reported.caption).font(.kea(.caption)).foregroundStyle(Palette.muted)
+            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func currentEventLine(_ detail: String) -> some View {
+        Text(detail).font(.kea(.footnote)).foregroundStyle(Palette.ink)
             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
     }
 }

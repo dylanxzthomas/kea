@@ -1,5 +1,24 @@
 import Foundation
 
+extension OwnerFilingWatch.VerifiedCurrentEvent {
+    func detail(locale: Locale) -> String {
+        switch self {
+        case .debtOffering(let amount, let date):
+            let principal = ReportedAmountText.compact(amount, currency: "CAD", locale: locale)
+            return "The offering closed \(ResearchDate.display(date)) with \(principal) in senior notes principal."
+        case .dividendAdjustment(let amount, let previous, let period, let payment):
+            let format = Decimal.FormatStyle.number.precision(.fractionLength(0...8)).locale(locale)
+            let fiscal = "\(period.suffix(2)) \(period.prefix(4))"
+            return "\(fiscal) dividend adjusted from TWD \(previous.formatted(format)) to TWD \(amount.formatted(format)) per common share. Payable \(ResearchDate.display(payment))."
+        case .buildingAcquisitions(let amount, let month):
+            let total = ReportedAmountText.compact(amount, currency: "TWD", locale: locale)
+            let monthDate = ResearchDate.parse(month + "-01")
+            let monthTitle = monthDate?.formatted(.dateTime.month(.wide).year().locale(locale)) ?? month
+            return "TSMC and its subsidiaries reported \(total) in buildings and facilities acquisitions for \(monthTitle)."
+        }
+    }
+}
+
 struct PortfolioDigestScope {
     struct LinkedPosition {
         struct Weight {
@@ -195,6 +214,7 @@ struct InvestorDigest {
         var managementNote: SECListingStatementReceipt.ManagementContext.Note? = nil
         var quarterStatement: QuarterStatement? = nil
         var periodicFiling: PeriodicFiling? = nil
+        var currentEvent: OwnerFilingWatch.VerifiedCurrentEvent? = nil
     }
     struct PeriodicFiling: Equatable {
         let listing: SECListing
@@ -683,6 +703,7 @@ struct InvestorDigest {
             var title: String
             var rank: Int
             var figures: DigestReportedFigures?
+            let currentEvent = item.verifiedCurrentEvent(now: now)
             let monthly = item.verifiedMonthlyRevenue(now: now) ?? (retainedMonth?.id == item.id ? retainedMonth?.verifiedMonthlyRevenue(now: now) : nil)
             if let month = monthly {
                 title = "Monthly revenue"; source = month.filing; rank = 0
@@ -692,6 +713,9 @@ struct InvestorDigest {
                 title = "Quarterly earnings release"; source = revenue.exhibit; rank = 0
                 figures = .release(revenue, eps: item.verifiedDilutedEPS(now: now), locale: locale)
                 detail = figures?.period
+            } else if let event = currentEvent {
+                title = event.title; rank = event.shouldLead ? 1 : 2
+                detail = event.detail(locale: locale)
             } else {
                 let classification: (String, Int)
                 if item.noticeKind == .earningsRelease { classification = ("Earnings release", 0) }
@@ -701,7 +725,7 @@ struct InvestorDigest {
             }
             return Entry(id: item.id, day: day, company: company, title: title, detail: detail,
                          priority: rank, filing: item, source: source, figures: figures,
-                         earningsReceipt: figures?.isEarningsExhibit == true ? item : nil)
+                         earningsReceipt: figures?.isEarningsExhibit == true ? item : nil, currentEvent: currentEvent)
         }
         return Self(entries: entries)
     }
@@ -954,6 +978,10 @@ struct DigestBriefingScript: Equatable {
                     text += "."
                     speech += "."
                 }
+            } else if let event = entry.currentEvent, !isSample {
+                let detail = event.detail(locale: locale)
+                text += " \(detail)"
+                speech += " \(spoken(detail))"
             } else if let detail = entry.detail, entry.figures == nil, entry.priority >= 4 || entry.transactionID != nil || isSample {
                 // Headlines name their publisher; sample briefs keep their fictional summary.
                 text += " \(detail)"

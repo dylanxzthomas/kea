@@ -2119,7 +2119,7 @@ struct PortfolioChange: Identifiable, Equatable {
     /// A verified reported figure or a ready brief, ahead of a plain filing notice.
     var isVerified: Bool {
         guard case .watch(let filing) = source else { return !amounts.isEmpty || managementNote != nil }
-        return filing.figure != nil || filing.item.status == .ready
+        return filing.figure != nil || filing.item.status == .ready || filing.item.verifiedCurrentEvent(now: filing.readAt)?.shouldLead == true
     }
 
     var isMaterialListingNotice: Bool {
@@ -2967,7 +2967,7 @@ struct PortfolioChangesSection: View {
         case .watch(let filing):
             VStack(alignment: .leading, spacing: 4) {
                 TodayFilingCard(filing: filing, briefTitle: nil, notRefreshed: false, compact: compact,
-                                eyebrow: filing.figure == nil ? "Holding filing" : "Reported change",
+                                eyebrow: change.isVerified ? "Reported change" : "Holding filing",
                                 featured: featured) {
                     if linkedFilingsNewestFirst,
                        let listing = IncludedReportedScreens.comparisonListing(symbol: filing.company.symbol, cik: filing.company.cik),
