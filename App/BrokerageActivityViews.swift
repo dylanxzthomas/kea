@@ -26,6 +26,11 @@ struct BrokerageActivityView: View {
         let window: BrokerageActivity.Window
     }
 
+    private struct FundingAttempt: Equatable {
+        let id = UUID()
+        let reusesVisiblePage: Bool
+    }
+
     private enum Phase {
         case loaded(BrokerageActivity), unsupported, failed
 
@@ -50,7 +55,7 @@ struct BrokerageActivityView: View {
     @State private var refreshFailed: Request?
     @State private var filter: ImportedBrokerageActivity.Filter = .all
     @State private var showsWholeAccount = false
-    @State private var fundingAttempt: UUID?
+    @State private var fundingAttempt: FundingAttempt?
     @State private var fundingOutcome: BrokerageActivity.BalanceFundingReview.Outcome?
 
     private var window: BrokerageActivity.Window { selectedWindow ?? balance?.interval.window ?? .latest }
@@ -163,15 +168,15 @@ struct BrokerageActivityView: View {
         }
         refreshFailed = nil
         result = (requested, phase)
-        if keepEarlier {
-            fundingAttempt = nil
-            fundingOutcome = nil
+        if let balance, phase.canKeepActivity,
+           keepEarlier || (requested.window == balance.interval.window && fundingAttempt == nil) {
+            startFundingReview(reusesVisiblePage: true)
         }
     }
 
-    @MainActor private func loadFunding(_ context: BalanceContext, attempt: UUID) async {
+    @MainActor private func loadFunding(_ context: BalanceContext, attempt: FundingAttempt) async {
         let first: BrokerageActivity?
-        if let result, result.0.window == context.interval.window, case .loaded(let receipt) = result.1,
+        if attempt.reusesVisiblePage, let result, result.0.window == context.interval.window, case .loaded(let receipt) = result.1,
            receipt.status == .available || receipt.status == .empty {
             first = receipt
         } else {
@@ -224,11 +229,15 @@ struct BrokerageActivityView: View {
     }
 
     @ViewBuilder private func fundingReview(_ context: BalanceContext) -> some View {
-        if let result, result.0.session == context.session, result.1.canKeepActivity {
+        if fundingAttempt != nil || (result?.0.session == context.session && result?.1.canKeepActivity == true) {
             VStack(alignment: .leading, spacing: 6) {
                 switch fundingOutcome {
                 case .reported(let funding):
                     let net = funding.netDepositsAndWithdrawals
+                    if funding.deposits != 0 || funding.withdrawals != 0 {
+                        fundingLine("Deposits", amount: funding.deposits, currency: context.currency)
+                        fundingLine("Withdrawals", amount: funding.withdrawals, currency: context.currency)
+                    }
                     fundingLine("Net deposits and withdrawals", amount: net, currency: context.currency)
                     if let remaining = funding.changeLessFunding(opening: context.opening, closing: context.closing,
                                                                  isSnapshot: context.closingIsBrokerageSnapshot) {
@@ -243,7 +252,13 @@ struct BrokerageActivityView: View {
                         .foregroundStyle(Palette.muted)
                 case .unavailable(let reason):
                     Text(fundingMessage(reason)).foregroundStyle(Palette.muted)
-                    Button("Check funding again") { startFundingReview() }
+                    Button("Check funding again") {
+                        if let request, request.window == context.interval.window {
+                            Task { await load(request, keepEarlier: true) }
+                        } else {
+                            startFundingReview()
+                        }
+                    }
                         .buttonStyle(SecondaryButtonStyle())
                 case nil:
                     if fundingAttempt != nil {
@@ -261,9 +276,9 @@ struct BrokerageActivityView: View {
         }
     }
 
-    private func startFundingReview() {
+    private func startFundingReview(reusesVisiblePage: Bool = false) {
         fundingOutcome = nil
-        fundingAttempt = UUID()
+        fundingAttempt = FundingAttempt(reusesVisiblePage: reusesVisiblePage)
     }
 
     private func fundingLine(_ label: String, amount: Decimal, currency: String) -> some View {

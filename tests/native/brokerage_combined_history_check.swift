@@ -62,7 +62,8 @@ import Combine
             return [nextPage: second, earlier: prior][window]
         }
         guard case .reported(let funding) = result else { preconditionFailure("Expected full funding.") }
-        precondition(requests == [nextPage, earlier] && funding.netDepositsAndWithdrawals == 161)
+        precondition(requests == [nextPage, earlier] && funding.deposits == 180 && funding.withdrawals == -19
+                     && funding.netDepositsAndWithdrawals == 161)
         precondition(funding.changeLessFunding(opening: 1000, closing: 1200, isSnapshot: false) == 39)
         precondition(funding.changeLessFunding(opening: 1000, closing: 1200, isSnapshot: true) == nil)
 
@@ -75,6 +76,15 @@ import Combine
         guard case .reported(let withTransfer) = transferOutcome else { preconditionFailure("Expected transfer disclosure.") }
         precondition(lookupCount == 1 && withTransfer.hasOtherMovements && withTransfer.netDepositsAndWithdrawals == 0)
         precondition(withTransfer.changeLessFunding(opening: 1000, closing: 1200, isSnapshot: false) == nil)
+
+        let cancelingCash = page(interval.window, [row(120, "2026-11-25", .deposit, "70"),
+                                                  row(121, "2026-11-25", .withdrawal, "-70")])
+        let cancelingResult = try await Review.read(account: a.id, interval: interval, currency: "USD", first: cancelingCash) { _ in
+            page(earlier, [])
+        }
+        guard case .reported(let combinedCash) = cancelingResult else { preconditionFailure("Expected both funding directions.") }
+        precondition(combinedCash.deposits == 70 && combinedCash.withdrawals == -70 && combinedCash.netDepositsAndWithdrawals == 0,
+                     "Zero net funding preserves both gross cash movements.")
 
         for (following, expected): (Activity?, Review.Unavailable) in [
             (nil, .missingActivity),

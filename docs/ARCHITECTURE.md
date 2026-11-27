@@ -305,7 +305,7 @@ flowchart TD
     PortfolioHomeChart --> BalanceActivity["Activity between balances · exact account, chart values and reported funding"]
     StatementHistory --> BalanceActivity
     BalanceActivity --> AccountActivity
-    BalanceActivity --> LinkedFundingReview["Funding review · confirmed sync and complete pages for one account"]
+    BalanceActivity --> LinkedFundingReview["Automatic interval funding review · deposits and withdrawals from confirmed complete pages"]
     LinkedFundingReview --> LinkedActivityPeriods
     ImportedHistory --> PortfolioHomeChart
     LinkedAccounts --> LinkedFilingGlance["What changed · newest material filing for the selected accounts"]

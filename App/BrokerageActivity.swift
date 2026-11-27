@@ -71,9 +71,11 @@ struct BrokerageActivity: Decodable {
             case unavailable(Unavailable)
         }
 
-        let netDepositsAndWithdrawals: Decimal
+        let deposits: Decimal
+        let withdrawals: Decimal
         let hasOtherMovements: Bool
         let syncedThrough: String
+        var netDepositsAndWithdrawals: Decimal { deposits + withdrawals }
 
         func changeLessFunding(opening: Decimal, closing: Decimal, isSnapshot: Bool) -> Decimal? {
             guard !hasOtherMovements, !isSnapshot else { return nil }
@@ -88,7 +90,8 @@ struct BrokerageActivity: Decodable {
                          load: (Window) async throws -> BrokerageActivity?) async throws -> Outcome {
             var window = interval.window
             var visited = Set<String>()
-            var net: Decimal = 0
+            var deposits: Decimal = 0
+            var withdrawals: Decimal = 0
             var hasOtherMovements = false
             var oldestSync: String?
             var lastDateOnPage: String?
@@ -122,7 +125,8 @@ struct BrokerageActivity: Decodable {
                               (row.kind == .deposit ? amount >= 0 : amount <= 0) else {
                             return .unavailable(.ambiguousFunding)
                         }
-                        net += amount
+                        if row.kind == .deposit { deposits += amount }
+                        else { withdrawals += amount }
                     case .transfer, .adjustment, .other:
                         hasOtherMovements = true
                     default:
@@ -144,8 +148,8 @@ struct BrokerageActivity: Decodable {
                     lastDateOnPage = nil
                     pageStart = nil
                 } else {
-                    guard let oldestSync, !net.isNaN else { return .unavailable(.ambiguousFunding) }
-                    return .reported(.init(netDepositsAndWithdrawals: net, hasOtherMovements: hasOtherMovements,
+                    guard let oldestSync, !(deposits + withdrawals).isNaN else { return .unavailable(.ambiguousFunding) }
+                    return .reported(.init(deposits: deposits, withdrawals: withdrawals, hasOtherMovements: hasOtherMovements,
                                            syncedThrough: oldestSync))
                 }
             }
