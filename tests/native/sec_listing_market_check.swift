@@ -190,9 +190,10 @@ final class ListingMarketStubProtocol: URLProtocol {
         let full = LinkedAccountPricing.summary(positions: positions, unsupported: 1, mark: mark(known: known, listed: quotes))
         // 2 × 150 + 10 × 25.5 + 1 × 500 + 5 × 25.5; ZZZZ, VOO, SAP and the EUR ADR are unpriced and excluded.
         precondition(full?.total == Decimal(string: "1182.5") && full?.priced == 4 && full?.reported == 9, "\(String(describing: full))")
-        precondition(full?.gain == nil, "BRK.B has no cost basis, so no unrealized change is summed")
+        precondition(full?.gain == nil && full?.gainCostBasis == nil, "BRK.B has no cost basis, so no unrealized change is summed")
         let pltrOnly = LinkedAccountPricing.summary(positions: [positions[1], positions[7]], unsupported: 0, mark: mark(known: [:], listed: quotes))
         precondition(pltrOnly?.total == Decimal(string: "382.5") && pltrOnly?.gain == Decimal(string: "82.5"))
+        precondition(pltrOnly?.gainCostBasis == 300)
         // Old server: listed holdings stay unpriced; the directory path is unchanged.
         let oldServer = LinkedAccountPricing.summary(positions: positions, unsupported: 0, mark: mark(known: known, listed: [:]))
         precondition(oldServer?.total == 300 && oldServer?.priced == 1)

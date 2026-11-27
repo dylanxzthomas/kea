@@ -45,6 +45,8 @@ Currency gains use jade and losses use rose red. Percentages and percentage-poin
 
 The Portfolio breakdown since the previous close pairs dollar and percentage changes for covered stocks. Percentages use the prior value of those same positions, including the absolute value of short positions. Changes between imported holdings reports use the holding’s value in the earlier report.
 
+The linked-account unrealized change uses the gross cost basis of the same holdings that contribute to the dollar figure. Long and short cost bases add by magnitude, in separate currency groups. Show the percentage only with a usable cost basis. Saved valuation cases show signed outcome differences against the same currency and share basis. For enterprise values and per-share estimates, a positive reference value permits a paired percentage.
+
 Linked Portfolio opens with Kea’s wordmark and one balance above a screen-width chart. The range controls and reported cash sit just below it. Scrubbing shows the selected date and change with the bold part of the line ending at that date. The full history view keeps axes and detailed sources. Kea shows a matching latest balance once, chart dates use UTC, and account sync time is shown in the local zone.
 
 Geist is Kea’s typeface throughout the app. Use `.font(.kea(...))` for body text and controls, `.display(...)` for headings, and the Light cut for large figures. Data text uses Geist with tabular figures and a plain zero. Use `.mono(...)` for tickers, figures, accessions and short labels. Text scales with Dynamic Type. Kea bundles four upright Geist faces and their license. Use `.keaFluidField()` for featured surfaces. [Geist release](https://github.com/vercel/geist-font/releases/tag/v1.9.2)

@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+The linked-account summary and saved valuation cases use Kea’s paired dollar and percent hues. The simulator verified the primary Portfolio gain and loss, the unrealized change in two separate account scopes, and both saved valuation cases against Base. Fictional balances, holdings and assumptions supplied the figures. Native checks covered palette contrast in both appearances, priced holding coverage, gross long and short cost, mixed dates, and comparable scenario basis. The change follows build 69.
+
 Compare from a position starts with the held listing and eligible stocks from the exact brokerage account or selected manual portfolio scope. The simulator chose Dell from Alphabet’s brokerage account without showing the other Alphabet share class or another account’s Apple holding. It opened Dell’s original SEC document, returned to the pair and the picker, then reopened the general stock search. A separate manual-portfolio walkthrough passed. These checks used fictional holdings and Kea’s included SEC archive. The change follows build 69.
 
 The **Executive changes** filing notification topic starts off. Newly observed NVIDIA leadership notices can wait for verified roles before scheduling one local notification. A quiet first check and a filing seen while the topic is off remain quiet. The notification targets the exact 8-K. The simulator verified that the option starts off and retains the choice after relaunch. The native notification suite passed 133 assertions. The new topic follows build 69.

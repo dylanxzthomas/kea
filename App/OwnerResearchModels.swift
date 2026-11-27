@@ -2169,6 +2169,7 @@ struct SECListingQuoteReceipt: Decodable {
 struct LinkedPositionMark: Equatable {
     let value: Decimal
     let change: Decimal?
+    let costBasisMagnitude: Decimal?
     let price: Decimal
     let dailyPercent: Decimal?
     let feed: String
@@ -2178,7 +2179,9 @@ struct LinkedPositionMark: Equatable {
         guard let quote, quote.availability == .available, quote.currency == "USD", quote.range == .day,
               let price = quote.price?.value, let feed = quote.feed, let trade = quote.asOf,
               let value = position.marketValue(at: price) else { return nil }
-        change = position.signedCostBasis.map { value - $0 }
+        let costBasis = position.signedCostBasis
+        change = costBasis.map { value - $0 }
+        costBasisMagnitude = costBasis.map { abs($0) }
         self.value = value
         self.price = price
         self.dailyPercent = quote.changePercent?.value
@@ -2194,6 +2197,7 @@ enum LinkedAccountPricing {
         let reported: Int
         /// Only when every priced holding has a cost basis.
         let gain: Decimal?
+        let gainCostBasis: Decimal?
     }
 
     /// Distinct eligible holdings outside the directory across the given accounts, one per normalized
@@ -2228,8 +2232,10 @@ enum LinkedAccountPricing {
         let marks = positions.compactMap(mark)
         guard !marks.isEmpty else { return nil }
         let gains = marks.compactMap(\.change)
+        let gain = gains.count == marks.count ? gains.reduce(0, +) : nil
+        let cost = marks.compactMap(\.costBasisMagnitude).reduce(0, +)
         return Summary(total: marks.map(\.value).reduce(0, +), priced: marks.count, reported: positions.count + unsupported,
-                       gain: gains.count == marks.count ? gains.reduce(0, +) : nil)
+                       gain: gain, gainCostBasis: gain == nil || cost.isNaN || cost <= 0 ? nil : cost)
     }
 }
 

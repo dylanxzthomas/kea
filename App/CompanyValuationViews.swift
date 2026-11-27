@@ -1524,11 +1524,12 @@ private struct DCFCaseComparisonView: View {
                 if !changes.isEmpty {
                     SectionHeader(title: "What changed")
                     ForEach(changes) { change in
-                        Text(explanation(change)).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
+                        explanation(change).font(.kea(.subheadline))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
+            .foregroundStyle(Palette.ink)
             .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
         }
         .canvasBackground().navigationTitle("\(symbol) cases").navigationBarTitleDisplayMode(.inline)
@@ -1548,11 +1549,12 @@ private struct DCFCaseComparisonView: View {
     }
 
     /// One plain sentence per case. Values are compared only on the same currency and share or ADS basis.
-    private func explanation(_ change: DCFCaseComparison.Change) -> String {
+    private func explanation(_ change: DCFCaseComparison.Change) -> Text {
         let reference = change.reference.rawValue
         var inputs: [String] = []
-        var outcomes: [String] = []
+        var outcomes: [Text] = []
         let currency = comparison.columns.first { $0.slot == change.slot }?.scenario.currency ?? ""
+        let prior = comparison.columns.first { $0.slot == change.reference }?.result
         for difference in change.differences {
             switch difference {
             case .growth(let value): inputs.append("annual growth \(points(value))")
@@ -1562,18 +1564,31 @@ private struct DCFCaseComparisonView: View {
             case .netDebt: inputs.append("different net debt")
             case .shares: inputs.append("a different share count")
             case .enterprise(let delta):
-                outcomes.append(delta == 0 ? "the same enterprise value" : "enterprise value \(millions(abs(delta), currency)) \(delta > 0 ? "higher" : "lower")")
+                outcomes.append(delta == 0 ? Text("the same enterprise value") : Text("an enterprise value change of ")
+                    + outcomeMove(delta, baseline: prior?.enterpriseValue, currency: currency, inMillions: true))
             case .perUnit(let delta):
-                outcomes.append(delta == 0 ? "the same value per unit" : "value per unit \(money(abs(delta), currency)) \(delta > 0 ? "higher" : "lower")")
+                outcomes.append(delta == 0 ? Text("the same value per unit") : Text("a change per unit of ")
+                    + outcomeMove(delta, baseline: prior?.valuePerShare, currency: currency, inMillions: false))
             case .currency(let mine, let theirs):
-                outcomes.append("values in \(mine), not compared with \(reference)’s \(theirs) values")
+                outcomes.append(Text("values in \(mine), with \(reference) in \(theirs)"))
             case .basis(let mine, let theirs):
-                outcomes.append("value per \(mine), not compared with \(reference)’s value per \(theirs)")
+                outcomes.append(Text("value per \(mine), with \(reference) per \(theirs)"))
             }
         }
         let uses = inputs.isEmpty ? "the same inputs" : inputs.joined(separator: ", ")
-        let result = outcomes.isEmpty ? "" : ", giving " + outcomes.joined(separator: " and ")
-        return "\(change.slot.rawValue) uses \(uses) compared with \(reference)\(result)."
+        let description = Text("\(change.slot.rawValue) uses \(uses) compared with \(reference)")
+        guard let firstOutcome = outcomes.first else { return description + Text(".") }
+        let result = outcomes.dropFirst().reduce(firstOutcome) { $0 + Text(" and ") + $1 }
+        return description + Text(", giving ") + result + Text(".")
+    }
+
+    private func outcomeMove(_ delta: Decimal, baseline: Decimal?, currency: String, inMillions: Bool) -> Text {
+        let percent = baseline.flatMap { ChangeMagnitude.relativePercent(change: delta, baseline: $0) }
+        let format = Decimal.FormatStyle.Currency(code: currency, locale: locale)
+            .precision(.fractionLength(2)).sign(strategy: .always(showZero: false))
+        let amount = delta.formatted(format) + (inMillions ? "M" : "")
+        return ChangeTint.paired(amount: amount, percent: percent.map { MarketFormat.percent($0, locale: locale) },
+                                 amountChange: delta, percentChange: percent)
     }
 }
 

@@ -110,6 +110,8 @@ import Foundation
         precondition(estimates.groups.map(\.currency) == ["CAD", "USD"])
         precondition(estimates.groups[0].estimate.amount == 500 && estimates.groups[0].unrealized == 490)
         precondition(estimates.groups[1].estimate.amount == 160 && estimates.groups[1].unrealized == 170)
+        precondition(estimates.groups[0].unrealizedCostBasis == 10 && estimates.groups[1].unrealizedCostBasis == 50,
+                     "gross cost stays separate by currency and short positions contribute their absolute cost")
         precondition(estimates.groups[1].included == 3 && estimates.reported == 4)
         let unquoted = PositionsByStock.make(accounts: brokerLots, directory: directory, now: BrokerageSample.now, mark: { _ in nil })
         precondition(row(unquoted, "AAPL")?.marketValue == nil && row(unquoted, "AAPL")?.brokerageValue?.amount == 260)
@@ -122,6 +124,7 @@ import Foundation
         let differentDates = [brokerLots[0], olderAccount]
         let dated = LinkedBrokerageEstimates.make(differentDates, now: BrokerageSample.now)!
         precondition(dated.groups[1].estimate.amount == 200 && dated.groups[1].included == 2 && dated.groups[1].unrealized == nil)
+        precondition(dated.groups[1].unrealizedCostBasis == nil, "a mixed-date subtotal does not show a return percentage")
         let mixedDateStocks = PositionsByStock.make(accounts: differentDates, directory: directory, now: BrokerageSample.now, mark: { _ in nil })
         precondition(row(mixedDateStocks, "AAPL")?.brokerageValue == nil, "no cross-date stock total")
         precondition(row(mixedDateStocks, "AAPL")?.lots.compactMap(\.brokerage).count == 2, "dated values remain accessible per account")

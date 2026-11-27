@@ -1257,6 +1257,7 @@ struct LinkedBrokerageEstimates {
         let estimate: BrokerageHoldingEstimate
         let included: Int
         let unrealized: Decimal?
+        let unrealizedCostBasis: Decimal?
         var id: String { currency }
     }
 
@@ -1271,18 +1272,20 @@ struct LinkedBrokerageEstimates {
         let byCurrency = Dictionary(grouping: positions) { $0.1.currency }
         let groups = byCurrency.keys.compactMap { $0 }.sorted().compactMap { currency -> Group? in
             let positionsForCurrency = byCurrency[currency] ?? []
-            let valued = positionsForCurrency.compactMap { account, position -> (BrokerageHoldingEstimate, Decimal?)? in
+            let valued = positionsForCurrency.compactMap { account, position -> (estimate: BrokerageHoldingEstimate, change: Decimal?, cost: Decimal?)? in
                 guard let estimate = BrokerageHoldingEstimate.read(position, account: account, now: now) else { return nil }
-                return (estimate, position.brokerageCostChange?.amount)
+                return (estimate, position.brokerageCostChange?.amount, position.signedCostBasis.map { abs($0) })
             }
-            guard let latest = valued.max(by: { $0.0.synced < $1.0.synced })?.0 else { return nil }
-            let dated = valued.filter { $0.0.day == latest.day }
-            guard let estimate = BrokerageHoldingEstimate.sum(dated.map(\.0)) else { return nil }
-            let changes = dated.compactMap(\.1)
+            guard let latest = valued.max(by: { $0.estimate.synced < $1.estimate.synced })?.estimate else { return nil }
+            let dated = valued.filter { $0.estimate.day == latest.day }
+            guard let estimate = BrokerageHoldingEstimate.sum(dated.map(\.estimate)) else { return nil }
+            let changes = dated.compactMap(\.change)
             let complete = unreadable == 0 && unsupported == 0 && byCurrency[nil] == nil && changes.count == positionsForCurrency.count
             let unrealized = complete ? changes.reduce(0, +) : nil
+            let cost = dated.compactMap(\.cost).reduce(0, +)
             return .init(currency: currency, estimate: estimate, included: dated.count,
-                         unrealized: unrealized.flatMap { $0.isNaN ? nil : $0 })
+                         unrealized: unrealized.flatMap { $0.isNaN ? nil : $0 },
+                         unrealizedCostBasis: complete && !cost.isNaN && cost > 0 ? cost : nil)
         }
         return groups.isEmpty ? nil : .init(groups: groups, reported: positions.count + unsupported, unreadableAccounts: unreadable)
     }
@@ -7161,9 +7164,10 @@ private struct LinkedBrokerageAccounts: View {
                 }
                 if let gain = summary.gain, !gain.isNaN {
                     LabeledContent("Unrealized change") {
-                        Text(markAmount(gain, signed: true)).foregroundStyle(ChangeTint.forAmount(gain)).monospacedDigit()
+                        unrealizedMove(gain, costBasis: summary.gainCostBasis, currency: "USD")
                     }
-                        .accessibilityHint("Based on average cost for priced positions")
+                    .accessibilityIdentifier("brokerage.priced.unrealized")
+                    .accessibilityHint("Based on the cost of priced positions")
                 }
                 let rows = connectedHoldings.compactMap { position -> PortfolioPriceChanges.Holding? in
                     guard let shares = Decimal(string: position.quantity, locale: Locale(identifier: "en_US_POSIX")),
@@ -7194,9 +7198,10 @@ private struct LinkedBrokerageAccounts: View {
                     .font(.kea(.subheadline)).monospacedDigit()
                 if let change = group.unrealized {
                     LabeledContent("Estimated unrealized change") {
-                        Text(markAmount(change, currency: group.currency, signed: true))
-                            .foregroundStyle(ChangeTint.forAmount(change)).monospacedDigit()
-                    }.font(.kea(.subheadline))
+                        unrealizedMove(change, costBasis: group.unrealizedCostBasis, currency: group.currency)
+                    }
+                    .font(.kea(.subheadline))
+                    .accessibilityIdentifier("brokerage.estimate.unrealized.\(group.currency)")
                 }
                 let positions = group.included == 1 ? "1 position" : "\(group.included) positions"
                 Text("SnapTrade · \(positions) · Holdings synced \(ResearchDate.display(group.estimate.day)) UTC")
@@ -7211,6 +7216,13 @@ private struct LinkedBrokerageAccounts: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("brokerage.holdingsEstimates")
+    }
+
+    private func unrealizedMove(_ change: Decimal, costBasis: Decimal?, currency: String) -> Text {
+        let percent = costBasis.flatMap { ChangeMagnitude.relativePercent(change: change, baseline: $0) }
+        return ChangeTint.paired(amount: markAmount(change, currency: currency, signed: true),
+                                 percent: percent.map { MarketFormat.percent($0, locale: locale) },
+                                 amountChange: change, percentChange: percent).monospacedDigit()
     }
 
     /// Directory quotes count only for the market source that read them; listing quotes only for the
