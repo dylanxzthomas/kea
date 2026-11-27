@@ -249,11 +249,13 @@ flowchart TD
     HeldPosition --> HoldingContinuity["Dated lot during a partial sync · clear private figures on removal or credential rejection"]
     HeldPosition --> HoldingValuation["Checked quote or dated brokerage estimate · cost-based change"]
     HeldPosition --> PositionPeers["Compare ticker · fixed listing with peers from its account or manual scope"]
+    SharedBrokerageRead --> PositionPeers
     PositionPeers --> PeerReportDates
     PositionPeers --> HeldResearch["Financials and stock search · verify ticker and venue if identity is missing"]
     HeldPosition --> HeldResearch
     HeldResearch --> Evidence
     LinkedAccounts --> HeldPair["Compare holdings · selected account scope"]
+    SharedBrokerageRead --> HeldPair
     HeldPair --> PeerReportDates
     PeerReportDates --> PeerArchive["Connected periods plus compatible included SEC history and original filings"]
     HeldPair --> HeldResearch

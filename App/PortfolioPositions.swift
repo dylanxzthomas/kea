@@ -4256,9 +4256,54 @@ private struct HoldingComparisonEntry: View {
     var company: ResearchCompany? = nil
     var holding: HeldSECListing? = nil
     var scoped: PortfolioComparisonEntry.AnchoredScope? = nil
+    var openLinkedPicker: (() -> Void)? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
 
     private var includedPeriod: ReportedScreenPeriod? {
+        HoldingGeneralComparison.includedPeriod(listing)
+    }
+
+    var body: some View {
+        if let symbol = listing?.symbol ?? company?.symbol ?? holding?.symbol, owner.isConnected || includedPeriod != nil {
+            Group {
+                if let openLinkedPicker {
+                    Button(action: openLinkedPicker) { label(symbol) }
+                } else {
+                    NavigationLink {
+                        if let scoped {
+                            PortfolioComparisonEntry.Picker(scope: scoped.name, holdings: scoped.peers,
+                                                            usesConnection: scoped.usesConnection, anchor: scoped.anchor) {
+                                generalComparison
+                            }
+                        } else {
+                            generalComparison
+                        }
+                    } label: {
+                        label(symbol)
+                    }
+                }
+            }
+            .accessibilityIdentifier("portfolio.holding.compare.\(symbol)")
+        }
+    }
+
+    private func label(_ symbol: String) -> some View {
+        Label("Compare \(symbol)", systemImage: "rectangle.split.2x1")
+            .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+    }
+
+    private var generalComparison: some View {
+        HoldingGeneralComparison(listing: listing, company: company, holding: holding)
+    }
+}
+
+private struct HoldingGeneralComparison: View {
+    let listing: SECListing?
+    let company: ResearchCompany?
+    let holding: HeldSECListing?
+    @EnvironmentObject private var owner: OwnerResearchStore
+
+    static func includedPeriod(_ listing: SECListing?) -> ReportedScreenPeriod? {
         guard let listing else { return nil }
         return [ReportedScreenPeriod.quarterly, .annual].first { period in
             SECListingSeries.includedMetrics(listing, period: period).contains { SECPeerComparison.metricOrder.contains($0.id) }
@@ -4266,25 +4311,7 @@ private struct HoldingComparisonEntry: View {
     }
 
     var body: some View {
-        if let symbol = listing?.symbol ?? company?.symbol ?? holding?.symbol, owner.isConnected || includedPeriod != nil {
-            NavigationLink {
-                if let scoped {
-                    PortfolioComparisonEntry.Picker(scope: scoped.name, holdings: scoped.peers,
-                                                    usesConnection: scoped.usesConnection, anchor: scoped.anchor) {
-                        generalComparison
-                    }
-                } else {
-                    generalComparison
-                }
-            } label: {
-                Label("Compare \(symbol)", systemImage: "rectangle.split.2x1")
-                    .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
-            }
-            .accessibilityIdentifier("portfolio.holding.compare.\(symbol)")
-        }
-    }
-
-    @ViewBuilder private var generalComparison: some View {
+        let includedPeriod = Self.includedPeriod(listing)
         if owner.isConnected {
             let period = includedPeriod ?? .quarterly
             if let listing {
@@ -4302,10 +4329,9 @@ private struct HoldingComparisonEntry: View {
 
 private struct PortfolioComparisonEntry: View, Equatable {
     let scope: String
-    var listings: [SECListing] = []
-    var linkedHoldings: [Holding] = []
+    let listings: [SECListing]
 
-    struct Holding: Identifiable, Equatable {
+    struct Holding: Identifiable, Hashable {
         let identity: HeldSECListing
         let expectedIssuer: String?
         let name: String
@@ -4373,16 +4399,83 @@ private struct PortfolioComparisonEntry: View, Equatable {
         }
     }
 
-    private var usesConnection: Bool { !linkedHoldings.isEmpty }
+    struct LinkedScope: Hashable {
+        let accountIDs: Set<String>
+        let session: UUID
+        let lastReadFailed: Bool
+        var anchorPosition: PortfolioDigestScope.LinkedPosition? = nil
+
+        enum Read {
+            case ready(name: String, holdings: [Holding])
+            case unavailable(title: String, detail: String)
+        }
+
+        @MainActor func read(_ owner: OwnerResearchStore) -> Read {
+            guard owner.isConnected, owner.sessionID == session, let receipt = owner.recentBrokeragePortfolio,
+                  receipt.status == .available else {
+                return .unavailable(title: "Linked holdings unavailable", detail: "Kea couldn’t verify holdings for this comparison.")
+            }
+            let accounts = receipt.accounts.filter { accountIDs.contains($0.id) }
+            guard accounts.count == accountIDs.count else {
+                return .unavailable(title: "An account is no longer linked", detail: "Return to Portfolio to compare stocks in the accounts still linked.")
+            }
+            guard accounts.allSatisfy({ $0.positions != nil && !BrokerageHoldingEstimate.needsReconnect($0) }) else {
+                return .unavailable(title: "Some holdings are unavailable", detail: "Refresh to read the holdings in each selected account.")
+            }
+            if let anchorPosition {
+                guard case .verified = anchorPosition.read(receipt, previous: .init(), session: session) else {
+                    return .unavailable(title: "This position is no longer in the selected account",
+                                        detail: "You can still research the company in a general comparison.")
+                }
+            }
+            let holdings = PositionsByStock.make(accounts: accounts, directory: owner.companies) { _ in nil }
+                .rows.filter { $0.lots.contains { $0.shares != 0 } }.compactMap(Holding.init)
+            let name = accounts.count == 1 ? accounts[0].name
+                : accounts.count == receipt.accounts.count ? "All linked accounts" : "\(accounts.count) selected accounts"
+            return .ready(name: name, holdings: distinct(holdings))
+        }
+    }
+
+    struct Pair: Hashable {
+        let first: Holding
+        let second: Holding
+    }
+
+    enum LinkedDestination: Hashable {
+        case picker(LinkedScope)
+        case pair(Pair)
+
+        @ViewBuilder var reader: some View {
+            switch self {
+            case .picker(let scope):
+                Picker(scope: "Linked accounts", holdings: [], usesConnection: true, linkedScope: scope) { EmptyView() }
+            case .pair(let pair):
+                ConnectedPair(first: pair.first, second: pair.second)
+            }
+        }
+    }
+
+    struct LinkedAnchor: Hashable {
+        let scope: LinkedScope
+        let holding: Holding
+        let company: ResearchCompany?
+        let listing: HeldSECListing?
+
+        var reader: some View {
+            Picker(scope: "Linked account", holdings: [], usesConnection: true, anchor: holding, linkedScope: scope) {
+                HoldingGeneralComparison(listing: holding.included, company: company, holding: listing)
+            }
+        }
+    }
 
     var body: some View {
-        let holdings = availableHoldings
+        let holdings = Self.comparable(listings.map(Holding.init), usesConnection: false)
         if holdings.count >= 2 {
             NavigationLink {
                 if holdings.count == 2 {
-                    Self.comparison(holdings[0], holdings[1], usesConnection: usesConnection)
+                    Self.comparison(holdings[0], holdings[1], usesConnection: false)
                 } else {
-                    Picker(scope: scope, holdings: holdings, usesConnection: usesConnection) { EmptyView() }
+                    Picker(scope: scope, holdings: holdings, usesConnection: false) { EmptyView() }
                 }
             } label: {
                 Label("Compare holdings", systemImage: "rectangle.split.2x1")
@@ -4392,10 +4485,14 @@ private struct PortfolioComparisonEntry: View, Equatable {
         }
     }
 
-    private var availableHoldings: [Holding] {
-        var seen = Set<String>()
-        let holdings = (usesConnection ? linkedHoldings : listings.map(Holding.init)).filter { seen.insert($0.id).inserted }
+    static func comparable(_ candidates: [Holding], usesConnection: Bool) -> [Holding] {
+        let holdings = distinct(candidates)
         return holdings.filter { first in holdings.contains { Self.canPair(first, $0, usesConnection: usesConnection) } }
+    }
+
+    private static func distinct(_ candidates: [Holding]) -> [Holding] {
+        var seen = Set<String>()
+        return candidates.filter { seen.insert($0.id).inserted }
             .sorted { ($0.identity.symbol, $0.id) < ($1.identity.symbol, $1.id) }
     }
 
@@ -4416,38 +4513,29 @@ private struct PortfolioComparisonEntry: View, Equatable {
         let holdings: [Holding]
         let usesConnection: Bool
         var anchor: Holding? = nil
+        var linkedScope: LinkedScope? = nil
         @ViewBuilder var generalComparison: () -> GeneralComparison
+        @EnvironmentObject private var owner: OwnerResearchStore
+        @Environment(\.scenePhase) private var scenePhase
         @State private var selectedFirst: Holding?
+        @State private var selectedPair: Pair?
+        @State private var firstRemoved = false
+        @State private var refreshing = false
+        @State private var refreshFailed: Bool?
 
-        private var first: Holding? { anchor ?? selectedFirst }
+        private var connected: Bool { owner.isConnected && linkedScope?.session == owner.sessionID }
+        private var lastReported: Bool { refreshFailed ?? linkedScope?.lastReadFailed ?? false }
 
         var body: some View {
+            let read = linkedScope?.read(owner) ?? .ready(name: scope, holdings: holdings)
+            let visible: [Holding]? = if case .ready(_, let holdings) = read { holdings } else { nil }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    SectionHeader(title: scope, detail: first.map { "Compare \($0.identity.symbol) with a second holding." } ?? "Choose the first stock.")
-                    if selectedFirst != nil {
-                        Button("Change first stock") { selectedFirst = nil }
-                            .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
-                    }
-                    ForEach(holdings) { holding in
-                        if let first {
-                            if canPair(first, holding, usesConnection: usesConnection) {
-                                NavigationLink {
-                                    comparison(first, holding, usesConnection: usesConnection)
-                                } label: {
-                                    row(holding, note: usesConnection ? holding.identity.exchange
-                                        : first.period(with: holding) == .quarterly ? "Quarterly figures" : "Annual figures")
-                                }
-                                .buttonStyle(RowPressStyle())
-                                .accessibilityIdentifier("portfolio.compare.peer.\(holding.id)")
-                                Hairline()
-                            }
-                        } else {
-                            Button { selectedFirst = holding } label: { row(holding, note: holding.identity.exchange) }
-                                .buttonStyle(RowPressStyle())
-                                .accessibilityIdentifier("portfolio.compare.first.\(holding.id)")
-                            Hairline()
-                        }
+                    switch read {
+                    case .ready(let name, let holdings):
+                        choices(name: name, holdings: holdings)
+                    case .unavailable(let title, let detail):
+                        SectionStatusView(status: .unavailable, title: title, message: detail)
                     }
                     if anchor != nil {
                         NavigationLink {
@@ -4465,6 +4553,90 @@ private struct PortfolioComparisonEntry: View, Equatable {
             .canvasBackground()
             .navigationTitle(anchor.map { "Compare \($0.identity.symbol)" } ?? "Compare holdings")
             .navigationBarTitleDisplayMode(.inline)
+            .privacySensitive()
+            .navigationDestination(item: $selectedPair) { pair in
+                comparison(pair.first, pair.second, usesConnection: usesConnection)
+            }
+            .toolbar {
+                if connected {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { Task { await refresh() } } label: {
+                            if refreshing { ProgressView() } else { Image(systemName: "arrow.clockwise") }
+                        }
+                        .disabled(refreshing)
+                        .accessibilityLabel("Refresh holdings")
+                        .accessibilityIdentifier("portfolio.compare.refresh")
+                    }
+                }
+            }
+            .refreshable { await refresh() }
+            .task(id: scenePhase == .active && connected) {
+                if scenePhase == .active, connected, owner.brokeragePortfolioReadIsDue { await refresh() }
+            }
+            .onReceive(owner.brokeragePortfolioUpdates) { read in
+                if read.session == linkedScope?.session { refreshFailed = false }
+            }
+            .onChange(of: visible) { _, verified in
+                if let verified, let selectedFirst, !verified.contains(where: { $0.identity == selectedFirst.identity }) {
+                    self.selectedFirst = nil
+                    firstRemoved = true
+                }
+            }
+        }
+
+        @ViewBuilder private func choices(name: String, holdings: [Holding]) -> some View {
+            let first = anchor ?? selectedFirst.flatMap { selection in holdings.first { $0.identity == selection.identity } }
+            SectionHeader(title: name, detail: first.map { "Compare \($0.identity.symbol) with a second holding." } ?? "Choose the first stock.")
+            if lastReported {
+                Text("Showing the last reported holdings.").font(.kea(.footnote)).foregroundStyle(Palette.caution)
+            }
+            if firstRemoved {
+                Text("The first stock is no longer available in these holdings. Choose another.")
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            }
+            if selectedFirst != nil {
+                Button("Change first stock") { selectedFirst = nil }
+                    .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+            }
+            let candidates = first.map { selected in holdings.filter { canPair(selected, $0, usesConnection: usesConnection) } }
+                ?? comparable(holdings, usesConnection: usesConnection)
+            if candidates.isEmpty {
+                Text("These holdings have no eligible stocks to compare.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            }
+            ForEach(candidates) { holding in
+                if let first {
+                    Button { selectedPair = Pair(first: first, second: holding) } label: {
+                        row(holding, note: usesConnection ? holding.identity.exchange
+                            : first.period(with: holding) == .quarterly ? "Quarterly figures" : "Annual figures")
+                    }
+                    .buttonStyle(RowPressStyle())
+                    .accessibilityIdentifier("portfolio.compare.peer.\(holding.id)")
+                } else {
+                    Button {
+                        selectedFirst = holding
+                        firstRemoved = false
+                    } label: { row(holding, note: holding.identity.exchange) }
+                    .buttonStyle(RowPressStyle())
+                    .accessibilityIdentifier("portfolio.compare.first.\(holding.id)")
+                }
+                Hairline()
+            }
+        }
+
+        @MainActor private func refresh() async {
+            guard connected, !refreshing else { return }
+            refreshing = true
+            defer { refreshing = false }
+            do {
+                let receipt = try await owner.readBrokeragePortfolio()
+                guard connected, !Task.isCancelled else { return }
+                refreshFailed = receipt?.status == .unavailable
+            } catch is CancellationError {
+                return
+            } catch {
+                guard connected, !Task.isCancelled else { return }
+                refreshFailed = true
+            }
         }
 
         private func row(_ held: Holding, note: String) -> some View {
@@ -7014,6 +7186,7 @@ private struct LinkedBrokerageAccounts: View {
     /// Expanded Positions by stock rows; view state only, never saved.
     @State private var expandedStocks: Set<String> = []
     @State private var openedExposure: StockExposureScope?
+    @State private var openedComparison: PortfolioComparisonEntry.LinkedDestination?
     @State private var state: LoadState = .loading
     @State private var accountRefreshFailed = false
     @State private var localScope = "all"
@@ -7029,6 +7202,7 @@ private struct LinkedBrokerageAccounts: View {
     /// Match the containing Portfolio stack's route type when SwiftUI restores it on dismissal.
     @State private var holdingPath: [Route] = []
     @State private var holdingUpdateScope: PortfolioDigestScope?
+    @State private var holdingComparison: PortfolioComparisonEntry.LinkedAnchor?
     /// Rereads the account snapshot after the SnapTrade portal closes, without bumping the quote refresh.
     @State private var snapshotPass = 0
     @State private var previousAccountRead: (request: AccountRead, at: Date)?
@@ -7203,6 +7377,7 @@ private struct LinkedBrokerageAccounts: View {
         .keaSidePanel(isPresented: $showsHoldingDetails, onDismiss: {
             detailedHolding = nil
             holdingUpdateScope = nil
+            holdingComparison = nil
         }) { close in
             if let selection = detailedHolding {
                 linkedHoldingDetails(selection, close: close)
@@ -7230,6 +7405,7 @@ private struct LinkedBrokerageAccounts: View {
         .navigationDestination(item: $openedExposure) { scope in
             BrokerageStockExposureReader(scope: scope, sample: sample, mark: mark, stockTitle: stockTitle)
         }
+        .navigationDestination(item: $openedComparison) { $0.reader }
         .task(id: accountRead) { await refreshAccounts() }
         .refreshable { if sample == nil { await refreshAccounts(force: true) } }
         .onReceive(owner.brokeragePortfolioUpdates) { result in
@@ -7493,10 +7669,7 @@ private struct LinkedBrokerageAccounts: View {
                 .accessibilityIdentifier("brokerage.calendar")
             }
             if sample == nil {
-                let held = stockPositions.rows.compactMap(PortfolioComparisonEntry.Holding.init)
-                PortfolioComparisonEntry(scope: scope == "all" ? "All linked accounts" : (selected.first?.name ?? "Linked account"),
-                                         linkedHoldings: held)
-                    .equatable()
+                linkedComparison(selected, positions: stockPositions)
             }
             marketSummary(selected)
             if allocated == nil, (LinkedStockExposure.make(stockPositions) ?? LinkedStockExposure.brokerage(stockPositions)) != nil {
@@ -7771,6 +7944,27 @@ private struct LinkedBrokerageAccounts: View {
                 .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
         }
         .accessibilityIdentifier("brokerage.exposure")
+    }
+
+    @ViewBuilder private func linkedComparison(_ accounts: [BrokeragePortfolioReceipt.Account], positions: PositionsByStock) -> some View {
+        let holdings = positions.rows.filter { $0.lots.contains { $0.shares != 0 } }.compactMap(PortfolioComparisonEntry.Holding.init)
+        let comparable = PortfolioComparisonEntry.comparable(holdings, usesConnection: true)
+        if comparable.count >= 2 {
+            Button {
+                let selection = PortfolioComparisonEntry.LinkedScope(accountIDs: Set(accounts.map(\.id)), session: owner.sessionID,
+                                                                     lastReadFailed: accountRefreshFailed)
+                if !accountRefreshFailed, case .ready(_, let holdings) = selection.read(owner),
+                   case let current = PortfolioComparisonEntry.comparable(holdings, usesConnection: true), current.count == 2 {
+                    openedComparison = .pair(.init(first: current[0], second: current[1]))
+                } else {
+                    openedComparison = .picker(selection)
+                }
+            } label: {
+                Label("Compare holdings", systemImage: "rectangle.split.2x1")
+                    .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("portfolio.compare")
+        }
     }
 
     /// One row per exact security across All accounts, from the reported shares and the prices already loaded.
@@ -8142,6 +8336,7 @@ private struct LinkedBrokerageAccounts: View {
     private func openHoldingDetails(_ selection: HoldingSelection) {
         holdingPath = []
         holdingUpdateScope = nil
+        holdingComparison = nil
         detailedHolding = selection
         showsHoldingDetails = true
     }
@@ -8216,7 +8411,6 @@ private struct LinkedBrokerageAccounts: View {
                                             account: account, focused: selection)
                         }
                         if sample == nil {
-                            let comparisonScope = datedOnly ? nil : holdingComparisonScope(position, account: account)
                             LinkedTickerActivityLink(account: account, ticker: position.ticker)
                             if let company = position.researchCompany(in: owner.companies) {
                                 HoldingUpdatesEntry(symbol: company.symbol, company: company, linkedPosition: selection,
@@ -8225,7 +8419,9 @@ private struct LinkedBrokerageAccounts: View {
                                     CompanyHub(company: company, originTab: .portfolio, startingSection: .financials, startingFinancials: .init())
                                 } label: { holdingFinancialsLabel(company.symbol) }
                                 .accessibilityIdentifier("portfolio.holding.financials.\(company.symbol)")
-                                HoldingComparisonEntry(listing: PortfolioComparisonListing.company(company), company: company, scoped: comparisonScope)
+                                let anchored = datedOnly ? nil : holdingComparisonScope(selection, account: account, company: company)
+                                HoldingComparisonEntry(listing: PortfolioComparisonListing.company(company), company: company,
+                                                       openLinkedPicker: linkedComparisonAction(anchored))
                             } else if let held = position.heldSECListing(outside: owner.companies) {
                                 HoldingUpdatesEntry(symbol: held.symbol, holding: held, linkedPosition: selection,
                                                     openUpdates: { holdingUpdateScope = $0 })
@@ -8238,7 +8434,8 @@ private struct LinkedBrokerageAccounts: View {
                                     }
                                 } label: { holdingFinancialsLabel(held.symbol) }
                                 .accessibilityIdentifier("portfolio.holding.financials.\(held.symbol)")
-                                HoldingComparisonEntry(listing: listed, holding: held, scoped: comparisonScope)
+                                let anchored = datedOnly ? nil : holdingComparisonScope(selection, account: account, listing: held)
+                                HoldingComparisonEntry(listing: listed, holding: held, openLinkedPicker: linkedComparisonAction(anchored))
                             }
                         }
                         holdingAlertLink(position)
@@ -8262,6 +8459,7 @@ private struct LinkedBrokerageAccounts: View {
             )) {
                 if let holdingUpdateScope { InvestorDigestView(portfolio: holdingUpdateScope) }
             }
+            .navigationDestination(item: $holdingComparison) { $0.reader }
             .monospacedDigit()
             .privacySensitive()
             .overviewBackground()
@@ -8294,12 +8492,20 @@ private struct LinkedBrokerageAccounts: View {
         }
     }
 
-    private func holdingComparisonScope(_ position: BrokeragePortfolioReceipt.Position, account: BrokeragePortfolioReceipt.Account)
-    -> PortfolioComparisonEntry.AnchoredScope? {
-        let rows = PositionsByStock.make(accounts: [account], directory: owner.companies, mark: { _ in nil }).rows
-        guard let row = rows.first(where: { $0.lots.contains(where: { $0.position.id == position.id }) }),
-              let anchor = PortfolioComparisonEntry.Holding(row) else { return nil }
-        return .init(name: account.name, anchor: anchor, holdings: rows.compactMap(PortfolioComparisonEntry.Holding.init), usesConnection: true)
+    private func holdingComparisonScope(_ selection: HoldingSelection, account: BrokeragePortfolioReceipt.Account,
+                                        company: ResearchCompany? = nil, listing: HeldSECListing? = nil) -> PortfolioComparisonEntry.LinkedAnchor? {
+        let rows = PositionsByStock.make(accounts: [account], directory: owner.companies) { _ in nil }.rows
+        guard let row = rows.first(where: { $0.lots.contains(where: { $0.position.id == selection.positionID }) }),
+              let anchor = PortfolioComparisonEntry.Holding(row),
+              rows.compactMap(PortfolioComparisonEntry.Holding.init).contains(where: { anchor.canPair(with: $0) }) else { return nil }
+        let scope = PortfolioComparisonEntry.LinkedScope(accountIDs: [account.id], session: selection.session,
+                                                         lastReadFailed: false, anchorPosition: selection)
+        return .init(scope: scope, holding: anchor, company: company, listing: listing)
+    }
+
+    private func linkedComparisonAction(_ anchor: PortfolioComparisonEntry.LinkedAnchor?) -> (() -> Void)? {
+        guard let anchor else { return nil }
+        return { holdingComparison = anchor }
     }
 
     private func holdingsSync(_ account: BrokeragePortfolioReceipt.Account) -> some View {

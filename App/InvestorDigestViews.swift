@@ -32,7 +32,7 @@ struct PortfolioDigestScope {
         case account(String)
     }
 
-    struct LinkedPosition: Equatable {
+    struct LinkedPosition: Hashable {
         enum Read {
             case verified(BrokeragePortfolioReceipt.Account, BrokeragePortfolioReceipt.Position, retained: Bool)
             case removed
