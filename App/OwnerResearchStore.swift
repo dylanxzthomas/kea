@@ -255,7 +255,7 @@ final class OwnerResearchStore: ObservableObject {
     private var brokeragePortfolioRead: Task<BrokeragePortfolioReceipt?, Error>?
     private var lastBrokerageRead: Date?
     @Published private var brokerageAccountIDs: Set<String>?
-    private(set) var recentBrokeragePortfolio: BrokeragePortfolioReceipt?
+    @Published private(set) var recentBrokeragePortfolio: BrokeragePortfolioReceipt?
     private(set) var lastReportedBrokerageDetails = LinkedPortfolioLastReported()
     private var recentBrokerageHistories: [String: BrokerageValueHistory] = [:]
     private var brokerageHistoryReads: [String: (id: UUID, task: Task<BrokerageValueHistory?, Error>)] = [:]
@@ -1203,9 +1203,9 @@ final class OwnerResearchStore: ObservableObject {
     }
 
     private func retainBrokeragePortfolio(_ receipt: BrokeragePortfolioReceipt?) {
-        recentBrokeragePortfolio = receipt
         let accounts = receipt?.accounts ?? []
         lastReportedBrokerageDetails.update(accounts)
+        recentBrokeragePortfolio = receipt
         let ids = Set(accounts.map(\.id))
         guard brokerageAccountIDs != ids else { return }
         brokerageAccountIDs = ids

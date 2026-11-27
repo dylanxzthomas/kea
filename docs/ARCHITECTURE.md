@@ -385,6 +385,8 @@ flowchart TD
     Hub --> AddPosition["Add to portfolio · exact company and named local book"]
     AddPosition --> Portfolio
     Hub --> StockPositions["Your positions · shares, cost and valued weight by account"]
+    StockPositions --> CompanyBrokerageRead["Shared current-session brokerage snapshot · fallback to dated holdings only for a still-linked account"]
+    CompanyBrokerageRead --> RecordedRead
     StockPositions --> AccountActivity
     StockPositions --> Portfolio
     Portfolio --> Hub

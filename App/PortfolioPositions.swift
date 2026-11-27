@@ -1452,6 +1452,27 @@ struct CompanyPositionContext {
         }
     }
 
+    struct BrokerageRead {
+        let accounts: [BrokeragePortfolioReceipt.Account]
+        let retainedIDs: Set<String>
+        let unreadableCount: Int
+    }
+
+    /// Use dated holdings only for a still-linked account whose current read lacks positions.
+    /// The original accounts still supply connection status and coverage.
+    static func brokerageRead(_ accounts: [BrokeragePortfolioReceipt.Account], previous: LinkedPortfolioLastReported) -> BrokerageRead {
+        var retained: Set<String> = []
+        let display = accounts.map { account -> BrokeragePortfolioReceipt.Account in
+            guard account.positions == nil, !BrokerageHoldingEstimate.needsReconnect(account),
+                  let last = previous.holdings[account.id], !last.positions.isEmpty else { return account }
+            retained.insert(account.id)
+            return .init(id: account.id, name: account.name, positionsAsOf: last.asOf, cashAsOf: account.cashAsOf,
+                         positions: last.positions, cash: account.cash, unsupportedPositions: last.unsupported,
+                         reportedNetValue: account.reportedNetValue, connectionStatus: account.connectionStatus)
+        }
+        return .init(accounts: display, retainedIDs: retained, unreadableCount: accounts.filter { $0.positions == nil }.count)
+    }
+
     private func matches(_ position: BrokeragePortfolioReceipt.Position, directory: [ResearchCompany]) -> Bool {
         if let fund = FundResearch.heldListing(for: position) {
             return listing?.id == fund.id && company.cik == fund.cik
@@ -1737,8 +1758,6 @@ private struct CompanyPositionsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     @State private var book = PositionBook()
-    @State private var receipt: BrokeragePortfolioReceipt?
-    @State private var receiptSession: UUID?
     @State private var phase = Phase.idle
     @State private var retry = 0
 
@@ -1755,26 +1774,27 @@ private struct CompanyPositionsSheet: View {
 
     var body: some View {
         let manual = context.manual(book.portfolios, directory: directory)
-        let currentReceipt = owner.isConnected && receiptSession == owner.sessionID ? receipt : nil
-        let accounts = currentReceipt?.accounts ?? []
-        let linked = context.linked(accounts, directory: directory)
-        let accountsByID = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
-        let unreadableAccounts = accounts.filter { $0.positions == nil }.count
+        let current = owner.isConnected ? owner.recentBrokeragePortfolio : nil
+        let brokerage = CompanyPositionContext.brokerageRead(current?.accounts ?? [], previous: owner.lastReportedBrokerageDetails)
+        let linked = context.linked(brokerage.accounts, directory: directory)
+        let accountsByID = Dictionary(uniqueKeysWithValues: brokerage.accounts.map { ($0.id, $0) })
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text(context.company.name).font(.display(.title2))
                 if !linked.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
-                        SectionHeader(title: "Brokerage accounts", detail: currentReceipt?.source)
+                        SectionHeader(title: "Brokerage accounts", detail: current?.source)
                         ForEach(linked) { lot in
                             let account = accountsByID[lot.accountID]
+                            let retained = phase == .failed || brokerage.retainedIDs.contains(lot.accountID)
                             let cost = lot.position.averageCost.flatMap { Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX")) }
                             VStack(alignment: .leading, spacing: 7) {
                                 position(lot.accountName, shares: lot.shares, cost: cost, currency: lot.position.currency,
-                                         date: account?.positionsAsOf)
+                                         date: account?.positionsAsOf, lastReported: retained || account.map(BrokerageHoldingEstimate.needsReconnect) == true)
                                 if let account, let snapshot = BrokerageHoldingEstimate.dated(lot.position, account: account),
                                    let currency = lot.position.currency {
-                                    let label = BrokerageHoldingEstimate.needsReconnect(account) ? "Last reported brokerage value" : "Estimated brokerage value"
+                                    let label = retained || BrokerageHoldingEstimate.needsReconnect(account)
+                                        ? "Last reported brokerage value" : "Estimated brokerage value"
                                     LabeledContent(label, value: snapshot.amount.formatted(.currency(code: currency).presentation(.isoCode).locale(locale)))
                                         .monospacedDigit()
                                     if let change = HoldingRowAmount.Change.brokerage(lot.position, locale: locale) {
@@ -1810,9 +1830,9 @@ private struct CompanyPositionsSheet: View {
                 if book.loadError {
                     Text("Kea couldn’t read your manual portfolios.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
-                if unreadableAccounts > 0 {
-                    Text(unreadableAccounts == 1 ? "Holdings unavailable for one brokerage account."
-                         : "Holdings unavailable for \(unreadableAccounts) brokerage accounts.")
+                if brokerage.unreadableCount > 0 {
+                    Text(brokerage.unreadableCount == 1 ? "The latest holdings check was incomplete for one brokerage account."
+                         : "The latest holdings check was incomplete for \(brokerage.unreadableCount) brokerage accounts.")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         .accessibilityIdentifier("company.position.coverage")
                 }
@@ -1821,22 +1841,24 @@ private struct CompanyPositionsSheet: View {
                     case .idle, .loading:
                         ProgressView("Checking brokerage accounts")
                     case .failed:
-                        Text("Kea couldn’t check brokerage accounts.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                        Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle())
+                        Text(linked.isEmpty ? "Kea couldn’t check brokerage accounts." : "The refresh didn’t finish. These are the last reported positions.")
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                            .accessibilityIdentifier("company.position.refreshFailed")
                     case .loaded:
-                        if currentReceipt?.status == .unavailable {
-                            Text("Brokerage positions are currently unavailable.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                            Button("Try again") { retry += 1 }.buttonStyle(SecondaryButtonStyle())
-                        } else if currentReceipt?.status == .available, !accounts.isEmpty, linked.isEmpty {
-                            if unreadableAccounts < accounts.count {
-                                Text(unreadableAccounts == 0 ? "No linked position matched this stock."
+                        if !brokerage.accounts.isEmpty, linked.isEmpty {
+                            if brokerage.unreadableCount < brokerage.accounts.count {
+                                Text(brokerage.unreadableCount == 0 ? "No linked position matched this stock."
                                      : "No position matched this stock in the accounts Kea could read.")
                                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                             }
-                        } else if manual.isEmpty && !book.loadError {
+                        } else if brokerage.accounts.isEmpty, manual.isEmpty, !book.loadError {
                             Text("Add shares in Portfolio or link a brokerage to see them here.")
                                 .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                         }
+                    }
+                    if phase == .failed || (phase == .loaded && brokerage.unreadableCount > 0) {
+                        Button("Retry holdings") { retry += 1 }.buttonStyle(SecondaryButtonStyle())
+                            .accessibilityIdentifier("company.position.retry")
                     }
                 }
                 Button("Open Portfolio") {
@@ -1853,9 +1875,23 @@ private struct CompanyPositionsSheet: View {
         .navigationBarTitleDisplayMode(.inline)
         .canvasBackground()
         .privacySensitive()
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        .toolbar {
+            if owner.isConnected, phase != .failed, brokerage.unreadableCount == 0 {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { retry += 1 } label: {
+                        Label("Refresh holdings", systemImage: "arrow.clockwise").labelStyle(.iconOnly)
+                    }
+                    .disabled(phase == .loading)
+                    .accessibilityIdentifier("company.position.refresh")
+                }
+            }
+            ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+        }
         .task(id: ReadKey(session: owner.sessionID, connected: owner.isConnected, attempt: retry)) {
             await refreshLinked()
+        }
+        .onReceive(owner.brokeragePortfolioUpdates) { read in
+            if owner.isConnected, read.session == owner.sessionID { phase = .loaded }
         }
     }
 
@@ -1882,7 +1918,8 @@ private struct CompanyPositionsSheet: View {
         }
     }
 
-    private func position(_ name: String, shares: Decimal, cost: Decimal?, currency: String?, date: String?) -> some View {
+    private func position(_ name: String, shares: Decimal, cost: Decimal?, currency: String?, date: String?,
+                          lastReported: Bool = false) -> some View {
         let digits = Decimal.FormatStyle.number.precision(.fractionLength(0...12)).locale(locale)
         return VStack(alignment: .leading, spacing: 7) {
             Text(name).font(.kea(.headline))
@@ -1891,7 +1928,10 @@ private struct CompanyPositionsSheet: View {
                 LabeledContent("Average cost per share", value: "\(currency) \(cost.formatted(digits))").monospacedDigit()
             }
             if let date {
-                Text("As of \(ResearchDate.displayWithTimeZone(date))").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                Text("\(lastReported ? "Last reported" : "As of") \(ResearchDate.displayWithTimeZone(date))")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+            } else if lastReported {
+                Text("Last reported · Sync time unavailable").font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
         }
         .accessibilityElement(children: .contain)
@@ -1899,17 +1939,13 @@ private struct CompanyPositionsSheet: View {
 
     private func refreshLinked() async {
         guard !Task.isCancelled else { return }
-        receipt = nil
-        receiptSession = nil
         guard owner.isConnected else { phase = .idle; return }
         let session = owner.sessionID
         phase = .loading
         do {
             let loaded = try await owner.readBrokeragePortfolio()
             guard !Task.isCancelled, owner.isConnected, session == owner.sessionID else { return }
-            receipt = loaded
-            receiptSession = session
-            phase = .loaded
+            phase = loaded?.status == .unavailable ? .failed : .loaded
         } catch {
             guard !Task.isCancelled, owner.isConnected, session == owner.sessionID else { return }
             phase = .failed

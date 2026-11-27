@@ -285,9 +285,10 @@ import Foundation
             .init(id: id, kind: .stock, ticker: symbol, name: symbol, exchange: exchange, quantity: quantity,
                   averageCost: "12.50", currency: "USD")
         }
-        func account(_ id: String, _ positions: [BrokeragePortfolioReceipt.Position]) -> BrokeragePortfolioReceipt.Account {
-            .init(id: id, name: "Brokerage \(id)", positionsAsOf: nil, cashAsOf: nil, positions: positions, cash: nil,
-                  unsupportedPositions: 0)
+        func account(_ id: String, _ positions: [BrokeragePortfolioReceipt.Position]?,
+                     connection: BrokeragePortfolioReceipt.Account.ConnectionStatus? = nil) -> BrokeragePortfolioReceipt.Account {
+            .init(id: id, name: "Brokerage \(id)", positionsAsOf: "2026-11-26T20:00:00Z", cashAsOf: nil,
+                  positions: positions, cash: nil, unsupportedPositions: 0, connectionStatus: connection)
         }
         let first = account("a", [lot("ga", "GOOG", "XNAS", "-2.5"), lot("gc", "GOOGL", "XNAS", "7"),
                                   lot("cr", "CRWD", "XNAS", "4.125")])
@@ -298,6 +299,21 @@ import Foundation
         let otherVenue = SECListing(symbol: crowd.symbol, name: crowd.name, cik: crowd.cik, exchange: "NYSE")
         let other = CompanyPositionContext(company: exact.company, listing: otherVenue)
         precondition(other.linked([first, second], directory: directory).isEmpty)
+
+        var previous = LinkedPortfolioLastReported()
+        previous.update([first, second])
+        let partial = CompanyPositionContext.brokerageRead([account("a", nil), second], previous: previous)
+        precondition(partial.unreadableCount == 1 && partial.retainedIDs == ["a"])
+        precondition(partial.accounts.first?.positionsAsOf == first.positionsAsOf)
+        precondition(google.linked(partial.accounts, directory: directory).map(\.shares) == [-2.5, 3])
+        precondition(other.linked(partial.accounts, directory: directory).isEmpty)
+        for revised in [[account("a", []), second], [second], [account("a", nil, connection: .needsReconnect), second]] {
+            let current = CompanyPositionContext.brokerageRead(revised, previous: previous)
+            precondition(current.retainedIDs.isEmpty && google.linked(current.accounts, directory: directory).map(\.shares) == [3])
+        }
+        let replaced = account("a", [lot("ga", "GOOGL", "XNAS", "9")])
+        let filtered = CompanyPositionContext.brokerageRead([replaced, second], previous: previous)
+        precondition(google.linked(filtered.accounts, directory: directory).map(\.shares) == [3])
     }
 
     private static func verifyCompleteReplacement(at directory: URL) throws {
