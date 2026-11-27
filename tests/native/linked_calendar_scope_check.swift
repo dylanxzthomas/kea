@@ -69,8 +69,31 @@
         let ambiguous = EarningsCalendarLinkedScope.linked(try accounts([[position("AAPL")], [position("AAPL", kind: "adr")]]), title: "All", directory: directory)
         precondition(ambiguous.held.isEmpty && ambiguous.unbound == ["AAPL"], "a ticker reported as two instrument types isn't bound")
 
+        let analog = IssuerCalendarReceipt.analog
+        let mongoDB = IssuerCalendarReceipt.mongoDB
+        let wider = [analog, mongoDB, mongoDB]
+        let starting = try accounts([[position("ADI")], [position("MDB")]])
+        let selection = EarningsCalendarLinkedScope.Selection.account(starting[0].id)
+        let initial = EarningsCalendarLinkedScope.linked(selection.accounts(in: starting), title: "Account 1", directory: [], wider: wider)
+        precondition(initial.listings == [analog] && initial.includes(analog) && !initial.includes(mongoDB))
+        let replacement = try accounts([[position("MDB")], [position("ADI")]])
+        let refreshed = EarningsCalendarLinkedScope.linked(selection.accounts(in: replacement), title: "Account 1", directory: [], wider: wider)
+        precondition(refreshed.listings == [mongoDB] && !refreshed.includes(analog))
+        let coverage = [ResearchCompany(symbol: mongoDB.symbol, name: mongoDB.name, cik: mongoDB.cik)]
+        precondition(refreshed.emptyMessage(covered: coverage, sample: false) == nil && refreshed.coverageNote(covered: coverage) == nil)
+        precondition(refreshed.coverageNote(covered: []) == "Without calendar coverage: MDB.")
+        let wrongExchange = try accounts([[position("MDB", mic: "XNYS")]])
+        let unmatched = EarningsCalendarLinkedScope.linked(wrongExchange, title: "Account 1", directory: [], wider: wider)
+        precondition(unmatched.listings.isEmpty && unmatched.unbound == ["MDB"])
+        var broken = replacement[0]
+        broken.connectionStatus = .needsReconnect
+        let brokenScope = EarningsCalendarLinkedScope.linked([broken], title: "Account 1", directory: [], wider: wider)
+        precondition(brokenScope.listings.isEmpty && brokenScope.unreadableAccounts == 1)
+        precondition(selection.accounts(in: Array(replacement.dropFirst())).isEmpty && selection.accounts(in: []).isEmpty)
+        precondition(EarningsCalendarLinkedScope.Selection.all.accounts(in: Array(replacement.dropFirst())).first?.id == replacement[1].id)
+
         // In memory only: the scope carries tickers and counts, never account IDs, amounts or positions.
-        precondition(Mirror(reflecting: all).children.map(\.label) == ["title", "held", "unbound", "accounts", "unreadableAccounts", "emptyAccounts"])
+        precondition(Mirror(reflecting: all).children.map(\.label) == ["title", "held", "listings", "unbound", "accounts", "unreadableAccounts", "emptyAccounts"])
         let page = EarningsCalendarPage(month: BrokerageSample.now, upcoming: true)
         let saved = String(decoding: try JSONEncoder().encode(page), as: UTF8.self)
         precondition(!saved.contains("Account") && !saved.contains(String(repeating: "1", count: 64)), "calendar preferences hold no account data")

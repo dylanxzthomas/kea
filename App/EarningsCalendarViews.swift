@@ -140,11 +140,25 @@ struct EarningsCalendarPortfolioScope: Equatable {
 /// already validated identities and passed in memory only: no account ID, name, amount or position is saved
 /// in calendar preferences. Events bind by SEC issuer, so either held share class finds the issuer's dates.
 struct EarningsCalendarLinkedScope: Equatable, Hashable {
+    enum Selection: Equatable {
+        case all
+        case account(String)
+
+        func accounts(in all: [BrokeragePortfolioReceipt.Account]) -> [BrokeragePortfolioReceipt.Account] {
+            switch self {
+            case .all: all
+            case .account(let id): all.filter { $0.id == id }
+            }
+        }
+    }
+
     /// "All linked accounts" or the selected account's name, shown on screen only.
     let title: String
     /// Directory companies held, bound by exact ticker and issuer.
     let held: [ResearchCompany]
-    /// Held tickers that couldn't be bound to the directory (wider listings, funds, other currencies, ambiguous).
+    /// Wider held listings matched to both the ticker and venue of a known issuer.
+    let listings: [SECListing]
+    /// Held tickers with no supported identity (including funds, other currencies and ambiguous positions).
     let unbound: [String]
     let accounts: Int
     let unreadableAccounts: Int
@@ -156,6 +170,11 @@ struct EarningsCalendarLinkedScope: Equatable, Hashable {
         return covered.filter { issuers.contains($0.cik) }
     }
 
+    func includes(_ listing: SECListing) -> Bool {
+        listings.contains { $0.id == listing.id }
+            || held.contains { $0.symbol == listing.symbol && $0.cik == listing.cik }
+    }
+
     /// Held companies whose issuer has no calendar coverage.
     func uncovered(covered: [ResearchCompany]) -> [String] {
         let issuers = Set(covered.map(\.cik))
@@ -164,7 +183,10 @@ struct EarningsCalendarLinkedScope: Equatable, Hashable {
 
     /// e.g. "Without calendar coverage: PLTR, SPY."
     func coverageNote(covered: [ResearchCompany]) -> String? {
-        let outside = Set(uncovered(covered: covered) + unbound).sorted()
+        let wider = listings.filter { listing in
+            !covered.contains { $0.symbol == listing.symbol && $0.cik == listing.cik }
+        }.map(\.symbol)
+        let outside = Set(uncovered(covered: covered) + wider + unbound).sorted()
         return outside.isEmpty ? nil : "Without calendar coverage: \(outside.joined(separator: ", "))."
     }
 
@@ -186,7 +208,8 @@ struct EarningsCalendarLinkedScope: Equatable, Hashable {
         if emptyAccounts == accounts - unreadableAccounts {
             return accounts == 1 ? "This account has no holdings." : "The readable accounts have no holdings."
         }
-        if companies(covered: covered).isEmpty { return "None of these holdings have calendar coverage yet." }
+        let coveredWider = covered.contains { issue in listings.contains { $0.cik == issue.cik && $0.symbol == issue.symbol } }
+        if companies(covered: covered).isEmpty && !coveredWider { return "None of these holdings have calendar coverage yet." }
         return nil
     }
 }
@@ -1022,8 +1045,8 @@ extension Array where Element == EarningsSummaryPart {
 }
 
 struct EarningsCalendarView: View {
-    /// Holdings of the selected linked accounts, in memory only. When set, it replaces the company filter.
-    var linked: EarningsCalendarLinkedScope? = nil
+    /// Account scope stays in memory. Its holdings always come from the current private brokerage read.
+    var linkedSelection: EarningsCalendarLinkedScope.Selection? = nil
     /// The manual portfolio the reader opened. It does not change the general calendar’s filter.
     var manual: EarningsCalendarManualScope? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -1034,7 +1057,9 @@ struct EarningsCalendarView: View {
     @SceneStorage("kea.calendar.live.page.v1") private var livePage = Data()
     @SceneStorage("kea.calendar.sample.page.v1") private var samplePage = Data()
     @State private var scopedPage = EarningsCalendarPage(month: .now, upcoming: true)
-    @State private var openedManualCalendar = false
+    @State private var pickedScopedMonth = false
+    @State private var brokerageRefreshFailed = false
+    @State private var refreshingCalendar = false
     @State private var choosingScope = false
     @State private var coveringCalendar = false
     @AppStorage(PrivateWatchlistSelection.storageKey) private var watchlist = Data()
@@ -1102,7 +1127,15 @@ struct EarningsCalendarView: View {
     }
 
     private var sample: Bool { preview || store.mode == .demo }
-    private var fixedScope: Bool { linked != nil || manual != nil }
+    private var fixedScope: Bool { linkedSelection != nil || manual != nil }
+    private var linked: EarningsCalendarLinkedScope? {
+        guard let linkedSelection else { return nil }
+        let accounts = linkedSelection.accounts(in: owner.recentBrokeragePortfolio?.accounts ?? [])
+        let title = linkedSelection == .all ? "All linked accounts" : accounts.first?.name ?? "Linked account"
+        let wider = IssuerCalendarReceipt.listedIssuers + IncludedListedFinancialHistory.listings
+            + [EarningsCalendarEvent.micron]
+        return .linked(accounts, title: title, directory: owner.companies, wider: wider)
+    }
     private var companies: [ResearchCompany] {
         if sample { return Array(store.companies.prefix(8)) }
         let directory = owner.isConnected ? owner.companies : store.companies
@@ -1186,21 +1219,33 @@ struct EarningsCalendarView: View {
         return covered + scopedWiderEvents
     }
 
-    private var scopedWiderEvents: [EarningsCalendarEvent] {
-        widerEvents.filter { $0.exactListing.map(isInWiderScope) == true }
+    private var firstUpcomingScopedDate: Date? {
+        guard fixedScope, !sample, upcoming, !dividendsShown, !pickedScopedMonth else { return nil }
+        return scopedEvents.lazy.filter { $0.kind.isUpcoming }.map(\.date).min()
     }
 
-    private func isInWiderScope(_ listing: SECListing) -> Bool {
-        if let linked { return linked.held.contains { $0.cik == listing.cik && $0.symbol == listing.symbol } }
-        if let manual { return manual.portfolios.contains { $0.exactListings.contains { $0.id == listing.id } } }
-        if let id = page.portfolioID {
-            return savedPortfolios.first { $0.id == id }?.exactListings.contains { $0.id == listing.id } == true
+    private var scopedWiderEvents: [EarningsCalendarEvent] {
+        let includes = widerScope
+        return widerEvents.filter { $0.exactListing.map(includes) == true }
+    }
+
+    private var widerScope: (SECListing) -> Bool {
+        if let linked { return linked.includes }
+        if let manual {
+            let ids = Set(manual.portfolios.flatMap(\.exactListings).map(\.id))
+            return { ids.contains($0.id) }
         }
-        if page.filter == "following" {
-            let local = IncludedListingWatchlist.listings(from: includedWatchlist)
-            return local.contains { $0.id == listing.id } || owner.currentListingWatch?.isFollowing(listing) == true
+        let selection = page
+        if let id = selection.portfolioID {
+            let ids = Set(savedPortfolios.first { $0.id == id }?.exactListings.map(\.id) ?? [])
+            return { ids.contains($0.id) }
         }
-        return page.filter == "all" || page.filter == listing.id
+        if selection.filter == "following" {
+            let local = Set(IncludedListingWatchlist.listings(from: includedWatchlist).map(\.id))
+            let followed = owner.currentListingWatch
+            return { local.contains($0.id) || followed?.isFollowing($0) == true }
+        }
+        return { selection.filter == "all" || selection.filter == $0.id }
     }
 
     private var widerEvents: [EarningsCalendarEvent] {
@@ -1256,7 +1301,7 @@ struct EarningsCalendarView: View {
     private var scheduleRequest: ScheduleRequest? {
         guard owner.isConnected, !sample else { return nil }
         let requested = fixedScope ? scopedCompanies : companies
-        let listed = fixedScope ? IssuerCalendarReceipt.listedIssuers.filter(isInWiderScope) : IssuerCalendarReceipt.listedIssuers
+        let listed = fixedScope ? IssuerCalendarReceipt.listedIssuers.filter(widerScope) : IssuerCalendarReceipt.listedIssuers
         guard !requested.isEmpty || !listed.isEmpty else { return nil }
         return ScheduleRequest(session: owner.sessionID, companies: requested, listings: listed, attempt: attempt)
     }
@@ -1267,7 +1312,7 @@ struct EarningsCalendarView: View {
         return schedule
     }
     private var scopedCalendarSources: [IssuerCalendarReceipt.Source] {
-        let listed = IssuerCalendarReceipt.listedIssuers.filter(isInWiderScope)
+        let listed = IssuerCalendarReceipt.listedIssuers.filter(widerScope)
         let wanted = Set(scopedCompanies.map(\.symbol) + listed.map(\.symbol))
         return currentSchedule?.receipt?.sources.filter { wanted.contains($0.symbol) } ?? []
     }
@@ -1308,6 +1353,14 @@ struct EarningsCalendarView: View {
                         if let note = linked.accountNote {
                             Text(note).font(.kea(.footnote)).foregroundStyle(Palette.caution)
                         }
+                        if brokerageRefreshFailed {
+                            Text(linked.accounts > 0 ? "Showing the last reported holdings." : "Couldn’t check holdings.")
+                                .font(.kea(.footnote)).foregroundStyle(Palette.caution)
+                                .accessibilityIdentifier("calendar.linkedHoldings.lastRead")
+                            Button("Retry holdings") { Task { await refreshCalendar() } }
+                                .font(.kea(.footnote))
+                                .disabled(refreshingCalendar)
+                        }
                     }
                     .accessibilityIdentifier("calendar.linkedScope")
                     // Reports stays the default; the choice is view state only.
@@ -1338,6 +1391,17 @@ struct EarningsCalendarView: View {
         .navigationTitle("Earnings calendar")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(coveringCalendar ? .hidden : .automatic, for: .navigationBar, .tabBar)
+        .toolbar {
+            if linkedSelection != nil && owner.isConnected && !sample {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { Task { await refreshCalendar() } } label: {
+                        Label("Refresh calendar", systemImage: "arrow.clockwise")
+                    }
+                    .accessibilityIdentifier("calendar.refresh")
+                    .disabled(refreshingCalendar)
+                }
+            }
+        }
         .keaSidePanel(isPresented: $choosingScope, onDismiss: { coveringCalendar = false }) { close in
             scopePanel(close: close)
         }
@@ -1354,7 +1418,12 @@ struct EarningsCalendarView: View {
         }
         .onChange(of: sample) { _, _ in selectedSource = nil; selectedQuarter = nil; choosingScope = false }
         .onChange(of: owner.sessionID) { _, _ in selectedSource = nil; selectedQuarter = nil; choosingScope = false; dividendRead = nil }
-        .onChange(of: owner.sessionID) { _, _ in if linked != nil { dismiss() } }
+        .onChange(of: owner.sessionID) { _, _ in if linkedSelection != nil { dismiss() } }
+        .onReceive(owner.brokeragePortfolioUpdates) { update in
+            if linkedSelection != nil, update.session == owner.sessionID, update.receipt.status == .available {
+                brokerageRefreshFailed = false
+            }
+        }
         .task(id: request) { await load(request) }
         .task(id: scheduleRequest) { await loadSchedule(scheduleRequest) }
         .task(id: listedArchiveSession) { await loadListedArchive(listedArchiveSession) }
@@ -1362,27 +1431,48 @@ struct EarningsCalendarView: View {
             if !sample, owner.isConnected, owner.currentListingWatch == nil { _ = try? await owner.readListingWatch() }
         }
         .task { if !fixedScope, case .loading = portfolioRead { readPortfolios() } }
-        .onAppear {
-            if manual != nil && !openedManualCalendar {
-                openedManualCalendar = true
-                if let next = scopedEvents.filter({ $0.kind.isUpcoming }).map(\.date).min() { month = next }
-            }
+        .onChange(of: firstUpcomingScopedDate, initial: true) { _, date in
+            if let date { showMonth(date) }
         }
-        .refreshable {
-            guard owner.isConnected, !sample else { return }
-            async let followed = try? await owner.readListingWatch()
-            async let reported: Void = load(request)
-            async let retained: Void = loadListedArchive(listedArchiveSession)
-            await loadSchedule(scheduleRequest)
-            await reported
-            await retained
-            _ = await followed
+        .refreshable { await refreshCalendar() }
+    }
+
+    @MainActor private func refreshCalendar() async {
+        guard owner.isConnected, !sample, !refreshingCalendar else { return }
+        refreshingCalendar = true
+        defer { refreshingCalendar = false }
+        let activeRequests = (request, scheduleRequest)
+        if linkedSelection != nil {
+            await refreshLinkedHoldings()
+            guard owner.isConnected, activeRequests.0 == request, activeRequests.1 == scheduleRequest else { return }
         }
+        async let followed = try? await owner.readListingWatch()
+        async let reported: Void = load(request)
+        async let retained: Void = loadListedArchive(listedArchiveSession)
+        await loadSchedule(scheduleRequest)
+        await reported
+        await retained
+        _ = await followed
+    }
+
+    @MainActor private func refreshLinkedHoldings() async {
+        let session = owner.sessionID
+        let receipt = try? await owner.readBrokeragePortfolio()
+        guard !Task.isCancelled, session == owner.sessionID else { return }
+        brokerageRefreshFailed = receipt?.status != .available
+    }
+
+    private func showMonth(_ date: Date) {
+        if fixedScope { pickedScopedMonth = true }
+        month = date
     }
 
     private var dateControls: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker("Earnings period", selection: Binding(get: { upcoming }, set: { page.upcoming = $0 })) {
+            Picker("Earnings period", selection: Binding(get: { upcoming }, set: {
+                if fixedScope { pickedScopedMonth = true }
+                page.upcoming = $0
+            })) {
                 Text("Upcoming").tag(true)
                 Text("Reported").tag(false)
             }
@@ -1401,7 +1491,7 @@ struct EarningsCalendarView: View {
                 }.accessibilityLabel("Next month")
             }
             if !calendar.isDate(month, equalTo: today, toGranularity: .month) {
-                Button("Back to current month") { month = today }
+                Button("Back to current month") { showMonth(today) }
                     .font(.kea(.footnote, weight: .semibold))
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("calendar.currentMonth")
@@ -1579,7 +1669,7 @@ struct EarningsCalendarView: View {
 
     /// Declared per-share or per-ADS cash distributions for the held issuers, grouped by payment day.
     @ViewBuilder private func dividends(_ linked: EarningsCalendarLinkedScope) -> some View {
-        let uncovered = Set(EarningsCalendarDividend.uncovered(linked.held) + linked.unbound).sorted()
+        let uncovered = Set(EarningsCalendarDividend.uncovered(linked.held) + linked.listings.map(\.symbol) + linked.unbound).sorted()
         if sample {
             Text("Linked holdings don’t scope the fictional sample calendar.").foregroundStyle(Palette.muted)
         } else if !owner.isConnected {
@@ -1671,7 +1761,7 @@ struct EarningsCalendarView: View {
                  : "No \(upcoming ? "scheduled" : "reported") events this month.")
                 .foregroundStyle(Palette.muted)
             if let date = scopedEvents.first(where: { $0.kind.isUpcoming == upcoming })?.date, !calendar.isDate(month, equalTo: date, toGranularity: .month) {
-                Button("Go to available events") { month = date }
+                Button("Go to available events") { showMonth(date) }
             }
         }
     }
@@ -1871,7 +1961,7 @@ struct EarningsCalendarView: View {
     }
 
     private func move(_ months: Int) {
-        if let next = calendar.date(byAdding: .month, value: months, to: month) { month = next }
+        if let next = calendar.date(byAdding: .month, value: months, to: month) { showMonth(next) }
     }
 
     @MainActor private func loadListedArchive(_ session: UUID?) async {

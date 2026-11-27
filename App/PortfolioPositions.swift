@@ -2733,17 +2733,22 @@ private extension String {
 extension EarningsCalendarLinkedScope {
     /// The selected linked accounts' holdings for the reporting calendar, bound with the same exact identity
     /// rules as Positions by stock. Unreadable and empty accounts are counted, never filled in.
-    static func linked(_ accounts: [BrokeragePortfolioReceipt.Account], title: String, directory: [ResearchCompany]) -> Self {
-        let readable = accounts.filter { $0.positions != nil }
+    static func linked(_ accounts: [BrokeragePortfolioReceipt.Account], title: String, directory: [ResearchCompany],
+                       wider: [SECListing] = []) -> Self {
+        let readable = accounts.filter { $0.positions != nil && !BrokerageHoldingEstimate.needsReconnect($0) }
         let grouped = PositionsByStock.make(accounts: readable, directory: directory, mark: { _ in nil })
-        var seen = Set<String>()
-        let held = grouped.rows.compactMap { row -> ResearchCompany? in
-            guard case .company(let company) = row.instrument, seen.insert(company.symbol).inserted else { return nil }
-            return company
+        let known = Array(Dictionary(wider.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }).values)
+        var held: [ResearchCompany] = [], listings: [SECListing] = []
+        for row in grouped.rows {
+            switch row.instrument {
+            case .company(let company): held.append(company)
+            case .listing(let holding):
+                if let exact = holding.exactListing(in: known) { listings.append(exact) }
+            }
         }
-        let heldSymbols = Set(held.map(\.symbol))
+        let heldSymbols = Set(held.map(\.symbol) + listings.map(\.symbol))
         let unbound = Set(readable.flatMap { $0.positions ?? [] }.map(\.ticker)).subtracting(heldSymbols).sorted()
-        return .init(title: title, held: held, unbound: unbound, accounts: accounts.count,
+        return .init(title: title, held: held, listings: listings, unbound: unbound, accounts: accounts.count,
                      unreadableAccounts: accounts.count - readable.count,
                      emptyAccounts: readable.filter { $0.positions?.isEmpty == true && $0.unsupportedPositions == 0 }.count)
     }
@@ -7191,8 +7196,7 @@ private struct LinkedBrokerageAccounts: View {
             }
             if sample == nil, !selected.isEmpty {
                 NavigationLink {
-                    EarningsCalendarView(linked: .linked(selected, title: scope == "all" ? "All linked accounts" : (selected.first?.name ?? "Linked account"),
-                                                         directory: owner.companies))
+                    EarningsCalendarView(linkedSelection: scope == "all" ? .all : .account(scope))
                 } label: {
                     Label("Upcoming reports", systemImage: "calendar").frame(minHeight: 44)
                 }
