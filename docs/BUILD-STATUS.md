@@ -2,6 +2,10 @@
 
 ## November 27 development
 
+Combined iPhone build 58 compiled from `d31040d` with exact filing figures, the matching existing Kea brief, and sample-mode isolation. The app sources, build number, arm64 package, privacy manifest and bundled earnings archive passed verification. The paired iPhone was unavailable. The unsigned package is staged at `.cache/kea-device-build-58-ready/derived/Build/Products/Release-iphoneos/Kea.app`.
+
+Exact portfolio filing alerts can now open an existing Kea brief for the same filing. The simulator opened the matching quarterly brief and returned to the same alert, blocked a response for a different event under the same version ID, and kept the public SEC link available in fictional sample mode. The TSMC monthly figures still opened and returned to the notification list. The 121 alert cases and 83 brief-route and presentation cases passed. These checks used fictional receipts and no paid model calls.
+
 Exact-listing alerts now open a filing summary with the reported figures available for that document. TSMC shows the month’s reported revenue, the prior-year amount, and the percentage change from the original 6-K. Periodic report and earnings previews use the same-filing watch evidence, with the source and company actions still available. The simulator verified the monthly figures and return to Filing notifications using fictional receipts. The 114 native checks covered exact event and URL matching, conflicting copies, and recovery from retained history. This follows build 57.
 
 Combined iPhone build 57 compiled from `2a19044` with the foreground filing checks and verified TSMC monthly revenue alerts. The source revision, build number, arm64 executable, privacy manifest and bundled earnings archive were verified. The package is staged unsigned at `.cache/kea-device-build-57-ready/derived/Build/Products/Release-iphoneos/Kea.app`. Physical installation is pending.
