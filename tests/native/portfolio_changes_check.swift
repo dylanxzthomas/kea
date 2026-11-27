@@ -73,6 +73,36 @@
         check(Mirror(reflecting: all).children.map(\.label) == ["companies", "listings", "expectedIssuers"],
               "the research scope carries tickers and issuers only, never account IDs, quantities or balances")
 
+        func reread(_ account: BrokeragePortfolioReceipt.Account, positions: [BrokeragePortfolioReceipt.Position]?,
+                    connection: BrokeragePortfolioReceipt.Account.ConnectionStatus = .active) -> BrokeragePortfolioReceipt.Account {
+            .init(id: account.id, name: account.name, positionsAsOf: account.positionsAsOf, cashAsOf: nil,
+                  positions: positions, cash: nil, unsupportedPositions: 0, connectionStatus: connection)
+        }
+        var retained = LinkedHoldingsFilingScope()
+        let failedFirst = reread(linked[0], positions: nil)
+        let cold = retained.update([failedFirst, linked[1]], directory: directory)
+        check(cold.retained == 0 && cold.unreadable == 1 && cold.scope == secondOnly, "no holdings are made up during the first partial read")
+        _ = retained.update(linked, directory: directory)
+        let partial = retained.update([failedFirst, linked[1]], directory: directory)
+        check(partial.scope == all && partial.current == secondOnly && partial.retained == 1 && partial.unreadable == 1,
+              "the old issuer scope stays visible but follow proposals use just checked positions")
+        check(retained.update([failedFirst, linked[1]], directory: directory).scope == all, "a repeated partial result preserves the same issuers")
+        let removed = retained.update([linked[1]], directory: directory)
+        check(removed.scope == secondOnly && removed.accountCount == 1, "removing an account drops its previous issuers")
+        check(retained.update([failedFirst, linked[1]], directory: directory).retained == 0, "a returning account cannot inherit the removed cache")
+        _ = retained.update(linked, directory: directory)
+        let disabled = reread(linked[0], positions: linked[0].positions, connection: .needsReconnect)
+        check(retained.update([disabled, linked[1]], directory: directory).scope == secondOnly, "a disabled brokerage clears its earlier filing scope")
+        check(retained.update([failedFirst, linked[1]], directory: directory).retained == 0, "a disabled account scope stays cleared")
+        _ = retained.update(linked, directory: directory)
+        let empty = reread(linked[0], positions: [])
+        check(retained.update([empty, linked[1]], directory: directory).scope == secondOnly, "a confirmed empty account supersedes earlier holdings")
+        check(retained.update([failedFirst, linked[1]], directory: directory).retained == 0, "old issuers do not reappear after confirmation")
+        _ = retained.update(linked, directory: directory)
+        let sameOtherAccount = reread(linked[1], positions: linked[0].positions)
+        let overlapping = retained.update([failedFirst, sameOtherAccount], directory: directory)
+        check(overlapping.scope == firstOnly && overlapping.current == firstOnly, "shared issuers and exact listings appear once across current and earlier scopes")
+
         let nvdaListing = HeldSECListing(symbol: "NVDA", exchange: "Nasdaq")
         let nvdaOtherVenue = HeldSECListing(symbol: "NVDA", exchange: "NYSE")
         let exact = PortfolioChangesScope.manualCompanies(symbols: ["AAPL"], listings: [nvdaListing],

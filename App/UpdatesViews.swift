@@ -385,17 +385,12 @@ private struct LinkedHoldingsFilingUpdates: View {
     let visible: Bool
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
-    @State private var previous: HoldingsScope?
+    @State private var retention = LinkedHoldingsFilingScope()
+    @State private var previous: LinkedHoldingsFilingScope.Snapshot?
     @State private var readAt: Date?
     @State private var failed = false
     @State private var retries = 0
-
-    private struct HoldingsScope {
-        let scope: PortfolioChangesScope
-        let accountCount: Int
-        let unreadable: Int
-        let holdingCount: Int
-    }
+    @State private var handledRetry = 0
 
     private struct Trigger: Equatable {
         let visible: Bool
@@ -408,6 +403,12 @@ private struct LinkedHoldingsFilingUpdates: View {
                 NoticeView(text: previous == nil ? "Couldn’t read linked holdings."
                                                   : "Couldn’t refresh linked holdings. Updates still use the last account read.",
                            symbol: "exclamationmark.triangle", tone: .caution)
+            } else if let previous, previous.retained > 0 {
+                NoticeView(text: previous.retained == 1 ? "Showing filings for the last reported holdings in one account."
+                                                        : "Showing filings for the last reported holdings in \(previous.retained) accounts.",
+                           symbol: "clock", tone: .caution)
+            }
+            if failed || (previous?.unreadable ?? 0) > 0 {
                 Button("Retry holdings") { retries += 1 }.buttonStyle(SecondaryButtonStyle())
             }
             if let previous {
@@ -425,7 +426,7 @@ private struct LinkedHoldingsFilingUpdates: View {
         }
     }
 
-    @ViewBuilder private func holdings(_ snapshot: HoldingsScope) -> some View {
+    @ViewBuilder private func holdings(_ snapshot: LinkedHoldingsFilingScope.Snapshot) -> some View {
         if snapshot.accountCount == 0 {
             Text("Link a brokerage in Portfolio to see its holdings here.")
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
@@ -442,15 +443,18 @@ private struct LinkedHoldingsFilingUpdates: View {
                                             : "Filings for stocks across \(snapshot.accountCount) linked accounts")
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             if !failed {
-                PortfolioFilingFollowEntry(scope: snapshot.scope, holdings: snapshot.holdingCount)
+                PortfolioFilingFollowEntry(scope: snapshot.current, holdings: snapshot.holdingCount)
             }
-            PortfolioChangesSection(scope: snapshot.scope, unreadableAccounts: snapshot.unreadable, origin: .updates)
+            PortfolioChangesSection(scope: snapshot.scope, unreadableAccounts: snapshot.unreadable,
+                                    lastReadAccounts: snapshot.retained, origin: .updates)
         }
     }
 
     @MainActor private func read() async {
         guard visible, owner.isConnected else { return }
-        if !failed, let readAt, Date.now.timeIntervalSince(readAt) < OwnerResearchStore.brokerageRefreshInterval { return }
+        let requestedRetry = retries != handledRetry
+        handledRetry = retries
+        if !requestedRetry, !failed, let readAt, Date.now.timeIntervalSince(readAt) < OwnerResearchStore.brokerageRefreshInterval { return }
         let session = owner.sessionID
         do {
             guard let result = try await owner.readBrokeragePortfolio(), result.status != .unavailable else {
@@ -467,10 +471,7 @@ private struct LinkedHoldingsFilingUpdates: View {
     }
 
     private func accept(_ receipt: BrokeragePortfolioReceipt) {
-        previous = .init(scope: .linked(receipt.accounts, directory: owner.companies),
-                         accountCount: receipt.accounts.count,
-                         unreadable: receipt.accounts.filter { $0.positions == nil }.count,
-                         holdingCount: Set(receipt.accounts.flatMap { $0.positions ?? [] }.map(\.ticker)).count)
+        previous = retention.update(receipt.accounts, directory: owner.companies)
         readAt = .now
         failed = false
     }

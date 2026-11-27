@@ -2011,6 +2011,48 @@ struct PortfolioChangesScope: Equatable, Hashable {
     }
 }
 
+/// Keep only research identities from earlier reads of still-linked accounts. An empty holdings list,
+/// removed account or disabled brokerage replaces the earlier scope immediately.
+struct LinkedHoldingsFilingScope {
+    struct Snapshot {
+        let scope: PortfolioChangesScope
+        let current: PortfolioChangesScope
+        let accountCount: Int
+        let unreadable: Int
+        let retained: Int
+        let holdingCount: Int
+    }
+
+    private var previous: [String: PortfolioChangesScope] = [:]
+
+    mutating func update(_ accounts: [BrokeragePortfolioReceipt.Account], directory: [ResearchCompany]) -> Snapshot {
+        let active = accounts.filter { $0.connectionStatus != .disconnected && $0.connectionStatus != .needsReconnect }
+        let readable = active.filter { $0.positions != nil }
+        let unavailable = active.filter { $0.positions == nil }.compactMap { account in
+            previous[account.id].map { (id: account.id, scope: $0) }
+        }
+        previous = Dictionary(uniqueKeysWithValues: unavailable.map { ($0.id, $0.scope) })
+        for account in readable {
+            let scope = PortfolioChangesScope.linked([account], directory: directory)
+            if !scope.isEmpty { previous[account.id] = scope }
+        }
+        let current = PortfolioChangesScope.linked(readable, directory: directory)
+        let carried = unavailable.map(\.scope)
+        let companies = Set(current.companies + carried.flatMap(\.companies))
+        var listings: [String: HeldSECListing] = [:]
+        var issuers = current.expectedIssuers
+        for scope in [current] + carried {
+            for holding in scope.listings where listings[holding.id] == nil { listings[holding.id] = holding }
+            issuers.merge(scope.expectedIssuers) { kept, _ in kept }
+        }
+        let scope = PortfolioChangesScope(companies: directory.filter { companies.contains($0) },
+                                         listings: listings.values.sorted { $0.id < $1.id }, expectedIssuers: issuers)
+        return .init(scope: scope, current: current, accountCount: accounts.count,
+                     unreadable: accounts.count - readable.count, retained: carried.count,
+                     holdingCount: Set(readable.flatMap { $0.positions ?? [] }.map(\.ticker)).count)
+    }
+}
+
 /// One disclosure in the preview: a verified filing-watch item for a directory issuer (opens the exact
 /// filing route), or a wider listing's original filing (opens the SEC source).
 struct PortfolioChange: Identifiable, Equatable {
@@ -2576,6 +2618,7 @@ enum BrokerageChooser {
 struct PortfolioChangesSection: View {
     let scope: PortfolioChangesScope
     var unreadableAccounts = 0
+    var lastReadAccounts = 0
     var origin: AppTab = .portfolio
     var linkedDigest: PortfolioDigestScope? = nil
     var openHolding: ((String) -> Void)? = nil
@@ -2663,9 +2706,10 @@ struct PortfolioChangesSection: View {
                     } else {
                         previewRows(slots, checked: checked, included: included)
                     }
-                    if unreadableAccounts > 0 {
-                        Text(unreadableAccounts == 1 ? "1 account couldn’t be read, so its holdings aren’t included."
-                                                     : "\(unreadableAccounts) accounts couldn’t be read, so their holdings aren’t included.")
+                    let excludedAccounts = unreadableAccounts - lastReadAccounts
+                    if excludedAccounts > 0 {
+                        Text(excludedAccounts == 1 ? "Holdings from one account are unavailable."
+                                                   : "Holdings from \(excludedAccounts) accounts are unavailable.")
                             .font(.kea(.caption)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
                     }
                     if result.checkingWider {
