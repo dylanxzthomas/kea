@@ -314,6 +314,7 @@ struct PortfolioPriceChanges: Equatable {
         let id: String
         let symbol: String
         let amount: Decimal
+        let openingExposure: Decimal
         let trade: Date
         let feed: String
     }
@@ -322,6 +323,7 @@ struct PortfolioPriceChanges: Equatable {
     let impact: Decimal
     let drivers: [Driver]
     let included: Int
+    var openingExposure: Decimal { drivers.reduce(.zero) { $0 + $1.openingExposure } }
 
     static func estimate(_ holdings: [Holding]) -> Self? {
         let priced = holdings.compactMap { holding -> (Holding, MarketSnapshot, Date, String)? in
@@ -342,7 +344,11 @@ struct PortfolioPriceChanges: Equatable {
             var shares = rows.reduce(Decimal.zero) { $0 + $1.0.shares }
             var amount = Decimal()
             guard !shares.isNaN, NSDecimalMultiply(&amount, &shares, &move, .plain) == .noError, !amount.isNaN else { continue }
-            drivers.append(.init(id: id, symbol: first.0.symbol, amount: amount, trade: first.2, feed: feed))
+            // Gross exposure keeps the baseline positive for shorts and offsetting lots.
+            let grossShares = rows.reduce(Decimal.zero) { $0 + abs($1.0.shares) }
+            let openingExposure = grossShares * (price - move)
+            drivers.append(.init(id: id, symbol: first.0.symbol, amount: amount, openingExposure: openingExposure,
+                                 trade: first.2, feed: feed))
             count += rows.count
         }
         guard !drivers.isEmpty else { return nil }

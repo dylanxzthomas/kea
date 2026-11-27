@@ -5933,6 +5933,7 @@ private struct ImportedPortfolioHistory: View {
     let name: String
     let history: [PortfolioImportSnapshot]
     @EnvironmentObject private var store: ResearchStore
+    @Environment(\.locale) private var locale
     @State private var activity = BrokerageActivityBook()
     @State private var currency: String?
     @State private var picked: Date?
@@ -6013,7 +6014,7 @@ private struct ImportedPortfolioHistory: View {
     }
 
     private func money(_ value: Decimal, currency: String, signed: Bool = false) -> String {
-        let style = Decimal.FormatStyle.number.precision(.fractionLength(2...4))
+        let style = Decimal.FormatStyle.number.precision(.fractionLength(2...4)).locale(locale)
         return "\(currency) \(value.formatted(signed ? style.sign(strategy: .always(includingZero: false)) : style))"
     }
 
@@ -6082,8 +6083,10 @@ private struct ImportedPortfolioHistory: View {
                 if let previous {
                     let change = item.amount - previous.amount
                     let relative = ChangeMagnitude.relativePercent(change: change, baseline: previous.amount)
-                    Text(money(change, currency: currency, signed: true))
-                        .font(.kea(.caption)).foregroundStyle(ChangeTint.forAmount(change, relativePercent: relative)).monospacedDigit()
+                    ChangeTint.paired(amount: money(change, currency: currency, signed: true),
+                                      percent: relative.map { MarketFormat.percent($0, locale: locale) },
+                                      amountChange: change, percentChange: relative)
+                        .font(.kea(.caption)).monospacedDigit()
                 } else if hasEarlier {
                     Text("New in this report").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
@@ -6424,7 +6427,7 @@ private struct PortfolioPriceChangesOverview: View {
                 ForEach(change.drivers.prefix(4)) { driver in
                     VStack(alignment: .leading, spacing: 3) {
                         LabeledContent(driver.symbol) {
-                            Text(amount(driver.amount)).foregroundStyle(ChangeTint.forAmount(driver.amount)).monospacedDigit()
+                            moveLabel(driver.amount, openingExposure: driver.openingExposure)
                         }
                         Text("\(driver.feed) · \(driver.trade.formatted(date: .abbreviated, time: .shortened))")
                             .font(.kea(.caption)).foregroundStyle(Palette.muted)
@@ -6433,15 +6436,14 @@ private struct PortfolioPriceChangesOverview: View {
                 if change.drivers.count > 4 {
                     Text("Showing the four largest price effects.").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
-                Text("Estimated from your recorded shares and the reported move since the previous close. Account cash, transfers and trades are separate.")
+                Text("Estimated from your recorded shares and prices since the previous close. Percentages use the prior value of the covered positions, including the absolute value of any shorts. Cash, transfers and trades are separate.")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
             .padding(.top, 8)
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Since previous close").font(.kea(.subheadline, weight: .semibold))
-                Text(amount(change.impact)).font(.display(.title2)).monospacedDigit()
-                    .foregroundStyle(ChangeTint.forAmount(change.impact))
+                moveLabel(change.impact, openingExposure: change.openingExposure).font(.display(.title2))
                     .contentTransition(.numericText())
                 let missing = unreadableAccounts > 0 ? " · Some accounts unavailable" : ""
                 Text("\(ResearchDate.display(change.marketDay)) · \(change.included) of \(reportedCount) reported positions\(missing)")
@@ -6451,9 +6453,12 @@ private struct PortfolioPriceChangesOverview: View {
         .accessibilityIdentifier("portfolio.priceChanges")
     }
 
-    private func amount(_ value: Decimal) -> String {
-        let text = value.formatted(.currency(code: "USD").precision(.fractionLength(2)).locale(locale))
-        return (value > 0 ? "+" : "") + text
+    private func moveLabel(_ value: Decimal, openingExposure: Decimal) -> Text {
+        let amount = value.formatted(.currency(code: "USD").precision(.fractionLength(2))
+            .sign(strategy: .always(showZero: false)).locale(locale))
+        let percent = ChangeMagnitude.relativePercent(change: value, baseline: openingExposure)
+        return ChangeTint.paired(amount: amount, percent: percent.map { MarketFormat.percent($0, locale: locale) },
+                                 amountChange: value, percentChange: percent).monospacedDigit()
     }
 }
 

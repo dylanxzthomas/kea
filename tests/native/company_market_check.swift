@@ -181,6 +181,10 @@ struct CompanyMarketCheck {
         check(values?.impact == 1.5 && values?.included == 4, "exact net day move at current shares")
         check(values?.drivers.map(\.symbol) == ["GOOG", "AAPL", "GOOGL"], "distinct share classes ordered by absolute impact")
         check(values?.drivers.map(\.amount) == [6, -5, 0.5], "short shares and declining price contributions are signed")
+        check(values?.drivers.map(\.openingExposure) == [686, 405, 99.5] && values?.openingExposure == 1190.5,
+              "the denominator includes only covered lots and uses absolute short exposure")
+        let short = PortfolioPriceChanges.estimate([held("GOOG", shares: -2, quote: alpha)])
+        check(short?.impact == -4 && short?.openingExposure == 196, "rising quotes produce losses against positive short exposure")
         check(values?.drivers.first?.feed == "Authored IEX", "quote attribution stays on the contributing stock")
         check(PortfolioPriceChanges.estimate([
             held("NVDA", shares: 5, quote: quote("NVDA", "2026-11-20T21:00:00Z")),
