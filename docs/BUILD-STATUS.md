@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+The full private-owner native regression suite passed after the filing coverage changes. A separate live read of the iPhone’s private service returned extended reported revenue history for AAPL, NVDA and GOOG, TSMC’s original quarterly report and Anthropic’s unaudited prospectus quarters. The latest standalone Company Facts revenue quarters returned for AAPL and NVDA ended June 27 and July 26, 2026. Their earnings exhibits keep their separate dates and sources. The live check made no model requests.
+
 The follow picker can select eligible stocks that fall outside the built-in issuer watch. The simulator started with fictional Apple and NVIDIA holdings, selected just the uncovered stock, and added it only after confirmation. The picker kept Apple's existing coverage visible, and Portfolio showed one new follow awaiting its first check. Native checks covered stale issuer receipts, share classes, unknown coverage and the watch limit. This follows build 66.
 
 Portfolio and Updates now show companies the issuer monitor already covers, alongside explicit exact-listing follows. The portfolio coverage date requires a recent verified check for each included holding. The simulator kept an earlier Apple filing visible through an overdue monitor, cleared the coverage notice on the next scheduled refresh, and confirmed the follow picker still required a selection. It also rechecked the exact-filing outage route and an automatic brief arriving on the selected date. Native checks covered 123 Portfolio filing cases, share-class identity and follow coverage. This follows build 66.
