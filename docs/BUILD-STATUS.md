@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Combined iPhone build 60 compiled from `e2e6d89` with the signed change shades, the exact periodic filing reader from Portfolio and Updates, and All accounts funding review. The app identity, build number, arm64 executable, privacy manifest and bundled earnings history passed verification. The unsigned app is staged at `.cache/kea-device-build-60-ready/derived/Build/Products/Release-iphoneos/Kea.app`. Installation is pending.
+
 Kea uses separate shades for signed currency and percentage changes across Portfolio, company charts, holdings, watchlists, filings and financial comparisons. Subtle, regular and strong shades use 1% and 5% thresholds. Currency changes without a comparable baseline use their regular shade. Native contrast and magnitude checks passed, and the iPhone simulator verified the dollar and percentage figures beside the balance on the main Portfolio screen in both appearances using fictional balances.
 
 Portfolio and Updates can now open an exact periodic filing when the holding preview has only filing details. The original SEC link stays visible when the statement lookup fails. The simulator opened a fictional filing from a held stock, retried its figures and opened the company within Portfolio. Native checks covered accession and issuer identity and kept the eligibility rules for delivered notifications.
