@@ -73,11 +73,11 @@ struct CompanyLatestReportSection: View {
             Text("Earnings release revenue").font(.kea(.headline)).accessibilityAddTraits(.isHeader)
             FinancialNumberText(text: wrappable(amount), value: figure.current.amountMillions, contextID: context)
                 .font(figureFont).lineLimit(2).minimumScaleFactor(0.6).accessibilityLabel(Text("\(amount), \(units)"))
-            Text("Quarter ended \(ResearchDate.display(figure.current.periodEnd)) · \(units)")
-                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             movement.text.font(.kea(.footnote, weight: .medium))
                 .monospacedDigit().accessibilityLabel(movement.spoken)
                 .accessibilityIdentifier("company.earnings.revenueChange")
+            Text("Quarter ended \(ResearchDate.display(figure.current.periodEnd)) · \(units)")
+                .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             if let margin = figure.grossMargin {
                 let current = margin.current.formatted(.percent.precision(.fractionLength(1)).locale(locale))
                 let previous = margin.prior.formatted(.percent.precision(.fractionLength(1)).locale(locale))
@@ -127,13 +127,14 @@ struct CompanyLatestReportSection: View {
     private func content(_ report: CompanyLatestReport, included: Bool,
                          earnings: (release: CompanyLatestReport.Earnings, included: Bool)?) -> some View {
         let amount = format(report.current.amount)
+        let headline = ReportedAmountText.compact(report.current.amount, currency: report.currency, locale: locale)
         let context = "\(owner.sessionID)|\(company.symbol)|reported-revenue|\(report.current.start)|\(report.current.end)|\(report.currency)|\(report.basis)|\(report.current.filingURL)"
         let movement = report.change.map {
             revenueMovement(amount: report.prior.map { report.current.amount - $0.amount },
                             currency: report.currency, percent: $0 * 100)
         }
         let periodLabel = report.quarterly ? "Fiscal quarter" : "Fiscal year"
-        let basis = "\(report.currency) · \(report.basis)" + (report.isUnaudited ? " · Unaudited" : "")
+        let basis = report.basis + (report.isUnaudited ? " · Unaudited" : "")
         return VStack(alignment: .leading, spacing: 7) {
             if included { IncludedSECSourceLabel() }
             Button {
@@ -142,13 +143,13 @@ struct CompanyLatestReportSection: View {
                 HStack(alignment: .top, spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Reported revenue").font(.kea(.subheadline, weight: .semibold))
-                        FinancialNumberText(text: wrappable(amount), value: report.current.amount, contextID: context)
-                            .font(figureFont).lineLimit(2).minimumScaleFactor(0.6).accessibilityLabel(Text("\(amount) \(report.currency)"))
-                        dateRange(report.current, label: periodLabel)
-                        Text(basis).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        FinancialNumberText(text: headline, value: report.current.amount, contextID: context)
+                            .font(figureFont).lineLimit(1).minimumScaleFactor(0.6).accessibilityLabel(Text("\(amount) \(report.currency)"))
                         if let movement {
                             movement.text.font(.kea(.footnote, weight: .medium)).monospacedDigit()
                         }
+                        dateRange(report.current, label: periodLabel)
+                        Text(basis).font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
