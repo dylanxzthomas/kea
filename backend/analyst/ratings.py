@@ -115,7 +115,26 @@ def evaluate(scenarios: dict, *, share_price: float, required_return: float,
             "clears_investor_target": {target: expected >= target for target in INVESTOR_TARGETS}}
     by_period[1]["caution"] = ONE_YEAR_CAUTION
     headline = by_period[HEADLINE_YEARS]
+    # The implied return takes no required return, so the gap below moves point for point with
+    # whatever return a reader requires. Rank companies on this gap. The holding-period returns
+    # above assume the price reaches the cases' value within the period and swing far more.
+    weighted = [(weight, growth, roi, years) for _, weight, growth, roi, years in cases]
+    total_weight = sum(c[0] for c in weighted)
+
+    def value_at(rate: float) -> float:
+        return round(earnings * sum(w * value_model.warranted_multiple(g, roi, years, rate) for w, g, roi, years in weighted) / total_weight, 2)
+
+    implied = value_model.implied_return(multiple, weighted)
     return {
+        "implied_annual_return": implied,
+        "implied_minus_required": None if implied is None else round(implied - required_return, 4),
+        "clears_investor_target_by_implied_return": None if implied is None else {target: implied >= target for target in INVESTOR_TARGETS},
+        "price_that_offers": {
+            "what_this_is": "The share price at which the cases would offer each yearly return. No holding period is assumed.",
+            "required_return_plus_two_points": value_at(required_return + 0.02),
+            "required_return": value_at(required_return),
+            "required_return_minus_two_points": value_at(max(required_return - 0.02, 0.005)),
+            "investor_targets": {target: value_at(target) for target in INVESTOR_TARGETS}},
         "earnings_basis": basis, "earnings_per_share_used": round(earnings, 4), "multiple_today": round(multiple, 2),
         "required_return": required_return, "steady_state_multiple": round(1 / required_return, 1),
         "cases": detail, "rating": headline["rating"], "rating_holding_years": HEADLINE_YEARS,

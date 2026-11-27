@@ -149,6 +149,30 @@ Conditions fixed before one Nvidia rerun (`analyst-lab/memos-v3/`), same documen
 
 The label held, but the stale base had overstated the expected return by about eight points and the buy-below price by $36. Balance sheet items, annual ratios and cash flow still wait for the filed quarterly report. The rerun's roles cost $0.67; its news was reused from the first run.
 
+## Rating sensitivity, November 26, 2026
+
+The rating compared a three-year expected return with the required return. The required return entered twice: as the hurdle, and inside the value the stock was assumed to reach within three years. `analyst-lab/sensitivity.py` measured this on the 63 ratings already stored, with its conditions committed first and no model called.
+
+| | Current method | Implied return |
+|---|---|---|
+| Ratings that move two or more steps when the required return is one point lower against one point higher | 37 of 63 | 0 of 63 |
+| Ratings that move one step | 9 | 27 |
+
+- **Condition A, an implied return found for all 63:** pass.
+- **Condition B, the two methods rank companies alike (0.90 or more):** pass, 0.97.
+
+**The implied return** is the yearly return today's price offers if the cases hold: the rate at which the weighted value of the cases equals the price, like a bond's yield. No required return goes into it, so the gap to any reader's required return moves point for point. Per the rule fixed beforehand it is now the basis of the rating. `ratings.evaluate` returns it with the price that would offer each target return.
+
+**Found along the way, not a pre-set condition:** on the old fixed thresholds the implied return labels 52 of 63 companies Hold, because long-run returns sit much closer together than three-year convergence returns do. The median implied return is 7.4%, about the market's required return. So the fixed-threshold word is not shown as the headline. The word comes from rank across all covered companies, as the design already said; rank labels are the same under both methods for 50 of 60 distinct companies and one step apart for the other 10.
+
+| Test memo | Old headline | Implied return | Required | Priced to offer the required return at | Rank label |
+|---|---|---|---|---|---|
+| Nvidia, $149.30 | Strong Buy, +14% a year | 9.1% | 7.3% | $196 | Strong Buy |
+| Wingstop, $148.82 | Avoid, +4% a year | 6.7% | 6.8% | $146 | Hold |
+| Rivian, $11.71 | Strong Avoid, -14% a year | 7.5% | 10.3% | $6.74 | Strong Avoid |
+
+The holding-period returns stay as a secondary view, labelled as assuming the price reaches the cases' value within the period. The memo screen and the test memos still show the old headline and need updating.
+
 ## Data sources
 
 | Need | Source for the test | Source for the product | Cost |
@@ -194,7 +218,7 @@ Steps 1 to 4 need no model spend beyond a few cents. Step 5 needs the test budge
 ## What stays open
 
 - **Whether the calls beat the market.** Only the track record can show this, and it takes time. It does not block shipping.
-- **The rating's sensitivity.** A two-point change in the required return moved the Nvidia trial from Strong Buy to Avoid. The risk scale, the market calibration and the rating thresholds are still conventions.
+- **Conventions that remain.** The risk scale and the market calibration still set the required return. With the implied return they now move the gap point for point, and the rank label does not depend on them.
 - **Risks the risk number cannot see.** Guarantees, customer financing and leadership events are found by research but do not yet feed the required return. They lower conviction instead.
 - **Reading quality on the cheapest model.** Measured in the test.
 

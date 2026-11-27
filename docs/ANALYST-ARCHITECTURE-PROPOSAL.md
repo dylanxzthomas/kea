@@ -171,6 +171,10 @@ The figures-only analyst was given the company's own documents, read once into n
 - Ratings and conviction were the same in both runs for all three companies.
 - Not shown: that the memos are right about the stocks, or that a reader would act on them. The second is the user's judgment and is pending.
 
+### Rating sensitivity (November 26)
+
+On the 63 stored ratings, 37 moved two or more steps when the required return was one point lower against one point higher. The required return was entering twice. The implied return, the rate at which the weighted value of the cases equals the price, takes no required return: none of the 63 moved more than one step, and it ranks the companies as the old method did (0.97). Both conditions were committed before the check ran. The implied return is now the basis of the gap, and the label a reader sees comes from rank. On fixed thresholds it calls 52 of 63 companies Hold, which is why the fixed-threshold word is not the headline.
+
 ## How this avoids the earlier project's failures
 
 Taken from that project's own post-mortems.

@@ -21,7 +21,7 @@ On branch `claude/analyst-redesign` ([dylanxzthomas/kea#2](https://github.com/dy
   - `figures.py`: `check_figures(cited, evidence, tables)`.
   - `latest.py`: `figure_in_quote`, `verify_latest_quarter` and `roll_forward`, which bring trailing figures up to date from a results release only when code can confirm them.
   - `sources.py`: `verify_notes` (keeps a note only if its quote is in the document word for word), `label_sources` (drops any source the search did not return and labels the rest corroborated or single source), and `check_memo` (quotes, figures, citations and structure of a finished memo).
-- `tests/test_analyst_calculation.py`, `test_analyst_conviction.py`, `test_analyst_evidence.py`, `test_analyst_sources.py`, `test_analyst_latest.py` — 89 offline tests. The full offline suite (348 tests) passes with `python3 -m unittest discover -s tests -p 'test_*.py'`.
+- `tests/test_analyst_calculation.py`, `test_analyst_conviction.py`, `test_analyst_evidence.py`, `test_analyst_sources.py`, `test_analyst_latest.py` — 95 offline tests. The full offline suite (354 tests) passes with `python3 -m unittest discover -s tests -p 'test_*.py'`.
 - `analyst-lab/` — the test harness the design came from. Reference only. `docs/TEAM.md` forbids runtime links to it.
 
 The backend port was checked against the lab on all sixty test companies: required return, earnings multiple, market value and revenue per share match exactly. `sources.check_memo` gives the same verdicts as the lab on the three test memos.
@@ -35,7 +35,8 @@ The backend port was checked against the lab on all sixty test companies: requir
 3. **Roles.** Run the four roles in `analyst-lab/roles.py` through the backend's provider layer and budget ledger, as a job that starts when a filing or event arrives. One analysis per company, shared by every user.
 4. **Storage.** Store each analysis with its cases, the calculated block, the figure check and a hash of the evidence. Freeze a track-record entry on every run (`analyst-lab/track.py` shows the shape).
 5. **Contract.** Add an additive field for the app. A proposed shape is below. The Claude lane will build the views: company analysis, holding-period selector, target-return filter and price levels.
-6. **Rank.** The label needs every company rated in the same pass, because it comes from rank. Store the gap (expected minus required return) per company and label the set together.
+6. **Rank.** The label needs every company rated in the same pass, because it comes from rank. Store `implied_minus_required` from `ratings.evaluate` per company and label the set together with `conviction.relative_labels`. Do not rank on the three-year expected return: 37 of 63 stored ratings moved two or more steps on a two-point change in the required return under that method, and none did under the implied return.
+7. **Headline.** Show the rank label, the implied return beside the required return, and `price_that_offers` for the reader's target. The holding-period returns are a secondary view. The fixed-threshold `rating` field stays for the record only.
 
 ## The researched memo
 
