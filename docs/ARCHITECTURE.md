@@ -176,6 +176,7 @@ flowchart TD
     RevenueGrowth --> Evidence
     IncludedPeer --> PeerMargins["Gross, operating, net and free cash flow margins · same-filing inputs"]
     IncludedPeer --> PeerReportDates["Reported figures · aligned fiscal periods and each issuer’s latest filing"]
+    PeerReportDates --> PeerLatestQuarters["Latest quarterly results · exact issuer exhibit or filed statement for each stock"]
     IncludedPeer --> PeerEarnings["Quarterly comparison · newer verified earnings releases"]
     ListedEarningsArchive --> PeerEarnings
     PeerEarnings --> ListedExhibits

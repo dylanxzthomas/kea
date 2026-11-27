@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Quarterly Compare now shows both stocks’ latest results when an original earnings release is ahead of a filed statement. The simulator opened GOOG’s September 30 Form 10-Q and NVIDIA’s October 25 earnings exhibit from the same screen, preserved Quarterly on return, and hid those rows in Annual. The existing aligned figures and export still use the statement periods. Native cases reject mismatched issuer sources, annual totals and diluted EPS from a different document.
+
 Updates → Linked holdings now switches between one brokerage account and all linked accounts. Filings, follow status and the Portfolio updates digest use the selected holdings. The simulator switched between two authored accounts, opened an NVIDIA filing and the selected account’s digest, returned to the same account from another filing scope, and restored the combined view. A separate walkthrough kept the earlier filings during a partial brokerage sync and verified recovery. Native checks covered account isolation and removal. This change follows build 53.
 
 Alphabet’s bundled Earnings documents now covers fifteen consecutive quarters of reported revenue and diluted EPS. The simulator opened the March 2023 release from both GOOG and GOOGL while disconnected, showed 69,787 million in revenue and 1.17 diluted EPS, opened the SEC exhibit and returned to the same quarter. Both share classes keep their own listings. This change follows build 53. [March 2023 original SEC exhibit](https://www.sec.gov/Archives/edgar/data/1652044/000165204423000041/googexhibit991q12023.htm)

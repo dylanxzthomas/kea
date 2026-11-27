@@ -115,6 +115,24 @@
         precondition(assetCSV.contains("\"US GAAP\",\"\",\"2026-08-01\"") && assetCSV.contains(analogBalances[0].filingUrl))
         let analogRevenue = analog.validatedQuarterlyMetrics(now: reportPairCheckDate).first { $0.id == "revenue" }!
         let workdayRevenue = workday.validatedQuarterlyMetrics(now: reportPairCheckDate).first { $0.id == "revenue" }!
+        let firstQuarter = point("125", "2026-07-01", "2026-09-30", issuer: "1652044",
+                                 accession: "0001652044-26-000080", form: "10-Q")
+        let priorQuarter = point("100", "2025-07-01", "2025-09-30", issuer: "1652044",
+                                 accession: "0001652044-25-000080", form: "10-Q")
+        let wrongIssuer = point("900", "2026-10-01", "2026-12-31", form: "10-Q")
+        let revenueForGlance = metric("revenue", [priorQuarter, firstQuarter, wrongIssuer])
+        let originalEPS = point("2.50", firstQuarter.periodStart, firstQuarter.periodEnd, issuer: "1652044",
+                                accession: firstQuarter.accession, form: "10-Q")
+        let singleQuarter = SECPeerComparison.latestQuarterlyStatement(
+            in: [revenueForGlance, metric("diluted_eps", unit: "USD/shares", [originalEPS])], listing: googl)
+        precondition(singleQuarter?.amount == 125 && singleQuarter?.growth == 25 && singleQuarter?.dilutedEPS == Decimal(2.5))
+        precondition(singleQuarter?.point.accession == firstQuarter.accession && singleQuarter?.source.absoluteString == firstQuarter.filingUrl)
+        let anotherFilingEPS = point("3.75", firstQuarter.periodStart, firstQuarter.periodEnd, issuer: "1652044",
+                                     accession: "0001652044-26-000090", form: "10-Q/A")
+        precondition(SECPeerComparison.latestQuarterlyStatement(
+            in: [revenueForGlance, metric("diluted_eps", unit: "USD/shares", [anotherFilingEPS])], listing: googl)?.dilutedEPS == nil)
+        let fullYear = point("500", "2025-01-01", "2025-12-31", issuer: "1652044")
+        precondition(SECPeerComparison.latestQuarterlyStatement(in: [metric("revenue", [fullYear])], listing: goog) == nil)
         let archiveFallback = SECPeerComparison.includedFallbacks(verified: [analogRevenue], included: [analogRevenue, analogAssets])
         let includedIDs = Set(archiveFallback.map(\.id))
         precondition(archiveFallback.map(\.id) == ["balance_assets"])
