@@ -49,6 +49,10 @@ struct CompanyLatestReport: Equatable {
             [revenue.grossMargin != nil, eps != nil, operatingMargin != nil].filter { $0 }.count
         }
 
+        func isAheadOfQuarterlyStatements(through latestEnd: String?) -> Bool {
+            latestEnd.map { revenue.current.periodEnd > $0 } ?? true
+        }
+
         /// Use the newer quarter or filing. Enrich an equally recent copy only with the exact same evidence.
         func isPreferred(to other: Self) -> Bool {
             let date = (revenue.current.periodEnd, published)

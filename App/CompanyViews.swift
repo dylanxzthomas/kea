@@ -2213,7 +2213,8 @@ private struct SECPeerComparisonSection: View {
     @FocusState private var peerSearchFocused: Bool
     @State private var search: (request: SearchRequest, phase: Search)?
     @State private var peerRead: (request: PeerRequest, phase: PeerPhase)?
-    @State private var checkedPeer: (session: UUID, listingID: String, series: [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]])?
+    @State private var checkedPeer: CheckedPeer?
+    @State private var monitoredReleases: (session: UUID, items: [OwnerFilingWatch.Item])?
     @State private var metricID: String?
     @State private var period: ReportedScreenPeriod
     @State private var chartScale: ChartScale?
@@ -2241,6 +2242,12 @@ private struct SECPeerComparisonSection: View {
         let session: UUID
         let listing: SECListing
         let attempt: Int
+    }
+    private struct CheckedPeer {
+        let session: UUID
+        let listingID: String
+        let series: [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]]
+        let releases: [OwnerFilingWatch.Item]
     }
     private enum ChartScale: String {
         case reported = "Reported"
@@ -2285,6 +2292,18 @@ private struct SECPeerComparisonSection: View {
     private var peerRequest: PeerRequest? {
         guard connected, let peer else { return nil }
         return .init(session: owner.sessionID, listing: peer, attempt: peerAttempt)
+    }
+
+    private func monitoredCompany(_ listing: SECListing) -> ResearchCompany? {
+        guard IncludedSECComparisonPage.canonicalListing(listing)?.id == listing.id else { return nil }
+        return ResearchCompany.initial.first {
+            $0.symbol == listing.symbol && $0.cik == listing.cik && OwnerFilingWatch.reportedRevenueIssuers[$0.symbol] == $0.cik
+        }
+    }
+
+    private var releaseMonitorSession: UUID? {
+        guard connected, let peer, [first, peer].contains(where: { monitoredCompany($0) != nil }) else { return nil }
+        return owner.sessionID
     }
 
     private func verifiedSeries(_ receipt: SECListingDetailReceipt?) -> [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]] {
@@ -2361,6 +2380,11 @@ private struct SECPeerComparisonSection: View {
         }
         .task(id: searchRequest) { if let request = searchRequest { await runSearch(request) } }
         .task(id: peerRequest) { if let request = peerRequest { await readPeer(request) } }
+        .task(id: releaseMonitorSession) {
+            guard let session = releaseMonitorSession, monitoredReleases?.session != session,
+                  let watch = try? await owner.readFilingWatch(), !Task.isCancelled, releaseMonitorSession == session else { return }
+            monitoredReleases = (session, watch.items)
+        }
         .fullScreenCover(item: $source) { SafariView(url: $0.url).ignoresSafeArea() }
         .fileExporter(isPresented: $exporting, document: exportDocument, contentType: .commaSeparatedText,
                       defaultFilename: peer.map { "Kea-\(first.symbol)-\($0.symbol)" } ?? "Kea-comparison") { result in
@@ -2449,9 +2473,9 @@ private struct SECPeerComparisonSection: View {
     @ViewBuilder private func comparison(_ peer: SECListing) -> some View {
         let anchor = series(first, verified: connected ? verifiedSeries(firstReceipt) : [:])
         let retained = checkedPeer.flatMap { value in
-            connected && value.session == owner.sessionID && value.listingID == peer.id ? value.series : nil
+            connected && value.session == owner.sessionID && value.listingID == peer.id ? value : nil
         }
-        let figures = series(peer, verified: retained ?? [:])
+        let figures = series(peer, verified: retained?.series ?? [:])
         let available = ReportedScreenPeriod.allCases.reversed().filter {
             anchor[$0]?.figures.isEmpty == false && figures[$0]?.figures.isEmpty == false
         }
@@ -2470,6 +2494,9 @@ private struct SECPeerComparisonSection: View {
                 Text("\(selected.label) results").font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("sec.peer.periodLabel")
             }
+            if selected == .quarterly {
+                earningsReleases(peer: peer, anchor: lhs, peerSeries: rhs, peerReleases: retained?.releases ?? [])
+            }
             reportedComparison(lhs, rhs, period: selected, peer: peer)
         }
         switch phase {
@@ -2486,6 +2513,65 @@ private struct SECPeerComparisonSection: View {
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
         }
+    }
+
+    @ViewBuilder private func earningsReleases(peer: SECListing, anchor: Series, peerSeries: Series, peerReleases: [OwnerFilingWatch.Item]) -> some View {
+        let now = Date.now
+        let anchorReleases = connected && firstReceipt?.listing.id == first.id ? firstReceipt?.validatedEarningsReleases(now: now) ?? [] : []
+        let firstRelease = earningsRelease(first, quarterly: anchor, retained: anchorReleases, now: now)
+        let peerRelease = earningsRelease(peer, quarterly: peerSeries, retained: peerReleases, now: now)
+        if firstRelease != nil || peerRelease != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionHeader(title: "Newer earnings releases", detail: "Filed results ahead of the quarterly statements below.")
+                if let firstRelease { earningsReleaseRow(first, release: firstRelease) }
+                if let peerRelease { earningsReleaseRow(peer, release: peerRelease) }
+                Hairline()
+            }
+        }
+    }
+
+    private func earningsRelease(_ listing: SECListing, quarterly: Series, retained: [OwnerFilingWatch.Item],
+                                 now: Date) -> CompanyLatestReport.Earnings? {
+        let company = ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik)
+        let checked = connected ? owner.currentListingWatch?.entry(for: listing)?.verifiedEarningsRelease(now: now) : nil
+        var reports = IncludedListedEarnings.forListing(listing, checked: checked, retained: retained, now: now)
+        if let issuer = monitoredCompany(listing) {
+            reports += IncludedFinancialHistory.recent(for: issuer)?.earningsReleases ?? []
+            if connected, let monitor = monitoredReleases, monitor.session == owner.sessionID { reports += monitor.items }
+        }
+        let end = quarterly.figures.first { $0.id == OwnerFinancialHistory.Metric.ID.revenue.rawValue }?.points.map(\.periodEnd).max()
+        guard let release = CompanyLatestReport.latestEarnings(in: reports, for: company, now: now),
+              release.isAheadOfQuarterlyStatements(through: end) else { return nil }
+        return release
+    }
+
+    private func earningsReleaseRow(_ listing: SECListing, release: CompanyLatestReport.Earnings) -> some View {
+        let revenue = release.revenue
+        let amount = ReportedAmountText.compact(revenue.current.amountMillions * 1_000_000, currency: revenue.currency, locale: locale)
+        let change = EarningsCalendarResult.percentText(revenue.changePercent, locale: locale)
+        let eps = release.eps.map { EarningsCalendarResult.epsText($0.current.amount, currency: $0.currency, locale: locale) }
+        return Button { source = .init(url: revenue.exhibit) } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(listing.symbol) · Quarter ended \(ResearchDate.display(revenue.current.periodEnd))")
+                        .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
+                    Text("Revenue \(amount) · \(change) YoY")
+                        .font(.kea(.subheadline)).monospacedDigit().foregroundStyle(Palette.ink)
+                    if let eps {
+                        Text("GAAP diluted EPS \(eps)").font(.kea(.footnote)).monospacedDigit().foregroundStyle(Palette.muted)
+                    }
+                    Text("SEC earnings exhibit · Filed \(ResearchDate.display(release.item.publishedAt))")
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.up.right").font(.kea(.footnote)).foregroundStyle(Palette.accent).accessibilityHidden(true)
+            }
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityHint("Opens the original SEC exhibit")
+        .accessibilityIdentifier("sec.peer.earnings.\(listing.symbol)")
     }
 
     @ViewBuilder private func reportedComparison(_ firstSeries: Series, _ peerSeries: Series,
@@ -2930,12 +3016,14 @@ private struct SECPeerComparisonSection: View {
             try Task.checkCancellation()
             guard peerRequest == request else { return }
             let figures = verifiedSeries(result)
-            guard !figures.isEmpty else { peerRead = (request, .unavailable); return }
             let retained = checkedPeer.flatMap { value in
-                value.session == request.session && value.listingID == request.listing.id ? value.series : nil
-            } ?? [:]
-            checkedPeer = (request.session, request.listing.id, retained.merging(figures) { _, updated in updated })
-            peerRead = (request, .checked)
+                value.session == request.session && value.listingID == request.listing.id ? value : nil
+            }
+            let releases = result?.validatedEarningsReleases(now: .now) ?? []
+            checkedPeer = .init(session: request.session, listingID: request.listing.id,
+                                series: (retained?.series ?? [:]).merging(figures) { _, updated in updated },
+                                releases: releases.isEmpty ? retained?.releases ?? [] : releases)
+            peerRead = (request, figures.isEmpty ? .unavailable : .checked)
         } catch is CancellationError { return }
         catch { if !Task.isCancelled, peerRequest == request { peerRead = (request, .failed) } }
     }

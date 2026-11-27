@@ -159,9 +159,14 @@ import Foundation
         precondition(nvidia.item.eventId == "sec:0001045810:0001045810-26-000088"
                      && nvidia.revenue.current.amountMillions == 115_844 && nvidia.eps?.current.amount == Decimal(string: "2.70"))
         precondition(nvidia.eps?.exhibit == nvidia.revenue.exhibit && nvidia.revenue.grossMargin != nil)
+        precondition(nvidia.isAheadOfQuarterlyStatements(through: "2026-07-26"))
+        precondition(nvidia.isAheadOfQuarterlyStatements(through: nil))
+        precondition(!nvidia.isAheadOfQuarterlyStatements(through: "2026-10-25"))
+        precondition(!nvidia.isAheadOfQuarterlyStatements(through: "2027-01-31"))
         let alphabet = try latest("GOOG")
         precondition(alphabet.operatingMargin?.current == Decimal(40_576) / Decimal(127_577))
         precondition(alphabet.operatingMargin?.prior != nil)
+        precondition(!alphabet.isAheadOfQuarterlyStatements(through: "2026-09-30"))
     }
 
     private static func point(_ amount: String, start: String, end: String, date: String, number: Int,
