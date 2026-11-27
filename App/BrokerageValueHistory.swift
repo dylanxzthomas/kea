@@ -606,7 +606,8 @@ struct PortfolioValueReadout: View {
                                                                baseline: baseline.amount, baselineDate: baseline.date) {
             let parts = change.formattedParts(currency: currency, locale: locale, useCurrencySymbol: true)
             let text = parts.percent.map { "\(parts.amount) (\($0))" } ?? parts.amount
-            let badge = KeaChangePill(change: change.amount, text: parts.amount, measure: .amount, percentText: parts.percent)
+            let badge = KeaChangePill(change: change.amount, text: parts.amount, measure: .amount,
+                                      percentText: parts.percent, relativePercent: change.fraction.map { $0 * 100 })
                 .accessibilityLabel("Change in value \(text) since \(ResearchDate.display(change.baselineDate))")
                 .accessibilityIdentifier("portfolio.history.changeFromPrevious")
             VStack(alignment: .leading, spacing: 3) {
@@ -693,8 +694,10 @@ struct ValueHistoryChart: View {
 
     var body: some View {
         let utc = ValueHistoryRange.utc
-        let movement = values.first.map { selected.amount - $0.amount }
-        let tint = movement.map(ChangeTint.forAmount) ?? Palette.muted
+        let tint = values.first.map { first in
+            let move = selected.amount - first.amount
+            return ChangeTint.forAmount(move, relativePercent: ChangeMagnitude.relativePercent(change: move, baseline: first.amount))
+        } ?? Palette.muted
         let cutoff = picked == nil ? nil : selected.day
         let isolatedSegments = Set(Dictionary(grouping: values, by: \.segment).compactMap { segment, samples in
             samples.count == 1 ? segment : nil

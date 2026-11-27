@@ -578,7 +578,8 @@ private struct BrokerageBalanceActivitySummary: View {
                 .accessibilityIdentifier("brokerage.activity.balanceInterval")
             if let change {
                 let parts = change.formattedParts(currency: context.currency, locale: locale, useCurrencySymbol: true)
-                ChangeTint.paired(amount: parts.amount, percent: parts.percent, change: change.amount)
+                ChangeTint.paired(amount: parts.amount, percent: parts.percent, amountChange: change.amount,
+                                  percentChange: change.fraction.map { $0 * 100 })
                     .font(.display(.title2, weight: .light)).monospacedDigit()
                     .accessibilityLabel("Balance change \(change.formatted(currency: context.currency, locale: locale, useCurrencySymbol: true))")
                     .accessibilityIdentifier("brokerage.activity.balanceChange")

@@ -555,9 +555,9 @@ struct IncludedFilingUpdates: View {
         return nil
     }
 
-    private func changePill(sign: Int, text: String, label: String) -> some View {
+    private func changePill(percent: Decimal, text: String, label: String) -> some View {
         HStack(spacing: 6) {
-            KeaChangePill(change: Decimal(sign), text: text)
+            KeaChangePill(change: percent, text: text)
             Text("YoY").font(.kea(.caption)).foregroundStyle(Palette.muted)
         }
         .fixedSize()
@@ -583,15 +583,15 @@ struct IncludedFilingUpdates: View {
                 .accessibilityIdentifier("updates.included.why.\(entry.id)")
             if let figures = entry.figures, let line = figures.lines.first {
                 Text(line.label).font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
-                if let change = line.change, let pill = UpdatesWhy.pill(change) {
+                if case .percent(let percent)? = line.movement, let change = line.change, let pill = UpdatesWhy.pill(change) {
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             amount(line.current, featured: featured).fixedSize(horizontal: true, vertical: false)
-                            changePill(sign: pill.sign, text: pill.text, label: change)
+                            changePill(percent: percent, text: pill.text, label: change)
                         }
                         VStack(alignment: .leading, spacing: 6) {
                             amount(line.current, featured: featured)
-                            changePill(sign: pill.sign, text: pill.text, label: change)
+                            changePill(percent: percent, text: pill.text, label: change)
                         }
                     }
                 } else {

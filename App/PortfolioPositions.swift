@@ -2863,7 +2863,7 @@ struct PortfolioChangesSection: View {
             if let figures = entry.figures {
                 if let line = figures.lines.first {
                     Text(line.label).font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
-                    reportedAmount(line.current, change: line.change, featured: featured)
+                    reportedAmount(line.current, change: line.change, movement: line.movement, featured: featured)
                 }
                 if let eps = figures.lines.first(where: { $0.label == "GAAP diluted EPS" }) {
                     Text("\(eps.label) · \(eps.current)")
@@ -2937,10 +2937,10 @@ struct PortfolioChangesSection: View {
                         : ReportedAmountText.compact(amount.current, currency: amount.currency, locale: .current)
                     let prior = perShare ? DigestReportedFigures.perShare(amount.prior, currency: amount.currency, locale: .current)
                         : ReportedAmountText.compact(amount.prior, currency: amount.currency, locale: .current)
-                    let percent = amount.prior > 0
-                        ? DigestReportedFigures.percentText((amount.current - amount.prior) / amount.prior * 100, locale: .current) + " year over year" : nil
+                    let percent = ChangeMagnitude.relativePercent(change: amount.current - amount.prior, baseline: amount.prior)
+                    let changeText = percent.map { DigestReportedFigures.percentText($0, locale: .current) + " year over year" }
                     Text(amount.label).font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
-                    reportedAmount(value, change: percent, featured: primary)
+                    reportedAmount(value, change: changeText, movement: percent.map { .percent($0) }, featured: primary)
                     Text("\(prior) a year earlier").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
                 if let note = change.managementNote { FilingManagementExcerpt(note: note) }
@@ -2955,6 +2955,14 @@ struct PortfolioChangesSection: View {
                         Text("Read what changed").font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
                     }
                     .accessibilityIdentifier("portfolio.change.statement.\(listing.id)")
+                } else if SECListingStatementReceipt.comparisonPeriod(filing.form) != nil {
+                    let report = FilingAlert.ListedReport(listing: listing, accession: filing.accession, form: filing.form,
+                                                          filedAt: filing.filedAt, documentURL: filing.documentUrl)
+                    if report.canOpen {
+                        Button("Read filing update") { router.push(.listedFilingNotice(report), in: origin) }
+                            .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+                            .accessibilityIdentifier("portfolio.change.readFiling.\(listing.id)")
+                    }
                 }
                 if let url = listing.originalURL(filing.documentUrl, accession: filing.accession) {
                     CompactSECFilingLink(title: "Original \(filing.form)", url: url)
@@ -2966,12 +2974,13 @@ struct PortfolioChangesSection: View {
         }
     }
 
-    @ViewBuilder private func reportedAmount(_ value: String, change: String?, featured: Bool) -> some View {
+    @ViewBuilder private func reportedAmount(_ value: String, change: String?, movement: DigestReportedFigures.Line.Movement?,
+                                             featured: Bool) -> some View {
         let amount = Text(value).font(featured ? .display(size: 34, weight: .light) : .kea(.subheadline, weight: .semibold))
             .monospacedDigit()
-        if let change, let pill = UpdatesWhy.pill(change) {
+        if case .percent(let percent)? = movement, let change, let pill = UpdatesWhy.pill(change) {
             let delta = HStack(spacing: 5) {
-                KeaChangePill(change: Decimal(pill.sign), text: pill.text)
+                KeaChangePill(change: percent, text: pill.text)
                 Text("YoY").font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             .fixedSize()
@@ -2989,7 +2998,7 @@ struct PortfolioChangesSection: View {
             }
         } else {
             amount
-            if let change { Text(change).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
+            if let change { Text(change).font(.kea(.footnote)).foregroundStyle(movement?.tint ?? Palette.muted) }
         }
     }
 
@@ -4731,7 +4740,8 @@ struct PortfolioPositionsView: View {
                         if let earlier, let difference = PortfolioValueDifference(amount: latest.amount, date: latest.day,
                                                                                     baseline: earlier.amount, baselineDate: earlier.day) {
                             let parts = difference.formattedParts(currency: latest.currency, locale: locale)
-                            ChangeTint.paired(amount: parts.amount, percent: parts.percent, change: difference.amount)
+                            ChangeTint.paired(amount: parts.amount, percent: parts.percent, amountChange: difference.amount,
+                                              percentChange: difference.fraction.map { $0 * 100 })
                                 .font(.kea(.headline)).monospacedDigit()
                             Text("Change in reported value · \(ResearchDate.display(earlier.day)) to \(ResearchDate.display(latest.day))")
                                 .font(.kea(.caption)).foregroundStyle(Palette.muted)
@@ -5943,8 +5953,10 @@ private struct ImportedPortfolioHistory: View {
             VStack(alignment: .trailing, spacing: 4) {
                 Text(money(item.amount, currency: currency)).font(.kea(.subheadline, weight: .medium)).monospacedDigit()
                 if let previous {
-                    Text(money(item.amount - previous.amount, currency: currency, signed: true))
-                        .font(.kea(.caption)).foregroundStyle(ChangeTint.forAmount(item.amount - previous.amount)).monospacedDigit()
+                    let change = item.amount - previous.amount
+                    let relative = ChangeMagnitude.relativePercent(change: change, baseline: previous.amount)
+                    Text(money(change, currency: currency, signed: true))
+                        .font(.kea(.caption)).foregroundStyle(ChangeTint.forAmount(change, relativePercent: relative)).monospacedDigit()
                 } else if hasEarlier {
                     Text("New in this report").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
@@ -5967,6 +5979,7 @@ private struct HoldingRowAmount {
         let amountText: String
         let displayCurrencyAmount: String
         let percentText: String?
+        let relativePercent: Decimal?
         let currency: String
         private let basis: Basis
 
@@ -5988,10 +6001,10 @@ private struct HoldingRowAmount {
             percentText.map { "\(currency) \(amountText) (\($0))" } ?? "\(currency) \(amountText)"
         }
         var styledText: Text {
-            ChangeTint.paired(amount: displayCurrencyAmount, percent: percentText, change: amount)
+            ChangeTint.paired(amount: displayCurrencyAmount, percent: percentText, amountChange: amount, percentChange: relativePercent)
         }
         var pill: KeaChangePill {
-            KeaChangePill(change: amount, text: amountText, measure: .amount, percentText: percentText)
+            KeaChangePill(change: amount, text: displayCurrencyAmount, measure: .amount, percentText: percentText, relativePercent: relativePercent)
         }
 
         static func make(for position: PortfolioPosition, value: Decimal, currency: String, imported: Bool,
@@ -6027,7 +6040,7 @@ private struct HoldingRowAmount {
                 .presentation(currency == "USD" ? .standard : .isoCode)
                 .precision(.fractionLength(2)).sign(strategy: .always(showZero: false))
             return .init(amount: amount, amountText: formattedAmount, displayCurrencyAmount: amount.formatted(currencyFormat),
-                         percentText: fraction?.formatted(percentFormat),
+                         percentText: fraction?.formatted(percentFormat), relativePercent: fraction.map { $0 * 100 },
                          currency: currency, basis: basis)
         }
     }

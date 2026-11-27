@@ -184,7 +184,7 @@ struct CompanyScorecardView: View {
                                     ? ratio.formatted(style.sign(strategy: .always(includingZero: false)))
                                     : ratio.formatted(style)
                                 Text(figure).font(.display(.title2)).monospacedDigit()
-                                    .foregroundStyle(measure.kind == .growth ? ChangeTint.forPercent(ratio) : Palette.ink)
+                                    .foregroundStyle(measure.kind == .growth ? ChangeTint.forFraction(ratio) : Palette.ink)
                                 DisclosureGroup("Calculation") {
                                     VStack(alignment: .leading, spacing: 5) {
                                         Text(measure.kind.method)

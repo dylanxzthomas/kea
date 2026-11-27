@@ -525,9 +525,12 @@ private struct MarketPriceChart: View {
             let percent = snapshot.changePercent.map { MarketFormat.percent($0) }
             let spoken = [amount, percent].compactMap { $0 }.joined(separator: ", ")
             let down = change.value.sign == .minus
+            let percentValue = snapshot.changePercent?.value
+            let arrowTint = snapshot.change.map { ChangeTint.forAmount($0.value, relativePercent: percentValue) }
+                ?? ChangeTint.forPercent(change.value)
             (Text(Image(systemName: down ? "arrow.down.right" : "arrow.up.right")).font(.kea(.caption, weight: .semibold))
-                .foregroundStyle(ChangeTint.forAmount(change.value)) + Text(" ")
-             + ChangeTint.paired(amount: amount, percent: percent, change: change.value))
+                .foregroundStyle(arrowTint) + Text(" ")
+             + ChangeTint.paired(amount: amount, percent: percent, amountChange: snapshot.change?.value, percentChange: percentValue))
                 .font(.mono(.subheadline, weight: .semibold))
                 .accessibilityLabel("\(down ? "Down" : "Up") \(spoken)")
                 .accessibilityIdentifier("company.market.dailyMove")
@@ -553,8 +556,12 @@ private struct MarketPriceChart: View {
         let pad = max((high - low) * 0.12, high * 0.001)
         let split = selectedIndex
         let end = selected ?? points.last
-        let move = points.first.flatMap { start in end.map { $0.price.value - start.price.value } }
-        let tint = move.map(ChangeTint.forAmount) ?? Palette.muted
+        let tint = points.first.flatMap { start in
+            end.map {
+                let move = $0.price.value - start.price.value
+                return ChangeTint.forAmount(move, relativePercent: ChangeMagnitude.relativePercent(change: move, baseline: start.price.value))
+            }
+        } ?? Palette.muted
         return Chart {
             ForEach(points) { point in
                 AreaMark(x: .value("Time", point.time), yStart: .value("Floor", low - pad), yEnd: .value("Price", point.price.double))

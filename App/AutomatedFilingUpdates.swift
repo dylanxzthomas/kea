@@ -316,7 +316,7 @@ struct AutomatedFilingUpdates: View {
             if let change = report.change {
                 let percent = change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
                 Text("\(percent) year over year").font(.kea(.subheadline, weight: .semibold))
-                    .foregroundStyle(ChangeTint.forPercent(change))
+                    .foregroundStyle(ChangeTint.forFraction(change))
             }
             DisclosureGroup("Exact reported amounts") {
                 VStack(alignment: .leading, spacing: 6) {
@@ -354,7 +354,7 @@ struct AutomatedFilingUpdates: View {
         return VStack(alignment: .leading, spacing: 5) {
             heroNumber(percent, value: figure.change,
                        contextID: "\(version)|reported-revenue|\(figure.current.end)|\(figure.currency)|\(figure.basis)",
-                       accessibility: "\(percent) reported revenue year over year", tint: ChangeTint.forPercent(figure.change))
+                       accessibility: "\(percent) reported revenue year over year", tint: ChangeTint.forFraction(figure.change))
             note("Reported revenue · year over year")
             note("\(ResearchDate.display(figure.current.end)) vs. \(ResearchDate.display(figure.prior.end))")
             note("\(figure.currency) · \(figure.basis)")

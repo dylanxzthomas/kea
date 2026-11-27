@@ -1317,7 +1317,7 @@ struct RevenueMixSection: View {
                                              _ period: OwnerFinancialHistory.RevenueMix.Period) -> some View {
         if let growth = report.growth(for: component, period: period) {
             let change = percent(growth, signed: true, fractionDigits: report.kind == .marketPlatforms ? 0 : 1)
-            let delta = Text("\(change) YoY").font(.kea(.caption)).foregroundStyle(ChangeTint.forPercent(growth))
+            let delta = Text("\(change) YoY").font(.kea(.caption)).foregroundStyle(ChangeTint.forFraction(growth))
                 .accessibilityLabel("\(change) year over year")
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -2086,7 +2086,7 @@ private struct OwnerReportedRevenueCard: View {
                 let percent = change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
                 FinancialNumberText(text: "\(percent) YoY", value: change,
                                     contextID: "filed-revenue|\(accession)|\(current.periodEnd)|yoy")
-                    .font(.display(.title2, weight: .semibold)).foregroundStyle(ChangeTint.forPercent(change))
+                    .font(.display(.title2, weight: .semibold)).foregroundStyle(ChangeTint.forFraction(change))
                     .accessibilityLabel(Text("\(percent) year over year"))
             }
             Text("\(currency) · \(basis)")

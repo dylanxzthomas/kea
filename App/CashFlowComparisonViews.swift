@@ -363,8 +363,10 @@ struct CashFlowComparisonSection: View {
                 pair(ResearchDate.display(prior.periodEnd), value: row.prior)
                 let label = row.line.isOutlay ? "Change in spending" : "Change"
                 if let change = CashFlowComparison.changeParts(row, locale: locale) {
-                    let reading = Text(change.amount).foregroundStyle(ChangeTint.forAmount(change.difference))
-                    let annotation = change.percent.map { Text(" · \($0)").foregroundStyle(ChangeTint.forPercent(change.difference)) }
+                    let tint = ChangeTint.forAmount(change.difference, relativePercent: row.percent)
+                    let reading = Text(change.amount).foregroundStyle(tint)
+                    let annotation = change.percent.map { Text(" · ").foregroundStyle(Palette.muted)
+                        + Text($0).foregroundStyle(row.percent.map(ChangeTint.forPercent) ?? Palette.muted) }
                     pair(label, reading: annotation.map { reading + $0 } ?? reading)
                 } else {
                     pair(label, text: "Needs both periods", muted: true)

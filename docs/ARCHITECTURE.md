@@ -525,6 +525,7 @@ flowchart TD
     ListedFilingFeed --> FilingAlert
     FilingAlert --> FilingUpdate
     FilingAlert --> ListedFilingNotice["Exact followed listing and SEC accession · original filing"]
+    Portfolio --> ListedFilingNotice
     ListedFilingNotice --> ReportedChanges
     ListedFilingNotice --> Desk
     ListedFilingNotice --> Evidence

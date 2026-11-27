@@ -6013,7 +6013,7 @@ struct CompanyComparisonDesk: View {
                 Text(company.symbol).font(.kea(.headline))
                 Text(company.displayName).font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 if let data {
-                    (Text("\(formatPercent(data.growth, signed: true)) revenue growth YoY").foregroundStyle(data.growth.map(ChangeTint.forPercent) ?? Palette.muted)
+                    (Text("\(formatPercent(data.growth, signed: true)) revenue growth YoY").foregroundStyle(data.growth.map(ChangeTint.forFraction) ?? Palette.muted)
                      + Text(" · \(demo ? data.period : ResearchDate.display(data.period))").foregroundStyle(Palette.muted))
                         .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     if filterReadsCash {

@@ -2,6 +2,10 @@
 
 ## November 27 development
 
+Kea uses separate shades for signed currency and percentage changes across Portfolio, company charts, holdings, watchlists, filings and financial comparisons. Subtle, regular and strong shades use 1% and 5% thresholds. Currency changes without a comparable baseline use their regular shade. Native contrast and magnitude checks passed, and the iPhone simulator verified the dollar and percentage figures beside the balance on the main Portfolio screen in both appearances using fictional balances.
+
+Portfolio and Updates can now open an exact periodic filing when the holding preview has only filing details. The original SEC link stays visible when the statement lookup fails. The simulator opened a fictional filing from a held stock, retried its figures and opened the company within Portfolio. Native checks covered accession and issuer identity and kept the eligibility rules for delivered notifications.
+
 All accounts now opens **Balance activity** from the selected chart. Combined deposits and withdrawals use that chart’s accounts, shared dates and currency. The simulator verified a two-account USD interval with a separate CAD account, held back the aggregate with an incomplete account, recovered on retry and opened one account’s transactions for the same interval. Returning preserved the combined figures and chart range. The single-account funding flow and native combined-history checks passed. The simulator used fictional transactions. This follows build 59.
 
 Combined iPhone build 59 compiled from `7cf47cd` with the liabilities-to-assets comparison and automatic interval funding review. The app sources, build number, arm64 package, privacy manifest and bundled earnings archive passed verification. The paired iPhone was unavailable. The unsigned package is staged at `.cache/kea-device-build-59-ready/derived/Build/Products/Release-iphoneos/Kea.app`.

@@ -518,7 +518,7 @@ private struct FollowedTable: View {
                     .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
                     .frame(width: 104, alignment: .trailing)
                 Group {
-                    if let change, let value = revenue?.change { KeaChangePill(change: value, text: change) }
+                    if let change, let value = revenue?.change { KeaChangePill(change: value * 100, text: change) }
                     else { Text("—").font(.kea(.subheadline)).foregroundStyle(Palette.muted) }
                 }
                 .frame(width: 76, alignment: .trailing)
@@ -644,7 +644,7 @@ private struct FollowedListingWatchlistSection: View {
             .font(.kea(.subheadline, weight: .semibold)).monospacedDigit().foregroundStyle(Palette.ink)
         let change = revenue.change.map {
             let percent = $0.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
-            return KeaChangePill(change: $0, text: "\(percent) YoY").accessibilityLabel("\(percent) year over year")
+            return KeaChangePill(change: $0 * 100, text: "\(percent) YoY").accessibilityLabel("\(percent) year over year")
         }
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) { amount; change }
@@ -888,7 +888,7 @@ private struct WatchlistRevenueRow: View {
                             Text(revenue.displayAmount(locale: locale)).font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
                             if let change = revenue.change {
                                 let percent = change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
-                                KeaChangePill(change: change, text: "\(percent) YoY")
+                                KeaChangePill(change: change * 100, text: "\(percent) YoY")
                                     .accessibilityLabel("\(percent) year over year")
                             }
                         }

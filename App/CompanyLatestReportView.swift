@@ -147,7 +147,7 @@ struct CompanyLatestReportSection: View {
                         if let changeText, let change = report.change {
                             Text(changeText)
                                 .font(.kea(.footnote, weight: .medium))
-                                .foregroundStyle(ChangeTint.forPercent(change))
+                                .foregroundStyle(ChangeTint.forFraction(change))
                         }
                     }
                     .fixedSize(horizontal: false, vertical: true)

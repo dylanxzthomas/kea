@@ -135,7 +135,7 @@ struct WatchlistHeatmapGrid: View {
             shape.fill(Palette.raised)
         } else {
             let tint = foreground(tile)
-            shape.fill(LinearGradient(colors: [tint.opacity(0.10 + 0.15 * tile.intensity),
+            shape.fill(LinearGradient(colors: [tint.opacity(0.10 + 0.12 * tile.intensity),
                                                tint.opacity(0.05 + 0.14 * tile.intensity)],
                                       startPoint: .topLeading, endPoint: .bottomTrailing))
                 .background(shape.fill(Palette.canvas))
@@ -183,10 +183,11 @@ struct KeaChangePill: View {
     let text: String
     var measure: ChangeTint.Measure = .percent
     var percentText: String? = nil
+    var relativePercent: Decimal? = nil
 
     var body: some View {
-        let tint = measure == .amount ? ChangeTint.forAmount(change) : ChangeTint.forPercent(change)
-        let label = measure == .amount ? ChangeTint.paired(amount: text, percent: percentText, change: change)
+        let tint = measure == .amount ? ChangeTint.forAmount(change, relativePercent: relativePercent) : ChangeTint.forPercent(change)
+        let label = measure == .amount ? ChangeTint.paired(amount: text, percent: percentText, amountChange: change, percentChange: relativePercent)
             : Text(text).foregroundStyle(tint)
         label.font(.kea(.caption, weight: .semibold)).monospacedDigit()
             .padding(.horizontal, 9).padding(.vertical, 5)

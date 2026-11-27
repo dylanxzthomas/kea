@@ -517,7 +517,7 @@ extension View {
                 ReportingEventPage(symbol: snapshot.symbol, eventID: snapshot.eventID, origin: tab, reminder: snapshot)
             case .filingUpdate(let symbol, let eventID): FilingUpdatePage(symbol: symbol, eventID: eventID, origin: tab)
             case .corporateTransaction(let id): CorporateTransactionPage(id: id)
-            case .listedFilingNotice(let report): ListedFilingNotificationPage(report: report)
+            case .listedFilingNotice(let report): ListedFilingNotificationPage(report: report, origin: tab)
             case .filingNotifications: FilingNotificationsView()
             case .investorDigest: InvestorDigestView()
             case .priceAlerts(let symbol): PriceAlertsView(initialSymbol: symbol)

@@ -114,9 +114,14 @@ enum FilingAlert {
             form == "6-K" && FilingAlert.isTSMCListing(listing)
                 && source?.lastPathComponent == "tsm-revenue\(filedAt.replacingOccurrences(of: "-", with: "")).htm"
         }
+        private var validIdentity: Bool {
+            filedAt.count == 10 && OwnerFilingCheckValidator.timestamp(filedAt, dateAllowed: true) != nil && source != nil
+        }
         var valid: Bool {
-            (["8-K", "10-Q", "10-K", "20-F", "40-F"].contains(form) || isTSMMonthlyDocument)
-                && filedAt.count == 10 && OwnerFilingCheckValidator.timestamp(filedAt, dateAllowed: true) != nil && source != nil
+            validIdentity && (["8-K", "10-Q", "10-K", "20-F", "40-F"].contains(form) || isTSMMonthlyDocument)
+        }
+        var canOpen: Bool {
+            valid || (validIdentity && SECListingStatementReceipt.comparisonPeriod(form) != nil)
         }
         var filing: SECListingDetailReceipt.Filing {
             .init(form: form, accession: accession, filedAt: filedAt, documentUrl: documentURL)
@@ -133,7 +138,7 @@ enum FilingAlert {
         }
 
         func readyBrief(in watch: OwnerFilingWatch?, now: Date) -> OwnerFilingWatch.Item? {
-            guard valid, let watch, let item = watch.filingUpdate(symbol: listing.symbol, eventID: eventID, now: now),
+            guard canOpen, let watch, let item = watch.filingUpdate(symbol: listing.symbol, eventID: eventID, now: now),
                   item.status == .ready, item.form == form, item.sourceUrl == documentURL,
                   let version = item.versionId, OwnerResearchValidator.versionID(version),
                   let published = OwnerFilingCheckValidator.timestamp(item.publishedAt, dateAllowed: true), published <= now else { return nil }
@@ -684,21 +689,34 @@ struct FilingNotificationsView: View {
 
 struct ListedFilingNotificationPage: View {
     let report: FilingAlert.ListedReport
+    let origin: AppTab
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var reader: ResearchStore
     @EnvironmentObject private var router: AppRouter
     @Environment(\.locale) private var locale
     @State private var issuerRead: (session: UUID, receipt: OwnerFilingWatch)?
+    @State private var statementRead: (session: UUID, receipt: SECListingStatementReceipt)?
     @State private var readingSession: UUID?
+    @State private var statementFailed: UUID?
+    @State private var attempt = 0
     @State private var workspace: OwnerWorkspaceStart?
     @ScaledMetric(relativeTo: .largeTitle) private var figureSize: CGFloat = 44
 
     private var evidenceSession: UUID? {
-        owner.isConnected && reader.mode != .demo && report.valid
+        owner.isConnected && reader.mode != .demo && report.canOpen
             ? owner.sessionID : nil
     }
 
     private var readsStatement: Bool { SECListingStatementReceipt.comparisonPeriod(report.form) != nil }
+    private struct EvidenceRequest: Equatable {
+        let session: UUID?
+        let attempt: Int
+    }
+
+    private var checkedStatement: SECListingStatementReceipt? {
+        guard let session = evidenceSession, statementRead?.session == session else { return nil }
+        return statementRead?.receipt
+    }
 
     private var watched: SECListingWatchReceipt.Entry? {
         guard evidenceSession != nil else { return nil }
@@ -715,7 +733,7 @@ struct ListedFilingNotificationPage: View {
     }
 
     var body: some View {
-        if report.valid, let source = report.source {
+        if report.canOpen, let source = report.source {
             let now = Date.now
             let figures = verifiedFigures(source: source, now: now)
             ScrollView {
@@ -730,32 +748,43 @@ struct ListedFilingNotificationPage: View {
                         }
                     } else if readingSession != nil && readingSession == evidenceSession {
                         ProgressView("Checking for reported figures").font(.kea(.footnote))
+                    } else if readsStatement, let session = evidenceSession {
+                        if statementFailed == session {
+                            Text("Kea couldn’t check the reported figures for this filing.")
+                                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                            Button("Retry figures") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
+                        } else if checkedStatement?.status == .noComparablePeriod {
+                            Text("The available SEC data has no comparable prior-year figures for this filing.")
+                                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                        }
                     } else if report.form == "6-K" {
                         Text("Verified figures for this month are unavailable here. The original report is available below.")
                             .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     }
                     CompactSECFilingLink(title: "Open original SEC filing", url: source)
                         .accessibilityIdentifier("listedFilingAlert.original")
-                    if let note = watched?.verifiedManagementNotes(for: report.filing, now: now).first {
+                    if let note = checkedStatement?.verifiedManagementNotes(now: now).first
+                        ?? watched?.verifiedManagementNotes(for: report.filing, now: now).first {
                         FilingManagementExcerpt(note: note)
                     }
                     if let item = report.readyBrief(in: issuerWatch, now: now), let version = item.versionId {
                         openBrief(item, version: version)
                     }
-                    if readsStatement {
+                    if readsStatement && reader.mode != .demo {
                         NavigationLink {
                             SECListingStatementView(listing: report.listing, filing: report.filing)
                         } label: {
                             Text("Read what changed").font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
                         }
                     }
-                    Button("Open company") { router.push(.secListing(report.listing), in: .updates) }
+                    Button("Open company") { router.push(.secListing(report.listing), in: origin) }
                         .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityIdentifier("listedFilingAlert.company")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
             }
             .canvasBackground().navigationTitle("Filing update").navigationBarTitleDisplayMode(.inline)
-            .task(id: evidenceSession) {
+            .task(id: EvidenceRequest(session: evidenceSession, attempt: attempt)) {
                 guard let session = evidenceSession else { return }
                 await refreshEvidence(session: session)
             }
@@ -771,7 +800,7 @@ struct ListedFilingNotificationPage: View {
         if report.form == "6-K" {
             return report.monthlyRevenue(in: issuerWatch, now: now).map { .monthly($0, locale: locale) }
         }
-        if let statement = watched?.verifiedStatementPreview(for: report.filing, now: now) {
+        if let statement = checkedStatement?.comparison ?? watched?.verifiedStatementPreview(for: report.filing, now: now) {
             return .statement(statement, source: source, locale: locale)
         }
         if let release = watched?.verifiedEarningsRelease(for: report.filing, now: now),
@@ -783,9 +812,27 @@ struct ListedFilingNotificationPage: View {
 
     @MainActor private func refreshEvidence(session: UUID) async {
         readingSession = session
+        statementFailed = nil
         defer { if readingSession == session { readingSession = nil } }
         async let issuer: Void = refreshIssuerWatch(session: session)
         if report.form != "6-K" { _ = try? await owner.readListingWatch() }
+        if readsStatement, checkedStatement == nil, evidenceSession == session, !Task.isCancelled,
+           watched?.verifiedStatementPreview(for: report.filing, now: .now) == nil {
+            do {
+                let receipt = try await owner.readListingStatement(report.listing, filing: report.filing)
+                guard !Task.isCancelled, evidenceSession == session else { return }
+                if let receipt, receipt.status != .unavailable,
+                   receipt.comparison.map({ $0.filingUrl == report.documentURL }) ?? true {
+                    statementRead = (session, receipt)
+                } else {
+                    statementFailed = session
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                if !Task.isCancelled, evidenceSession == session { statementFailed = session }
+            }
+        }
         await issuer
     }
 

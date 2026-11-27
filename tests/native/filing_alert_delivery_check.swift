@@ -549,6 +549,13 @@ import Foundation
         let statement = FilingAlert.ListedReport(listing: .init(symbol: "AAPL", name: "Apple", cik: apple, exchange: "Nasdaq"),
             accession: "\(apple)-26-000073", form: "10-Q", filedAt: "2026-11-21",
             documentURL: "https://www.sec.gov/Archives/edgar/data/320193/000032019326000073/filing.htm")
+        let amendment = FilingAlert.ListedReport(listing: statement.listing, accession: statement.accession, form: "10-Q/A",
+            filedAt: statement.filedAt, documentURL: statement.documentURL)
+        check(amendment.canOpen && !amendment.valid && FilingAlert.listedReport(from: amendment.userInfo) == nil,
+              "an exact amendment opens from portfolio research without becoming a notification target")
+        let invalidAmendment = FilingAlert.ListedReport(listing: statement.listing, accession: statement.accession, form: "10-Q/A",
+            filedAt: statement.filedAt, documentURL: statement.documentURL.replacingOccurrences(of: "/320193/", with: "/123456/"))
+        check(!invalidAmendment.canOpen, "an amendment from a different issuer cannot open")
         var ready = item("AAPL", apple, 73, published: "2026-11-22T02:10:00Z")
         let version = "research:" + String(repeating: "a", count: 64)
         ready["status"] = "ready"

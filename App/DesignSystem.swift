@@ -46,35 +46,74 @@ enum Palette {
 enum ChangeTint {
     enum Measure: Equatable { case amount, percent }
 
-    // Amounts use jade and red. Percentages and percentage points use leaf and coral.
-    private static let amountGain = Color(light: 0x076043, dark: 0x52D6A0)
-    private static let amountLoss = Color(light: 0xA3233A, dark: 0xFF787F)
-    private static let percentGain = Color(light: 0x41641C, dark: 0xA3D969)
-    private static let percentLoss = Color(light: 0xA23225, dark: 0xFFA087)
-
     static func forAmount(_ amount: Decimal) -> Color {
-        resolve(amount, gain: amountGain, loss: amountLoss)
+        forAmount(amount, relativePercent: nil)
+    }
+
+    static func forAmount(_ amount: Decimal, relativePercent: Decimal?) -> Color {
+        resolve(amount, relativePercent: relativePercent, measure: .amount)
     }
 
     static func forPercent(_ percent: Decimal) -> Color {
-        resolve(percent, gain: percentGain, loss: percentLoss)
+        resolve(percent, relativePercent: percent, measure: .percent)
     }
 
-    private static func resolve(_ change: Decimal, gain: Color, loss: Color) -> Color {
-        if change.isNaN { return Palette.muted }
-        if change > 0 { return gain }
-        if change < 0 { return loss }
-        return Palette.muted
+    static func forFraction(_ fraction: Decimal) -> Color {
+        forPercent(fraction * 100)
     }
 
-    static func paired(amount: String?, percent: String?, change: Decimal) -> Text {
-        var result = Text(amount ?? "").foregroundStyle(forAmount(change))
-        if let percent {
-            result = result + Text(amount == nil ? percent : " (\(percent))").foregroundStyle(forPercent(change))
+    private static func resolve(_ change: Decimal, relativePercent: Decimal?, measure: Measure) -> Color {
+        guard let band = ChangeMagnitude.band(change, relativePercent: relativePercent) else { return Palette.muted }
+        let shades = switch (measure, change > 0) {
+        case (.amount, true): amountGain
+        case (.amount, false): amountLoss
+        case (.percent, true): percentGain
+        case (.percent, false): percentLoss
         }
-        return result
+        return shades[band.rawValue]
+    }
+
+    // Ordered from subtle to strong. Dollar changes use jade and red, percentages use leaf and coral.
+    private static let amountGain: [Color] = [Color(light: 0x25634F, dark: 0x82B9A4),
+        Color(light: 0x076043, dark: 0x52D6A0), Color(light: 0x00604A, dark: 0x48F0B9)]
+    private static let amountLoss: [Color] = [Color(light: 0x863D4A, dark: 0xD997A1),
+        Color(light: 0xA3233A, dark: 0xFF787F), Color(light: 0xAB1837, dark: 0xFF6D85)]
+    private static let percentGain: [Color] = [Color(light: 0x4B612E, dark: 0xAABF83),
+        Color(light: 0x41641C, dark: 0xA3D969), Color(light: 0x3E6400, dark: 0xBAEE64)]
+    private static let percentLoss: [Color] = [Color(light: 0x874A3F, dark: 0xD9A296),
+        Color(light: 0xA23225, dark: 0xFFA087), Color(light: 0xA42419, dark: 0xFF886E)]
+
+    static func paired(amount: String?, percent: String?, amountChange: Decimal?, percentChange: Decimal?) -> Text {
+        let amountTint = amountChange.map { forAmount($0, relativePercent: percentChange) } ?? Palette.muted
+        let percentTint = percentChange.map(forPercent) ?? Palette.muted
+        let amountText = Text(amount ?? "").foregroundStyle(amountTint)
+        guard let percent else { return amountText }
+        let percentText = Text(percent).foregroundStyle(percentTint)
+        guard amount != nil else { return percentText }
+        return amountText + Text(" (").foregroundStyle(Palette.muted) + percentText + Text(")").foregroundStyle(Palette.muted)
     }
 }
+
+// BEGIN FOUNDATION CHANGE MAGNITUDE
+enum ChangeMagnitude {
+    enum Band: Int { case subtle, regular, strong }
+
+    /// Relative changes use percent units: 5 means five percent. Absolute changes without a baseline use regular.
+    static func band(_ change: Decimal, relativePercent: Decimal?) -> Band? {
+        guard !change.isNaN, change != 0 else { return nil }
+        guard let relativePercent, !relativePercent.isNaN else { return .regular }
+        let magnitude = abs(relativePercent)
+        if magnitude < 1 { return .subtle }
+        return magnitude < 5 ? .regular : .strong
+    }
+
+    static func relativePercent(change: Decimal, baseline: Decimal) -> Decimal? {
+        guard !change.isNaN, !baseline.isNaN, baseline > 0 else { return nil }
+        let percent = change / baseline * 100
+        return percent.isNaN ? nil : percent
+    }
+}
+// END FOUNDATION CHANGE MAGNITUDE
 
 enum KeaBrand {
     static let ink = Color(hex: 0x0B0C0F)
