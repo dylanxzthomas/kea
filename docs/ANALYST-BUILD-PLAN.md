@@ -192,6 +192,16 @@ Measured on the stored ratings with no model called. The change was adopted eith
 
 No level takes more than 47% of a set. The old rule's weakness, 26 of 30 hold-out companies on high, is gone. The commonest reason for a lower level is that the implied return sits within the calibration spread of the required return: 19 of the tuning set and 16 of the hold-out set.
 
+## Refresh decisions and the track record, November 26, 2026
+
+Two pieces of plain code that the pipeline needs around every memo. Neither calls a model.
+
+- **When to redo a memo** (`backend/analyst/refresh.py`). A new annual or quarterly report, a results release, or a date the memo itself said to check something by means research. A share price more than 10% from the price the memo was written at means arithmetic only. Otherwise nothing. Tried on the three memos: unchanged today; a 12% fall asks for a recalculation; by March 10, 2027 each asks for research because its first condition has come due (Nvidia and Wingstop March 5, Rivian March 1).
+- **What to tell the reader.** Only a change in the word or the conviction is news. A price that moves without changing either is not.
+- **Scoring the calls** (`backend/analyst/track_record.py`). Each memo's call is frozen with a fingerprint the day it is written, so it cannot be reworded later. Scoring sets each company's return, with dividends, against the market's, and reports every label and conviction level whether it did well or badly. A group under 20 calls is marked too few to judge.
+
+The scoring code is ready; the result is not. It needs later prices and the passage of time.
+
 ## Data sources
 
 | Need | Source for the test | Source for the product | Cost |
@@ -215,7 +225,7 @@ Transcript prices and limits above come from vendor and comparison pages and are
 | 5 | Run the three memos once, score against the pass conditions, report the memos and measured cost | `analyst-lab/` |
 | 6 | Update `tasks/GPT-ANALYST-01-WIRING.md` so the GPT lane wires the pipeline as jobs with batch and caching | Handoff |
 | 7 | App views for the memo: one screen first, detail a tap away | Claude lane, native experience |
-| 8 | Track record: freeze every memo, score monthly, publish good and bad | With the price feed |
+| 8 | Track record: freeze every memo, score monthly, publish good and bad | Code done in `backend/analyst/track_record.py`; scoring waits on the price feed |
 
 Steps 1 to 4 need no model spend beyond a few cents. Step 5 needs the test budget.
 

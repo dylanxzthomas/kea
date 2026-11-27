@@ -20,8 +20,10 @@ On branch `claude/analyst-redesign` ([dylanxzthomas/kea#2](https://github.com/dy
   - `conviction.py`: `relative_labels` (the label from rank), `conviction_by_implied_return` (high, medium or low from fixed checks; use this one), `spearman`, `fragile`. The older `conviction` is kept only because the frozen track records used it. `analyst-lab/convictioncheck.py` shows the call, including the calibration spread.
   - `figures.py`: `check_figures(cited, evidence, tables)`.
   - `latest.py`: `figure_in_quote`, `verify_latest_quarter` and `roll_forward`, which bring trailing figures up to date from a results release only when code can confirm them.
+  - `refresh.py`: `decide(last_price=..., documents_read=..., change_conditions=..., price_now=..., today=..., filings_now=...)` returns `research`, `recalculate` or `none` with plain reasons; `what_changed(before, after)` says whether the word or the conviction moved, which is the only time a reader should be told.
+  - `track_record.py`: `freeze(memo)` keeps the call with a fingerprint, `intact` detects any later edit, `outcomes` sets each call's return against the market's, and `summary` reports every label and conviction level, marking groups under 20 calls as too few to judge.
   - `sources.py`: `verify_notes` (keeps a note only if its quote is in the document word for word), `label_sources` (drops any source the search did not return and labels the rest corroborated or single source), and `check_memo` (quotes, figures, citations and structure of a finished memo).
-- `tests/test_analyst_calculation.py`, `test_analyst_conviction.py`, `test_analyst_evidence.py`, `test_analyst_sources.py`, `test_analyst_latest.py` — 103 offline tests. The full offline suite (362 tests) passes with `python3 -m unittest discover -s tests -p 'test_*.py'`.
+- `tests/test_analyst_calculation.py`, `test_analyst_conviction.py`, `test_analyst_evidence.py`, `test_analyst_sources.py`, `test_analyst_latest.py`, `test_analyst_refresh.py`, `test_analyst_track_record.py` — 127 offline tests. The full offline suite (386 tests) passes with `python3 -m unittest discover -s tests -p 'test_*.py'`.
 - `analyst-lab/` — the test harness the design came from. Reference only. `docs/TEAM.md` forbids runtime links to it.
 
 The backend port was checked against the lab on all sixty test companies: required return, earnings multiple, market value and revenue per share match exactly. `sources.check_memo` gives the same verdicts as the lab on the three test memos.
@@ -52,7 +54,7 @@ The figures-only analyst ranked companies much as a cheapness sort does. The app
 6. **Check.** `ratings.evaluate` on the chair's cases, then `sources.check_memo`. A memo that fails is not published.
 7. **Store and freeze** as in item 4 above.
 
-**Triggers.** A new 10-K or 10-Q, a results release, or a share price more than 10% from the price at the last memo. No daily search. When only the price moves, recalculate with `ratings.evaluate` from the stored cases; no model call.
+**Triggers.** A new 10-K or 10-Q, a results release, or a share price more than 10% from the price at the last memo. No daily search. When only the price moves, recalculate with `ratings.evaluate` from the stored cases; no model call. A change condition whose check-by date has arrived also triggers research, so no memo outlives its own promises. `refresh.decide` makes this choice; run it daily for every covered company, since it costs nothing. After any refresh, freeze the new memo with `track_record.freeze` before showing it, and notify the reader only when `refresh.what_changed` says so.
 
 **Cost, measured on three companies at list prices:** $0.77 to $0.99 a refresh live: reading 3 to 5 cents, news about 20 cents, roles 55 to 73 cents. Run reading and the roles through the batch service (three rounds for the roles) for about half on those parts, roughly $0.48 to $0.60 in all. Keep the company file byte-identical across the four roles so the cache is read, not rewritten.
 
