@@ -2161,13 +2161,16 @@ struct InvestorDigestView: View {
                                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         }
                     } else {
-                        ProgressView("Checking recent SEC filings for holdings")
+                        ProgressView(portfolio?.positionSymbol.map { "Checking \($0) filings" } ?? "Checking recent SEC filings for holdings")
                     }
                 }
                 if let checkScope {
-                    Button(requested == checkScope ? "Checking holdings…" : "Check holdings for recent SEC filings") {
+                    let checking = requested == checkScope
+                    let title = portfolio?.positionSymbol.map { checking ? "Checking \($0) filings…" : "Check \($0) filings" }
+                        ?? (checking ? "Checking holdings…" : "Check holdings for recent SEC filings")
+                    Button(title) {
                         requested = checkScope
-                    }.buttonStyle(SecondaryButtonStyle()).disabled(requested == checkScope)
+                    }.buttonStyle(SecondaryButtonStyle()).disabled(checking)
                     if let result = checked {
                         DisclosureGroup("Filing check results (\(result.issuers.count) issuers)") {
                             ForEach(result.issuers.keys.sorted(), id: \.self) { cik in
