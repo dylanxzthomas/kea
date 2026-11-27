@@ -2,6 +2,10 @@
 
 ## November 27 development
 
+Combined iPhone build 66 compiled from `b604f93` with the selected price readout, chart recovery and automatic brief delivery in the open Portfolio digest. The app identifier, build number, arm64 executable, privacy manifest and bundled earnings archive passed verification. The unsigned package is staged at `.cache/kea-device-build-66-ready/derived/Build/Products/Release-iphoneos/Kea.app`. The paired iPhone’s developer connection was unavailable.
+
+An open Portfolio or watchlist digest now rereads the issuer monitor alongside the exact-listing monitor. A queued brief becomes readable on the existing filing row without a manual refresh. The simulator kept a selected day and its original filing as a newer day arrived, opened the matching brief, and rejected a different event with the same version ID. The native digest, source identity and audio checks passed. A live private read returned an active issuer monitor with two ready briefs and $18.852268 of the original OpenAI balance remaining. No model requests were made for these checks.
+
 Company charts keep their last verified prices and the selected point through temporary refresh errors. A new trade can appear while the earlier chart retains its own date and refresh notice. The simulator exercised a timeout, quote-only recovery, an unavailable response from the same feed, full recovery and expired access. It also rechecked the chart’s tap, drag and Latest controls. All 89 native market checks passed, including feed identity, range and the intraday exchange-day boundary. This follows build 65.
 
 The company price chart now shows the selected price with both its currency and percentage change from the first observed point in the range. It shows the comparison date and speaks the move while stepping through points. Latest restores the verified trade and its separate previous-close comparison. The simulator tapped and dragged across fictional intraday prices, checked the changing readout beside the price, returned to Latest, and switched to the monthly range. All 82 native market checks passed. This follows build 65.
