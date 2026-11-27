@@ -657,6 +657,14 @@ struct SECListing: Codable, Hashable, Identifiable {
         guard file != ".", file != "..", file.range(of: #"\A[A-Za-z0-9_.-]{1,200}\z"#, options: .regularExpression) != nil else { return nil }
         return URL(string: text)
     }
+
+    /// Company Facts cites the accession's index. Submissions names its primary document.
+    func matchesStatementSource(_ text: String, filing: SECListingDetailReceipt.Filing) -> Bool {
+        guard let original = originalURL(filing.documentUrl, accession: filing.accession),
+              let source = originalURL(text, accession: filing.accession) else { return false }
+        return source == original || source.lastPathComponent == "\(filing.accession)-index.html"
+            || source.lastPathComponent == "\(filing.accession)-index.htm"
+    }
 }
 
 /// Selected income-statement figures that share an exact SEC filing, interval, currency and basis.
@@ -918,6 +926,11 @@ struct SECListingDetailReceipt: Decodable {
             let filingUrl: String
             let metrics: [Metric]
 
+            func namesSameFiling(as filing: Filing, listing: SECListing) -> Bool {
+                accession == filing.accession && filedAt == filing.filedAt && form == filing.form
+                    && listing.matchesStatementSource(filingUrl, filing: filing)
+            }
+
             var headlineMetrics: [Metric] {
                 let operating = metrics.filter { ["revenue", "operating_income"].contains($0.id) }
                 return operating.isEmpty ? metrics.filter { $0.id == "net_income" } : operating
@@ -965,14 +978,11 @@ struct SECListingDetailReceipt: Decodable {
 
     private func archivedReportedChange(for requested: Filing, period: ReportedChanges.Period,
                                         metrics: [Metric], checked: Date) -> ReportedChanges.Report? {
-        guard let original = listing.originalURL(requested.documentUrl, accession: requested.accession) else { return nil }
         let supported = OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS]
-        let indexNames = ["\(requested.accession)-index.html", "\(requested.accession)-index.htm"]
         let columns = metrics.map { metric in
             (metric: metric, points: metric.points.filter { point in
-                guard point.accession == requested.accession, point.form == requested.form, point.filedAt == requested.filedAt,
-                      let source = listing.originalURL(point.filingUrl, accession: point.accession) else { return false }
-                return source == original || indexNames.contains(source.lastPathComponent)
+                point.accession == requested.accession && point.form == requested.form && point.filedAt == requested.filedAt
+                    && listing.matchesStatementSource(point.filingUrl, filing: requested)
             })
         }
         guard let latestEnd = columns.flatMap(\.points).map(\.periodEnd).max() else { return nil }
@@ -2262,8 +2272,7 @@ struct SECListingWatchReceipt: Decodable {
             guard status != .unconfirmed, let preview = statementPreview?.value, let period = SECListingStatementReceipt.comparisonPeriod(filing.form),
                   filings.contains(where: { $0.namesSameDocument(as: filing) }),
                   let retrieved = OwnerFilingCheckValidator.timestamp(preview.financialsRetrievedAt), retrieved <= now.addingTimeInterval(60),
-                  preview.comparison.accession == filing.accession, preview.comparison.filedAt == filing.filedAt,
-                  preview.comparison.form == filing.form, listing.originalURL(filing.documentUrl, accession: filing.accession) != nil,
+                  preview.comparison.namesSameFiling(as: filing, listing: listing),
                   SECListingDetailReceipt.validReportedChange(preview.comparison, period: period, listing: listing, checked: retrieved) else { return nil }
             return preview.comparison
         }
@@ -2417,8 +2426,7 @@ struct SECListingStatementReceipt: Decodable {
             guard comparison == nil else { throw OwnerResearchError.invalidResponse }
             return
         }
-        guard let comparison, comparison.accession == filing.accession, comparison.form == filing.form,
-              comparison.filedAt == filing.filedAt,
+        guard let comparison, comparison.namesSameFiling(as: filing, listing: listing),
               SECListingDetailReceipt.validReportedChange(comparison, period: period, listing: listing, checked: retrieved) else {
             throw OwnerResearchError.invalidResponse
         }

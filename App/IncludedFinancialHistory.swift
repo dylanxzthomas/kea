@@ -138,6 +138,12 @@ enum IncludedListedFinancialHistory {
         return validatedListings[listing.id] == true ? receipt : nil
     }
 
+    static func exactComparison(for listing: SECListing, filing: SECListingDetailReceipt.Filing,
+                                now: Date) -> SECListingDetailReceipt.ReportedChanges.Report? {
+        guard let archivedListing = available[listing.id]?.listing else { return nil }
+        return history(for: archivedListing)?.archivedReportedChange(for: filing, now: now)
+    }
+
     static func valid(_ receipt: SECListingDetailReceipt, for listing: SECListing, now: Date) -> Bool {
         guard receipt.financialsDepth == .extended, (try? receipt.validate(expected: listing, now: now)) != nil else { return false }
         let checked = receipt.validatedQuarterlyMetrics(now: now)

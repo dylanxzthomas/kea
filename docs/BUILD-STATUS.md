@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Portfolio and Updates accept the SEC’s official index for the exact filed statement and reject other documents in its accession folder. When the connection has no figures, an included comparison can open against the same original filing. The simulator opened Autodesk’s included quarterly comparison while signed out, kept only the public source in Sample mode, and retried an index-linked fictional holding report. All 76 relevant backend checks and the native statement, digest and alert checks passed. This follows build 60.
+
 Combined iPhone build 60 compiled from `e2e6d89` with the signed change shades, the exact periodic filing reader from Portfolio and Updates, and All accounts funding review. The app identity, build number, arm64 executable, privacy manifest and bundled earnings history passed verification. The unsigned app is staged at `.cache/kea-device-build-60-ready/derived/Build/Products/Release-iphoneos/Kea.app`. Installation is pending.
 
 Kea uses separate shades for signed currency and percentage changes across Portfolio, company charts, holdings, watchlists, filings and financial comparisons. Subtle, regular and strong shades use 1% and 5% thresholds. Currency changes without a comparable baseline use their regular shade. Native contrast and magnitude checks passed, and the iPhone simulator verified the dollar and percentage figures beside the balance on the main Portfolio screen in both appearances using fictional balances.

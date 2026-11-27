@@ -594,5 +594,15 @@ import Foundation
             filedAt: originalFiling.filedAt, documentUrl: original.replacingOccurrences(of: "crwd-20261031.htm", with: "other-report.htm"))
         precondition(crwdEntry.verifiedStatementPreview(for: wrongFile, now: latest) == nil)
         precondition(crwdEntry.verifiedManagementNotes(for: wrongFile, now: latest).isEmpty)
+        for (source, matches) in [(otherOriginal, false), (original.replacingOccurrences(of: "crwd-20261031.htm",
+                                                                      with: reportAccession + "-index.html"), true)] {
+            let candidate = SECListingDetailReceipt.ReportedChanges.Report(periodStart: statement.periodStart, periodEnd: statement.periodEnd,
+                previousStart: statement.previousStart, previousEnd: statement.previousEnd, filedAt: statement.filedAt,
+                accession: statement.accession, form: statement.form, filingUrl: source, metrics: statement.metrics)
+            var observed = crwdEntry
+            observed.statementPreview = .init(.init(financialsRetrievedAt: compare.financialsRetrievedAt, comparison: candidate))
+            let received = observed.verifiedStatementPreview(for: originalFiling, now: latest)
+            precondition((received?.filingUrl == source) == matches)
+        }
     }
 }

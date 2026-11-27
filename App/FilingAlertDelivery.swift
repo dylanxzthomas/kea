@@ -735,13 +735,20 @@ struct ListedFilingNotificationPage: View {
     var body: some View {
         if report.canOpen, let source = report.source {
             let now = Date.now
-            let figures = verifiedFigures(source: source, now: now)
+            let connectedFigures = verifiedFigures(source: source, now: now)
+            let includedFigures = connectedFigures == nil && readsStatement && reader.mode != .demo
+                ? IncludedListedFinancialHistory.exactComparison(for: report.listing, filing: report.filing, now: now)
+                    .flatMap { DigestReportedFigures.statement($0, source: source, locale: locale) }
+                : nil
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     SectionHeader(title: report.listing.name, detail: "\(report.listing.symbol) · \(report.listing.exchange)")
                     Text("Form \(report.form) · Filed \(ResearchDate.display(report.filedAt))")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                    if let figures {
+                    if let figures = connectedFigures ?? includedFigures {
+                        if includedFigures != nil {
+                            IncludedSECSourceLabel().accessibilityIdentifier("listedFilingAlert.includedFigures")
+                        }
                         reportedFigures(figures)
                         if figures.isEarningsExhibit {
                             CompactSECFilingLink(title: "Read earnings exhibit", url: figures.source)
@@ -821,8 +828,7 @@ struct ListedFilingNotificationPage: View {
             do {
                 let receipt = try await owner.readListingStatement(report.listing, filing: report.filing)
                 guard !Task.isCancelled, evidenceSession == session else { return }
-                if let receipt, receipt.status != .unavailable,
-                   receipt.comparison.map({ $0.filingUrl == report.documentURL }) ?? true {
+                if let receipt, receipt.status != .unavailable {
                     statementRead = (session, receipt)
                 } else {
                     statementFailed = session

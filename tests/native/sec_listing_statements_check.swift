@@ -99,6 +99,19 @@
         let direct = eventReceipt(event)
         try! direct.validate(listing: full.listing, filing: selected, now: now)
         precondition(direct.verifiedManagementNotes(now: now).isEmpty)
+        let exactIndex = url(selected.accession)
+        for source in [exactIndex, url(selected.accession, selected.accession + "-index.htm"), selected.documentUrl] {
+            let pair = yearPair.merging(["filing_url": source]) { _, new in new }
+            let answer = eventReceipt(event.merging(["comparison": pair]) { _, new in new })
+            try! answer.validate(listing: full.listing, filing: selected, now: now)
+            precondition(answer.comparison?.filingUrl == source)
+        }
+        for source in [url(selected.accession, "unrelated.htm"), url("0001045810-26-000021"),
+                       url(selected.accession, issuer: "111"), url(selected.accession, "another-index.html")] {
+            let pair = yearPair.merging(["filing_url": source]) { _, new in new }
+            let answer = eventReceipt(event.merging(["comparison": pair]) { _, new in new })
+            precondition((try? answer.validate(listing: full.listing, filing: selected, now: now)) == nil)
+        }
         let heading = "driven by higher demand for data processing services and infrastructure."
         let notes: [[String: Any]] = [["topic": "revenue", "text": heading, "truncated": false, "leading_omitted": true]]
         let context: [String: Any] = ["schema_version": "sec-report-management-v1", "parser_version": "sec-mda-quoted-reasons/1",

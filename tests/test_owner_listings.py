@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from backend.documents import DocumentClient, DocumentError, FetchResponse
 from backend.market_history import MarketHistory
@@ -351,6 +351,15 @@ class SECListingTests(unittest.TestCase):
         pair = item["comparison"]
         self.assertEqual((pair["accession"], pair["period_end"], pair["previous_end"]), (earlier, "2024-12-31", "2023-12-31"))
         self.assertEqual((pair["metrics"][0]["current"], pair["metrics"][0]["previous"]), ("800", "780"))
+        self.assertTrue(pair["filing_url"].endswith(f"/{earlier}-index.html"))
+        self.assertTrue(item["filing"]["document_url"].endswith("/earlier.htm"))
+        # An unrelated attachment can be in the same accession folder. Never publish its figures as the statement.
+        sibling_source = item["filing"]["document_url"].replace("/earlier.htm", "/exhibit.htm")
+        with patch.object(self.listings, "_reported_financial_fields", return_value={
+            "financials_retrieved_at": NOW, "reported_changes": {"annual": {**pair, "filing_url": sibling_source}},
+        }):
+            status, mismatched, _ = request(self.owner, route + earlier)
+            self.assertEqual((status, mismatched["status"], mismatched["comparison"]), (200, "no_comparable_period", None))
         status, later, _ = request(self.owner, route + FILING_ID)
         self.assertEqual((status, later["status"], later["comparison"]), (200, "no_comparable_period", None))
 

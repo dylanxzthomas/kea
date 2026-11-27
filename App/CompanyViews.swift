@@ -3217,9 +3217,7 @@ struct SECListingStatementView: View {
     private var readKey: String { "\(owner.sessionID)|\(listing.id)|\(filing.accession)|\(filing.form)|\(filing.filedAt)|\(filing.documentUrl)" }
 
     private func archivedComparison(now: Date) -> SECListingDetailReceipt.ReportedChanges.Report? {
-        if let includedComparison { return includedComparison }
-        let archiveListing = IncludedSECComparisonPage.canonicalListing(listing) ?? listing
-        return IncludedListedFinancialHistory.history(for: archiveListing)?.archivedReportedChange(for: filing, now: now)
+        includedComparison ?? IncludedListedFinancialHistory.exactComparison(for: listing, filing: filing, now: now)
     }
 
     var body: some View {

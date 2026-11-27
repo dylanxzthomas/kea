@@ -560,8 +560,12 @@ class OwnerSECListings:
                                                 refresh_missing_comparison=refresh_missing_comparison)
         kind = "quarterly" if form in {"10-Q", "10-Q/A"} else "annual"
         report = facts.get("reported_changes", {}).get(kind)
-        if report is not None and (report["accession"], report["filed_at"], report["form"]) != (accession, filed, form):
-            report = None
+        if report is not None:
+            allowed_urls = {filing["document_url"], filing_url(listing["cik"], accession, f"{accession}-index.htm"),
+                            filing_url(listing["cik"], accession, f"{accession}-index.html")}
+            if ((report["accession"], report["filed_at"], report["form"]) != (accession, filed, form)
+                    or report["filing_url"] not in allowed_urls):
+                report = None
         return facts["financials_retrieved_at"], report
 
     def financial_preview(self, symbol, cik, exchange, filing):
