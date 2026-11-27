@@ -20,6 +20,7 @@ from pathlib import Path
 
 import convictioncheck
 import documents
+import driverstep
 import latest
 import news as news_step
 import providers
@@ -34,8 +35,11 @@ MEMOS = LAB / "memos-v1"   # the first run; memos-v2 holds the cost-fix rerun, w
 SETUP = "memo-v1"
 NEWS_SETUP = "memo-v1"   # a rerun that changes only the figures reuses the same news
 TODAY = "2026-11-26"
-COMPANIES = [("0001045810", "NVDA"), ("0001636222", "WING"), ("0001874178", "RIVN")]
+COMPANIES = [("0001045810", "NVDA"), ("0001636222", "WING"), ("0001874178", "RIVN"),
+             ("0001652044", "GOOGL"), ("0000320193", "AAPL"), ("0000707549", "LRCX")]
 COST_LIMIT_USD = 0.75
+PRO = False    # the driver-first analyst: python memo.py pro NVDA WING RIVN GOOGL AAPL LRCX
+SPEND_STOP_USD = 145.0
 WIDE = False   # the wider-evidence test: python memo.py rerun memo-wide memos-v4 NVDA WING RIVN
 
 WIDE_DOCUMENTS = """"document_notes" are notes taken from primary documents, listed under "documents". Each note has an id, a point, and a quote that code has confirmed appears word for word in the document. The id's prefix says which document it came from:
@@ -84,11 +88,46 @@ MEMO_SCHEMA = roles.CASE_SCHEMA.replace(
 }"""
 assert '"build"' in MEMO_SCHEMA and '"memo"' in MEMO_SCHEMA
 
+def _pro_schema() -> str:
+    out = MEMO_SCHEMA
+    for old, new in (
+        ('                          "citations": ["ids"]}]},',
+         '                          "driver_settings": [{"driver": "the driver\'s name exactly as in memo.drivers", "setting": "what this driver does in this case, with a number"}],   // one for every driver\n'
+         '                          "citations": ["ids"]}]},'),
+        ('"check_by": "YYYY-MM-DD", ', '"driver": "the name of the driver this watches, exactly as in memo.drivers", "check_by": "YYYY-MM-DD", '),
+        ('   "what_the_price_assumes": "one or two plain sentences a non-specialist can follow",',
+         '   "what_the_price_assumes": "one or two plain sentences a non-specialist can follow",\n'
+         '   "drivers": [{"name": "as in the DRIVERS block, or a driver you added from the blind-spot review", "why_it_matters": "one plain sentence",\n'
+         '                "what_the_price_assumes": "...", "current_reading": {"summary": "level and direction now, in plain words", "direction": "improving | steady | worsening | unclear", "citations": ["ids"]},\n'
+         '                "what_history_shows": "what the record says about this driver, in one sentence", "unknowable": true or false, "why_unknowable": "only if unknowable"}],   // three to six\n'
+         '   "blind_spots_dealt_with": [{"gap": "...", "what_was_done": "used in which case or risk, or why it does not matter"}],'),
+    ):
+        assert old in out, old[:50]
+        out = out.replace(old, new, 1)
+    return out
+
+
+PRO_SCHEMA = _pro_schema()
+LEAD_PRO = roles.LEAD.replace(roles.CASE_SCHEMA, PRO_SCHEMA) + "\n\nThe memo block is what a reader sees first, so write it in plain words. Every reason and every risk needs at least one citation. Build every case from the drivers."
+CHAIR_PRO = roles.CHAIR.replace(roles.CASE_SCHEMA, PRO_SCHEMA) + "\n\nReturn the complete memo block as it should be published, including the drivers, corrected for any challenge you accept."
+
 LEAD = roles.LEAD.replace(roles.CASE_SCHEMA, MEMO_SCHEMA) + "\n\nThe memo block is what a reader sees first, so write it in plain words. Every reason and every risk needs at least one citation."
 FORENSIC = roles.FORENSIC.replace("\n\nTHE LEAD ANALYST'S CASE", " Also test whether each cited note or news item says what the lead claims it says, and flag any claim that rests on single-source news without saying so.\n\nTHE LEAD ANALYST'S CASE")
 SKEPTIC = roles.SKEPTIC
 CHAIR = roles.CHAIR.replace(roles.CASE_SCHEMA, MEMO_SCHEMA) + "\n\nReturn the complete memo block as it should be published, corrected for any challenge you accept."
 
+
+PRO_NOTE = """The rules above are how this analyst reasons. Apply them throughout.
+
+THE DRIVERS. Your task message begins with a "DRIVERS" block built before you were asked anything:
+- "drivers": the variables that decide this company's value, each with what the price assumes about it.
+- Each driver's "history": its own reported number by quarter, taken from the company's last sixteen results releases and verified by code, and "moved_with_results": whether quarter-to-quarter changes in it went with changes in revenue growth or operating margin. If a driver "did not move with results in the record", say how much weight you still put on it and why. Numbers from the history are figures: cite them in "figures_cited" with field "driver_history".
+- Each driver's "research": a current reading found by a search aimed at that driver alone. Its items have ids beginning D (for example "D2-3") and carry the same corroboration labels as news. Cite them like news.
+- "blind_spots": what a specialist said was missing, with items whose ids begin B, what has hurt similar companies, and possibly a driver to add or drop. Deal with each gap: use it, or say why it does not matter.
+
+Build the whole memo on the drivers. Give each driver a current reading with citations, or declare it unknowable and say why. In each case, say what every driver does, with a number. Tie each change condition to the driver it watches. Evidence that bears on no driver should not carry the argument.
+
+"""
 
 def rules() -> str:
     text = roles.SHARED_RULES
@@ -106,6 +145,8 @@ def rules() -> str:
         start, end = intro.index('"document_notes" are notes'), intro.index('"news" holds')
         intro = intro[:start] + WIDE_DOCUMENTS + "\n" + intro[end:]
         intro = intro.replace("THE COMPANY FILE HAS FOUR PARTS.", "THE COMPANY FILE HAS FOUR PARTS. It is wider than a single quarter's documents: use the whole of it.")
+    if PRO:
+        return driverstep.DOCTRINE + "\n\n" + PRO_NOTE + intro + text
     return intro + text
 
 
@@ -232,7 +273,15 @@ def checks(cik: str, final: dict, file: dict, lead: dict | None = None) -> dict:
             isinstance(c.get("build"), dict) and all(c["build"].get(k) for k in ("revenue", "margin", "how_this_gives_the_earnings_growth")) for c in cases),
         "a calculated rating": bool((final.get("calculated_by_code") or {}).get("rating")),
     }
+    driver_check = None
+    if PRO:
+        from backend.analyst import drivers as driver_code
+        found = driver_code.check_structure(memo.get("drivers") or [], cases, [c for c in memo.get("change_conditions") or [] if isinstance(c, dict)],
+                                            set(notes) | set(news))
+        detail = found.pop("detail")
+        driver_check = {**found, "detail": detail, "pass": all(found.values())}
     return {
+        **({"5_drivers": driver_check} if driver_check else {}),
         "1_quotes": {"checked": len(quotes), "not_found": bad_quotes, "pass": not bad_quotes},
         "2_figures": {**figure_check["counts"], "total": figure_check["total"], "problems": figure_check["problems"],
                       "pass": figure_check["counts"]["wrong"] == 0 and figure_check["counts"]["untraceable"] == 0},
@@ -245,8 +294,9 @@ def checks(cik: str, final: dict, file: dict, lead: dict | None = None) -> dict:
 def cost_of(cik: str) -> dict:
     rows = [json.loads(line) for line in providers.LEDGER.read_text().splitlines() if line.strip()]
     rows = [r for r in rows if r.get("setup") == SETUP and r.get("cik") == cik]
-    stage = lambda r: "reading" if str(r["role"]).startswith("read:") else "news" if str(r["role"]).startswith("news") else "memo roles"
-    out = {"reading": 0.0, "news": 0.0, "memo roles": 0.0}
+    stage = lambda r: ("reading" if str(r["role"]).startswith("read:") else "news" if str(r["role"]).startswith("news")
+                       else "drivers" if str(r["role"]).startswith(("driver", "blind")) else "memo roles")
+    out = {"reading": 0.0, "news": 0.0, "drivers": 0.0, "memo roles": 0.0}
     for r in rows:
         out[stage(r)] += r["cost_usd"]
     out = {k: round(v, 4) for k, v in out.items()}
@@ -299,6 +349,68 @@ def run(cik: str, ticker: str) -> dict:
     path.write_text(json.dumps(record, indent=1))
     (MEMOS / f"{ticker}.md").write_text(render(record))
     return record
+
+
+def run_pro(cik: str, ticker: str, variants: tuple = ("a", "b")) -> list[dict]:
+    """The driver-first memo, written once per variant from the same driver map and evidence."""
+    done = [MEMOS / f"{ticker}-{v}.json" for v in variants]
+    if all(p.exists() for p in done):
+        return [json.loads(p.read_text()) for p in done]
+    if providers.spent() >= SPEND_STOP_USD:
+        raise providers.BudgetExceeded(f"Spend has reached ${providers.spent():.2f}; the test stops at ${SPEND_STOP_USD:.0f}.")
+    started = time.time()
+    file, parts = company_file(cik, ticker)
+    evidence = file["figures"]
+    shared = rules() + json.dumps(file, separators=(",", ":"))   # fixed before the driver steps, so every call reuses one cached prefix
+    found = driverstep.gather(cik, evidence["company"]["short_name"], ticker, TODAY, shared, SETUP)
+    block = {
+        "drivers": [{**d, "history": found["history"]["drivers"].get(d["name"], "This driver's measure is not in the quarterly results release, so it has no verified history."),
+                     "research": {"reading": r["reading"], "items": r["items"]}} for d, r in zip(found["map"]["drivers"], found["research"])],
+        "results_by_quarter": found["history"]["results_by_quarter"],
+        "blind_spots": {k: found["blind_spots"][k] for k in ("items", "gaps", "what_hurt_similar_companies", "driver_to_add", "driver_to_drop")},
+    }
+    # For the checks, driver research and blind-spot items are sources like news, and the verified history is part of the figures.
+    file["news"] = file["news"] + [item for r in found["research"] for item in r["items"]] + found["blind_spots"]["items"]
+    file["figures"] = evidence = {**evidence, "driver_history": found["history"]}
+    head = "DRIVERS\n" + json.dumps(block, separators=(",", ":")) + "\n\n"
+    dump = lambda obj: json.dumps(obj, indent=1)
+    prepared = round(time.time() - started, 1)
+
+    def write(variant: str) -> dict:
+        path = MEMOS / f"{ticker}-{variant}.json"
+        if path.exists():
+            return json.loads(path.read_text())
+        began = time.time()
+        lead = _ask(cik, shared, evidence, f"lead:{variant}", head + LEAD_PRO, "high")
+        with ThreadPoolExecutor(2) as pool:
+            f1 = pool.submit(_ask, cik, shared, evidence, f"forensic:{variant}", head + FORENSIC.replace("{case}", dump(lead)), "medium")
+            f2 = pool.submit(_ask, cik, shared, evidence, f"skeptic:{variant}", head + SKEPTIC.replace("{case}", dump(lead)), "medium")
+            challenges = {"forensic": f1.result(), "skeptic": f2.result()}
+        final = _ask(cik, shared, evidence, f"chair:{variant}", head + CHAIR_PRO.replace("{case}", dump(lead)).replace("{challenges}", dump(challenges)), "high")
+        result = checks(cik, final, file, lead)
+        calc = final.get("calculated_by_code") or {}
+        record = {
+            "setup": SETUP, "variant": variant, "cik": cik, "ticker": ticker, "company": evidence["company"]["short_name"], "written_on": TODAY,
+            "share_price": evidence["share_price"], "rating": calc.get("rating"), "calculated": calc,
+            "conviction": _conviction(final, lead, len(result["2_figures"]["problems"])) if calc.get("rating") else None,
+            "checks": result, "figures_freshness": parts["freshness"], "cost_usd": cost_of(cik), "seconds": round(time.time() - began + prepared, 1),
+            "documents": [{**{k: d.get(k) for k in ("doc_id", "kind", "period", "filed", "approx_tokens", "about", "short") if d.get(k) is not None or k not in ("about", "short")},
+                           "notes_kept": len(r["notes"]), "quotes_dropped": r["quotes_not_found_and_dropped"]} for d, r in zip(parts["docs"], parts["read"])],
+            "news_summary": {"items": len(parts["news"]["items"]), "corroborated": sum(n["corroboration"] == "corroborated" for n in parts["news"]["items"])},
+            "driver_steps": {"map": found["map"], "history": found["history"], "blind_spots": found["blind_spots"],
+                             "research": [{k: r[k] for k in ("driver", "reading", "urls", "sources_dropped", "unreadable_reply")} | {"items": len(r["items"]),
+                                          "corroborated": sum(i["corroboration"] == "corroborated" for i in r["items"])} for r in found["research"]]},
+            "final": final, "lead": lead, "challenges": challenges,
+            "sources": {"notes": {n["id"]: {"doc": n["doc"], "quote": n["quote"]} for n in file["document_notes"]},
+                        "news": {n["id"]: {"claim": n.get("claim") or n.get("summary") or n.get("what_matters"), "corroboration": n["corroboration"],
+                                           "urls": [s["url"] for s in n["sources"]]} for n in file["news"] + file["competitors"] + [file["consensus"]]}},
+        }
+        MEMOS.mkdir(exist_ok=True)
+        path.write_text(json.dumps(record, indent=1))
+        return record
+
+    with ThreadPoolExecutor(len(variants)) as pool:
+        return list(pool.map(write, variants))
 
 
 def _pct(x) -> str:
@@ -366,6 +478,12 @@ def score() -> None:
 if __name__ == "__main__":
     if sys.argv[1:] == ["score"]:
         score()
+    elif sys.argv[1:2] == ["pro"]:   # python memo.py pro <ticker>... [--one]: the driver-first analyst
+        SETUP, MEMOS, WIDE, PRO, NEWS_SETUP = "memo-drivers", LAB / "memos-v5", True, True, "memo-wide"
+        variants = ("a",) if "--one" in sys.argv else ("a", "b")
+        for pair in [c for c in COMPANIES if c[1] in sys.argv[2:]]:
+            for r in run_pro(*pair, variants=variants):
+                print(pair[1], r["variant"], r["rating"], (r["conviction"] or {}).get("level"), {k: v["pass"] for k, v in r["checks"].items()}, r["cost_usd"])
     elif sys.argv[1:2] == ["recheck"]:   # python memo.py recheck <setup> <folder> <ticker>...: checks again, no model call
         SETUP, MEMOS = sys.argv[2], LAB / sys.argv[3]
         if SETUP.startswith("memo-wide"):
