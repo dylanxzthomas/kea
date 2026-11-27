@@ -685,6 +685,7 @@ struct FilingNotificationsView: View {
 struct ListedFilingNotificationPage: View {
     let report: FilingAlert.ListedReport
     @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var reader: ResearchStore
     @EnvironmentObject private var router: AppRouter
     @Environment(\.locale) private var locale
     @State private var issuerRead: (session: UUID, receipt: OwnerFilingWatch)?
@@ -693,16 +694,19 @@ struct ListedFilingNotificationPage: View {
     @ScaledMetric(relativeTo: .largeTitle) private var figureSize: CGFloat = 44
 
     private var evidenceSession: UUID? {
-        owner.isConnected && report.valid && (report.form == "6-K" || report.form == "8-K" || readsStatement)
+        owner.isConnected && reader.mode != .demo && report.valid
             ? owner.sessionID : nil
     }
 
     private var readsStatement: Bool { SECListingStatementReceipt.comparisonPeriod(report.form) != nil }
 
-    private var watched: SECListingWatchReceipt.Entry? { owner.currentListingWatch?.entry(for: report.listing) }
+    private var watched: SECListingWatchReceipt.Entry? {
+        guard evidenceSession != nil else { return nil }
+        return owner.currentListingWatch?.entry(for: report.listing)
+    }
 
     private var issuerRegistered: Bool {
-        owner.isConnected && owner.companies.contains { $0.symbol == report.listing.symbol && $0.cik == report.listing.cik }
+        evidenceSession != nil && owner.companies.contains { $0.symbol == report.listing.symbol && $0.cik == report.listing.cik }
     }
 
     private var issuerWatch: OwnerFilingWatch? {
@@ -757,6 +761,7 @@ struct ListedFilingNotificationPage: View {
             }
             .fullScreenCover(item: $workspace) { OwnerWorkspaceView(start: $0) }
             .onChange(of: owner.sessionID) { _, _ in workspace = nil }
+            .onChange(of: reader.mode) { _, _ in workspace = nil }
         } else {
             RouteUnavailableView(title: "Filing unavailable", message: "Open Followed stock filings in Updates to find the company’s latest reports.")
         }
