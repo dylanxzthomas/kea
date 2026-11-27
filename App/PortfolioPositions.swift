@@ -1562,7 +1562,46 @@ struct LinkedStockExposure {
     }
 }
 
-/// Gross holding weights from one brokerage positions snapshot. Cash and other currencies are separate.
+/// Dated account details kept in the open Portfolio view for display during a partial read.
+/// The current receipt still supplies all totals, charts, and research scopes.
+struct LinkedPortfolioLastReported {
+    struct Holdings {
+        let positions: [BrokeragePortfolioReceipt.Position]
+        let asOf: String
+        let unsupported: Int
+    }
+
+    struct Cash {
+        let balances: [BrokeragePortfolioReceipt.Cash]
+        let asOf: String
+    }
+
+    private(set) var holdings: [String: Holdings] = [:]
+    private(set) var cash: [String: Cash] = [:]
+
+    mutating func update(_ accounts: [BrokeragePortfolioReceipt.Account]) {
+        let ids = Set(accounts.map(\.id))
+        holdings = holdings.filter { ids.contains($0.key) }
+        cash = cash.filter { ids.contains($0.key) }
+        for account in accounts {
+            if let positions = account.positions {
+                holdings[account.id] = account.positionsAsOf.map { .init(positions: positions, asOf: $0, unsupported: account.unsupportedPositions) }
+            }
+            if let balances = account.cash {
+                cash[account.id] = account.cashAsOf.map { .init(balances: balances, asOf: $0) }
+            }
+        }
+    }
+
+    static func unavailable(_ account: BrokeragePortfolioReceipt.Account) -> [String] {
+        var fields: [String] = []
+        if account.positions == nil { fields.append("Holdings") }
+        if account.cash?.contains(where: { $0.amount == nil }) != false { fields.append("Cash") }
+        if account.reportedNetValue == nil { fields.append("Account value") }
+        return fields
+    }
+}
+
 /// Combined estimates require a reported balance and report time for every selected account.
 struct CombinedBrokerageBalance: Identifiable {
     let currency: String
@@ -1592,6 +1631,7 @@ struct CombinedBrokerageBalance: Identifiable {
     }
 }
 
+/// Gross holding weights from one brokerage positions snapshot. Cash and other currencies are separate.
 struct BrokerageHoldingsAllocation {
     struct Holding: Identifiable {
         let position: BrokeragePortfolioReceipt.Position
@@ -6157,6 +6197,7 @@ private struct LinkedBrokerageAccounts: View {
     @State private var expandedStocks: Set<String> = []
     @State private var state: LoadState = .loading
     @State private var accountRefreshFailed = false
+    @State private var lastReported = LinkedPortfolioLastReported()
     @State private var scope = "all"
     @State private var pass = 0
     @State private var detailedHolding: HoldingSelection?
@@ -6315,6 +6356,7 @@ private struct LinkedBrokerageAccounts: View {
             snapshotPass += 1
         }) { link in SafariView(url: link.url).ignoresSafeArea() }
         .onChange(of: owner.sessionID) { _, _ in
+            lastReported = .init()
             portalAttempt = nil
             portal = nil
             connect = .idle
@@ -6485,9 +6527,13 @@ private struct LinkedBrokerageAccounts: View {
     private func acceptAccountRead(_ receipt: BrokeragePortfolioReceipt?, session: UUID) {
         switch receipt?.status {
         case .available:
-            if let receipt { state = .received(session, receipt) }
+            if let receipt {
+                lastReported.update(receipt.accounts)
+                state = .received(session, receipt)
+            }
             accountRefreshFailed = false
         case .notConfigured, nil:
+            lastReported = .init()
             state = .notConfigured
             accountRefreshFailed = false
         case .unavailable:
@@ -6539,6 +6585,7 @@ private struct LinkedBrokerageAccounts: View {
                 }
             }
             reportedAccountValues(selected)
+            if sample == nil && !accountRefreshFailed { syncCoverage(selected) }
             if embedded, !selected.isEmpty {
                 CombinedBrokerageHistoryView(accounts: selected.map { .init(id: $0.id, name: $0.name) },
                                              sampleRead: sample.map { sample in { sample.history($0) } }, presentation: .inline,
@@ -6613,16 +6660,7 @@ private struct LinkedBrokerageAccounts: View {
                         accountHistory(account)
                         accountActivity(account)
                     }
-                    SectionHeader(title: "Cash", detail: asOf(account.cashAsOf))
-                    if let balances = account.cash {
-                        if balances.isEmpty { Text("No cash balances reported.") }
-                        ForEach(balances, id: \.currency) { balance in
-                            LabeledContent(balance.currency, value: balance.amount ?? "Amount unavailable")
-                                .monospacedDigit()
-                        }
-                    } else {
-                        Text("Cash balances unavailable.")
-                    }
+                    accountCash(account)
                 }
                 Hairline()
             }
@@ -7065,22 +7103,67 @@ private struct LinkedBrokerageAccounts: View {
         stamp.map { "SnapTrade · Balance synced \(displayTime($0))" } ?? "SnapTrade · Balance sync time unavailable"
     }
 
+    @ViewBuilder private func syncCoverage(_ accounts: [BrokeragePortfolioReceipt.Account]) -> some View {
+        let missing = accounts.filter { !LinkedPortfolioLastReported.unavailable($0).isEmpty }
+        if !missing.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionHeader(title: "Incomplete brokerage sync")
+                ForEach(missing) { account in
+                    let fields = LinkedPortfolioLastReported.unavailable(account).joined(separator: " · ")
+                    Text("\(account.name) · \(fields) unavailable")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                Button("Retry brokerage sync") { snapshotPass += 1 }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("brokerage.sync.retry")
+            }
+        }
+    }
+
     private func accountHoldings(_ account: BrokeragePortfolioReceipt.Account) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SectionHeader(title: "Holdings", detail: asOf(account.positionsAsOf)).padding(.bottom, 4)
+        let previous = account.positions == nil ? lastReported.holdings[account.id] : nil
+        let count = previous?.unsupported ?? account.unsupportedPositions
+        return VStack(alignment: .leading, spacing: 0) {
+            SectionHeader(title: previous == nil ? "Holdings" : "Last reported holdings",
+                          detail: asOf(previous?.asOf ?? account.positionsAsOf)).padding(.bottom, 4)
             if let positions = account.positions {
-                if positions.isEmpty && account.unsupportedPositions == 0 { Text("No positions reported.") }
+                if positions.isEmpty && count == 0 { Text("No positions reported.") }
                 ForEach(positions) { position in
                     linkedHolding(position, account: account)
+                    Hairline()
+                }
+            } else if let previous {
+                if previous.positions.isEmpty && count == 0 { Text("No positions reported at the last sync.") }
+                ForEach(previous.positions) { position in
+                    let shares = Decimal(string: position.quantity, locale: Locale(identifier: "en_US_POSIX"))
+                    let number = shares?.formatted(.number.locale(locale)) ?? position.quantity
+                    LabeledContent(position.ticker, value: "\(number) \(shares == 1 ? "share" : "shares")")
+                        .font(.kea(.subheadline)).monospacedDigit().padding(.vertical, 10)
                     Hairline()
                 }
             } else {
                 Text("Positions unavailable.")
             }
-            if account.unsupportedPositions > 0 {
-                Text(account.unsupportedPositions == 1 ? "1 position has an unsupported security type." :
-                        "\(account.unsupportedPositions) positions have unsupported security types.")
+            if count > 0 {
+                Text(count == 1 ? "1 position has an unsupported security type." :
+                        "\(count) positions have unsupported security types.")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted).padding(.top, 8)
+            }
+        }
+    }
+
+    private func accountCash(_ account: BrokeragePortfolioReceipt.Account) -> some View {
+        let previous = account.cash == nil ? lastReported.cash[account.id] : nil
+        return VStack(alignment: .leading, spacing: 0) {
+            SectionHeader(title: previous == nil ? "Cash" : "Last reported cash",
+                          detail: asOf(previous?.asOf ?? account.cashAsOf)).padding(.bottom, 4)
+            if let balances = account.cash ?? previous?.balances {
+                if balances.isEmpty { Text("No cash balances reported.") }
+                ForEach(balances, id: \.currency) { balance in
+                    LabeledContent(balance.currency, value: balance.amount ?? "Amount unavailable").monospacedDigit()
+                }
+            } else {
+                Text("Cash balances unavailable.")
             }
         }
     }

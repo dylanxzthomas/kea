@@ -179,6 +179,28 @@ import Foundation
         precondition(sampleApple?.netShares == 17 && sampleApple?.accountCount == 2 && sampleApple?.marketValue == 3230, "17 × 190 across both fictional accounts")
         precondition(sampleApple?.lots.allSatisfy { $0.mark?.feed == BrokerageSample.feed } == true, "fictional source labels kept")
 
+        var lastReported = LinkedPortfolioLastReported()
+        lastReported.update(sample.portfolio.accounts)
+        let original = sample.portfolio.accounts[0]
+        let incomplete = BrokeragePortfolioReceipt.Account(id: original.id, name: original.name,
+            positionsAsOf: nil, cashAsOf: nil, positions: nil, cash: nil, unsupportedPositions: 0)
+        lastReported.update([incomplete])
+        precondition(lastReported.holdings.count == 1 && lastReported.cash.count == 1, "a removed account clears both cached sections")
+        precondition(lastReported.holdings[original.id]?.positions.map(\.id) == original.positions?.map(\.id))
+        precondition(lastReported.holdings[original.id]?.asOf == original.positionsAsOf)
+        precondition(lastReported.cash[original.id]?.asOf == original.cashAsOf)
+        precondition(LinkedPortfolioLastReported.unavailable(incomplete) == ["Holdings", "Cash", "Account value"])
+        precondition(PositionsByStock.make(accounts: [incomplete], directory: directory, mark: mark).rows.isEmpty,
+                     "last reported holdings do not enter the current total")
+        let cleared = BrokeragePortfolioReceipt.Account(id: original.id, name: original.name,
+            positionsAsOf: nil, cashAsOf: nil, positions: [], cash: [], unsupportedPositions: 0)
+        lastReported.update([cleared])
+        precondition(lastReported.holdings.isEmpty && lastReported.cash.isEmpty, "a successful undated read supersedes the last dated details")
+        precondition(LinkedPortfolioLastReported.unavailable(cleared) == ["Account value"], "confirmed empty lists aren't failures")
+        let missingAmount = BrokeragePortfolioReceipt.Account(id: original.id, name: original.name,
+            positionsAsOf: nil, cashAsOf: nil, positions: [], cash: [.init(currency: "USD", amount: nil)], unsupportedPositions: 0)
+        precondition(LinkedPortfolioLastReported.unavailable(missingAmount) == ["Cash", "Account value"])
+
         print("Positions by stock: same class across accounts (net with a short lot), distinct GOOG/GOOGL and BRK-A/BRK-B, BRK.B as BRK-B, no guessed or partial totals, CAD, fund and ambiguous lots kept separate, and the fictional sample's shared AAPL passed.")
     }
 }
