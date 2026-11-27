@@ -1676,8 +1676,9 @@ struct EarningsCalendarView: View {
                 if let revenue = result.revenue {
                     resultLine("Revenue",
                                current: EarningsCalendarResult.revenueText(revenue.current.amountMillions, currency: revenue.currency, locale: locale),
-                               detail: "\(EarningsCalendarResult.percentText(revenue.changePercent, locale: locale)) from "
-                                   + EarningsCalendarResult.revenueText(revenue.prior.amountMillions, currency: revenue.currency, locale: locale))
+                               change: EarningsCalendarResult.percentText(revenue.changePercent, locale: locale),
+                               tint: ChangeTint.forPercent(revenue.changePercent),
+                               baseline: EarningsCalendarResult.revenueText(revenue.prior.amountMillions, currency: revenue.currency, locale: locale))
                 } else {
                     Text("Revenue isn't verified in this exhibit.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
@@ -1685,7 +1686,8 @@ struct EarningsCalendarView: View {
                     let signed = change.formatted(.number.precision(.fractionLength(2...4)).sign(strategy: .always(includingZero: false)).locale(locale))
                     let unit = eps.currency == "TWD" ? "per ordinary share" : "per share"
                     resultLine(event.dilutedEPSLabel, current: EarningsCalendarResult.epsText(eps.current.amount, currency: eps.currency, locale: locale),
-                               detail: "\(signed) \(unit) from \(EarningsCalendarResult.epsText(eps.prior.amount, currency: eps.currency, locale: locale))")
+                               change: "\(signed) \(unit)", tint: ChangeTint.forAmount(change),
+                               baseline: EarningsCalendarResult.epsText(eps.prior.amount, currency: eps.currency, locale: locale))
                 } else {
                     Text(result.epsWithheld ? "Diluted EPS in this exhibit doesn't match these quarters, so it isn't shown."
                                             : "Diluted EPS isn't verified in this exhibit.")
@@ -1701,11 +1703,12 @@ struct EarningsCalendarView: View {
         .accessibilityIdentifier("calendar.results.\(event.id)")
     }
 
-    private func resultLine(_ title: String, current: String, detail: String) -> some View {
+    private func resultLine(_ title: String, current: String, change: String, tint: Color, baseline: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
             Text(current).font(.kea(.headline)).foregroundStyle(Palette.ink).monospacedDigit()
-            Text(detail).font(.kea(.footnote)).foregroundStyle(Palette.ink).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+            (Text(change).foregroundStyle(tint) + Text(" from \(baseline)").foregroundStyle(Palette.ink))
+                .font(.kea(.footnote)).monospacedDigit().fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }

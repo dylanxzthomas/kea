@@ -7393,10 +7393,18 @@ private struct LinkedBrokerageAccounts: View {
                                 LabeledContent("Market value", value: markAmount(mark.value))
                                 LabeledContent("Last trade", value: "USD " + mark.price.formatted(.number.precision(.fractionLength(2...8))))
                                 if let percent = mark.dailyPercent {
-                                    LabeledContent("Since previous close", value: percent.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always(includingZero: false))) + "%")
+                                    LabeledContent("Since previous close") {
+                                        Text((percent / 100).formatted(.percent.precision(.fractionLength(2))
+                                            .sign(strategy: .always(includingZero: false)).locale(locale)))
+                                            .foregroundStyle(ChangeTint.forPercent(percent)).monospacedDigit()
+                                    }
                                 }
                                 if let change = mark.change, !change.isNaN {
-                                    LabeledContent("Unrealized change", value: markAmount(change))
+                                    LabeledContent("Unrealized change") {
+                                        let currency = change.formatted(.currency(code: "USD").locale(locale))
+                                        Text((change > 0 ? "+" : "") + currency)
+                                            .foregroundStyle(ChangeTint.forAmount(change)).monospacedDigit()
+                                    }
                                 }
                                 Text("\(mark.feed) · \(mark.trade.formatted(.dateTime.month().day().year().hour().minute().timeZone()))")
                                     .font(.kea(.caption)).foregroundStyle(Palette.muted)

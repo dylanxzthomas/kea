@@ -225,6 +225,17 @@ enum CashFlowComparison {
         let text = (value / 100).formatted(style)
         return value > 0 && text != Decimal.zero.formatted(style) ? "+" + text : text
     }
+
+    static func changeParts(_ row: Row, locale: Locale) -> (difference: Decimal, amount: String, percent: String?)? {
+        guard let difference = row.difference else { return nil }
+        let amount = signed(difference, digits: row.fractionDigits, locale: locale)
+        return (difference, amount, row.percent.map { percent($0, locale: locale) })
+    }
+
+    static func change(_ row: Row, locale: Locale) -> String? {
+        guard let parts = changeParts(row, locale: locale) else { return nil }
+        return parts.percent.map { "\(parts.amount) · \($0)" } ?? parts.amount
+    }
 }
 
 #if os(iOS)
@@ -351,11 +362,9 @@ struct CashFlowComparisonSection: View {
             if let prior {
                 pair(ResearchDate.display(prior.periodEnd), value: row.prior)
                 let label = row.line.isOutlay ? "Change in spending" : "Change"
-                if let difference = row.difference {
-                    let absolute = CashFlowComparison.signed(difference, digits: row.fractionDigits, locale: locale)
-                    let relative = row.percent.map { CashFlowComparison.percent($0, locale: locale) }
-                    let reading = Text(absolute).foregroundStyle(ChangeTint.forAmount(difference))
-                    let annotation = relative.map { Text(" · \($0)").foregroundStyle(ChangeTint.forPercent(difference)) }
+                if let change = CashFlowComparison.changeParts(row, locale: locale) {
+                    let reading = Text(change.amount).foregroundStyle(ChangeTint.forAmount(change.difference))
+                    let annotation = change.percent.map { Text(" · \($0)").foregroundStyle(ChangeTint.forPercent(change.difference)) }
                     pair(label, reading: annotation.map { reading + $0 } ?? reading)
                 } else {
                     pair(label, text: "Needs both periods", muted: true)
