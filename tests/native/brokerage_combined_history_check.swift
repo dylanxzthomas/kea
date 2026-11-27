@@ -425,7 +425,11 @@ import Combine
         var holdPortfolioRead: CheckedContinuation<Void, Never>?
         var portfolioDelay = false
         var malformedPortfolio = false
+        var includesSecondAccount = true
         var portfolioStatus = BrokeragePortfolioReceipt.Status.available
+        var historyStatus = BrokerageValueHistory.Status.available
+        var historyNeedsAuthentication = false
+        var historyReads = 0
         var includedBalance = balance("172", at: "2026-11-26T10:00:00Z")
         let store = OwnerResearchStore(files: fileStore, now: { receiptClock }, factory: { _, _ in
             OwnerResearchLoaders(companies: { ResearchCompany.initial }, drafts: { _ in throw OwnerResearchError.offline },
@@ -445,10 +449,17 @@ import Combine
                                          unsupportedPositions: 0, reportedNetValue: includedBalance)
                                      return .init(schemaVersion: "brokerage-portfolio-v1", status: .available, source: "SnapTrade",
                                                   retrievedAt: receiptClock.formatted(.iso8601),
-                                                  accounts: malformedPortfolio ? [account, account] : [account, other])
+                                                  accounts: malformedPortfolio ? [account, account] : includesSecondAccount ? [account, other] : [account])
                                  },
                                  brokerageHistory: { account in
+                                     historyReads += 1
                                      try await Task.sleep(for: delay)
+                                     if historyNeedsAuthentication { throw OwnerResearchError.authenticationRequired }
+                                     if historyStatus != .available {
+                                         return .init(schemaVersion: "brokerage-value-history-v1", accountId: account,
+                                                      status: historyStatus, source: "SnapTrade", retrievedAt: nil,
+                                                      currency: nil, points: [])
+                                     }
                                      return try history(Combined.Account(id: account, name: ""), points: [("2026-11-01", "1")])
                                  })
         })
@@ -489,6 +500,23 @@ import Combine
         let savedBalances = try optIns.read(opted)
         let unrecorded = try optIns.read(ignored)
         precondition(savedBalances?.snapshots.map(\.amount) == ["150", "172"] && unrecorded == nil)
+        precondition(store.recentBrokeragePortfolio?.accounts.count == 2 && store.hasBrokerageAccounts([a.id, b.id]))
+        delay = .milliseconds(20)
+        async let firstChart = store.readBrokerageHistory(account: a.id)
+        async let secondChart = store.readBrokerageHistory(account: a.id)
+        _ = try await (firstChart, secondChart)
+        precondition(historyReads == 1, "overlapping Portfolio and full-history reads share one account request")
+        _ = try await store.readBrokerageHistory(account: b.id)
+        let prior = store.recentBrokerageHistory(for: [a, b])
+        precondition(prior?.groups.first?.points.map(\.amount) == [2])
+        historyStatus = .unavailable
+        _ = try await store.readBrokerageHistory(account: a.id)
+        precondition(store.recentBrokerageHistory(for: [a, b]) == prior, "a temporary history outage preserves the checked currency series")
+        historyStatus = .accountUnavailable
+        _ = try await store.readBrokerageHistory(account: a.id)
+        precondition(store.recentBrokerageHistory(for: [a, b])?.groups.first?.accounts == [b],
+                     "a confirmed missing account history removes only that account's series")
+        historyStatus = .available
         await store.refreshRecordedBrokerageBalances()
         precondition(portfolioReads == 1, "foreground retries are throttled")
         portfolioDelay = false
@@ -498,6 +526,7 @@ import Combine
         await store.refreshRecordedBrokerageBalances()
         let afterMalformed = try optIns.read(opted)
         precondition(portfolioReads == 2 && afterMalformed == savedBalances && delivered.count == 1)
+        precondition(store.recentBrokeragePortfolio?.accounts.first?.reportedNetValue?.amount == "172")
         try optIns.erase(opted)
         receiptClock += 3_600
         await store.refreshRecordedBrokerageBalances()
@@ -506,10 +535,13 @@ import Combine
         portfolioStatus = .unavailable
         _ = try await store.readBrokeragePortfolio()
         precondition(delivered.count == 1, "a provider outage does not replace another reader's verified findings")
+        precondition(store.recentBrokeragePortfolio?.accounts.count == 2, "a failed read can reopen the last confirmed account scope")
         portfolioStatus = .notConfigured
         _ = try await store.readBrokeragePortfolio()
         precondition(delivered.count == 2 && delivered.last?.accountCount == 0,
                      "a confirmed unavailable connection clears the account scope")
+        precondition(store.recentBrokeragePortfolio == nil && !store.hasBrokerageAccounts([a.id, b.id])
+                     && store.recentBrokerageHistory(for: [a, b]) == nil)
         store.recordBrokerageFunding([a.id: .reported(review)], interval: interval, currency: "USD", session: fundingSession)
         precondition(store.brokerageFunding(accounts: [a.id], interval: interval, currency: "USD") == nil)
 
@@ -532,12 +564,38 @@ import Combine
         do { _ = try await latePortfolio.value; preconditionFailure("a portfolio read crossed a disconnect") } catch is CancellationError {}
         let afterDisconnect = try optIns.read(opted)
         precondition(afterDisconnect == beforeDisconnect && delivered.count == 2)
+        precondition(store.recentBrokeragePortfolio == nil && store.recentBrokerageHistory(for: [a]) == nil)
         try store.connect(address: connectedOrigin, sessionToken: String(repeating: "e", count: 64))
         for _ in 0..<200 where !store.isConnected { try await Task.sleep(for: .milliseconds(5)) }
         precondition(store.isConnected && store.sessionID != fundingSession)
+        precondition(store.recentBrokeragePortfolio == nil && store.recentBrokerageHistory(for: [a])?.groups.isEmpty != false)
         store.recordBrokerageFunding([a.id: .reported(review)], interval: interval, currency: "USD", session: fundingSession)
         precondition(store.brokerageFunding(accounts: [a.id], interval: interval, currency: "USD") == nil)
 
-        print("Combined brokerage history: funding across windows and pages, currency and coverage, opt-in refresh, validation, deletion and disconnect isolation passed.")
+        portfolioDelay = false
+        delay = .zero
+        _ = try await store.readBrokeragePortfolio()
+        _ = try await Combined.read([a, b]) { try await store.readBrokerageHistory(account: $0) }
+        precondition(store.recentBrokerageHistory(for: [a, b])?.groups.first?.points.map(\.amount) == [2])
+        delay = .milliseconds(150)
+        let readsBeforeRemoval = historyReads
+        let revokedHistory = Task { try await store.readBrokerageHistory(account: b.id) }
+        for _ in 0..<200 where historyReads == readsBeforeRemoval { try await Task.sleep(for: .milliseconds(5)) }
+        precondition(historyReads == readsBeforeRemoval + 1)
+        includesSecondAccount = false
+        _ = try await store.readBrokeragePortfolio()
+        do { _ = try await revokedHistory.value; preconditionFailure("removed account history crossed the membership change") } catch is CancellationError {}
+        precondition(!store.hasBrokerageAccounts([b.id]) && store.recentBrokerageHistory(for: [b]) == nil)
+        precondition(store.recentBrokerageHistory(for: [a])?.groups.first?.points.map(\.amount) == [1],
+                     "removing one account keeps the remaining verified chart")
+        historyNeedsAuthentication = true
+        do {
+            _ = try await store.readBrokerageHistory(account: a.id)
+            preconditionFailure("private authentication must be required")
+        } catch OwnerResearchError.authenticationRequired {}
+        precondition(store.recentBrokeragePortfolio == nil && store.recentBrokerageHistory(for: [a]) == nil,
+                     "a rejected private credential cannot show the retained portfolio")
+
+        print("Combined brokerage history: funding, currency and coverage, retained session snapshots, request coalescing, removal and disconnect isolation passed.")
     }
 }

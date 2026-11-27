@@ -1575,46 +1575,6 @@ struct LinkedStockExposure {
     }
 }
 
-/// Dated account details kept in the open Portfolio view for display during a partial read.
-/// The current receipt still supplies all totals, charts, and research scopes.
-struct LinkedPortfolioLastReported {
-    struct Holdings {
-        let positions: [BrokeragePortfolioReceipt.Position]
-        let asOf: String
-        let unsupported: Int
-    }
-
-    struct Cash {
-        let balances: [BrokeragePortfolioReceipt.Cash]
-        let asOf: String
-    }
-
-    private(set) var holdings: [String: Holdings] = [:]
-    private(set) var cash: [String: Cash] = [:]
-
-    mutating func update(_ accounts: [BrokeragePortfolioReceipt.Account]) {
-        let ids = Set(accounts.map(\.id))
-        holdings = holdings.filter { ids.contains($0.key) }
-        cash = cash.filter { ids.contains($0.key) }
-        for account in accounts {
-            if let positions = account.positions {
-                holdings[account.id] = account.positionsAsOf.map { .init(positions: positions, asOf: $0, unsupported: account.unsupportedPositions) }
-            }
-            if let balances = account.cash {
-                cash[account.id] = account.cashAsOf.map { .init(balances: balances, asOf: $0) }
-            }
-        }
-    }
-
-    static func unavailable(_ account: BrokeragePortfolioReceipt.Account) -> [String] {
-        var fields: [String] = []
-        if account.positions == nil { fields.append("Holdings") }
-        if account.cash?.contains(where: { $0.amount == nil }) != false { fields.append("Cash") }
-        if account.reportedNetValue == nil { fields.append("Account value") }
-        return fields
-    }
-}
-
 /// Combined estimates require a reported balance and report time for every selected account.
 struct CombinedBrokerageBalance: Identifiable {
     let currency: String
@@ -3596,6 +3556,7 @@ struct PortfolioHomeView: View {
     @SceneStorage("portfolio.homeSource") private var savedSource: String?
     @State private var importRequested = false
     @State private var hidesLinkedSources = false
+    @State private var linkedAccountScope = "all"
 
     private enum Source: String { case linked, manual }
 
@@ -3614,7 +3575,7 @@ struct PortfolioHomeView: View {
                                         openManual: { savedSource = Source.manual.rawValue }, openManualImport: {
                                             importRequested = true
                                             savedSource = Source.manual.rawValue
-                                        }, portfolioCoverageChanged: { hidesLinkedSources = $0 })
+                                        }, portfolioCoverageChanged: { hidesLinkedSources = $0 }, portfolioScope: $linkedAccountScope)
                     .id(owner.sessionID)
             case .manual:
                 PortfolioPositionsView(embedded: true, importRequested: $importRequested, openCompany: openCompany,
@@ -3624,6 +3585,7 @@ struct PortfolioHomeView: View {
         .task(id: store.mode) {
             if store.mode != .demo && !owner.isConnected { owner.loadRememberedConnection() }
         }
+        .onChange(of: owner.sessionID) { _, _ in linkedAccountScope = "all" }
         .overviewBackground()
         .keaTabTitle("Portfolio")
         .toolbar {
@@ -6531,13 +6493,18 @@ private struct LinkedBrokerageAccounts: View {
     /// An explicit local presentation of fictional accounts. Nothing is read, saved or sent while it's set.
     var sample: BrokerageSample? = nil
     var portfolioCoverageChanged: ((Bool) -> Void)? = nil
+    var portfolioScope: Binding<String>? = nil
     @Environment(\.dismiss) private var dismiss
     /// Expanded Positions by stock rows; view state only, never saved.
     @State private var expandedStocks: Set<String> = []
     @State private var state: LoadState = .loading
     @State private var accountRefreshFailed = false
-    @State private var lastReported = LinkedPortfolioLastReported()
-    @State private var scope = "all"
+    @State private var localScope = "all"
+    private var scopeSelection: Binding<String> { portfolioScope ?? $localScope }
+    private var scope: String {
+        get { scopeSelection.wrappedValue }
+        nonmutating set { scopeSelection.wrappedValue = newValue }
+    }
     @State private var pass = 0
     @State private var detailedHolding: HoldingSelection?
     @State private var showsHoldingDetails = false
@@ -6592,7 +6559,8 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     private var listedQuoteRequest: ListedQuoteRequest? {
-        guard sample == nil, owner.isConnected, case .received(let session, let receipt) = state, session == owner.sessionID else { return nil }
+        guard sample == nil, !accountRefreshFailed, owner.isConnected, owner.recentBrokeragePortfolio != nil,
+              case .received(let session, let receipt) = state, session == owner.sessionID else { return nil }
         let visible = receipt.accounts.filter { scope == "all" || $0.id == scope }
         let listings = LinkedAccountPricing.listings(in: visible, directory: owner.companies)
         guard !listings.isEmpty else { return nil }
@@ -6600,7 +6568,8 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     private var quoteRequest: QuoteRequest? {
-        guard sample == nil, owner.isConnected, let market, case .received(let session, let receipt) = state, session == owner.sessionID else { return nil }
+        guard sample == nil, !accountRefreshFailed, owner.isConnected, owner.recentBrokeragePortfolio != nil, let market,
+              case .received(let session, let receipt) = state, session == owner.sessionID else { return nil }
         let visible = receipt.accounts.filter { scope == "all" || $0.id == scope }
         return QuoteRequest(sourceID: market.id, tickers: coveredSymbols(in: visible).sorted(), refresh: pass)
     }
@@ -6650,16 +6619,24 @@ private struct LinkedBrokerageAccounts: View {
                         watchlistRoute
                         sampleEntry
                     case .failed:
-                        SectionStatusView(status: .unavailable, title: "Linked accounts couldn’t be read",
-                                          message: "Refresh to check your brokerage connection again.")
-                        Button("Try again") { pass += 1 }.buttonStyle(SecondaryButtonStyle())
-                        Link("Open SnapTrade dashboard", destination: URL(string: "https://dashboard.snaptrade.com/")!)
-                        manualEntry
+                        accountReadFailure
+                    case .received(let session, _) where sample == nil && session == owner.sessionID && owner.recentBrokeragePortfolio == nil:
+                        accountReadFailure
                     case .received(let session, let receipt) where session == owner.sessionID:
                         if accountRefreshFailed {
-                            SectionStatusView(status: .unavailable, title: "Showing your last account read",
-                                              message: "The latest refresh failed. Holdings and cash still show their last reported amounts.")
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Showing your last account read").font(.kea(.footnote, weight: .semibold))
+                                    if let stamp = receipt.retrievedAt {
+                                        Text("Checked \(displayTime(stamp))").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                                    }
+                                }
+                                .accessibilityElement(children: .combine)
                                 .accessibilityIdentifier("brokerage.retainedSnapshot")
+                                Spacer(minLength: 8)
+                                Button("Retry accounts") { pass += 1 }
+                                    .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
+                            }
                         }
                         accounts(receipt)
                     case .received:
@@ -6696,7 +6673,7 @@ private struct LinkedBrokerageAccounts: View {
             snapshotPass += 1
         }) { link in SafariView(url: link.url).ignoresSafeArea() }
         .onChange(of: owner.sessionID) { _, _ in
-            lastReported = .init()
+            localScope = "all"
             portalAttempt = nil
             portal = nil
             connect = .idle
@@ -6755,6 +6732,16 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     private var coversPortfolio: Bool { chooserSession != nil || detailedHolding != nil }
+
+    private var accountReadFailure: some View {
+        Group {
+            SectionStatusView(status: .unavailable, title: "Linked accounts couldn’t be read",
+                              message: "Refresh to check your brokerage connection again.")
+            Button("Try again") { pass += 1 }.buttonStyle(SecondaryButtonStyle())
+            Link("Open SnapTrade dashboard", destination: URL(string: "https://dashboard.snaptrade.com/")!)
+            manualEntry
+        }
+    }
 
     /// Explore fictional accounts before linking a brokerage; offered only from the live view's unlinked states.
     @ViewBuilder private var sampleEntry: some View {
@@ -6879,13 +6866,9 @@ private struct LinkedBrokerageAccounts: View {
     private func acceptAccountRead(_ receipt: BrokeragePortfolioReceipt?, session: UUID) {
         switch receipt?.status {
         case .available:
-            if let receipt {
-                lastReported.update(receipt.accounts)
-                state = .received(session, receipt)
-            }
+            if let receipt { state = .received(session, receipt) }
             accountRefreshFailed = false
         case .notConfigured, nil:
-            lastReported = .init()
             state = .notConfigured
             accountRefreshFailed = false
         case .unavailable:
@@ -6894,8 +6877,9 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     private func retainAccountsOnFailure(in session: UUID) {
-        if case .received(let previousSession, let previous) = state,
-           previousSession == session, !previous.accounts.isEmpty {
+        if owner.isConnected, owner.sessionID == session,
+           let previous = owner.recentBrokeragePortfolio, !previous.accounts.isEmpty {
+            state = .received(session, previous)
             accountRefreshFailed = true
         } else {
             state = .failed
@@ -6917,7 +6901,7 @@ private struct LinkedBrokerageAccounts: View {
             sampleEntry
         } else {
             if !embedded || receipt.accounts.count > 1 || scope != "all" {
-                Picker("Account", selection: $scope) {
+                Picker("Account", selection: scopeSelection) {
                     Text("All accounts").tag("all")
                     ForEach(receipt.accounts) { account in Text(account.name).tag(account.id) }
                     if scope != "all" && !receipt.accounts.contains(where: { $0.id == scope }) {
@@ -7513,7 +7497,7 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     private func accountHoldings(_ account: BrokeragePortfolioReceipt.Account) -> some View {
-        let previous = account.positions == nil ? lastReported.holdings[account.id] : nil
+        let previous = account.positions == nil && sample == nil ? owner.lastReportedBrokerageDetails.holdings[account.id] : nil
         let count = previous?.unsupported ?? account.unsupportedPositions
         return VStack(alignment: .leading, spacing: 0) {
             SectionHeader(title: previous == nil ? "Holdings" : "Last reported holdings",
@@ -7545,7 +7529,7 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     private func accountCash(_ account: BrokeragePortfolioReceipt.Account) -> some View {
-        let previous = account.cash == nil ? lastReported.cash[account.id] : nil
+        let previous = account.cash == nil && sample == nil ? owner.lastReportedBrokerageDetails.cash[account.id] : nil
         return VStack(alignment: .leading, spacing: 0) {
             SectionHeader(title: previous == nil ? "Cash" : "Last reported cash",
                           detail: asOf(previous?.asOf ?? account.cashAsOf)).padding(.bottom, 4)

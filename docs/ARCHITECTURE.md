@@ -221,6 +221,7 @@ flowchart TD
     Today --> Portfolio
     Portfolio --> LinkedAccounts["Linked accounts · private holdings and cash"]
     LinkedAccounts --> SharedBrokerageRead["Validated account read · shared with open views in the same private session"]
+    SharedBrokerageRead --> RetainedBrokerageSession["In-memory account read and exact history · reuse across screens, clear on disconnect or confirmed account removal"]
     SharedBrokerageRead --> LinkedFilingGlance
     SharedBrokerageRead --> LinkedUpdatesAccount["Updates · one linked account or all accounts"]
     LinkedUpdatesAccount --> LinkedFilingGlance
@@ -228,6 +229,7 @@ flowchart TD
     LinkedAccounts --> LinkedActivityPeriods["Brokerage activity · exact account, bounded 90-day request and 100-row pages"]
     LinkedAccounts --> CombinedBalances["Same-currency combined balances · exact shared UTC report date"]
     CombinedBalances --> RetainedCurrencyHistory["Temporary refresh failure · retain each affected currency chart intact in the same account scope"]
+    RetainedBrokerageSession --> RetainedCurrencyHistory
     CombinedBalances --> BalanceHeadline["One balance headline when accounts, currency, date and exact amount match the chart endpoint"]
     RetainedCurrencyHistory --> DatedBalanceChart["Latest reported balance above history with its own dated cutoff"]
     BalanceHeadline --> DatedBalanceChart

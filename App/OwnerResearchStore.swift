@@ -252,7 +252,11 @@ final class OwnerResearchStore: ObservableObject {
     private var heldFilingRequests: [String: UUID] = [:]
     private var brokeragePortfolioRead: Task<BrokeragePortfolioReceipt?, Error>?
     private var lastBrokerageRead: Date?
-    private var brokerageFundingAccounts: Set<String>?
+    @Published private var brokerageAccountIDs: Set<String>?
+    private(set) var recentBrokeragePortfolio: BrokeragePortfolioReceipt?
+    private(set) var lastReportedBrokerageDetails = LinkedPortfolioLastReported()
+    private var recentBrokerageHistories: [String: BrokerageValueHistory] = [:]
+    private var brokerageHistoryReads: [String: (id: UUID, task: Task<BrokerageValueHistory?, Error>)] = [:]
     @Published private var reviewedBrokerageFunding = BrokerageActivity.ReviewedFunding()
     private var lastForegroundFilingAlertRead: (enablement: UUID, at: Date)?
     static let filingAlertRefreshInterval: TimeInterval = 120
@@ -400,8 +404,13 @@ final class OwnerResearchStore: ObservableObject {
         heldFilingReads.removeAll()
         heldFilingRequests.removeAll()
         brokeragePortfolioRead?.cancel(); brokeragePortfolioRead = nil
+        brokerageHistoryReads.values.forEach { $0.task.cancel() }
+        brokerageHistoryReads = [:]
         lastBrokerageRead = nil
-        brokerageFundingAccounts = nil
+        brokerageAccountIDs = nil
+        recentBrokeragePortfolio = nil
+        lastReportedBrokerageDetails = .init()
+        recentBrokerageHistories = [:]
         reviewedBrokerageFunding = .init()
         lastForegroundFilingAlertRead = nil
         currentFilingWatch = nil
@@ -1128,7 +1137,7 @@ final class OwnerResearchStore: ObservableObject {
         }
     }
 
-    /// Coalesce reads and deliver a validated result to open consumers without retaining account data in the store.
+    /// Coalesce reads. Keep only the current session's last verified account read in memory.
     func readBrokeragePortfolio() async throws -> BrokeragePortfolioReceipt? {
         try Task.checkCancellation()
         guard isConnected, let loader = loaders?.brokeragePortfolio else { return nil }
@@ -1141,17 +1150,15 @@ final class OwnerResearchStore: ObservableObject {
             task = Task { [weak self] in
                 guard let self else { throw CancellationError() }
                 defer { if session == self.sessionID { self.brokeragePortfolioRead = nil } }
-                let receipt = try await loader()
+                let receipt = try await self.loadBrokerageData(session: session, loader)
                 try Task.checkCancellation()
                 guard self.isConnected, session == self.sessionID else { throw CancellationError() }
                 let checked = self.now()
                 try receipt?.validate(now: checked)
+                if receipt?.status != .unavailable {
+                    self.retainBrokeragePortfolio(receipt?.status == .available ? receipt : nil)
+                }
                 if let receipt, receipt.status != .unavailable {
-                    let accounts = Set(receipt.accounts.map(\.id))
-                    if self.brokerageFundingAccounts != accounts {
-                        self.brokerageFundingAccounts = accounts
-                        self.reviewedBrokerageFunding.retainAccounts(accounts)
-                    }
                     if receipt.status == .available, let origin = self.returnOrigin,
                        self.recordedBrokerageBalances.record(receipt.accounts, origin: origin, now: checked) {
                         NotificationCenter.default.post(name: RecordedBrokerageBalances.recordingsChanged, object: nil)
@@ -1166,6 +1173,30 @@ final class OwnerResearchStore: ObservableObject {
         try Task.checkCancellation()
         guard isConnected, session == sessionID else { throw CancellationError() }
         return receipt
+    }
+
+    private func retainBrokeragePortfolio(_ receipt: BrokeragePortfolioReceipt?) {
+        recentBrokeragePortfolio = receipt
+        let accounts = receipt?.accounts ?? []
+        lastReportedBrokerageDetails.update(accounts)
+        let ids = Set(accounts.map(\.id))
+        guard brokerageAccountIDs != ids else { return }
+        brokerageAccountIDs = ids
+        recentBrokerageHistories = recentBrokerageHistories.filter { ids.contains($0.key) }
+        for id in brokerageHistoryReads.keys.filter({ !ids.contains($0) }) {
+            brokerageHistoryReads.removeValue(forKey: id)?.task.cancel()
+        }
+        reviewedBrokerageFunding.retainAccounts(ids)
+    }
+
+    private func loadBrokerageData<Receipt>(session: UUID, _ load: () async throws -> Receipt) async throws -> Receipt {
+        do { return try await load() }
+        catch let error as OwnerResearchError where error == .authenticationRequired || error == .serverStatus(403) {
+            try Task.checkCancellation()
+            guard isConnected, session == sessionID else { throw CancellationError() }
+            retainBrokeragePortfolio(nil)
+            throw error
+        }
     }
 
     /// The app calls this on a live foreground transition. It never starts a connection.
@@ -1250,11 +1281,42 @@ final class OwnerResearchStore: ObservableObject {
         try Task.checkCancellation()
         guard BrokerageValueHistory.validAccount(account), isConnected, let loader = loaders?.brokerageHistory else { return nil }
         let session = sessionID
-        let receipt = try await loader(account)
+        let task: Task<BrokerageValueHistory?, Error>
+        if let read = brokerageHistoryReads[account] {
+            task = read.task
+        } else {
+            let id = UUID()
+            task = Task { [weak self] in
+                guard let self else { throw CancellationError() }
+                defer {
+                    if self.brokerageHistoryReads[account]?.id == id { self.brokerageHistoryReads[account] = nil }
+                }
+                let receipt = try await self.loadBrokerageData(session: session) { try await loader(account) }
+                try Task.checkCancellation()
+                guard self.isConnected, session == self.sessionID else { throw CancellationError() }
+                try receipt?.validate(account: account, now: self.now())
+                if self.brokerageAccountIDs?.contains(account) == true, receipt?.status != .unavailable {
+                    self.recentBrokerageHistories[account] = receipt?.status == .available ? receipt : nil
+                }
+                return receipt
+            }
+            brokerageHistoryReads[account] = (id, task)
+        }
+        let receipt = try await task.value
         try Task.checkCancellation()
         guard isConnected, session == sessionID else { throw CancellationError() }
-        try receipt?.validate(account: account, now: now())
         return receipt
+    }
+
+    func hasBrokerageAccounts(_ ids: [String]) -> Bool {
+        guard isConnected else { return false }
+        return brokerageAccountIDs.map { Set(ids).isSubset(of: $0) } ?? true
+    }
+
+    func recentBrokerageHistory(for accounts: [CombinedBrokerageHistory.Account]) -> CombinedBrokerageHistory? {
+        guard hasBrokerageAccounts(accounts.map(\.id)) else { return nil }
+        let outcomes = recentBrokerageHistories.mapValues(CombinedBrokerageHistory.Outcome.receipt)
+        return CombinedBrokerageHistory.combine(accounts, outcomes: outcomes, now: now())
     }
 
     func readBrokerageActivity(account: String, window: BrokerageActivity.Window = .latest) async throws -> BrokerageActivity? {
@@ -1271,7 +1333,7 @@ final class OwnerResearchStore: ObservableObject {
     func recordBrokerageFunding(_ outcomes: [String: BrokerageActivity.BalanceFundingReview.Outcome],
                                 interval: BrokerageActivity.BalanceInterval, currency: String, session: UUID) {
         guard isConnected, session == sessionID, !outcomes.isEmpty else { return }
-        let eligible = brokerageFundingAccounts.map { accounts in outcomes.filter { accounts.contains($0.key) } } ?? outcomes
+        let eligible = brokerageAccountIDs.map { accounts in outcomes.filter { accounts.contains($0.key) } } ?? outcomes
         if !eligible.isEmpty { reviewedBrokerageFunding.record(eligible, interval: interval, currency: currency) }
     }
 

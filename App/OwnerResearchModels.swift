@@ -1711,6 +1711,46 @@ struct BrokeragePortfolioReceipt: Decodable {
 }
 
 
+/// Dated account details kept in memory for the active private connection for display during a partial read.
+/// The current receipt still supplies all totals, charts, and research scopes.
+struct LinkedPortfolioLastReported {
+    struct Holdings {
+        let positions: [BrokeragePortfolioReceipt.Position]
+        let asOf: String
+        let unsupported: Int
+    }
+
+    struct Cash {
+        let balances: [BrokeragePortfolioReceipt.Cash]
+        let asOf: String
+    }
+
+    private(set) var holdings: [String: Holdings] = [:]
+    private(set) var cash: [String: Cash] = [:]
+
+    mutating func update(_ accounts: [BrokeragePortfolioReceipt.Account]) {
+        let ids = Set(accounts.map(\.id))
+        holdings = holdings.filter { ids.contains($0.key) }
+        cash = cash.filter { ids.contains($0.key) }
+        for account in accounts {
+            if let positions = account.positions {
+                holdings[account.id] = account.positionsAsOf.map { .init(positions: positions, asOf: $0, unsupported: account.unsupportedPositions) }
+            }
+            if let balances = account.cash {
+                cash[account.id] = account.cashAsOf.map { .init(balances: balances, asOf: $0) }
+            }
+        }
+    }
+
+    static func unavailable(_ account: BrokeragePortfolioReceipt.Account) -> [String] {
+        var fields: [String] = []
+        if account.positions == nil { fields.append("Holdings") }
+        if account.cash?.contains(where: { $0.amount == nil }) != false { fields.append("Cash") }
+        if account.reportedNetValue == nil { fields.append("Account value") }
+        return fields
+    }
+}
+
 struct HeldSECListing: Hashable, Identifiable {
     let symbol: String
     let exchange: String

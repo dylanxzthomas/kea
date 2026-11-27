@@ -905,6 +905,7 @@ struct CombinedBrokerageHistoryView: View {
     }
 
     private var inlineBalances: [InlineBalance] {
+        guard sampleRead != nil || owner.hasBrokerageAccounts(accounts.map(\.id)) else { return [] }
         if let account = recordedAccounts.first, recordedAccounts.count == 1,
            let value = account.reportedNetValue,
            let amount = Decimal(string: value.amount, locale: Locale(identifier: "en_US_POSIX")), !amount.isNaN {
@@ -1010,11 +1011,11 @@ struct CombinedBrokerageHistoryView: View {
     }
 
     private var request: Request {
-        .init(session: owner.sessionID, connected: owner.isConnected || sampleRead != nil,
+        .init(session: owner.sessionID, connected: sampleRead != nil || owner.hasBrokerageAccounts(accounts.map(\.id)),
               ids: accounts.map(\.id), attempt: attempt, portfolioRefresh: portfolioRefresh)
     }
     private var localRequest: LocalRequest? {
-        guard owner.isConnected, sampleRead == nil, !recordedAccounts.isEmpty, let origin = owner.returnOrigin else { return nil }
+        guard request.connected, sampleRead == nil, !recordedAccounts.isEmpty, let origin = owner.returnOrigin else { return nil }
         return .init(session: owner.sessionID, origin: origin, accounts: accounts)
     }
     private var currentLocalHistories: LocalHistories? {
@@ -1076,7 +1077,7 @@ struct CombinedBrokerageHistoryView: View {
         }
         .task(id: request) {
             let key = request
-            let previous = state?.chartableHistory
+            let previous = state?.chartableHistory ?? (sampleRead == nil ? owner.recentBrokerageHistory(for: accounts) : nil)
             if let result, !result.request.hasSameScope(as: key) { selection = .init() }
             guard key.connected else { return }
             do {
@@ -1153,6 +1154,9 @@ struct CombinedBrokerageHistoryView: View {
             }
             if !owner.isConnected && sampleRead == nil {
                 Text("Connect Kea to read linked account history.").foregroundStyle(Palette.muted)
+            } else if !request.connected {
+                Text("This account selection is no longer available. Return to Portfolio to choose accounts.")
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             } else {
                 if let source = selectedSource, availableSources.count > 1 {
                     Picker("Balance history source", selection: Binding(get: { selectedSource ?? source }, set: {
@@ -1177,7 +1181,7 @@ struct CombinedBrokerageHistoryView: View {
                     providerContent
                 }
             }
-            if owner.isConnected, sampleRead == nil, !inline || !availableSources.contains(where: hasChart) { historySetup }
+            if request.connected, sampleRead == nil, !inline || !availableSources.contains(where: hasChart) { historySetup }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
