@@ -333,6 +333,43 @@ The general news sweep, the wider document set, the calculation, conviction, ref
 
 **Budget.** Estimated at $20 to $25 of the $41 left. If spend reaches $145, the run stops and reports what it has.
 
+### Result
+
+Run on November 26, 2026. Scores are in `analyst-lab/pro-result.json`, the judge's verdicts in `analyst-lab/pro-judge.json`, and the memos in `analyst-lab/memos-v5/`.
+
+| Condition | Result |
+|---|---|
+| 1. Checks on all twelve memos | Pass |
+| 2. Two drivers with eight or more verified quarters, for four of six | Pass, six of six |
+| 3. Every driver has a sourced reading or is declared unknowable | Pass |
+| 4. Repeatability | **Fail on Rivian and Alphabet** |
+| 5. Blind judge prefers the new memo | Pass, three of three, in both orders |
+
+Conditions 1, 2, 3 and 5 pass, so the driver-first design is adopted. Condition 4 fails, so the publishing rule becomes the average of several runs, as decided beforehand.
+
+- **One fix was used, on the history test.** The Wingstop pilot showed same-store sales as not moving with results. The test took changes across missing quarters and missed readings labelled by the measure's name. It was corrected and all six were rerun.
+- **Rivian.** The two runs imply 4.96% and 6.78%, 1.82 points apart, with conviction low and high. Rivian has never earned a profit, so each run chooses its own normal margin (5% and 8%) and builds cases on it. One run's base case has growth of 18% on a 10% return on new investment, which fails the funding check; the other's has 13% on 15%, which passes.
+- **Alphabet.** The implied returns are 7.07% and 7.05% against a required 6.78%. In one run the base case alone implies 6.65%, just under the required return, so the direction check fails and conviction is low instead of medium.
+- **Fixed-threshold words also moved** for Nvidia (Strong Buy and Buy) and Apple (Strong Avoid and Avoid), inside the spread. Those words are not the headline; the label comes from rank.
+- **No earnings calls for Alphabet, Apple and Lam Research.** The free transcript source reached its 25 requests a day.
+- **Cost:** $2.38 to $3.21 a memo. Lab spend after the run and the judge: $130.24.
+
+### The averaging rule and its test
+
+Written and committed before the second pair of runs.
+
+**The rule** (`backend/analyst/pooled.py`). The four roles are run more than once from the same driver map and evidence. The published cases are the average of the runs' case inputs, name by name: weight, earnings growth, return on new investment and advantage years. The starting earnings a share are averaged too. The implied return and the conviction checks are then calculated from those averaged cases exactly as for one run. One conviction check is added: the separate runs' implied returns must sit within the 1.12-point calibration spread of each other. The memo text shown is one of the runs; choosing which is not part of this test.
+
+**The test.** Each of the six companies gets two more runs, `c` and `d`, from the same driver map and evidence as `a` and `b`. The published view from `a` and `b` is compared with the published view from `c` and `d`. Two runs per published view is what the remaining budget allows.
+
+**Condition.** For each of the six companies, the two published implied returns differ by less than the 1.12-point calibration spread, with the same conviction.
+
+**Reported, not pass or fail:** the other two ways of splitting the four runs into pairs; the range of the four single runs; how many of the six single-run pairs per company would have passed condition 4; whether the checks pass on the new runs; cost.
+
+**Decision.** If the condition passes, a published memo is the average of two runs. If it fails, the result stands as measured and is reported with its cause. The rule is not tuned further on these six companies, and no further runs are bought.
+
+**Budget.** About $14. The run stops if spend reaches $145.
+
 ## Data sources
 
 | Need | Source for the test | Source for the product | Cost |

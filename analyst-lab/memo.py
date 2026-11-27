@@ -480,7 +480,7 @@ if __name__ == "__main__":
         score()
     elif sys.argv[1:2] == ["pro"]:   # python memo.py pro <ticker>... [--one]: the driver-first analyst
         SETUP, MEMOS, WIDE, PRO, NEWS_SETUP = "memo-drivers", LAB / "memos-v5", True, True, "memo-wide"
-        variants = ("a",) if "--one" in sys.argv else ("a", "b")
+        variants = ("a",) if "--one" in sys.argv else ("c", "d") if "--second-pair" in sys.argv else ("a", "b")
         for pair in [c for c in COMPANIES if c[1] in sys.argv[2:]]:
             for r in run_pro(*pair, variants=variants):
                 print(pair[1], r["variant"], r["rating"], (r["conviction"] or {}).get("level"), {k: v["pass"] for k, v in r["checks"].items()}, r["cost_usd"])
