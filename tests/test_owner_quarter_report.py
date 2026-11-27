@@ -213,6 +213,10 @@ class OwnerQuarterReceiptTests(unittest.TestCase):
         self.sec.submissions_snapshot.side_effect = ResearchError()
         self.clock += CACHE_TTL_SECONDS
         cold = self.owner()
+        retained = cold.retained_reports()
+        self.assertEqual(len(retained), 1)
+        self.assertEqual(retained[0]["filing_url"], seeded["report"]["filing_url"])
+        self.assertRegex(retained[0]["source_sha256"], r"^[0-9a-f]{64}$")
         service = OwnerResearchService(Mock(), owner_inspection=True, quarter_report=cold)
         self.assertEqual(request(service, TARGET)[:2], (200, seeded))
         self.clock += CACHE_TTL_SECONDS

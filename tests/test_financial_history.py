@@ -112,6 +112,9 @@ class FinancialHistoryTests(unittest.TestCase):
             self.assertEqual(reports[0]["values"]["operating"], "2074800000")
             reports[0]["values"].clear()
             restored = OwnerFinancialHistory(client, receipt_dir=root, now=lambda: received)
+            retained = restored.retained_tsm_annual()
+            self.assertEqual(retained["source_sha256"], sha256(raw).hexdigest())
+            self.assertEqual(retained["reports"][0]["values"]["operating"], "2074800000")
             service = OwnerResearchService(Mock(), owner_inspection=True, financial_history=restored)
             for search in ("symbol=TSM", "symbol=TSM&history=extended"):
                 status, record, _ = request(service, f"/owner/v1/financials?{search}")

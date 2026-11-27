@@ -547,6 +547,7 @@ def _verified_bytes(cik, raw, header):
         try:
             if cik == _TSM_CASH_FLOW_SLOT:
                 record["reports"] = extract_tsm_annual_cash_flow(response, filing=TSM_FY2025, fiscal_year=2025, retrieved_at=when)
+                record["source_sha256"] = header["raw_sha256"]
                 try:
                     if reference := tsm_valuation_inputs(response, record["reports"][0]):
                         record["valuation_inputs"] = reference
@@ -840,6 +841,16 @@ class OwnerFinancialHistory:
     def import_tsm_annual_cash_flow(self, raw, *, source_url, retrieved_at, raw_sha256):
         """Retain the checked primary 20-F separately from the Company Facts snapshot."""
         return self._import_filed_statement(_TSM_CASH_FLOW_SLOT, raw, source_url, retrieved_at, raw_sha256)["reports"]
+
+    def retained_company_facts(self, cik, now):
+        return None if self._receipts is None else self._receipts.company_facts_snapshot(cik, now)
+
+    def retained_tsm_annual(self):
+        receipt = None if self._receipts is None else self._receipts.read(_TSM_CASH_FLOW_SLOT, self.now())
+        if receipt is None:
+            return None
+        return {"reports": deepcopy(receipt["reports"]), "source_sha256": receipt["source_sha256"],
+                "ads_reference": deepcopy(receipt.get("valuation_inputs"))}
 
     def tsm_valuation_reference(self):
         now = self.now()

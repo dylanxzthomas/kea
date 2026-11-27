@@ -139,10 +139,23 @@ def _report(facts, taxonomy, currency, cik, point, revenue_tag):
                            **_balance(facts, taxonomy, currency, point)}}
 
 
-def filing_evidence(archive, cik, *, now):
-    """Read as-filed statements with exact columns and provenance for each used value."""
+def filing_evidence(archive, cik, *, now, retained_snapshot=None):
+    """Choose a complete source version by fiscal coverage and verified observation time."""
     as_of = _receipt_clock(now)
-    if archive is None or (snapshot := archive.latest_snapshot(cik, now)) is None:
+    stored = None if archive is None else archive.latest_snapshot(cik, now)
+    primary = None if retained_snapshot is None else retained_snapshot(cik, now)
+    if primary == stored:
+        primary = None
+    available = (result for snapshot in (stored, primary)
+                 if snapshot is not None and (result := _filing_evidence(snapshot, cik, now, as_of)) is not None)
+    return max(available, default=None, key=lambda result: (
+        result["latest_report"]["period_end"], result["latest_report"]["filed_at"], result["snapshot"]["retrieved_at"]
+    ))
+
+
+def _filing_evidence(snapshot, cik, now, as_of):
+    """Build exact statement columns from one verified SEC snapshot."""
+    if not isinstance(snapshot, tuple) or len(snapshot) != 2:
         return None
     header, raw = snapshot
     try:

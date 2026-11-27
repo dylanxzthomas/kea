@@ -428,6 +428,13 @@ class OwnerQuarterReport:
             projection["quarter_history"] = [item.record["report"] for item in previous]
         return projection
 
+    def retained_reports(self):
+        latest = self._retained()
+        if latest is None:
+            return []
+        receipts = (latest, *self._history(latest.record))
+        return [{**item.record["report"], "source_sha256": item.report_sha256} for item in receipts]
+
     def _read_cache(self, *, stale=False):
         with self._cache_lock:
             if self._cache is None:

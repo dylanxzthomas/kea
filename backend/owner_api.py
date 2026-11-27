@@ -263,6 +263,41 @@ class OwnerResearchService:
                     else self.analyst.read_listing(listing))
         return {"schema_version": "sec-listing-analyst-v1", "listing": listing, "analyst": snapshot}
 
+    def listing_analyst_evidence(self, symbol, cik, exchange):
+        retained = self.financial_history.retained_company_facts if self.financial_history is not None else None
+        packet = self.listings.analyst_evidence(symbol, cik, exchange, retained_snapshot=retained)
+        issuer_filings = {}
+        periods = []
+        if (symbol, cik) == ("TSM", COMPANY_BY_SYMBOL["TSM"]["cik"]):
+            annual = self.financial_history.retained_tsm_annual() if self.financial_history is not None else None
+            if annual:
+                issuer_filings["audited_annual"] = annual
+                periods.extend(item["period_end"] for item in annual["reports"])
+            quarters = self.quarter_report_reader.retained_reports() if self.quarter_report_reader is not None else []
+            if quarters:
+                issuer_filings["interim_reports"] = quarters
+                periods.extend(item["current"]["period_end"] for item in quarters)
+        elif (symbol, cik) == ("ANT", COMPANY_BY_SYMBOL["ANT"]["cik"]) and self.annual_report_reader is not None:
+            for field, read in (("audited_annual_revenue", self.annual_report_reader.report),
+                                ("unaudited_prospectus_quarters", self.annual_report_reader.quarterly_prospectus)):
+                try:
+                    report = read()["report"]
+                except (OSError, AnnualReportError):
+                    continue
+                if report:
+                    issuer_filings[field] = report
+                    if field == "audited_annual_revenue":
+                        periods.append(report["current"]["period_end"])
+                    else:
+                        periods.extend(item["period_end"] for item in report["quarterly"])
+        packet["issuer_filings"] = issuer_filings
+        if periods:
+            if packet["financials"] is None:
+                packet["status"] = "issuer_filings_only"
+            elif max(periods) > packet["financials"]["latest_report"]["period_end"]:
+                packet["status"] = "newer_issuer_filing"
+        return packet
+
     def quarter_report(self):
         if self.quarter_report_reader is None:
             raise QuarterReportUnavailable()
@@ -447,7 +482,7 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
                         self.send_json(404, {"error": "SEC listing evidence is not configured."})
                         return
                     try:
-                        self.send_json(200, service.listings.analyst_evidence(*(values[key][0] for key in required)))
+                        self.send_json(200, service.listing_analyst_evidence(*(values[key][0] for key in required)))
                     except ListingNotFound:
                         self.send_json(404, {"error": "No verified analyst evidence for this listing identity."})
                     except ResearchError:

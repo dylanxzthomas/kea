@@ -1,13 +1,17 @@
 import json
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock
 
 from backend.analyst.filing_evidence import ANALYST_EVIDENCE_ROUTE, filing_evidence
+from backend.financial_history import OwnerFinancialHistory
 from backend.market_history import MarketHistory
 from backend.owner_api import OwnerResearchService
+from backend.owner_annual_report import AnnualReportError, OwnerAnnualReport
 from backend.owner_listings import OwnerSECListings
+from backend.owner_quarter_report import OwnerQuarterReport
 from backend.research_api import SECClient, filing_url
 from tests.test_owner_api import request
 
@@ -109,6 +113,23 @@ class FilingEvidenceTest(unittest.TestCase):
             archive.latest_snapshot.return_value = invalid
             self.assertIsNone(filing_evidence(archive, CIK, now=NOW))
 
+    def test_prefers_newer_fiscal_coverage_and_keeps_source_versions_separate(self):
+        self.retain(received="2026-11-26T20:00:00Z")
+        header, _ = self.archive.latest_snapshot(CIK, NOW)
+        extra = local_facts()
+        later_quarter = extra["facts"]["us-gaap"][REV]["units"]["USD"][-2]
+        later_quarter["filed"] = "2026-11-24"
+        newer_raw = json.dumps(extra).encode()
+        primary = Mock(return_value=({**header, "retrieved_at": "2026-11-26T19:59:00Z",
+                                     "raw_sha256": sha256(newer_raw).hexdigest()}, newer_raw))
+        selected = filing_evidence(self.archive, CIK, now=NOW, retained_snapshot=primary)
+        self.assertEqual((selected["latest_report"]["accession"], selected["latest_report"]["period_end"]), (TAIL, "2026-09-30"))
+        self.assertEqual(selected["snapshot"]["raw_sha256"], sha256(newer_raw).hexdigest())
+        self.assertNotIn("eps_diluted", selected["latest_report"]["line_items"])
+        primary.return_value = ({**header, "retrieved_at": "2026-11-26T21:00:00Z"}, newer_raw)
+        fallback = filing_evidence(self.archive, CIK, now=NOW, retained_snapshot=primary)
+        self.assertEqual(fallback["latest_report"]["accession"], QUARTER)
+
     def test_known_ifrs_reporting_currency_cannot_be_replaced_with_usd(self):
         cik = "0001046179"
         original = filed(cik + "-26-000001", "20-F", "2026-04-01", "2025-12-31", "2025-01-01")
@@ -163,7 +184,51 @@ class FilingEvidenceTest(unittest.TestCase):
         self.assertEqual(packet["status"], "newer_archived_earnings")
         self.assertEqual(packet["financials"]["latest_report"]["period_end"], "2026-06-30")
         self.assertEqual(packet["latest_archived_earnings"]["source_url"], notice["reported_revenue"]["exhibit_url"])
+        self.assertEqual(packet["latest_archived_earnings"]["reported_revenue"], notice["reported_revenue"])
         self.assertEqual(packet["insider_history"]["status"], "unavailable")
         archive.releases.return_value = []
         self.assertEqual(request(owner, route)[1]["status"], "available")
+        sec.fetcher.assert_not_called()
+
+    def test_exact_tsm_and_anthropic_issuer_filings_keep_their_original_scope(self):
+        tsm = "0001046179"
+        ant = "0002130357"
+        filed_annual = filed(tsm + "-26-000001", "20-F", "2026-04-01", "2025-12-31", "2025-01-01")
+        self.retain({"cik": int(tsm), "facts": {"ifrs-full": concepts({
+            "Revenue": {"TWD": values((filed_annual, 500))},
+        })}}, cik=tsm)
+        sec = SECClient(cache_dir=self.archive.database.parent, fetcher=Mock(side_effect=AssertionError("Read-only route.")))
+        listings = OwnerSECListings(sec, history_archive=self.archive, now=lambda: NOW)
+        listings._cached = (NOW, {(ticker, cik, venue): {"symbol": ticker, "cik": cik, "exchange": venue}
+                                   for ticker, cik, venue in (("TSM", tsm, "NYSE"), ("ANT", ant, "Nasdaq"))})
+        financials = Mock(spec=OwnerFinancialHistory)
+        financials.retained_company_facts.return_value = None
+        financials.retained_tsm_annual.return_value = {"reports": [{"period_end": "2025-12-31"}],
+                                                      "ads_reference": {"ordinary_shares_per_ads": 5}}
+        tsm_quarters = [{"current": {"period_end": "2026-09-30"}, "currency": "TWD"}]
+        quarter_reader = Mock(spec=OwnerQuarterReport)
+        quarter_reader.retained_reports.return_value = tsm_quarters
+        quarter_reader.report.side_effect = AssertionError("Live quarter fetching must not run.")
+        prospectus = Mock(spec=OwnerAnnualReport)
+        prospectus.report.side_effect = AnnualReportError()
+        prospectus.quarterly_prospectus.return_value = {"report": {
+            "audit_status": "unaudited", "quarterly": [{"period_end": "2026-09-30"}],
+        }}
+        owner = OwnerResearchService(Mock(), listings=listings, owner_inspection=True,
+                                     financial_history=financials, quarter_report=quarter_reader, annual_report=prospectus)
+        q_tsm = ANALYST_EVIDENCE_ROUTE + f"?symbol=TSM&cik={tsm}&exchange=NYSE"
+        q_ant = ANALYST_EVIDENCE_ROUTE + f"?symbol=ANT&cik={ant}&exchange=Nasdaq"
+        tsm_result = request(owner, q_tsm)[1]
+        self.assertEqual(tsm_result["status"], "newer_issuer_filing")
+        self.assertEqual(tsm_result["financials"]["latest_report"]["period_end"], "2025-12-31")
+        self.assertEqual(tsm_result["issuer_filings"]["interim_reports"], tsm_quarters)
+        self.assertEqual(tsm_result["issuer_filings"]["audited_annual"]["ads_reference"]["ordinary_shares_per_ads"], 5)
+        prospectus.quarterly_prospectus.assert_not_called()
+        ant_result = request(owner, q_ant)[1]
+        self.assertEqual(ant_result["status"], "issuer_filings_only")
+        self.assertIsNone(ant_result["financials"])
+        self.assertEqual(set(ant_result["issuer_filings"]), {"unaudited_prospectus_quarters"})
+        self.assertEqual(quarter_reader.retained_reports.call_count, 1)
+        self.assertEqual(request(owner, q_ant.replace(ant, tsm))[0], 404)
+        quarter_reader.report.assert_not_called()
         sec.fetcher.assert_not_called()
