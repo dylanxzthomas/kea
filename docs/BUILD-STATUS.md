@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Combined iPhone build 61 compiled from `a2bf453` with the exact offline filing comparison and the newest-material-filing selection on both linked screens. The app identifier, build number, arm64 executable, privacy manifest and bundled earnings archive passed verification. The paired iPhone was unavailable. The unsigned app is staged at `.cache/kea-device-build-61-ready/derived/Build/Products/Release-iphoneos/Kea.app`.
+
 Portfolio and Updates → Linked holdings now choose the newest material filing across the issuer watch, exact listing watch and included archive before selecting one filing per issuer. After-hours acceptance uses the SEC’s Eastern filing day. The simulator used a fictional Apple holding to verify that a newer filing with no figures leads an older verified report, opens its exact comparison from both tabs, and returns to the same feed. The native portfolio and filing alert suites passed 110 and 126 checks. This follows build 60.
 
 Portfolio and Updates accept the SEC’s official index for the exact filed statement and reject other documents in its accession folder. When the connection has no figures, an included comparison can open against the same original filing. The simulator opened Autodesk’s included quarterly comparison while signed out, kept only the public source in Sample mode, and retried an index-linked fictional holding report. All 76 relevant backend checks and the native statement, digest and alert checks passed. This follows build 60.
