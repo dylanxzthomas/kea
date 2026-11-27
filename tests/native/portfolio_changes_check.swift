@@ -325,6 +325,25 @@
 
         let dell = SECListing(symbol: "DELL", name: "Dell Technologies Inc.", cik: "0001571996", exchange: "NYSE")
         let rocketLab = SECListing(symbol: "RKLB", name: "Rocket Lab Corporation", cik: "0001819994", exchange: "Nasdaq")
+        let lam = SECListing(symbol: "LRCX", name: "Lam Research", cik: "0000707549", exchange: "Nasdaq")
+        let lamHistoryBytes = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/Listed-earnings-history.json"))
+        let historic = IncludedListedEarnings.decode(lamHistoryBytes)[lam.id] ?? []
+        let checkedAt = ResearchDate.parse("2026-11-27T09:40:00Z")!
+        let verifiedHistory = IncludedListedEarnings.verifiedHistory(historic, for: lam, now: checkedAt)
+        let historicalQuarter = verifiedHistory.first {
+            $0.verifiedRevenue(now: checkedAt)?.current.periodEnd == "2024-09-29"
+        }
+        check(verifiedHistory.count == 16
+              && verifiedHistory.last?.verifiedRevenue(now: checkedAt)?.current.periodEnd == "2022-12-25"
+              && historicalQuarter?.verifiedDilutedEPS(now: checkedAt)?.current.amount == Decimal(string: "0.86"),
+              "all sixteen Lam Research quarters keep their fiscal dates and original split-adjusted EPS")
+        check(IncludedListedEarnings.verified(historic, for: lam, now: checkedAt).isEmpty
+              && IncludedListedEarnings.verified(Array(historic.prefix(4)), for: lam, now: checkedAt).count == 4,
+              "recent feeds retain their separate four-quarter bound")
+        check(IncludedListedEarnings.verifiedHistory(historic, for: dell, now: checkedAt).isEmpty
+              && IncludedListedEarnings.verifiedHistory(historic.reversed(), for: lam, now: checkedAt).isEmpty
+              && IncludedListedEarnings.verifiedHistory(historic + historic.prefix(1), for: lam, now: checkedAt).isEmpty,
+              "the historical reader rejects a crossed identity, reordered receipt, and oversized duplicate")
         let knownDELL = HeldSECListing(symbol: dell.symbol, exchange: dell.exchange)
         let wrongDELL = HeldSECListing(symbol: dell.symbol, exchange: "Nasdaq")
         let data = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/Listed-earnings.json"))

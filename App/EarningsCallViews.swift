@@ -418,7 +418,8 @@ struct IssuerEarningsRelease: Identifiable {
 
     static func recent(for company: ResearchCompany, history: OwnerFinancialHistory?,
                        watch: OwnerFilingWatch?, now: Date, listedArchive: [OwnerFilingWatch.Item] = [],
-                       openingReleaseID: String? = nil, openingReceipt: OwnerFilingWatch.Item? = nil) -> [Self] {
+                       openingReleaseID: String? = nil, openingReceipt: OwnerFilingWatch.Item? = nil,
+                       displayLimit: Int = IncludedListedEarnings.recentLimit) -> [Self] {
         guard supports(company) else { return [] }
         let filed = history?.symbol == company.symbol && history?.cik == company.cik ? history?.earningsReleases ?? [] : []
         var byQuarter: [String: Self] = [:]
@@ -468,7 +469,7 @@ struct IssuerEarningsRelease: Identifiable {
         }
         let all = Array(byQuarter.values)
         let ordered = byQuarter.keys.sorted(by: >)
-        var display = Array(ordered.prefix(4))
+        var display = Array(ordered.prefix(displayLimit))
         if let openingReleaseID, let selected = ordered.first(where: { byQuarter[$0]?.id == openingReleaseID }), !display.contains(selected) {
             display.append(selected)
         }
@@ -1217,6 +1218,7 @@ struct EarningsDocumentReader: View {
     @State private var loading = false
     @State private var selection: String?
     @State private var selectedRelease: String?
+    @State private var choosingQuarter = false
 
     @ViewBuilder private func readerNavigation<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         if embedded { content() }
@@ -1232,11 +1234,15 @@ struct EarningsDocumentReader: View {
         let listingArchive = filedListing.map {
             IncludedListedEarnings.forListing($0, checked: watchedRelease, retained: retainedListedReleases, now: now)
         } ?? []
-        let bundledIDs = Set(filedListing.map { IncludedListedEarnings.forListing($0, now: now).map(\.eventId) } ?? [])
+        let historyArchive = filedListing.map { IncludedListedEarnings.history(for: $0, now: now) } ?? []
+        let bundledRecent = filedListing.map { IncludedListedEarnings.forListing($0, now: now) } ?? []
+        let bundledIDs = Set((bundledRecent + historyArchive).map(\.eventId))
         let opening = retainedIssuerReleases.first { $0.eventId == openingReleaseID && $0.verifiedRevenue(now: now) != nil }
         let included = IssuerEarningsRelease.recent(for: company, history: history, watch: nil, now: now,
-                                                   listedArchive: listingArchive + retainedIssuerReleases,
-                                                   openingReleaseID: openingReleaseID, openingReceipt: opening)
+                                                   listedArchive: listingArchive + historyArchive + retainedIssuerReleases,
+                                                   openingReleaseID: openingReleaseID, openingReceipt: opening,
+                                                   displayLimit: historyArchive.isEmpty ? IncludedListedEarnings.recentLimit
+                                                       : IncludedListedEarnings.historyLimit)
         let includedTSM = TSMEarningsArchive.reports(in: history, now: now)
         let connected = owner.isConnected && releases?.session == owner.sessionID ? releases : nil
         let live = connected?.reports ?? []
@@ -1319,6 +1325,9 @@ struct EarningsDocumentReader: View {
                 if !embedded {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
                 }
+            }
+            .keaSidePanel(isPresented: $choosingQuarter) { close in
+                releasePicker(displayed, selectedID: selected?.id, close: close)
             }
             .task(id: owner.sessionID) {
                 let session = owner.sessionID
@@ -1476,11 +1485,29 @@ struct EarningsDocumentReader: View {
     private func reportedQuarter(_ selected: IssuerEarningsRelease, reports: [IssuerEarningsRelease], included: Bool) -> some View {
         let revenue = selected.revenue
         let unit = revenue.currency.map { "\($0) millions" } ?? "Reported millions"
-        let plotsAllPeriods = !typeSize.isAccessibilitySize && reports.count > 1
-            && reports.allSatisfy { $0.revenue.currency == revenue.currency && $0.revenue.current.amountMillions > 0 }
+        let chartSize = IncludedListedEarnings.recentLimit
+        let selectedIndex = reports.firstIndex { $0.id == selected.id } ?? 0
+        let chartStart = selectedIndex / chartSize * chartSize
+        let chartReports = Array(reports.dropFirst(chartStart).prefix(chartSize))
+        let showsChart = !typeSize.isAccessibilitySize && chartReports.count > 1
+            && chartReports.allSatisfy { $0.revenue.currency == revenue.currency && $0.revenue.current.amountMillions > 0 }
         return VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "Reported quarterly results", detail: "Filed \(ResearchDate.display(selected.item.publishedAt))")
-            if reports.count > 1 && !plotsAllPeriods {
+            if reports.count > chartSize {
+                Button { choosingQuarter = true } label: {
+                    HStack(spacing: 8) {
+                        Text("Quarter ended").foregroundStyle(Palette.muted)
+                        Spacer(minLength: 4)
+                        Text(ResearchDate.display(revenue.current.periodEnd))
+                        Image(systemName: "chevron.right").font(.kea(.caption)).accessibilityHidden(true)
+                    }
+                    .font(.kea(.subheadline, weight: .medium))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(RowPressStyle())
+                .accessibilityIdentifier("earnings.reported.quarterHistory")
+            } else if reports.count > 1 && !showsChart {
                 Picker("Quarter ended", selection: Binding(get: { selected.id }, set: { selectedRelease = $0 })) {
                     ForEach(reports) { Text(ResearchDate.display($0.revenue.current.periodEnd)).tag($0.id) }
                 }
@@ -1503,7 +1530,7 @@ struct EarningsDocumentReader: View {
                 .accessibilityElement(children: .combine)
                 Text("Quarter ended \(ResearchDate.display(revenue.current.periodEnd))")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                if plotsAllPeriods { quarterChart(reports, selected: selected) }
+                if showsChart { quarterChart(chartReports, selected: selected) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16).keaFluidField()
@@ -1627,6 +1654,42 @@ struct EarningsDocumentReader: View {
                 .font(.kea(.subheadline)).foregroundStyle(Palette.muted).monospacedDigit()
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private func releasePicker(_ reports: [IssuerEarningsRelease], selectedID: String?, close: @escaping () -> Void) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(reports) { report in
+                    let period = report.revenue.current.periodEnd
+                    let selected = report.id == selectedID
+                    Button {
+                        selectedRelease = report.id
+                        close()
+                    } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(ResearchDate.display(period)).font(.kea(.subheadline, weight: .semibold))
+                                Text("Filed \(ResearchDate.display(report.item.publishedAt))")
+                                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                            }
+                            Spacer(minLength: 0)
+                            if selected {
+                                Image(systemName: "checkmark").foregroundStyle(Palette.focus).accessibilityHidden(true)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(RowPressStyle())
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("earnings.reported.quarterOption.\(period)")
+                    Hairline()
+                }
+            }
+            .padding(20).readableWidth()
+        }
+        .safeAreaInset(edge: .top, spacing: 0) { KeaPanelBar(title: "Earnings quarters", close: close) }
     }
 
     private func quarterChart(_ reports: [IssuerEarningsRelease], selected: IssuerEarningsRelease) -> some View {

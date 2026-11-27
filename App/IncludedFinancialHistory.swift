@@ -150,11 +150,16 @@ enum IncludedListedEarnings {
     private static let listings: Set<String> = ["0000006281:ADI:Nasdaq", "0000769397:ADSK:Nasdaq", "0001736297:ALAB:Nasdaq", "0000006951:AMAT:Nasdaq", "0001596532:ANET:NYSE", "0001030894:CLS:NYSE",
                                                 "0001535527:CRWD:Nasdaq", "0001571996:DELL:NYSE", "0001645590:HPE:NYSE", "0000707549:LRCX:Nasdaq",
                                                 "0001321655:PLTR:Nasdaq", "0001819994:RKLB:Nasdaq", "0001327811:WDAY:Nasdaq", "0001713683:ZS:Nasdaq"]
-    private static let entries: [String: [OwnerFilingWatch.Item]] = {
-        guard let url = Bundle.main.url(forResource: "Listed-earnings", withExtension: "json", subdirectory: "IncludedFinancials"),
+    private static let entries = load("Listed-earnings")
+    private static let historyEntries = load("Listed-earnings-history")
+    static let recentLimit = 4
+    static let historyLimit = 16
+
+    private static func load(_ name: String) -> [String: [OwnerFilingWatch.Item]] {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "IncludedFinancials"),
               let data = try? Data(contentsOf: url) else { return [:] }
         return decode(data)
-    }()
+    }
 
     static func decode(_ data: Data) -> [String: [OwnerFilingWatch.Item]] {
         guard data.count <= 130_000,
@@ -183,8 +188,25 @@ enum IncludedListedEarnings {
 
     static func supports(_ listing: SECListing) -> Bool { listings.contains(listing.id) }
 
+    static func history(for listing: SECListing, now: Date) -> [OwnerFilingWatch.Item] {
+        verifiedHistory(historyEntries[listing.id] ?? [], for: listing, now: now)
+    }
+
+    static func verifiedHistory(_ items: [OwnerFilingWatch.Item], for listing: SECListing, now: Date) -> [OwnerFilingWatch.Item] {
+        let releases = verified(items, for: listing, now: now, limit: historyLimit)
+        let dates = releases.compactMap { $0.verifiedRevenue(now: now)?.current.periodEnd }
+        guard releases.count == items.count, dates.count == releases.count,
+              zip(dates, dates.dropFirst()).allSatisfy({ $0.0 > $0.1 }) else { return [] }
+        return releases
+    }
+
     static func verified(_ items: [OwnerFilingWatch.Item], for listing: SECListing, now: Date) -> [OwnerFilingWatch.Item] {
-        guard supports(listing), listing.valid, (1...4).contains(items.count),
+        verified(items, for: listing, now: now, limit: recentLimit)
+    }
+
+    private static func verified(_ items: [OwnerFilingWatch.Item], for listing: SECListing, now: Date,
+                                 limit: Int) -> [OwnerFilingWatch.Item] {
+        guard supports(listing), listing.valid, (1...limit).contains(items.count),
               Set(items.map(\.eventId)).count == items.count else { return [] }
         return items.filter { item in
             let accession = String(item.eventId.suffix(20))
