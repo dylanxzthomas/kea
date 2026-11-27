@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+All accounts now opens **Balance activity** from the selected chart. Combined deposits and withdrawals use that chart’s accounts, shared dates and currency. The simulator verified a two-account USD interval with a separate CAD account, held back the aggregate with an incomplete account, recovered on retry and opened one account’s transactions for the same interval. Returning preserved the combined figures and chart range. The single-account funding flow and native combined-history checks passed. The simulator used fictional transactions. This follows build 59.
+
 Combined iPhone build 59 compiled from `7cf47cd` with the liabilities-to-assets comparison and automatic interval funding review. The app sources, build number, arm64 package, privacy manifest and bundled earnings archive passed verification. The paired iPhone was unavailable. The unsigned package is staged at `.cache/kea-device-build-59-ready/derived/Build/Products/Release-iphoneos/Kea.app`.
 
 Opening Activity from a linked account’s balance chart now starts the selected interval’s funding check automatically. The iPhone simulator used fictional transactions to show $109 in deposits, $7 in withdrawals, $102 in net funding and $98 in balance change after reported funding. It checked that browsing older transactions retained the interval summary, a stale first page recovered on retry, and an unconfirmed earlier page withheld the full totals. Native brokerage history and 21 backend brokerage checks passed.

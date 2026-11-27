@@ -306,6 +306,8 @@ flowchart TD
     StatementHistory --> BalanceActivity
     BalanceActivity --> AccountActivity
     BalanceActivity --> LinkedFundingReview["Automatic interval funding review · deposits and withdrawals from confirmed complete pages"]
+    BalanceActivity --> CombinedFundingReview["All accounts funding · chart currency, shared dates and verified account coverage"]
+    CombinedFundingReview --> LinkedActivityPeriods
     LinkedFundingReview --> LinkedActivityPeriods
     ImportedHistory --> PortfolioHomeChart
     LinkedAccounts --> LinkedFilingGlance["What changed · newest material filing for the selected accounts"]

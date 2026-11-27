@@ -83,6 +83,48 @@ struct BrokerageActivity: Decodable {
             return remainder.isNaN ? nil : remainder
         }
 
+        static func combined(accounts: [String], outcomes: [String: Outcome]) -> Self? {
+            let ids = Set(accounts)
+            let verified = ids.compactMap { id -> Self? in
+                guard case .reported(let review) = outcomes[id] else { return nil }
+                return review
+            }
+            guard verified.count == ids.count, let oldestSync = verified.map(\.syncedThrough).min() else { return nil }
+            let deposits = verified.reduce(0) { $0 + $1.deposits }
+            let withdrawals = verified.reduce(0) { $0 + $1.withdrawals }
+            guard !(deposits + withdrawals).isNaN else { return nil }
+            return .init(deposits: deposits, withdrawals: withdrawals,
+                         hasOtherMovements: verified.contains(where: \.hasOtherMovements), syncedThrough: oldestSync)
+        }
+
+        static func readCombined(accounts: [String], interval: BalanceInterval, currency: String,
+                                 load: @escaping (String, Window) async throws -> BrokerageActivity?) async throws -> [String: Outcome] {
+            var seen = Set<String>()
+            var pending = accounts.filter { seen.insert($0).inserted }.makeIterator()
+            return try await withThrowingTaskGroup(of: (String, Outcome).self) { group in
+                func start() {
+                    guard let account = pending.next() else { return }
+                    group.addTask {
+                        do {
+                            let outcome = try await read(account: account, interval: interval, currency: currency, first: nil) {
+                                try await load(account, $0)
+                            }
+                            return (account, outcome)
+                        } catch is CancellationError { throw CancellationError() }
+                        catch { return (account, .unavailable(.missingActivity)) }
+                    }
+                }
+                for _ in 0..<CombinedBrokerageHistory.maximumInFlight { start() }
+                var outcomes: [String: Outcome] = [:]
+                while let (account, outcome) = try await group.next() {
+                    try Task.checkCancellation()
+                    outcomes[account] = outcome
+                    start()
+                }
+                return outcomes
+            }
+        }
+
         /// Read the chart's exact interval, including any older dates and extra transaction pages.
         /// The caller supplies the same-session validated account reader.
         static func read(account: String, interval: BalanceInterval, currency: String,

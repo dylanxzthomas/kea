@@ -99,6 +99,31 @@ import Combine
             let failed = try await Review.read(account: a.id, interval: interval, currency: "USD", first: first) { _ in following }
             precondition(failed == .unavailable(expected), "Unverified pages must not produce a full total.")
         }
+
+        let combinedPages: [String: [Activity.Window: Activity]] = [
+            a.id: [interval.window: first, nextPage: second, earlier: prior],
+            b.id: [interval.window: page(interval.window, [row(1, "2026-11-25", .deposit, "40")], synced: "2026-11-26", account: b.id),
+                   earlier: page(earlier, [row(2, "2026-07-01", .withdrawal, "-22")], synced: "2026-11-26", account: b.id)],
+            c.id: [interval.window: page(interval.window, [row(5, "2026-11-25", .deposit, "500", currency: "CAD")], account: c.id)],
+        ]
+        let reviews = try await Review.readCombined(accounts: [a.id, b.id, a.id], interval: interval, currency: "USD") { account, window in
+            combinedPages[account]?[window]
+        }
+        precondition(Set(reviews.keys) == [a.id, b.id])
+        let total = Review.combined(accounts: [a.id, b.id], outcomes: reviews)!
+        precondition(total.deposits == 220 && total.withdrawals == -41 && total.netDepositsAndWithdrawals == 179)
+        precondition(total.syncedThrough == "2026-11-25")
+        precondition(total.changeLessFunding(opening: 1500, closing: 1750, isSnapshot: false) == 71)
+        precondition(Review.combined(accounts: [a.id, b.id, c.id], outcomes: reviews) == nil)
+        let partialReviews = try await Review.readCombined(accounts: [a.id, c.id, d.id], interval: interval, currency: "USD") { account, window in
+            if account == d.id { throw OwnerResearchError.invalidResponse }
+            return combinedPages[account]?[window]
+        }
+        precondition(partialReviews[a.id] == .reported(funding))
+        precondition(partialReviews[c.id] == .unavailable(.ambiguousFunding) && partialReviews[d.id] == .unavailable(.missingActivity))
+        precondition(Review.combined(accounts: [a.id, c.id, d.id], outcomes: partialReviews) == nil)
+        precondition(Review.combined(accounts: [a.id, c.id], outcomes: [a.id: .reported(funding), c.id: .reported(withTransfer)])?
+            .changeLessFunding(opening: 1500, closing: 1750, isSnapshot: false) == nil)
     }
 
     @MainActor static func main() async throws {

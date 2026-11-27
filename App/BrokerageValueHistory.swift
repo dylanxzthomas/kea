@@ -1331,11 +1331,24 @@ struct CombinedBrokerageHistoryView: View {
 
     @ViewBuilder private func balanceActivity(baseline: ValueHistorySample?, selected: ValueHistorySample?,
                                               group: CombinedBrokerageHistory.Group, source: Source) -> some View {
-        if let selected, sampleRead == nil, accounts.count == 1, let account = recordedAccounts.first,
-           group.accounts.first?.id == account.id {
-            BalanceActivityLink(account: account, baseline: baseline, selected: selected, currency: group.currency,
-                                closingIsBrokerageSnapshot: source == .recorded || group.includesBrokerageSnapshot(on: selected.date),
-                                compact: inline)
+        if let selected, let baseline, sampleRead == nil, owner.isConnected {
+            let closingIsSnapshot = source == .recorded || group.includesBrokerageSnapshot(on: selected.date)
+            if accounts.count == 1, let account = recordedAccounts.first, group.accounts.first?.id == account.id {
+                BalanceActivityLink(account: account, baseline: baseline, selected: selected, currency: group.currency,
+                                    closingIsBrokerageSnapshot: closingIsSnapshot, compact: inline)
+            } else if accounts.count > 1, !group.accounts.isEmpty,
+                      let interval = BrokerageActivity.BalanceInterval(after: baseline.date, through: selected.date) {
+                NavigationLink {
+                    CombinedBrokerageFundingView(accounts: group.accounts, linkedCount: accounts.count,
+                        context: .init(session: owner.sessionID, interval: interval, opening: baseline.amount,
+                                       closing: selected.amount, currency: group.currency, closingIsBrokerageSnapshot: closingIsSnapshot))
+                } label: {
+                    Label("Balance activity", systemImage: "list.bullet.rectangle")
+                        .font(.kea(inline ? .footnote : .subheadline, weight: .semibold)).frame(minHeight: 44)
+                }
+                .buttonStyle(RowPressStyle())
+                .accessibilityIdentifier("brokerage.history.combinedFunding")
+            }
         }
     }
 
