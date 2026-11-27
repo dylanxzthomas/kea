@@ -154,7 +154,11 @@ import Foundation
         brokerAccounts[2].reportedNetValue = .init(amount: "400", currency: "CAD", asOf: "2026-11-20T20:00:00Z")
         let totals = CombinedBrokerageBalance.totals(brokerAccounts)
         precondition(totals.count == 1 && totals[0].currency == "USD" && totals[0].amount == 850 &&
-                     totals[0].accounts == 2 && totals[0].day == "2026-11-20")
+                     totals[0].accounts == 2 && totals[0].day == "2026-11-20" &&
+                     totals[0].accountIDs == Set(brokerAccounts.prefix(2).map(\.id)))
+        let eachCurrency = CombinedBrokerageBalance.totals(brokerAccounts, includingSingleCurrencyGroups: true)
+        precondition(eachCurrency.map(\.currency) == ["CAD", "USD"])
+        precondition(eachCurrency[0].amount == 400 && eachCurrency[0].accountIDs == [brokerAccounts[2].id])
         brokerAccounts[2].connectionStatus = .needsReconnect
         precondition(CombinedBrokerageBalance.totals(brokerAccounts).isEmpty)
         brokerAccounts[2].connectionStatus = .active

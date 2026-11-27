@@ -160,6 +160,13 @@ import Combine
         precondition(amounts(usd) == ["2026-11-02": Decimal(string: "1510.50")!, "2026-11-03": Decimal(string: "964.75")!],
                      "shared dates only, no filled days, no CAD arithmetic: \(amounts(usd))")
         precondition(amounts(cad) == ["2026-11-01": 800, "2026-11-02": 805], "CAD stays its own series, unconverted")
+        let lastUSD = Decimal(string: "964.75")!
+        precondition(usd.endsAtReportedBalance(lastUSD, day: "2026-11-03", accountIDs: [b.id, a.id]))
+        precondition(!usd.endsAtReportedBalance(lastUSD, day: "2026-11-04", accountIDs: [a.id, b.id]))
+        precondition(!usd.endsAtReportedBalance(lastUSD, day: nil, accountIDs: [a.id, b.id]))
+        precondition(!usd.endsAtReportedBalance(lastUSD, day: "2026-11-03", accountIDs: [a.id, c.id]))
+        precondition(!usd.endsAtReportedBalance(Decimal(string: "964.754")!, day: "2026-11-03", accountIDs: [a.id, b.id]))
+        precondition(cad.endsAtReportedBalance(805, day: "2026-11-02", accountIDs: [c.id]))
         let enUS = Locale(identifier: "en_US")
         let cadMove = PortfolioValueDifference(amount: 805, date: "2026-11-02", baseline: 800, baselineDate: "2026-11-01")!
         precondition(cadMove.formatted(currency: "CAD", locale: enUS) == "CAD +5.00 (+0.6%)")
@@ -189,6 +196,7 @@ import Combine
         precondition(retained.groups[0].isRetained && retained.groups[0].accounts == [a, renamed])
         precondition(retained.groups[0].points == usd.points && retained.groups[0].latestRetrievedAt == usd.latestRetrievedAt,
                      "keep the full earlier USD series without mixing fresh and retained values")
+        precondition(!retained.groups[0].endsAtReportedBalance(lastUSD, day: "2026-11-03", accountIDs: [a.id, b.id]))
         precondition(!retained.groups[1].isRetained && amounts(retained.groups[1]) == ["2026-11-03": 820, "2026-11-04": 830])
         precondition(retained.omitted.map(\.account) == [d, e, f])
         precondition(mixed.retainingUnavailableGroups(from: retained) == mixed, "successful checks replace older points and clear retained status")

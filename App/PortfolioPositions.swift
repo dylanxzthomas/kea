@@ -1620,26 +1620,29 @@ struct CombinedBrokerageBalance: Identifiable {
     let currency: String
     let day: String
     let amount: Decimal
-    let accounts: Int
+    let accountIDs: Set<String>
+    var accounts: Int { accountIDs.count }
     var id: String { currency }
 
-    static func totals(_ accounts: [BrokeragePortfolioReceipt.Account]) -> [Self] {
+    static func totals(_ accounts: [BrokeragePortfolioReceipt.Account], includingSingleCurrencyGroups: Bool = false) -> [Self] {
         guard accounts.count > 1 else { return [] }
-        let balances = accounts.compactMap { account -> (currency: String, day: String, amount: Decimal)? in
+        let balances = accounts.compactMap { account -> (id: String, currency: String, day: String, amount: Decimal)? in
             guard account.connectionStatus != .needsReconnect, account.connectionStatus != .disconnected,
                   let balance = account.reportedNetValue,
                   let asOf = balance.asOf.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
                   let amount = Decimal(string: balance.amount, locale: Locale(identifier: "en_US_POSIX")),
                   !amount.isNaN else { return nil }
-            return (balance.currency, asOf.formatted(.iso8601.year().month().day().dateSeparator(.dash)), amount)
+            return (account.id, balance.currency, asOf.formatted(.iso8601.year().month().day().dateSeparator(.dash)), amount)
         }
         guard balances.count == accounts.count else { return [] }
         let currencies = Dictionary(grouping: balances, by: \.currency)
         return currencies.keys.sorted().compactMap { currency in
-            guard let reports = currencies[currency], reports.count > 1, let first = reports.first,
+            guard let reports = currencies[currency], includingSingleCurrencyGroups || reports.count > 1, let first = reports.first,
                   reports.allSatisfy({ $0.day == first.day }) else { return nil }
             let amount = reports.map(\.amount).reduce(0, +)
-            return amount.isNaN ? nil : .init(currency: currency, day: first.day, amount: amount, accounts: reports.count)
+            let accountIDs = Set(reports.map(\.id))
+            return amount.isNaN || accountIDs.count != reports.count ? nil
+                : .init(currency: currency, day: first.day, amount: amount, accountIDs: accountIDs)
         }
     }
 }

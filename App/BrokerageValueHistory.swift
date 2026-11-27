@@ -118,6 +118,11 @@ struct CombinedBrokerageHistory: Equatable {
             points.last?.date == date && points.last?.isBrokerageSnapshot == true
         }
 
+        func endsAtReportedBalance(_ amount: Decimal, day: String?, accountIDs: Set<String>) -> Bool {
+            guard !isRetained, let day, let end = points.last else { return false }
+            return end.date == day && end.amount == amount && Set(accounts.map(\.id)) == accountIDs
+        }
+
         /// Add a dated balance to statement history only when it covers the same accounts and currency.
         func includingLatestBalances(_ linked: [BrokeragePortfolioReceipt.Account], now: Date) -> Self {
             guard let last = points.last, !accounts.isEmpty else { return self }
@@ -627,11 +632,12 @@ struct PortfolioValueReadout: View {
     let context: String
     var firstValueLabel = "First value in this range"
     var integrated = false
+    var compact = false
     @Environment(\.locale) private var locale
 
     var body: some View {
         let figure = FinancialNumberText(text: formattedValue, value: value.amount, contextID: context)
-            .font(.display(.largeTitle, weight: .light)).monospacedDigit()
+            .font(.display(compact ? .title : .largeTitle, weight: .light)).monospacedDigit()
             .foregroundStyle(Palette.ink)
             .accessibilityIdentifier("portfolio.history.amount")
         if let baseline, let change = PortfolioValueDifference(amount: value.amount, date: value.date,
@@ -879,6 +885,8 @@ struct CombinedBrokerageHistoryView: View {
         let currency: String
         let utcDay: String?
         let syncedAt: Date?
+        let accountIDs: Set<String>
+        var isLastReported = false
 
         func text(locale: Locale) -> String {
             amount.formatted(.currency(code: currency).locale(locale).presentation(currency == "USD" ? .standard : .isoCode))
@@ -902,10 +910,11 @@ struct CombinedBrokerageHistoryView: View {
            let amount = Decimal(string: value.amount, locale: Locale(identifier: "en_US_POSIX")), !amount.isNaN {
             let stamp = value.asOf.flatMap { OwnerFilingCheckValidator.timestamp($0) }
             let day = stamp?.formatted(.iso8601.year().month().day().dateSeparator(.dash))
-            return [.init(amount: amount, currency: value.currency, utcDay: day, syncedAt: stamp)]
+            return [.init(amount: amount, currency: value.currency, utcDay: day, syncedAt: stamp, accountIDs: [account.id],
+                          isLastReported: account.connectionStatus == .disconnected || account.connectionStatus == .needsReconnect)]
         }
-        return CombinedBrokerageBalance.totals(recordedAccounts).map {
-            .init(amount: $0.amount, currency: $0.currency, utcDay: $0.day, syncedAt: nil)
+        return CombinedBrokerageBalance.totals(recordedAccounts, includingSingleCurrencyGroups: true).map {
+            .init(amount: $0.amount, currency: $0.currency, utcDay: $0.day, syncedAt: nil, accountIDs: $0.accountIDs)
         }
     }
 
@@ -921,6 +930,22 @@ struct CombinedBrokerageHistoryView: View {
 
     private func liveBalanceIdentifier(_ currency: String) -> String {
         accounts.count == 1 ? "brokerage.accountValue" : "brokerage.combinedBalance.\(currency)"
+    }
+
+    private func balanceHeadline(_ balance: InlineBalance) -> some View {
+        let title: String = if balance.isLastReported { "Last reported balance" }
+            else if accounts.count == 1 { "Account value" }
+            else if balance.accountIDs.count > 1 { "Combined \(balance.currency) balance" }
+            else { "\(balance.currency) account balance" }
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+            FinancialNumberText(text: balance.text(locale: locale), value: balance.amount,
+                                contextID: "portfolio-current|\(owner.sessionID)|\(accounts.map(\.id))|\(balance.currency)")
+                .font(.display(.largeTitle, weight: .light)).monospacedDigit()
+            Text(balance.syncText(locale: locale)).font(.kea(.caption)).foregroundStyle(Palette.muted)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(liveBalanceIdentifier(balance.currency))
     }
 
     private enum Source: String, CaseIterable, Identifiable {
@@ -1119,15 +1144,7 @@ struct CombinedBrokerageHistoryView: View {
         VStack(alignment: .leading, spacing: inline ? 10 : 16) {
             if inline && !inlineHasBalanceSeries {
                 ForEach(inlineBalances, id: \.currency) { balance in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Account value").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-                        FinancialNumberText(text: balance.text(locale: locale), value: balance.amount,
-                                            contextID: "portfolio-current|\(owner.sessionID)|\(accounts.map(\.id))|\(balance.currency)")
-                            .font(.display(.largeTitle, weight: .light)).monospacedDigit()
-                        Text(balance.syncText(locale: locale)).font(.kea(.caption)).foregroundStyle(Palette.muted)
-                    }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier(liveBalanceIdentifier(balance.currency))
+                    balanceHeadline(balance)
                 }
                 Text("Value over time").font(.kea(.subheadline, weight: .semibold))
             } else if !inline {
@@ -1227,12 +1244,17 @@ struct CombinedBrokerageHistoryView: View {
             let canShowLatest = extended.points.last?.isBrokerageSnapshot == true
             let group = displayedBalances(statementsOrProvider, source: source)
             let showsLatest = group.points.last?.isBrokerageSnapshot == true
+            let current = inline ? inlineBalances.first { $0.currency == group.currency } : nil
+            let matchesEndpoint = current.map {
+                !$0.isLastReported && group.endsAtReportedBalance($0.amount, day: $0.utcDay, accountIDs: $0.accountIDs)
+            } ?? false
             if combined.groups.count > 1 {
                 // Each reported currency stays its own series; there is no conversion between them.
                 Picker("Reported currency", selection: Binding(get: { group.currency }, set: { selection.currency = $0; selection.picked = nil })) {
                     ForEach(combined.groups) { Text($0.currency).tag($0.currency) }
                 }.pickerStyle(.segmented)
             }
+            if let current, !group.points.isEmpty, !matchesEndpoint { balanceHeadline(current) }
             if group.isRetained, let last = group.points.last {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Last available history through \(ResearchDate.display(last.date)) UTC. The refresh couldn’t confirm every account in this chart.")
@@ -1257,7 +1279,7 @@ struct CombinedBrokerageHistoryView: View {
             }
             if inline, !group.points.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    series(group, source: source, coversAllAccounts: combined.isTotal(group))
+                    series(group, source: source, inlineBalance: current, matchesEndpoint: matchesEndpoint)
                     if !combined.isTotal(group) {
                         Text("\(group.accounts.count) of \(combined.accounts.count) accounts in this series")
                             .font(.kea(.caption)).foregroundStyle(Palette.muted)
@@ -1266,7 +1288,7 @@ struct CombinedBrokerageHistoryView: View {
             } else {
                 let title = presentation == .account ? "Account value" : combined.title(group)
                 Text("\(title) · \(group.currency)").font(.kea(.subheadline, weight: .semibold))
-                series(group, source: source, coversAllAccounts: combined.isTotal(group))
+                series(group, source: source)
             }
             if !inline {
                 if source == .snapTrade {
@@ -1290,28 +1312,28 @@ struct CombinedBrokerageHistoryView: View {
         }
     }
 
-    @ViewBuilder private func series(_ group: CombinedBrokerageHistory.Group, source: Source, coversAllAccounts: Bool) -> some View {
+    @ViewBuilder private func series(_ group: CombinedBrokerageHistory.Group, source: Source,
+                                     inlineBalance: InlineBalance? = nil, matchesEndpoint: Bool = false) -> some View {
         if let latest = group.points.last?.day {
             let visible = selection.range.samples(group.points.map { ($0.date, $0.day, $0.amount) }, latest: latest)
             let selected = selection.picked.flatMap { target in
                 visible.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) }
             } ?? visible.last
             if let selected {
-                let current = coversAllAccounts ? inlineBalances.first { $0.currency == group.currency } : nil
                 let displayValue = selected.amount.formatted(.currency(code: group.currency).locale(locale)
                     .presentation(group.currency == "USD" ? .standard : .isoCode))
-                let showsCurrent = inline && !group.isRetained && selection.picked == nil && current?.text(locale: locale) == displayValue
-                    && (source == .snapTrade || current?.utcDay == selected.date)
+                let showsCurrent = matchesEndpoint && selection.picked == nil
                 VStack(alignment: .leading, spacing: 3) {
                     if inline && !showsCurrent {
-                        Text(selection.picked == nil ? "Balance history" : ResearchDate.display(selected.date) + " · UTC")
+                        let reading = ResearchDate.display(selected.date) + " UTC"
+                        Text(selection.picked == nil ? "Chart through \(reading)" : reading)
                             .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                             .accessibilityIdentifier("brokerage.history.readingDate")
                     }
                     PortfolioValueReadout(value: selected, baseline: visible.first, currency: group.currency,
                                           formattedValue: displayValue,
                                           context: "combined-history|\(source.rawValue)|\(group.currency)|\(selection.range.rawValue)|\(selected.date)",
-                                          integrated: inline)
+                                          integrated: inline, compact: inlineBalance != nil && !matchesEndpoint)
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(showsCurrent ? liveBalanceIdentifier(group.currency) : "brokerage.history.reading")
@@ -1346,7 +1368,7 @@ struct CombinedBrokerageHistoryView: View {
                 if inline {
                     historyRanges
                     portfolioCash
-                    if let current {
+                    if matchesEndpoint, let current = inlineBalance {
                         Text(showsCurrent ? "\(current.syncText(locale: locale)) · Chart dates UTC"
                              : "Latest \(current.text(locale: locale)) · \(current.syncText(locale: locale))")
                             .font(.kea(.caption)).foregroundStyle(Palette.muted)

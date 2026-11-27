@@ -228,6 +228,9 @@ flowchart TD
     LinkedAccounts --> LinkedActivityPeriods["Brokerage activity · exact account, bounded 90-day request and 100-row pages"]
     LinkedAccounts --> CombinedBalances["Same-currency combined balances · exact shared UTC report date"]
     CombinedBalances --> RetainedCurrencyHistory["Temporary refresh failure · retain each affected currency chart intact in the same account scope"]
+    CombinedBalances --> BalanceHeadline["One balance headline when accounts, currency, date and exact amount match the chart endpoint"]
+    RetainedCurrencyHistory --> DatedBalanceChart["Latest reported balance above history with its own dated cutoff"]
+    BalanceHeadline --> DatedBalanceChart
     LinkedAccounts --> HoldingsFirst["After balance chart · Holdings or Positions by stock"]
     HoldingsFirst --> HeldPosition
     HoldingsFirst --> LinkedFilingGlance
