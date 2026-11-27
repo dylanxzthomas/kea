@@ -269,6 +269,13 @@ import Foundation
         precondition(recent.count == 4 && recent.first?.id == updatedPublication.eventId && !recent.contains { $0.id == identity })
         let original = IssuerEarningsRelease.recent(for: company, history: nil, watch: nil, now: now, listedArchive: history, openingReleaseID: identity)
         precondition(original.first?.id == identity && original.first?.revenue.current.amountMillions == 14_300)
+        let openingReceipt = try verifiedCopy(amount: "14500")
+        let opened = IssuerEarningsRelease.recent(for: company, history: nil, watch: nil, now: now, listedArchive: history,
+                                                openingReleaseID: identity, openingReceipt: openingReceipt)
+        precondition(opened.first?.id == identity && opened.first?.revenue.current.amountMillions == 14_500)
+        let mismatched = IssuerEarningsRelease.recent(for: company, history: nil, watch: nil, now: now, listedArchive: history,
+                                                    openingReleaseID: identity, openingReceipt: updatedPublication)
+        precondition(mismatched.first?.id == identity && mismatched.first?.revenue.current.amountMillions == 14_300)
         let olderID = previousQuarters[3].eventId
         let older = IssuerEarningsRelease.recent(for: company, history: nil, watch: nil, now: now, listedArchive: history, openingReleaseID: olderID)
         precondition(older.count == 5 && older.last?.id == olderID)

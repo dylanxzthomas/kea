@@ -38,6 +38,29 @@ struct CompanyLatestReport: Equatable {
         var changePoints: Decimal? { prior.map { (current - $0) * 100 } }
     }
 
+    struct Earnings {
+        let item: OwnerFilingWatch.Item
+        let revenue: OwnerFilingWatch.VerifiedRevenue
+        let eps: OwnerFilingWatch.VerifiedEPS?
+        let operatingMargin: OperatingMargin?
+        let published: Date
+
+        private var coveredFigures: Int {
+            [revenue.grossMargin != nil, eps != nil, operatingMargin != nil].filter { $0 }.count
+        }
+
+        /// Use the newer quarter or filing. Enrich an equally recent copy only with the exact same evidence.
+        func isPreferred(to other: Self) -> Bool {
+            let date = (revenue.current.periodEnd, published)
+            let otherDate = (other.revenue.current.periodEnd, other.published)
+            if date != otherDate { return date > otherDate }
+            return item.eventId == other.item.eventId && revenue.exhibit == other.revenue.exhibit
+                && revenue.sourceSHA256 == other.revenue.sourceSHA256 && revenue.currency == other.revenue.currency
+                && revenue.current == other.revenue.current && revenue.prior == other.revenue.prior
+                && coveredFigures > other.coveredFigures
+        }
+    }
+
     let current: Period
     let prior: Period?
     let quarterly: Bool
@@ -127,12 +150,20 @@ struct CompanyLatestReport: Equatable {
 
     static func latestEarningsRevenue(in items: [OwnerFilingWatch.Item], for company: ResearchCompany,
                                       now: Date) -> OwnerFilingWatch.VerifiedRevenue? {
+        latestEarnings(in: items, for: company, now: now)?.revenue
+    }
+
+    static func latestEarnings(in items: [OwnerFilingWatch.Item], for company: ResearchCompany, now: Date) -> Earnings? {
         guard OwnerFilingWatch.reportedRevenueIssuers[company.symbol] == company.cik else { return nil }
-        return items.compactMap { item -> (report: OwnerFilingWatch.VerifiedRevenue, published: Date)? in
-            guard item.symbol == company.symbol, let report = item.verifiedRevenue(now: now),
+        return items.compactMap { item -> Earnings? in
+            guard item.symbol == company.symbol, let revenue = item.verifiedRevenue(now: now),
                   let published = OwnerFilingCheckValidator.timestamp(item.publishedAt, dateAllowed: true) else { return nil }
-            return (report, published)
-        }.max { ($0.report.current.periodEnd, $0.published) < ($1.report.current.periodEnd, $1.published) }?.report
+            let margin: OperatingMargin? = if let income = item.verifiedOperatingIncome(now: now), revenue.current.amountMillions > 0 {
+                .init(current: income.current.operating / revenue.current.amountMillions,
+                      prior: revenue.prior.amountMillions > 0 ? income.prior.operating / revenue.prior.amountMillions : nil)
+            } else { nil }
+            return .init(item: item, revenue: revenue, eps: item.verifiedDilutedEPS(now: now), operatingMargin: margin, published: published)
+        }.max { $1.isPreferred(to: $0) }
     }
 
     static func includedSupplemental(for company: ResearchCompany) -> Self? {

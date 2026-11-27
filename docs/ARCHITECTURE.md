@@ -369,6 +369,8 @@ flowchart TD
     Hub --> Financials
     Financials --> Prospectus["Anthropic · original standalone quarters and separate audited annual revenue"]
     Hub --> RevenueMix["Overview · revenue breakdown by company business or category"]
+    Hub --> OverviewQuarter["Latest verified quarter · Financials archive, retained SEC figures and filing watch"]
+    OverviewQuarter --> Evidence
     RevenueMix --> TSMOperatingMix["TSMC · platform and geography share of net revenue, process share of wafer revenue"]
     TSMOperatingMix --> Evidence
     Hub --> MonthlyHistory["TSMC monthly sales · select a month, compare and open its filing"]

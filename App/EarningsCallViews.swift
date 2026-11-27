@@ -418,14 +418,15 @@ struct IssuerEarningsRelease: Identifiable {
 
     static func recent(for company: ResearchCompany, history: OwnerFinancialHistory?,
                        watch: OwnerFilingWatch?, now: Date, listedArchive: [OwnerFilingWatch.Item] = [],
-                       openingReleaseID: String? = nil) -> [Self] {
+                       openingReleaseID: String? = nil, openingReceipt: OwnerFilingWatch.Item? = nil) -> [Self] {
         guard supports(company) else { return [] }
         let filed = history?.symbol == company.symbol && history?.cik == company.cik ? history?.earningsReleases ?? [] : []
         var byQuarter: [String: Self] = [:]
         var conflicted = Set<String>()
         var conflictingOutlooks = Set<String>()
         var guidanceWires: [String: OwnerFilingWatch.BroadcomGuidanceWire] = [:]
-        for item in filed + (watch?.items ?? []) + listedArchive {
+        let opening = openingReceipt.flatMap { $0.eventId == openingReleaseID ? [$0] : nil } ?? []
+        for item in opening + filed + (watch?.items ?? []) + listedArchive {
             guard OwnerFilingWatch.reportedRevenueIssuers[item.symbol] == company.cik,
                   let revenue = item.verifiedRevenue(now: now) else { continue }
             let key = revenue.current.periodEnd
@@ -449,12 +450,14 @@ struct IssuerEarningsRelease: Identifiable {
                     if outlooksDisagree(previous.outlook, outlook) { conflictingOutlooks.insert(item.eventId) }
                     let richer = outlook?.reportedFiscalPeriod != nil && previous.outlook?.reportedFiscalPeriod == nil
                         ? outlook : previous.outlook ?? outlook
+                    let sameCapture = previous.revenue.sourceSHA256 == revenue.sourceSHA256
                     var income = previous.operatingIncome
-                    if previous.revenue.sourceSHA256 == revenue.sourceSHA256, let operatingIncome {
+                    if sameCapture, let operatingIncome {
                         income = income == nil || income == operatingIncome ? operatingIncome : nil
                     }
                     byQuarter[key] = Self(item: previous.item, revenue: previous.revenue,
-                                         eps: previous.eps ?? eps, outlook: conflictingOutlooks.contains(item.eventId) ? nil : richer,
+                                         eps: previous.eps ?? (sameCapture ? eps : nil),
+                                         outlook: conflictingOutlooks.contains(item.eventId) ? nil : richer,
                                          guidance: merged, operatingIncome: income)
                     continue
                 }
@@ -1230,9 +1233,10 @@ struct EarningsDocumentReader: View {
             IncludedListedEarnings.forListing($0, checked: watchedRelease, retained: retainedListedReleases, now: now)
         } ?? []
         let bundledIDs = Set(filedListing.map { IncludedListedEarnings.forListing($0, now: now).map(\.eventId) } ?? [])
+        let opening = retainedIssuerReleases.first { $0.eventId == openingReleaseID && $0.verifiedRevenue(now: now) != nil }
         let included = IssuerEarningsRelease.recent(for: company, history: history, watch: nil, now: now,
                                                    listedArchive: listingArchive + retainedIssuerReleases,
-                                                   openingReleaseID: openingReleaseID)
+                                                   openingReleaseID: openingReleaseID, openingReceipt: opening)
         let includedTSM = TSMEarningsArchive.reports(in: history, now: now)
         let connected = owner.isConnected && releases?.session == owner.sessionID ? releases : nil
         let live = connected?.reports ?? []

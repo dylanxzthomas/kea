@@ -20,7 +20,7 @@ struct CompanyLatestReportSection: View {
     }
 
     @State private var result: (request: Request, report: CompanyLatestReport, exact: Bool)?
-    @State private var release: (request: Request, figure: OwnerFilingWatch.VerifiedRevenue)?
+    @State private var release: (request: Request, earnings: CompanyLatestReport.Earnings)?
 
     private var request: Request? {
         guard owner.isConnected, owner.companies.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) else { return nil }
@@ -30,36 +30,28 @@ struct CompanyLatestReportSection: View {
     var body: some View {
         let current = request
         let liveReport = result?.request == current ? result?.report : nil
-        let liveRelease = release?.request == current ? release?.figure : nil
+        let liveRelease = release?.request == current ? release?.earnings : nil
         let bundled = includedReport
         let bundledReleases = IncludedFinancialHistory.recent(for: company)?.earningsReleases ?? []
-        let bundledRelease = CompanyLatestReport.latestEarningsRevenue(in: bundledReleases, for: company, now: Date())
+        let bundledRelease = CompanyLatestReport.latestEarnings(in: bundledReleases, for: company, now: .now)
         let useBundledReport = (bundled?.current.end ?? "") > (liveReport?.current.end ?? "")
-        let useBundledRelease = prefersBundledRelease(bundledRelease, over: liveRelease)
+        let useBundledRelease = bundledRelease.map { bundled in liveRelease.map { bundled.isPreferred(to: $0) } ?? true } ?? false
         let report = useBundledReport ? bundled : liveReport
-        let figure = useBundledRelease ? bundledRelease : liveRelease
+        let earnings = useBundledRelease ? bundledRelease : liveRelease
         VStack(alignment: .leading, spacing: 0) {
-            if let figure, figure.current.periodEnd > (report?.current.end ?? "") {
-                earningsRelease(figure, included: useBundledRelease)
+            if let earnings, earnings.revenue.current.periodEnd > (report?.current.end ?? "") {
+                earningsRelease(earnings, included: useBundledRelease)
             } else if let report {
-                content(report, included: useBundledReport)
+                let sameQuarter = earnings.flatMap { candidate in
+                    report.quarterly && report.current.end == candidate.revenue.current.periodEnd ? (candidate, useBundledRelease) : nil
+                }
+                content(report, included: useBundledReport, earnings: sameQuarter)
             }
         }
         .task(id: current) {
             guard let current else { return }
             await load(current, for: company)
         }
-    }
-
-    private func prefersBundledRelease(_ bundled: OwnerFilingWatch.VerifiedRevenue?,
-                                       over live: OwnerFilingWatch.VerifiedRevenue?) -> Bool {
-        guard let bundled else { return false }
-        guard let live else { return true }
-        if bundled.current.periodEnd > live.current.periodEnd { return true }
-        // Render the complete included receipt when the live archive has the same original
-        // exhibit and revenue periods but hasn't acquired the gross-margin fields yet.
-        return bundled.grossMargin != nil && live.grossMargin == nil && bundled.exhibit == live.exhibit
-            && bundled.current == live.current && bundled.prior == live.prior && bundled.currency == live.currency
     }
 
     private var figureFont: Font { lead ? .display(size: leadSize, weight: .light) : .display(.title3, weight: .regular) }
@@ -69,7 +61,8 @@ struct CompanyLatestReportSection: View {
             ?? IncludedFinancialHistory.recent(for: company).flatMap { CompanyLatestReport.from($0, for: company) }
     }
 
-    private func earningsRelease(_ figure: OwnerFilingWatch.VerifiedRevenue, included: Bool = false) -> some View {
+    private func earningsRelease(_ earnings: CompanyLatestReport.Earnings, included: Bool = false) -> some View {
+        let figure = earnings.revenue
         let amount = format(figure.current.amountMillions)
         let context = "\(owner.sessionID)|\(company.symbol)|earnings-revenue|\(figure.current.periodEnd)|\(figure.sourceSHA256)"
         let units = figure.currency.map { "\($0) millions" } ?? "Reported millions"
@@ -94,10 +87,24 @@ struct CompanyLatestReportSection: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("company.earnings.grossMargin")
             }
+            if let margin = earnings.operatingMargin { operatingMargin(margin, context: context) }
+            if let eps = earnings.eps {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("GAAP diluted EPS").font(.kea(.subheadline, weight: .semibold))
+                    Text(DigestReportedFigures.perShare(eps.current.amount, currency: eps.currency, locale: locale))
+                        .font(.kea(.footnote)).monospacedDigit()
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("company.earnings.dilutedEPS")
+            }
             DisclosureGroup("Prior-year quarter") {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Quarter ended \(ResearchDate.display(figure.prior.periodEnd))").font(.kea(.caption)).foregroundStyle(Palette.muted)
                     Text("\(format(figure.prior.amountMillions)) · \(units)").monospacedDigit()
+                    if let eps = earnings.eps {
+                        Text("GAAP diluted EPS · \(DigestReportedFigures.perShare(eps.prior.amount, currency: eps.currency, locale: locale))")
+                            .font(.kea(.footnote)).monospacedDigit()
+                    }
                 }
                 .padding(.top, 6)
             }
@@ -106,13 +113,15 @@ struct CompanyLatestReportSection: View {
                 transaction.animation = nil
                 transaction.disablesAnimations = true
             }
+            quarterLink(earnings, included: included)
             CompactSECFilingLink(title: "SEC earnings release", url: figure.exhibit)
         }
         .foregroundStyle(Palette.ink)
         .modifier(ReportSurface(lead: lead))
     }
 
-    private func content(_ report: CompanyLatestReport, included: Bool = false) -> some View {
+    private func content(_ report: CompanyLatestReport, included: Bool,
+                         earnings: (release: CompanyLatestReport.Earnings, included: Bool)?) -> some View {
         let amount = format(report.current.amount)
         let context = "\(owner.sessionID)|\(company.symbol)|reported-revenue|\(report.current.start)|\(report.current.end)|\(report.currency)|\(report.basis)|\(report.current.filingURL)"
         let changeText = report.change.map {
@@ -178,8 +187,21 @@ struct CompanyLatestReportSection: View {
             let sameSource = report.prior?.filingURL == report.current.filingURL
             let title = sameSource ? "SEC \(report.form) · both periods" : "SEC \(report.form) · \(ResearchDate.display(report.filedAt))"
             CompactSECFilingLink(title: title, url: report.current.filingURL)
+            if let earnings { quarterLink(earnings.release, included: earnings.included) }
         }
         .modifier(ReportSurface(lead: lead))
+    }
+
+    private func quarterLink(_ earnings: CompanyLatestReport.Earnings, included: Bool) -> some View {
+        NavigationLink {
+            EarningsDocumentReader(company: company, openingReleaseID: earnings.item.eventId, embedded: true,
+                                   retainedIssuerReleases: included ? [] : [earnings.item])
+        } label: {
+            Label("Read this quarter", systemImage: "doc.text")
+                .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
+        }
+        .buttonStyle(SecondaryButtonStyle())
+        .accessibilityIdentifier("company.earnings.openQuarter")
     }
 
     private func operatingMargin(_ margin: CompanyLatestReport.OperatingMargin, context: String) -> some View {
@@ -237,15 +259,22 @@ struct CompanyLatestReportSection: View {
     }
 
     @MainActor private func loadHistory(_ current: Request, for company: ResearchCompany) async {
-        guard let receipt = try? await owner.readFinancialHistory(for: company),
-              let report = CompanyLatestReport.from(receipt, for: company) else { return }
-        show(report, for: current, exact: false)
+        guard let receipt = try? await owner.readFinancialHistory(for: company) else { return }
+        showEarnings(receipt.earningsReleases ?? [], for: current)
+        if let report = CompanyLatestReport.from(receipt, for: company) { show(report, for: current, exact: false) }
     }
 
     @MainActor private func loadEarnings(_ current: Request, for company: ResearchCompany) async {
         guard OwnerFilingWatch.reportedRevenueIssuers[company.symbol] == company.cik,
               let watch = try? await owner.readFilingWatch(), !Task.isCancelled, current == request else { return }
-        release = CompanyLatestReport.latestEarningsRevenue(in: watch, for: company, now: Date()).map { (current, $0) }
+        showEarnings(watch.items, for: current)
+    }
+
+    @MainActor private func showEarnings(_ items: [OwnerFilingWatch.Item], for current: Request) {
+        guard !Task.isCancelled, current == request,
+              let candidate = CompanyLatestReport.latestEarnings(in: items, for: company, now: .now) else { return }
+        if let release, release.request == current, !candidate.isPreferred(to: release.earnings) { return }
+        release = (current, candidate)
     }
 
     @MainActor private func show(_ report: CompanyLatestReport, for current: Request, exact: Bool) {

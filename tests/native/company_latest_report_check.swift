@@ -55,6 +55,7 @@ import Foundation
         precondition(WatchlistRevenue.latest(for: issuer, filed: noBaseline, watch: nil, now: clock())?.change == nil)
         precondition(WatchlistRevenue.latest(for: issuer, filed: nil, watch: nil, now: clock()) == nil)
         try verifyLatestEarningsRelease()
+        try verifyRetainedPriorityReleases()
         print("Company reported revenue and aligned operating margin checks passed with authored receipts.")
 
         if let path = CommandLine.arguments.dropFirst().first {
@@ -122,6 +123,45 @@ import Foundation
         precondition(WatchlistRevenue.latest(for: tsm, filed: nil, watch: watch, now: clock()) == nil)
         precondition(release?.currency == nil && release?.exhibit.lastPathComponent == "release.htm")
         precondition(CompanyLatestReport.latestEarningsRevenue(in: watch, for: tsm, now: clock()) == nil)
+        let base = CompanyLatestReport.latestEarnings(in: watch.items, for: issuer, now: clock())!
+        var enriched = receipts[0]
+        let revenue = enriched["reported_revenue"] as! [String: Any]
+        enriched["reported_eps"] = ["schema_version": "sec-earnings-diluted-eps-v1", "exhibit_url": revenue["exhibit_url"]!,
+            "source_sha256": revenue["source_sha256"]!, "retrieved_at": asOf, "unit_label": "reported dollars per diluted share",
+            "current": ["period_end": "2026-09-26", "amount_per_share": "2.10"],
+            "prior": ["period_end": "2025-09-27", "amount_per_share": "1.50"]] as [String: Any]
+        func opening(_ input: [String: Any]) throws -> CompanyLatestReport.Earnings {
+            let receipt = try ResearchJSON.decoder.decode(OwnerFilingWatch.Item.self, from: JSONSerialization.data(withJSONObject: input))
+            return CompanyLatestReport.latestEarnings(in: [receipt], for: issuer, now: clock())!
+        }
+        let rich = try opening(enriched)
+        precondition(rich.item.eventId == base.item.eventId && rich.eps?.current.amount == Decimal(string: "2.10"))
+        precondition(rich.isPreferred(to: base) && !base.isPreferred(to: rich))
+        let otherHash = String(repeating: "b", count: 64)
+        enriched["reported_revenue"] = revenue.merging(["source_sha256": otherHash]) { _, new in new }
+        let eps = enriched["reported_eps"] as! [String: Any]
+        let unbound = try opening(enriched)
+        precondition(unbound.eps == nil)
+        enriched["reported_eps"] = eps.merging(["source_sha256": otherHash]) { _, new in new }
+        let differentCapture = try opening(enriched)
+        precondition(differentCapture.eps != nil && !differentCapture.isPreferred(to: base))
+    }
+
+    private static func verifyRetainedPriorityReleases() throws {
+        let date = ISO8601DateFormatter().date(from: "2026-11-26T20:00:00Z")!
+        func latest(_ symbol: String) throws -> CompanyLatestReport.Earnings {
+            let company = ResearchCompany.initial.first { $0.symbol == symbol }!
+            let data = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/\(symbol).json"))
+            let history = IncludedFinancialHistory.validatedHistory(for: company, data: data, now: date)!
+            return CompanyLatestReport.latestEarnings(in: history.earningsReleases ?? [], for: company, now: date)!
+        }
+        let nvidia = try latest("NVDA")
+        precondition(nvidia.item.eventId == "sec:0001045810:0001045810-26-000088"
+                     && nvidia.revenue.current.amountMillions == 115_844 && nvidia.eps?.current.amount == Decimal(string: "2.70"))
+        precondition(nvidia.eps?.exhibit == nvidia.revenue.exhibit && nvidia.revenue.grossMargin != nil)
+        let alphabet = try latest("GOOG")
+        precondition(alphabet.operatingMargin?.current == Decimal(40_576) / Decimal(127_577))
+        precondition(alphabet.operatingMargin?.prior != nil)
     }
 
     private static func point(_ amount: String, start: String, end: String, date: String, number: Int,
