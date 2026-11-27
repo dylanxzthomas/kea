@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Compare from a position starts with the held listing and eligible stocks from the exact brokerage account or selected manual portfolio scope. The simulator chose Dell from Alphabet’s brokerage account without showing the other Alphabet share class or another account’s Apple holding. It opened Dell’s original SEC document, returned to the pair and the picker, then reopened the general stock search. A separate manual-portfolio walkthrough passed. These checks used fictional holdings and Kea’s included SEC archive. The change follows build 69.
+
 The **Executive changes** filing notification topic starts off. Newly observed NVIDIA leadership notices can wait for verified roles before scheduling one local notification. A quiet first check and a filing seen while the topic is off remain quiet. The notification targets the exact 8-K. The simulator verified that the option starts off and retains the choice after relaunch. The native notification suite passed 133 assertions. The new topic follows build 69.
 
 The scheduled 9:17 AM Pacific SEC check published NVIDIA’s CEO reinstatement and Anthropic’s IPO financing through the private iPhone service. The authenticated read returned the same exact sources, document hashes, roles and figures that passed capture verification. The OpenAI balance remained USD 18.852268. The full private-owner Foundation suite passed on the frozen Anthropic revision `ad47bc0`, and the NVIDIA digest and release checks passed on the later sources. [NVIDIA report](https://www.sec.gov/Archives/edgar/data/1045810/000104581026000090/nvda-20261122.htm) · [Anthropic report](https://www.sec.gov/Archives/edgar/data/2130357/000162828026075973/ant-20261119.htm)

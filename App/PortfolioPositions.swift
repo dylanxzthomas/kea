@@ -3772,6 +3772,7 @@ private struct HoldingComparisonEntry: View {
     let listing: SECListing?
     var company: ResearchCompany? = nil
     var holding: HeldSECListing? = nil
+    var scoped: PortfolioComparisonEntry.AnchoredScope? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
 
     private var includedPeriod: ReportedScreenPeriod? {
@@ -3784,23 +3785,34 @@ private struct HoldingComparisonEntry: View {
     var body: some View {
         if let symbol = listing?.symbol ?? company?.symbol ?? holding?.symbol, owner.isConnected || includedPeriod != nil {
             NavigationLink {
-                if owner.isConnected {
-                    let period = includedPeriod ?? .quarterly
-                    if let listing {
-                        ListedPeerComparison(listing: listing, startingPeriod: period)
-                    } else if let company {
-                        ListedPeerComparison(company: company, startingPeriod: period)
-                    } else if let holding {
-                        BrokerageListingDestination(holding: holding, purpose: .comparison)
+                if let scoped {
+                    PortfolioComparisonEntry.Picker(scope: scoped.name, holdings: scoped.peers,
+                                                    usesConnection: scoped.usesConnection, anchor: scoped.anchor) {
+                        generalComparison
                     }
-                } else if let listing, let period = includedPeriod {
-                    IncludedSECComparisonPage(listing: listing, startingPeriod: period)
+                } else {
+                    generalComparison
                 }
             } label: {
                 Label("Compare \(symbol)", systemImage: "rectangle.split.2x1")
                     .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
             }
             .accessibilityIdentifier("portfolio.holding.compare.\(symbol)")
+        }
+    }
+
+    @ViewBuilder private var generalComparison: some View {
+        if owner.isConnected {
+            let period = includedPeriod ?? .quarterly
+            if let listing {
+                ListedPeerComparison(listing: listing, startingPeriod: period)
+            } else if let company {
+                ListedPeerComparison(company: company, startingPeriod: period)
+            } else if let holding {
+                BrokerageListingDestination(holding: holding, purpose: .comparison)
+            }
+        } else if let listing, let period = includedPeriod {
+            IncludedSECComparisonPage(listing: listing, startingPeriod: period)
         }
     }
 }
@@ -3861,6 +3873,23 @@ private struct PortfolioComparisonEntry: View, Equatable {
         }
     }
 
+    struct AnchoredScope {
+        let name: String
+        let anchor: Holding
+        let peers: [Holding]
+        let usesConnection: Bool
+
+        init?(name: String, anchor: Holding, holdings: [Holding], usesConnection: Bool) {
+            var seen = Set<String>()
+            let peers = holdings.filter { canPair(anchor, $0, usesConnection: usesConnection) && seen.insert($0.id).inserted }
+            guard !peers.isEmpty else { return nil }
+            self.name = name
+            self.anchor = anchor
+            self.peers = peers.sorted { ($0.identity.symbol, $0.id) < ($1.identity.symbol, $1.id) }
+            self.usesConnection = usesConnection
+        }
+    }
+
     private var usesConnection: Bool { !linkedHoldings.isEmpty }
 
     var body: some View {
@@ -3870,7 +3899,7 @@ private struct PortfolioComparisonEntry: View, Equatable {
                 if holdings.count == 2 {
                     Self.comparison(holdings[0], holdings[1], usesConnection: usesConnection)
                 } else {
-                    Picker(scope: scope, holdings: holdings, usesConnection: usesConnection)
+                    Picker(scope: scope, holdings: holdings, usesConnection: usesConnection) { EmptyView() }
                 }
             } label: {
                 Label("Compare holdings", systemImage: "rectangle.split.2x1")
@@ -3899,18 +3928,22 @@ private struct PortfolioComparisonEntry: View, Equatable {
         }
     }
 
-    private struct Picker: View {
+    struct Picker<GeneralComparison: View>: View {
         let scope: String
         let holdings: [Holding]
         let usesConnection: Bool
-        @State private var first: Holding?
+        var anchor: Holding? = nil
+        @ViewBuilder var generalComparison: () -> GeneralComparison
+        @State private var selectedFirst: Holding?
+
+        private var first: Holding? { anchor ?? selectedFirst }
 
         var body: some View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     SectionHeader(title: scope, detail: first.map { "Compare \($0.identity.symbol) with a second holding." } ?? "Choose the first stock.")
-                    if first != nil {
-                        Button("Change first stock") { self.first = nil }
+                    if selectedFirst != nil {
+                        Button("Change first stock") { selectedFirst = nil }
                             .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
                     }
                     ForEach(holdings) { holding in
@@ -3927,18 +3960,27 @@ private struct PortfolioComparisonEntry: View, Equatable {
                                 Hairline()
                             }
                         } else {
-                            Button { first = holding } label: { row(holding, note: holding.identity.exchange) }
+                            Button { selectedFirst = holding } label: { row(holding, note: holding.identity.exchange) }
                                 .buttonStyle(RowPressStyle())
                                 .accessibilityIdentifier("portfolio.compare.first.\(holding.id)")
                             Hairline()
                         }
+                    }
+                    if anchor != nil {
+                        NavigationLink {
+                            generalComparison()
+                        } label: {
+                            Label("Compare with any stock", systemImage: "magnifyingglass")
+                                .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+                        }
+                        .accessibilityIdentifier("portfolio.compare.anyStock")
                     }
                 }
                 .padding(20).readableWidth()
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .canvasBackground()
-            .navigationTitle("Compare holdings")
+            .navigationTitle(anchor.map { "Compare \($0.identity.symbol)" } ?? "Compare holdings")
             .navigationBarTitleDisplayMode(.inline)
         }
 
@@ -5145,7 +5187,13 @@ struct PortfolioPositionsView: View {
                     HoldingUpdatesEntry(symbol: company.symbol, company: company)
                 }
                 let directory = owner.isConnected ? owner.companies : store.companies
-                HoldingComparisonEntry(listing: PortfolioComparisonListing.manual(position, directory: directory))
+                let listing = PortfolioComparisonListing.manual(position, directory: directory)
+                let peers = positions.compactMap { PortfolioComparisonListing.manual($0, directory: directory) }
+                let scoped = listing.flatMap {
+                    PortfolioComparisonEntry.AnchoredScope(name: scopeName, anchor: .init($0), holdings: peers.map(PortfolioComparisonEntry.Holding.init),
+                                                           usesConnection: owner.isConnected)
+                }
+                HoldingComparisonEntry(listing: listing, scoped: scoped)
             }
         }
         .monospacedDigit()
@@ -7652,6 +7700,7 @@ private struct LinkedBrokerageAccounts: View {
                             holdingExposure(exposure.holding, in: exposure.group, allocation: allocation, account: account)
                         }
                         if sample == nil {
+                            let comparisonScope = holdingComparisonScope(position, account: account)
                             let positionContext = PortfolioDigestScope.LinkedPosition(
                                 session: session, accountName: account.name, shares: position.quantity, syncedAt: account.positionsAsOf,
                                 weight: exposure.map { .init(fraction: $0.holding.weight, currency: $0.group.currency) })
@@ -7662,7 +7711,7 @@ private struct LinkedBrokerageAccounts: View {
                                     CompanyHub(company: company, originTab: .portfolio, startingSection: .financials, startingFinancials: .init())
                                 } label: { holdingFinancialsLabel(company.symbol) }
                                 .accessibilityIdentifier("portfolio.holding.financials.\(company.symbol)")
-                                HoldingComparisonEntry(listing: PortfolioComparisonListing.company(company), company: company)
+                                HoldingComparisonEntry(listing: PortfolioComparisonListing.company(company), company: company, scoped: comparisonScope)
                             } else if let held = position.heldSECListing(outside: owner.companies) {
                                 HoldingUpdatesEntry(symbol: held.symbol, holding: held, linkedPosition: positionContext)
                                 let listed = PortfolioComparisonListing.held(held)
@@ -7674,7 +7723,7 @@ private struct LinkedBrokerageAccounts: View {
                                     }
                                 } label: { holdingFinancialsLabel(held.symbol) }
                                 .accessibilityIdentifier("portfolio.holding.financials.\(held.symbol)")
-                                HoldingComparisonEntry(listing: listed, holding: held)
+                                HoldingComparisonEntry(listing: listed, holding: held, scoped: comparisonScope)
                             }
                         }
                         holdingAlertLink(position)
@@ -7692,6 +7741,14 @@ private struct LinkedBrokerageAccounts: View {
             .safeAreaInset(edge: .top, spacing: 0) { KeaPanelBar(title: "Position details", close: close) }
             .toolbar(.hidden, for: .navigationBar)
         }
+    }
+
+    private func holdingComparisonScope(_ position: BrokeragePortfolioReceipt.Position, account: BrokeragePortfolioReceipt.Account)
+    -> PortfolioComparisonEntry.AnchoredScope? {
+        let rows = PositionsByStock.make(accounts: [account], directory: owner.companies, mark: { _ in nil }).rows
+        guard let row = rows.first(where: { $0.lots.contains(where: { $0.position.id == position.id }) }),
+              let anchor = PortfolioComparisonEntry.Holding(row) else { return nil }
+        return .init(name: account.name, anchor: anchor, holdings: rows.compactMap(PortfolioComparisonEntry.Holding.init), usesConnection: true)
     }
 
     private func holdingsSync(_ account: BrokeragePortfolioReceipt.Account) -> some View {

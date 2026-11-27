@@ -229,7 +229,10 @@ flowchart TD
     LinkedAccounts --> LinkedAllocation["Estimated allocation · positions sync time and separate currencies"]
     LinkedAccounts --> HeldPosition["Position details · Kea side panel for one exact account and holding"]
     HeldPosition --> HoldingValuation["Checked quote or dated brokerage estimate · cost-based change"]
-    HeldPosition --> HeldResearch["Financials and Compare · verify ticker and venue if identity is missing"]
+    HeldPosition --> PositionPeers["Compare ticker · fixed listing with peers from its account or manual scope"]
+    PositionPeers --> PeerReportDates
+    PositionPeers --> HeldResearch["Financials and stock search · verify ticker and venue if identity is missing"]
+    HeldPosition --> HeldResearch
     HeldResearch --> Evidence
     LinkedAccounts --> HeldPair["Compare holdings · selected account scope"]
     HeldPair --> PeerReportDates
