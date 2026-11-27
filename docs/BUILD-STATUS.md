@@ -2,6 +2,10 @@
 
 ## November 27 development
 
+Combined iPhone build 59 compiled from `7cf47cd` with the liabilities-to-assets comparison and automatic interval funding review. The app sources, build number, arm64 package, privacy manifest and bundled earnings archive passed verification. The paired iPhone was unavailable. The unsigned package is staged at `.cache/kea-device-build-59-ready/derived/Build/Products/Release-iphoneos/Kea.app`.
+
+Opening Activity from a linked account’s balance chart now starts the selected interval’s funding check automatically. The iPhone simulator used fictional transactions to show $109 in deposits, $7 in withdrawals, $102 in net funding and $98 in balance change after reported funding. It checked that browsing older transactions retained the interval summary, a stale first page recovered on retry, and an unconfirmed earlier page withheld the full totals. Native brokerage history and 21 backend brokerage checks passed.
+
 Compare financials now includes **Liabilities / assets**. Each percentage uses total liabilities and total assets from the same balance sheet. The percentage-point difference requires aligned as-of dates and the same accounting basis, and original currencies remain visible on the reported amount views. The simulator used the included ASML and Astera Labs filings, selected an earlier year, opened both original SEC documents, and returned to the same ratio and company search. Native peer and screener checks passed. This follows build 58.
 
 Combined iPhone build 58 compiled from `d31040d` with exact filing figures, the matching existing Kea brief, and sample-mode isolation. The app sources, build number, arm64 package, privacy manifest and bundled earnings archive passed verification. The paired iPhone was unavailable. The unsigned package is staged at `.cache/kea-device-build-58-ready/derived/Build/Products/Release-iphoneos/Kea.app`.
