@@ -37,36 +37,47 @@ def quarters(n):
 
 
 class HistoryTests(unittest.TestCase):
-    def test_a_driver_that_moved_with_revenue_growth_is_consistent(self):
-        ends = quarters(12)
+    def run_test(self, values, growth, ends=None):
+        ends = ends or quarters(len(values))
+        return drivers.history_test([{"period_end": e, "value": v} for e, v in zip(ends, values) if v is not None],
+                                    [{"quarter_end": e, "revenue_growth_vs_year_ago": g, "operating_margin": 0.3} for e, g in zip(quarters(len(growth)), growth)])
+
+    def test_a_driver_that_moved_with_revenue_growth_in_level_and_change(self):
         values = [10, 12, 11, 15, 14, 18, 17, 22, 20, 26, 24, 30]
-        growth = [v / 100 for v in values]
-        out = drivers.history_test([{"period_end": e, "value": v} for e, v in zip(ends, values)],
-                                   [{"quarter_end": e, "revenue_growth_vs_year_ago": g, "operating_margin": 0.3} for e, g in zip(ends, growth)])
-        self.assertEqual(out["verdict"], "consistent with the record")
-        self.assertEqual(out["strongest"]["result"], "revenue_growth_vs_year_ago")
-        self.assertEqual(out["strongest"]["when"], "same quarter")
-        self.assertGreater(out["strongest"]["correlation"], 0.99)
+        out = self.run_test(values, [v / 100 for v in values])
+        self.assertEqual(out["verdict"], "moved with results, in level and in quarter-to-quarter change")
+        self.assertEqual(out["strongest_in_changes"]["when"], "same quarter")
+        self.assertGreater(out["strongest_in_changes"]["correlation"], 0.99)
+
+    def test_a_shared_trend_alone_is_labelled_as_level_only(self):
+        values = [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+        wobble = [0.004, -0.004, 0.004, 0.004, -0.004, -0.004, 0.004, -0.004, -0.004, 0.004, 0.004, -0.004]
+        out = self.run_test(values, [v / 100 + w for v, w in zip(values, wobble)])
+        self.assertEqual(out["verdict"], "moved with results in level only, which a shared trend could explain")
 
     def test_a_driver_unrelated_to_results_is_flagged(self):
-        ends = quarters(12)
-        values = [5, 6, 5, 6, 5, 6, 5, 6, 5, 6, 5, 6]
-        growth = [0.10, 0.12, 0.15, 0.13, 0.10, 0.08, 0.09, 0.13, 0.16, 0.14, 0.11, 0.09]
-        out = drivers.history_test([{"period_end": e, "value": v} for e, v in zip(ends, values)],
-                                   [{"quarter_end": e, "revenue_growth_vs_year_ago": g} for e, g in zip(ends, growth)])
+        out = self.run_test([5, 6, 5, 6, 5, 6, 5, 6, 5, 6, 5, 6], [0.10, 0.12, 0.15, 0.13, 0.10, 0.08, 0.09, 0.13, 0.16, 0.14, 0.11, 0.09])
         self.assertEqual(out["verdict"], "did not move with results in the record")
+
+    def test_a_missing_quarter_gives_no_change_across_the_gap(self):
+        values = [20, 17, 15, None, 22, None, 21, None, None, None, -6, -6, -9, None, -5]
+        growth = [0.30, 0.27, 0.25, 0.21, 0.34, 0.45, 0.39, 0.27, 0.17, 0.12, 0.08, 0.09, 0.07, 0.06, 0.05]
+        out = self.run_test(values, growth)
+        changes = [t for t in out["tests"] if t["comparing"] == "changes" and t["when"] == "same quarter" and t["result"] == "revenue_growth_vs_year_ago"][0]
+        self.assertEqual(changes["quarters_compared"], 4)      # only the adjacent pairs
+        self.assertIsNone(changes["correlation"])              # too few to calculate
+        self.assertIn("level", out["verdict"])                 # the levels still agree
 
     def test_too_few_quarters_is_said_plainly(self):
         out = drivers.history_test([{"period_end": e, "value": 1.0} for e in quarters(5)], [])
         self.assertEqual(out["verdict"], "too few quarters to test")
 
     def test_quarter_ends_a_few_days_apart_still_match(self):
-        ends = quarters(10)
-        shifted = [e[:-2] + "25" for e in ends]
-        values = list(range(10, 30, 2))
-        out = drivers.history_test([{"period_end": e, "value": v + (i % 3)} for i, (e, v) in enumerate(zip(ends, values))],
-                                   [{"quarter_end": e, "revenue_growth_vs_year_ago": (v + (i % 3)) / 100} for i, (e, v) in enumerate(zip(shifted, values))])
-        self.assertEqual(out["strongest"]["quarters_compared"], 9)
+        values = [10, 13, 12, 17, 15, 21, 19, 25, 22, 29]
+        shifted = [e[:-2] + "25" for e in quarters(10)]
+        out = drivers.history_test([{"period_end": e, "value": v} for e, v in zip(shifted, values)],
+                                   [{"quarter_end": e, "revenue_growth_vs_year_ago": v / 100} for e, v in zip(quarters(10), values)])
+        self.assertEqual(out["strongest_in_levels"]["quarters_compared"], 10)
 
     def test_correlation_edge_cases(self):
         self.assertIsNone(drivers.correlation([1, 1, 1], [1, 2, 3]))

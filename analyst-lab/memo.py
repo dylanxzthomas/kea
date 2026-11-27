@@ -121,7 +121,7 @@ PRO_NOTE = """The rules above are how this analyst reasons. Apply them throughou
 
 THE DRIVERS. Your task message begins with a "DRIVERS" block built before you were asked anything:
 - "drivers": the variables that decide this company's value, each with what the price assumes about it.
-- Each driver's "history": its own reported number by quarter, taken from the company's last sixteen results releases and verified by code, and "moved_with_results": whether quarter-to-quarter changes in it went with changes in revenue growth or operating margin. If a driver "did not move with results in the record", say how much weight you still put on it and why. Numbers from the history are figures: cite them in "figures_cited" with field "driver_history".
+- Each driver's "history": its own reported number by quarter, taken from the company's last sixteen results releases and verified by code, and "moved_with_results": whether it went with revenue growth or operating margin, in level and in quarter-to-quarter change. This is a small sample: treat it as a check on the driver, not as proof either way. If a driver "did not move with results in the record", say how much weight you still put on it and why. Numbers from the history are figures: cite them in "figures_cited" with field "driver_history".
 - Each driver's "research": a current reading found by a search aimed at that driver alone. Its items have ids beginning D (for example "D2-3") and carry the same corroboration labels as news. Cite them like news.
 - "blind_spots": what a specialist said was missing, with items whose ids begin B, what has hurt similar companies, and possibly a driver to add or drop. Deal with each gap: use it, or say why it does not matter.
 

@@ -163,7 +163,27 @@ def history(cik: str, drivers: list[dict], setup: str) -> dict:
 
     with ThreadPoolExecutor(6) as pool:
         per_release = list(pool.map(one, past_releases(cik)))
-    readings = [r for part in sorted(per_release, key=lambda p: p["filed"]) for r in part["kept"]]
+    # The reader sometimes labels a reading with the measure's name instead of the driver's; map both onto the driver.
+    def squash(text) -> str:
+        return "".join(ch for ch in str(text).lower() if ch.isalnum())
+    known = {squash(name): name for name in names + ["total revenue", "operating income"]}
+    known.update({squash(measure.split(": ", 1)[1]): name for name, measure in zip(names, measures)})
+
+    def canonical(label) -> str | None:
+        key = squash(label)
+        if key in known:
+            return known[key]
+        near = [name for k, name in known.items() if k and (k in key or key in k)]
+        return near[0] if len(set(near)) == 1 else None
+
+    readings, unmatched = [], 0
+    for part in sorted(per_release, key=lambda p: p["filed"]):
+        for r in part["kept"]:
+            name = canonical(r.get("driver"))
+            if name:
+                readings.append({**r, "driver": name})
+            else:
+                unmatched += 1
     revenue = driver_code.series(readings, "total revenue")
     income = {p["period_end"]: p["value"] for p in driver_code.series(readings, "operating income")}
     results = []
@@ -180,9 +200,9 @@ def history(cik: str, drivers: list[dict], setup: str) -> dict:
         points = driver_code.series(readings, name)
         test = driver_code.history_test(points, results)
         out[name] = {"quarters_found": len(points), "reported_by_quarter": {p["period_end"]: p["value"] for p in points},
-                     "moved_with_results": {k: test.get(k) for k in ("verdict", "strongest", "caution") if test.get(k)}}
-    return {"what_this_is": "Each driver's own reported number, taken from the company's last sixteen quarterly results releases. Code confirmed every number in its quote and every quote in its release, then compared quarter-to-quarter changes in the driver with changes in revenue growth and operating margin in the same and the next quarter.",
-            "releases_read": len(per_release), "readings_kept": len(readings), "readings_rejected": sum(len(p["rejected"]) for p in per_release),
+                     "moved_with_results": {k: test.get(k) for k in ("verdict", "strongest_in_levels", "strongest_in_changes", "caution") if test.get(k)}}
+    return {"what_this_is": "Each driver's own reported number, taken from the company's last sixteen quarterly results releases. Code confirmed every number in its quote and every quote in its release, then compared the driver with revenue growth and operating margin in the same and the next quarter, both in level and in quarter-to-quarter change. Agreement in level alone can come from a shared trend.",
+            "releases_read": len(per_release), "readings_kept": len(readings), "readings_rejected": sum(len(p["rejected"]) for p in per_release), "readings_with_an_unknown_label": unmatched,
             "results_by_quarter": results, "drivers": out,
             "drivers_not_in_the_release": [d["name"] for d in drivers if d["name"] not in names]}
 

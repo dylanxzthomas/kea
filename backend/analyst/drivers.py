@@ -10,6 +10,7 @@ conditions are actually built on the drivers it named.
 from __future__ import annotations
 
 import math
+from datetime import date
 
 from .latest import figure_in_quote
 from .sources import fold, quote_found
@@ -61,53 +62,67 @@ def correlation(a: list, b: list) -> float | None:
 
 
 def _changes(points: list) -> dict:
-    """Change from the period before, keyed by period end."""
-    return {later["period_end"]: later["value"] - earlier["value"] for earlier, later in zip(points, points[1:])}
+    """Change from the quarter before, keyed by period end. A gap of more than one quarter gives no change."""
+    return {later["period_end"]: later["value"] - earlier["value"] for earlier, later in zip(points, points[1:])
+            if 60 <= _days(later["period_end"], earlier["period_end"]) <= 120}
+
+
+def _pairs(driver: dict, result: dict, lag: int) -> list:
+    """Driver and result values for the same quarter (lag 0) or the result one quarter later (lag 1).
+    Quarter ends are matched within 20 days, since fiscal quarter ends drift."""
+    out = []
+    for period, value in driver.items():
+        want = [p for p in result if abs(_days(p, period) - 91 * lag) <= 20]
+        if want:
+            out.append((value, result[want[0]]))
+    return out
 
 
 def history_test(driver_series: list, results: list, result_fields: tuple = ("revenue_growth_vs_year_ago", "operating_margin")) -> dict:
-    """Did moves in a driver go with moves in the company's results?
+    """Did a driver go with the company's results in its own record?
 
     `driver_series` is the output of `series`; `results` are quarterly rows
-    with "quarter_end" and the result fields. Compares the change in the
-    driver with the change in each result in the same quarter and in the next
-    one. Reports the correlation and the number of quarters behind it.
+    with "quarter_end" and the result fields. Two comparisons are made against
+    each result, in the same quarter and the next one:
+    - levels: the driver's value against the result's value;
+    - changes: the quarter-to-quarter change in each, using adjacent quarters only.
+    Levels can agree merely because both trended the same way over the period,
+    so agreement in changes is the stronger finding.
     """
     if len(driver_series) < MINIMUM_QUARTERS:
         return {"quarters": len(driver_series), "verdict": "too few quarters to test", "tests": []}
-    driver_change = _changes(driver_series)
-    periods = sorted(driver_change)
-    tests, strongest = [], None
+    levels = {p["period_end"]: p["value"] for p in driver_series}
+    changes = _changes(driver_series)
+    tests, best = [], {"levels": None, "changes": None}
     for field in result_fields:
-        rows = [{"period_end": r["quarter_end"], "value": r[field]} for r in results if r.get("quarter_end") and isinstance(r.get(field), (int, float))]
-        result_change = _changes(sorted(rows, key=lambda r: r["period_end"]))
-        result_periods = sorted(result_change)
-        for lag, label in ((0, "same quarter"), (1, "next quarter")):
-            pairs = []
-            for period in periods:
-                # Match on the nearest result quarter within 20 days, since fiscal quarter ends drift by a few days.
-                near = [p for p in result_periods if abs(_days(p, period)) <= 20]
-                if not near:
-                    continue
-                index = result_periods.index(near[0]) + lag
-                if index < len(result_periods):
-                    pairs.append((driver_change[period], result_change[result_periods[index]]))
-            r = correlation([p[0] for p in pairs], [p[1] for p in pairs]) if len(pairs) >= MINIMUM_QUARTERS - 2 else None
-            tests.append({"result": field, "when": label, "quarters_compared": len(pairs), "correlation": r})
-            if r is not None and (strongest is None or abs(r) > abs(strongest["correlation"])):
-                strongest = tests[-1]
-    if strongest is None:
+        rows = sorted(({"period_end": r["quarter_end"], "value": r[field]} for r in results
+                       if r.get("quarter_end") and isinstance(r.get(field), (int, float))), key=lambda r: r["period_end"])
+        result_levels, result_changes = {r["period_end"]: r["value"] for r in rows}, _changes(rows)
+        for lag, when in ((0, "same quarter"), (1, "next quarter")):
+            for kind, a, b in (("levels", levels, result_levels), ("changes", changes, result_changes)):
+                pairs = _pairs(a, b, lag)
+                r = correlation([x for x, _ in pairs], [y for _, y in pairs]) if len(pairs) >= MINIMUM_QUARTERS - 2 else None
+                test = {"comparing": kind, "result": field, "when": when, "quarters_compared": len(pairs), "correlation": r}
+                tests.append(test)
+                if r is not None and (best[kind] is None or abs(r) > abs(best[kind]["correlation"])):
+                    best[kind] = test
+    in_levels = best["levels"] is not None and abs(best["levels"]["correlation"]) >= MOVES_WITH
+    in_changes = best["changes"] is not None and abs(best["changes"]["correlation"]) >= MOVES_WITH
+    if best["levels"] is None and best["changes"] is None:
         verdict = "too few matching quarters to test"
-    elif abs(strongest["correlation"]) >= MOVES_WITH:
-        verdict = "consistent with the record"
+    elif in_changes and in_levels:
+        verdict = "moved with results, in level and in quarter-to-quarter change"
+    elif in_changes:
+        verdict = "moved with results in quarter-to-quarter change"
+    elif in_levels:
+        verdict = "moved with results in level only, which a shared trend could explain"
     else:
         verdict = "did not move with results in the record"
-    return {"quarters": len(driver_series), "verdict": verdict, "strongest": strongest, "tests": tests,
-            "caution": "A dozen quarters is a small sample. This can cast doubt on a driver; it cannot prove one."}
+    return {"quarters": len(driver_series), "verdict": verdict, "strongest_in_levels": best["levels"], "strongest_in_changes": best["changes"],
+            "tests": tests, "caution": "A dozen quarters is a small sample. This can cast doubt on a driver; it cannot prove one."}
 
 
 def _days(a: str, b: str) -> int:
-    from datetime import date
     return (date.fromisoformat(a) - date.fromisoformat(b)).days
 
 
