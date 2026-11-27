@@ -1961,6 +1961,144 @@ struct LinkedHoldingWeight: View {
     }
 }
 
+private struct BrokerageAllocationReader: View {
+    private struct Selection {
+        let accountID: String
+        let session: UUID
+        let focused: PortfolioDigestScope.LinkedPosition?
+    }
+
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.locale) private var locale
+    /// Keep the opened account even if the only account behind this reader changes.
+    @State private var selection: Selection
+    @State private var showingLastRead: Bool
+    @State private var refreshing = false
+
+    init(accountID: String, session: UUID, focused: PortfolioDigestScope.LinkedPosition?, lastReported: Bool) {
+        _selection = State(initialValue: Selection(accountID: accountID, session: session, focused: focused))
+        _showingLastRead = State(initialValue: lastReported)
+    }
+
+    private var connected: Bool { owner.isConnected && owner.sessionID == selection.session }
+
+    private var receipt: BrokeragePortfolioReceipt? {
+        guard connected, let receipt = owner.recentBrokeragePortfolio, receipt.status == .available else { return nil }
+        return receipt
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let receipt {
+                    if let account = receipt.accounts.first(where: { $0.id == selection.accountID }) {
+                        accountContent(account, receipt: receipt)
+                    } else {
+                        SectionStatusView(status: .unavailable, title: "Account no longer linked",
+                                          message: "Return to Portfolio to choose an account.")
+                    }
+                } else {
+                    SectionStatusView(status: .unavailable, title: "Holdings unavailable",
+                                      message: "Kea couldn’t verify the brokerage holdings for this account.")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20).readableWidth()
+        }
+        .canvasBackground().navigationTitle("Holdings allocation").navigationBarTitleDisplayMode(.inline)
+        .privacySensitive()
+        .toolbar {
+            if connected {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { Task { await refresh() } } label: {
+                        if refreshing { ProgressView() }
+                        else { Image(systemName: "arrow.clockwise") }
+                    }
+                    .disabled(refreshing)
+                    .accessibilityLabel("Refresh allocation")
+                    .accessibilityIdentifier("brokerage.allocation.refresh")
+                }
+            }
+        }
+        .refreshable { await refresh() }
+        .onReceive(owner.brokeragePortfolioUpdates) { update in
+            if update.session == selection.session { showingLastRead = false }
+        }
+    }
+
+    @ViewBuilder private func accountContent(_ account: BrokeragePortfolioReceipt.Account, receipt: BrokeragePortfolioReceipt) -> some View {
+        Text(account.name).font(.display(.title2))
+        if let allocation = BrokerageHoldingsAllocation.make(account) {
+            if showingLastRead {
+                Text("Showing the last reported allocation.").font(.kea(.footnote)).foregroundStyle(Palette.caution)
+            }
+            if let stamp = account.positionsAsOf {
+                Text("SnapTrade · Positions synced \(ResearchDate.displayWithTimeZone(stamp))")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+            }
+            Text("\(allocation.included) of \(allocation.reported) reported positions have estimated values. Weights show the share of valued holdings in each currency, using the size of each long and short position. Cash is shown separately.")
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            let selected = selection.focused.flatMap { focused -> String? in
+                if case .verified(_, let position, false) = focused.read(receipt, previous: .init(), session: selection.session) {
+                    return position.id
+                }
+                return nil
+            }
+            ForEach(allocation.groups) { group in
+                SectionHeader(title: group.currency, detail: "Estimated position values")
+                LabeledContent("Long exposure", value: amount(group.long, currency: group.currency)).monospacedDigit()
+                if group.short > 0 {
+                    LabeledContent("Short exposure", value: amount(group.short, currency: group.currency)).monospacedDigit()
+                }
+                ForEach(group.holdings) { row in
+                    holding(row, currency: group.currency, selected: row.id == selected)
+                    Hairline()
+                }
+            }
+        } else if BrokerageHoldingEstimate.needsReconnect(account) {
+            Text("Reconnect this account from Portfolio to see its allocation.").foregroundStyle(Palette.muted)
+        } else if account.positions == nil {
+            Text("The latest sync didn’t include holdings.").foregroundStyle(Palette.muted)
+        } else if account.positions?.isEmpty == true && account.unsupportedPositions == 0 {
+            Text("No positions reported.").foregroundStyle(Palette.muted)
+        } else {
+            Text("No dated position values are available for this account.").foregroundStyle(Palette.muted)
+        }
+    }
+
+    private func holding(_ row: BrokerageHoldingsAllocation.Holding, currency: String, selected: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("\(row.position.ticker) · \(row.position.name)").font(.kea(.subheadline, weight: .semibold))
+            let weight = row.weight.formatted(.percent.precision(.fractionLength(1)).locale(locale))
+            let side = row.value < 0 ? "Short" : "Long"
+            LabeledContent("\(side) · \(amount(abs(row.value), currency: currency))", value: weight).monospacedDigit()
+            if selected { Text("Selected position").font(.kea(.caption)).foregroundStyle(Palette.muted) }
+            ProgressView(value: NSDecimalNumber(decimal: row.weight).doubleValue)
+                .tint(row.value < 0 ? Palette.caution : Palette.focus).accessibilityHidden(true)
+        }
+    }
+
+    private func amount(_ value: Decimal, currency: String) -> String {
+        value.formatted(.currency(code: currency).presentation(currency == "USD" ? .standard : .isoCode).locale(locale))
+    }
+
+    @MainActor private func refresh() async {
+        guard connected, !refreshing else { return }
+        refreshing = true
+        defer { refreshing = false }
+        do {
+            let result = try await owner.readBrokeragePortfolio()
+            guard connected, !Task.isCancelled else { return }
+            showingLastRead = result?.status == .unavailable
+        } catch is CancellationError {
+            return
+        } catch {
+            guard connected, !Task.isCancelled else { return }
+            showingLastRead = true
+        }
+    }
+}
+
 private struct LinkedTickerActivityLink: View {
     let account: BrokeragePortfolioReceipt.Account
     let ticker: String
@@ -7175,7 +7313,7 @@ private struct LinkedBrokerageAccounts: View {
             }
             if (scope != "all" || receipt.accounts.count == 1), let account = selected.first {
                 accountActivity(account)
-                if let allocated { holdingsAllocation(allocated, account: account) }
+                if allocated != nil { holdingsAllocation(account: account) }
             }
             if !embedded {
                 if scope == "all" && receipt.accounts.count > 1 {
@@ -7457,51 +7595,11 @@ private struct LinkedBrokerageAccounts: View {
         LinkedPositionMark(position: position, quote: currentQuote(position))
     }
 
-    private func holdingsAllocation(_ allocation: BrokerageHoldingsAllocation,
-                                    account: BrokeragePortfolioReceipt.Account,
-                                    focusedPositionID: String? = nil) -> some View {
-        let session = owner.sessionID
-        return NavigationLink {
-            Group {
-                if owner.isConnected && session == owner.sessionID {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-                            Text(account.name).font(.display(.title2))
-                            holdingsSync(account)
-                            Text("\(allocation.included) of \(allocation.reported) reported positions have estimated values. Weights show the share of valued holdings in each currency, using the size of each long and short position. Cash is shown separately.")
-                                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                            ForEach(allocation.groups) { group in
-                                SectionHeader(title: group.currency, detail: "Estimated position values")
-                                LabeledContent("Long exposure", value: markAmount(group.long, currency: group.currency)).monospacedDigit()
-                                if group.short > 0 {
-                                    LabeledContent("Short exposure", value: markAmount(group.short, currency: group.currency)).monospacedDigit()
-                                }
-                                ForEach(group.holdings) { row in
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        Text("\(row.position.ticker) · \(row.position.name)").font(.kea(.subheadline, weight: .semibold))
-                                        let weight = row.weight.formatted(.percent.precision(.fractionLength(1)).locale(locale))
-                                        let side = row.value < 0 ? "Short" : "Long"
-                                        LabeledContent("\(side) · \(markAmount(abs(row.value), currency: group.currency))", value: weight)
-                                            .monospacedDigit()
-                                        if row.id == focusedPositionID {
-                                            Text("Selected position").font(.kea(.caption)).foregroundStyle(Palette.muted)
-                                        }
-                                        ProgressView(value: NSDecimalNumber(decimal: row.weight).doubleValue)
-                                            .tint(row.value < 0 ? Palette.caution : Palette.focus).accessibilityHidden(true)
-                                    }
-                                    Hairline()
-                                }
-                            }
-                        }
-                        .padding(20).readableWidth()
-                    }
-                } else {
-                    SectionStatusView(status: .unavailable, title: "Holdings unavailable",
-                                      message: "Return to Portfolio to choose an account.")
-                }
-            }
-            .canvasBackground().navigationTitle("Holdings allocation").navigationBarTitleDisplayMode(.inline)
-            .privacySensitive()
+    private func holdingsAllocation(account: BrokeragePortfolioReceipt.Account,
+                                    focused: HoldingSelection? = nil) -> some View {
+        NavigationLink {
+            BrokerageAllocationReader(accountID: account.id, session: owner.sessionID, focused: focused,
+                                      lastReported: accountRefreshFailed)
         } label: {
             Label("Holdings allocation", systemImage: "chart.bar.xaxis")
                 .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
@@ -7941,7 +8039,8 @@ private struct LinkedBrokerageAccounts: View {
                             LabeledContent("Market value", value: "Price unavailable")
                         }
                         if let allocation, let exposure {
-                            holdingExposure(exposure.holding, in: exposure.group, allocation: allocation, account: account)
+                            holdingExposure(exposure.holding, in: exposure.group, allocation: allocation,
+                                            account: account, focused: selection)
                         }
                         if sample == nil {
                             let comparisonScope = datedOnly ? nil : holdingComparisonScope(position, account: account)
@@ -8037,14 +8136,15 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     private func holdingExposure(_ position: BrokerageHoldingsAllocation.Holding, in group: BrokerageHoldingsAllocation.Group,
-                                 allocation: BrokerageHoldingsAllocation, account: BrokeragePortfolioReceipt.Account) -> some View {
+                                 allocation: BrokerageHoldingsAllocation, account: BrokeragePortfolioReceipt.Account,
+                                 focused: HoldingSelection) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             LinkedHoldingWeight(weight: position.weight, currency: group.currency)
                 .accessibilityIdentifier("brokerage.holding.exposureWeight")
             Text("\(position.value < 0 ? "Short" : "Long") · \(allocation.included) of \(allocation.reported) reported positions valued")
                 .font(.kea(.caption)).foregroundStyle(Palette.muted)
             holdingsSync(account)
-            holdingsAllocation(allocation, account: account, focusedPositionID: position.id)
+            holdingsAllocation(account: account, focused: focused)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("brokerage.holding.exposure")
