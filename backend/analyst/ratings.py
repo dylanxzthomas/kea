@@ -105,7 +105,9 @@ def evaluate(scenarios: dict, *, share_price: float, required_return: float,
             "name": name, "weight": weight, "earnings_growth": growth, "return_on_new_investment": roi, "advantage_years": years,
             "years_the_price_pays_for": value_model.implied_years(multiple, growth, roi, required_return),
             "multiple_these_drivers_justify_today": out["warranted_multiple_today"],
-            "multiple_at_end_of_hold": out["ending_multiple"], "annual_return": out["annual_return"]})
+            "multiple_at_end_of_hold": out["ending_multiple"], "annual_return": out["annual_return"],
+            # What today's price offers a year if this case alone holds; no required return assumed.
+            "implied_return": value_model.implied_return(multiple, [(1.0, growth, roi, years)])})
     by_period = {}
     for holding in HOLDING_YEARS:
         expected = expected_return(share_price, earnings, cases, required_return, holding)

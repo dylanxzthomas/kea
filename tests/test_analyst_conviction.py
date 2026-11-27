@@ -78,6 +78,42 @@ class ConvictionTests(unittest.TestCase):
         self.assertEqual(self.assess(lead_label="Strong Avoid", label="Buy")["level"], "medium")
         self.assertEqual(self.assess(lead_label="Hold", label="Buy")["level"], "high")
 
+class ImpliedConvictionTests(unittest.TestCase):
+    SPREAD = 0.0112
+
+    def level(self, **changes):
+        inputs = dict(implied_return=0.10, required_return=0.07, base_case_implied_return=0.095, cases=SOUND,
+                      figure_problems=0, calibration_spread=self.SPREAD, lead_implied_return=0.102)
+        inputs.update(changes)
+        return conviction.conviction_by_implied_return(**inputs)
+
+    def test_a_clear_funded_traced_view_is_high(self):
+        self.assertEqual(self.level()["level"], "high")
+
+    def test_a_view_inside_the_calibration_spread_is_not_high(self):
+        result = self.level(implied_return=0.078, base_case_implied_return=0.075, lead_implied_return=0.078)
+        self.assertEqual(result["level"], "medium")
+        self.assertEqual(result["failed"], ["the view is the same under every market calibration"])
+
+    def test_it_works_the_same_below_the_required_return(self):
+        self.assertEqual(self.level(implied_return=0.04, base_case_implied_return=0.045, lead_implied_return=0.04)["level"], "high")
+
+    def test_a_base_case_on_the_other_side_fails(self):
+        self.assertIn("the base case alone points the same way as the weighted result", self.level(base_case_implied_return=0.06)["failed"])
+
+    def test_a_large_move_by_the_challengers_fails(self):
+        self.assertEqual(self.level(lead_implied_return=0.13)["level"], "medium")
+
+    def test_growth_that_needs_outside_money_is_low_with_any_other_failure(self):
+        risky = [case("bear", 0.03, 0.15, -0.04), case("base", 0.30, 0.10, 0.05), case("bull", 0.12, 0.30, 0.12)]
+        self.assertEqual(self.level(cases=risky)["level"], "low")
+
+    def test_two_failures_are_low(self):
+        self.assertEqual(self.level(figure_problems=2, lead_implied_return=0.13)["level"], "low")
+
+    def test_without_a_lead_the_challenger_check_is_left_out(self):
+        self.assertEqual(len(self.level(lead_implied_return=None)["checks"]), 4)
+
 
 if __name__ == "__main__":
     unittest.main()
