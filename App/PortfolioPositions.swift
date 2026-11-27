@@ -6695,7 +6695,13 @@ private struct LinkedBrokerageAccounts: View {
                 reportedAccountValues(selected)
             }
             if sample == nil && !accountRefreshFailed { syncCoverage(selected) }
-            marketSummary(selected)
+            let stockPositions = PositionsByStock.make(accounts: selected, directory: sample == nil ? owner.companies : ResearchCompany.initial, mark: mark)
+            let allocated = sample == nil && selected.count == 1 ? selected.first.flatMap(BrokerageHoldingsAllocation.make) : nil
+            if scope == "all" && receipt.accounts.count > 1 {
+                positionsByStock(stockPositions)
+            } else if let account = selected.first {
+                accountHoldings(account)
+            }
             if sample == nil {
                 let name = scope == "all" ? "All linked accounts" : (selected.first?.name ?? "Linked account")
                 let digest = PortfolioDigestScope(name: name,
@@ -6706,12 +6712,7 @@ private struct LinkedBrokerageAccounts: View {
                                         linkedDigest: digest, followEntry: accountFilingFollow(selected, name: name), openHolding: openCompany)
                     .id(scope)
             }
-            let stockPositions = PositionsByStock.make(accounts: selected, directory: sample == nil ? owner.companies : ResearchCompany.initial, mark: mark)
-            let allocated = sample == nil && selected.count == 1 ? selected.first.flatMap(BrokerageHoldingsAllocation.make) : nil
-            if scope == "all" && receipt.accounts.count > 1 {
-                positionsByStock(stockPositions)
-            } else if let account = selected.first {
-                accountHoldings(account)
+            if (scope != "all" || receipt.accounts.count == 1), let account = selected.first {
                 accountActivity(account)
                 if let allocated { holdingsAllocation(allocated, account: account) }
             }
@@ -6744,6 +6745,7 @@ private struct LinkedBrokerageAccounts: View {
                                          linkedHoldings: held)
                     .equatable()
             }
+            marketSummary(selected)
             if allocated == nil, let exposure = LinkedStockExposure.make(stockPositions) ?? LinkedStockExposure.brokerage(stockPositions) {
                 stockExposure(exposure, positions: stockPositions, accounts: selected)
             }
@@ -7170,7 +7172,8 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     private func markAmount(_ value: Decimal, currency: String = "USD") -> String {
-        value.formatted(.currency(code: currency).presentation(.isoCode))
+        value.formatted(.currency(code: currency).locale(locale)
+            .presentation(currency == "USD" ? .standard : .isoCode))
     }
 
     @ViewBuilder private func reportedAccountValues(_ accounts: [BrokeragePortfolioReceipt.Account], includesCombinedTotals: Bool = true) -> some View {
@@ -7413,7 +7416,11 @@ private struct LinkedBrokerageAccounts: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 LabeledContent("Estimated brokerage value", value: markAmount(amount, currency: currency))
                                 if let change = HoldingRowAmount.Change.brokerage(position, locale: locale) {
-                                    LabeledContent(change.label, value: change.fullText).monospacedDigit()
+                                    LabeledContent(change.label) {
+                                        ChangeTint.paired(amount: "\(change.currency) \(change.amountText)",
+                                                          percent: change.percentText, change: change.amount)
+                                            .monospacedDigit()
+                                    }
                                 }
                                 if exposure == nil { holdingsSync(account) }
                             }

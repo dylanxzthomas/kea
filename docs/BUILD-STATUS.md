@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Linked Portfolio now puts holdings immediately after the account chart and cash. All accounts puts consolidated Positions by stock in the same place. The separate valuation coverage summary is below the holdings, filings and account tools. USD values use the dollar symbol and other currencies retain their code. The simulator verified the live Robinhood chart and the revised layout. Authored single- and multiple-account checks verified the holdings order, account switching, and opening position details, allocation, company research and activity. The 95 native Portfolio changes checks also passed. This layout is in development after signed build 51.
+
 Currency gains use jade and percentage gains use leaf green in dark mode. Currency losses use rose red and percentage losses use a warmer red. Light mode has matching darker tones. The iPhone simulator captured both pairs on the primary linked Portfolio chart using the existing Robinhood connection. Each value keeps its sign and the accompanying dates. The four tones meet 4.5:1 contrast on the standard reading surfaces and their change badges in both appearances. The same styling covers stock moves, watchlists, earnings, financial comparisons and research briefs. The cash-flow comparison passed 73 native assertions, and the watchlist, filing hero and company-market checks also passed.
 
 The live iPhone simulator opened Updates → Linked holdings, followed a filing to its original SEC address and returned to the selected holdings scope. The route check used the existing private connection. No model call was required.

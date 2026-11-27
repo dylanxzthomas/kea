@@ -218,6 +218,9 @@ flowchart TD
     LinkedAccounts --> PortfolioReconnect["Private session · reconnect at the remembered address or choose a session file"]
     LinkedAccounts --> LinkedActivityPeriods["Brokerage activity · exact account, bounded 90-day request and 100-row pages"]
     LinkedAccounts --> CombinedBalances["Same-currency combined balances · exact shared UTC report date"]
+    LinkedAccounts --> HoldingsFirst["After balance chart · Holdings or Positions by stock"]
+    HoldingsFirst --> HeldPosition
+    HoldingsFirst --> LinkedFilingGlance
     LinkedAccounts --> LinkedAllocation["Estimated allocation · positions sync time and separate currencies"]
     LinkedAccounts --> HeldPosition["Position details · one exact account and holding"]
     HeldPosition --> HeldResearch["Financials and Compare · verify ticker and venue if identity is missing"]

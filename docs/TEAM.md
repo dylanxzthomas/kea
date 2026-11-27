@@ -1,5 +1,9 @@
 # GPT + Claude team
 
+## November 27 handoff
+
+Claude’s separate analyst branch recorded its driver-first evidence workflow and two-run calculation in `6ecfe95`. Codex reran the 23 focused offline driver and pooling tests on that branch. The analyst work stays separate from the read-only iPhone build while its evidence wiring and cost controls are reviewed. The Claude CLI still reports no authenticated session. The handoff is in `tasks/GPT-ANALYST-01-WIRING.md` on Claude’s branch.
+
 ## November 26 handoff
 
 Claude’s separate analyst branch supplied the memo source checks and backend wiring handoff in `e8c664d`. The 75 dedicated offline tests passed on that branch. The signed-out listing Overview worktree remained at its task assignment, and the Claude CLI reported it was signed out. Codex continued iPhone account history in the integration worktree. The analyst branch’s model-based memo generation is outside the current iPhone package.
