@@ -13,9 +13,13 @@ SCHEMA = "sec-current-report-facts-v1"
 MAX_CURRENT_REPORT_BYTES = 512_000
 _TSM = "0001046179"
 _ALPHABET = "0001652044"
+_ANTHROPIC = "0002130357"
 _EASTERN = ZoneInfo("America/New_York")
 _AMOUNT = r"(?:0|[1-9][0-9]{0,13})(?:\.[0-9]{1,8})?"
 _DATE = r"[A-Z][a-z]+ [0-9]{1,2}, [0-9]{4}"
+_SHARES = r"[1-9][0-9]{0,2}(?:,[0-9]{3}){1,3}"
+_PLACEMENT_BUYERS = ("Advanced Micro Devices, Inc., Broadcom Inc., Google LLC, Micron Technology, Inc., "
+                     "Microsoft Corporation, NVIDIA Corporation, and TSMC Partners, Ltd.")
 _ISSUER = "Taiwan Semiconductor Manufacturing Company Limited"
 _QUARTERS = {"first": 1, "second": 2, "third": 3, "fourth": 4}
 
@@ -23,15 +27,18 @@ _QUARTERS = {"first": 1, "second": 2, "third": 3, "fourth": 4}
 def filing_candidate(item):
     if not isinstance(item, dict) or not isinstance(item.get("symbol"), str):
         return None
-    expected = {"TSM": (_TSM, "6-K"), "GOOG": (_ALPHABET, "8-K")}.get(item.get("symbol"))
+    expected = {"TSM": (_TSM, "6-K"), "GOOG": (_ALPHABET, "8-K"), "ANT": (_ANTHROPIC, "8-K")}.get(item.get("symbol"))
     if expected is None or item.get("form") != expected[1]:
         return None
     cik, form = expected
     event, url = item.get("event_id"), item.get("source_url")
-    if not isinstance(event, str) or not isinstance(url, str) or item.get("notice_kind") is not None:
+    notices = (None, "material_agreement") if cik == _ANTHROPIC else (None,)
+    if not isinstance(event, str) or not isinstance(url, str) or item.get("notice_kind") not in notices:
         return None
     filename = url.rsplit("/", 1)[-1]
     if cik == _TSM and not re.fullmatch(r"tsm-(?:dividendadjustment|monthend6k)[a-z0-9-]{1,48}\.htm", filename):
+        return None
+    if cik == _ANTHROPIC and not re.fullmatch(r"ant-[0-9]{8}\.htm", filename):
         return None
     try:
         source = FilingIdentity(cik, event.removeprefix(f"sec:{cik}:"), form, filename, item["published_at"])
@@ -96,6 +103,47 @@ def _tsm_assets(text):
             "amount": format(Decimal(amount[1]) * 1_000_000_000, "f")}
 
 
+def _anthropic_placement(text):
+    if "ANTHROPIC, PBC" not in text:
+        return None
+    placement = _only(rf"\bItem 3\.02 Unregistered Sales of Equity Securities\. On ({_DATE}), immediately subsequent to the closing of the IPO, "
+                      rf"the Company completed the private placement of an aggregate of ({_SHARES}) shares of its Class N common stock, "
+                      rf"par value \$({_AMOUNT}) per share \([^)]{{1,80}}\), to {re.escape(_PLACEMENT_BUYERS)}", text)
+    proceeds = _only(rf"The aggregate proceeds from the Concurrent Private Placement were approximately \$({_AMOUNT}) billion\.", text)
+    offering = _only(rf"\bItem 8\.01 Other Events\. On ({_DATE}), the Company completed its IPO of ({_SHARES}) shares of Class A Common Stock, "
+                     rf"consisting of ({_SHARES}) shares sold by the Company and ({_SHARES}) shares sold by certain selling stockholders, "
+                     rf"at an offering price of \$({_AMOUNT}) per share", text)
+    gross = _only(rf"The aggregate gross proceeds from the IPO, including proceeds from the shares sold by the selling stockholders, "
+                  rf"and the Concurrent Private Placement were approximately \$({_AMOUNT}) billion, before deducting", text)
+    if not all((placement, proceeds, offering, gross)) or placement[1] != offering[1]:
+        return None
+    if not _only(r"at a price per share equal to the IPO Price \(as defined below\) \([^)]{1,80}\)\. The aggregate proceeds from the Concurrent Private Placement", text):
+        return None
+    return {"kind": "ipo_private_placement_closed", "currency": "USD", "activity_date": _day(placement[1]).isoformat(),
+            "amount": format(Decimal(proceeds[1]) * 1_000_000_000, "f"),
+            "equity_placement": {"private_shares": placement[2].replace(",", ""), "price_per_share": offering[5],
+                                 "public_shares": offering[2].replace(",", ""), "issuer_public_shares": offering[3].replace(",", ""),
+                                 "seller_public_shares": offering[4].replace(",", ""),
+                                 "combined_gross": format(Decimal(gross[1]) * 1_000_000_000, "f")}}
+
+
+def _valid_equity_placement(report, filed):
+    placement = report["equity_placement"]
+    shares = ("private_shares", "public_shares", "issuer_public_shares", "seller_public_shares")
+    if (not isinstance(placement, dict) or set(placement) != {*shares, "price_per_share", "combined_gross"}
+            or not all(re.fullmatch(r"[1-9][0-9]{0,10}", placement[label]) for label in shares)
+            or not all(re.fullmatch(_AMOUNT, placement[label]) for label in ("price_per_share", "combined_gross"))
+            or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", report["activity_date"])
+            or not 0 <= (filed - date.fromisoformat(report["activity_date"])).days <= 14):
+        return False
+    private, public, issuer, seller = (int(placement[label]) for label in shares)
+    price = Decimal(placement["price_per_share"])
+    amount, gross = Decimal(report["amount"]), Decimal(placement["combined_gross"])
+    # The filing reports approximate totals to the nearest tenth of a billion.
+    return (issuer + seller == public and price > 0 and 1_000_000 <= amount < gross
+            and abs(private * price - amount) <= 50_000_000 and abs((public + private) * price - gross) <= 50_000_000)
+
+
 def extract_current_report(item, response, *, retrieved_at):
     """Accept one known issuer layout from the exact primary URL; otherwise show the filing alone."""
     source = filing_candidate(item)
@@ -110,6 +158,8 @@ def extract_current_report(item, response, *, retrieved_at):
         text = " ".join(visible.split())
         if source.cik == _ALPHABET:
             facts = _alphabet_debt(text, _filed_day(source))
+        elif source.cik == _ANTHROPIC:
+            facts = _anthropic_placement(text)
         elif _ISSUER not in text:
             return None
         elif source.primary_filename.startswith("tsm-dividendadjustment"):
@@ -143,6 +193,10 @@ def verified_current_report(item, report, *, read_at):
         if source.cik == _ALPHABET:
             if (set(report) != common | {"activity_date"} or kind != "debt_offering_closed" or report["currency"] != "CAD"
                     or report["activity_date"] != filed.isoformat() or Decimal(amount) < 1_000_000):
+                return None
+        elif source.cik == _ANTHROPIC:
+            if (set(report) != common | {"activity_date", "equity_placement"} or kind != "ipo_private_placement_closed"
+                    or report["currency"] != "USD" or not _valid_equity_placement(report, filed)):
                 return None
         elif source.primary_filename.startswith("tsm-dividendadjustment"):
             if (set(report) != common | {"activity_date", "period", "previous_amount"} or kind != "dividend_adjustment"
