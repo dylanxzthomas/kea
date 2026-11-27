@@ -520,6 +520,8 @@ flowchart TD
     PortfolioHome --> LinkedFilingScope
     LinkedFilingScope --> HeldFilingSelection["Exact held listing check · fresh verified monitor result or bounded lookup"]
     LinkedFilingScope --> HoldingsDigest
+    HoldingsDigest --> DigestAccountSelection["Open account scope · reproject confirmed holdings while retaining the selected date"]
+    DigestAccountSelection --> DigestSourceMerge
     HoldingsDigest --> HeldFilingSelection
     HoldingsDigest --> DigestOrigin["Keep the Portfolio or Updates tab that opened the digest"]
     HeldFilingSelection --> HeldMaterialLead["Linked surfaces rank material filings from both monitors by SEC filing day"]

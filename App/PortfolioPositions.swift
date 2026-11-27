@@ -2453,6 +2453,12 @@ enum PortfolioChanges {
         read = nil
         retention = .init()
     }
+
+    func discard(in session: UUID) {
+        guard read?.session == session else { return }
+        read = nil
+        retention = .init()
+    }
 }
 // END FOUNDATION SHARED LINKED FILING SCOPE
 
@@ -7145,7 +7151,8 @@ private struct LinkedBrokerageAccounts: View {
         let holdingsNotice = accountRefreshFailed ? "Showing filings for the last reported holdings." : snapshot.retentionNote
         let digest = PortfolioDigestScope(name: name, symbols: Set(snapshot.scope.companies.map(\.symbol)), isSample: false,
             extraListings: snapshot.scope.listings, expectedListedIssuers: snapshot.scope.expectedIssuers,
-            selectionID: "linked:\(scope)", linkedHoldingsSession: owner.sessionID, holdingsNotice: holdingsNotice)
+            selectionID: "linked:\(scope)", linkedAccounts: scope == "all" ? .all : .account(scope),
+            linkedHoldingsSession: owner.sessionID, holdingsNotice: holdingsNotice)
         let follow = accountRefreshFailed || snapshot.current.isEmpty ? nil
             : PortfolioFilingFollowEntry(scope: snapshot.current, holdings: snapshot.holdingCount, portfolioName: name)
         if !accountRefreshFailed, let notice = snapshot.retentionNote {

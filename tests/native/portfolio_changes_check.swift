@@ -129,6 +129,16 @@
         sharedScopes.accept(brokerage([], status: .unavailable), session: session, directory: directory)
         check(sharedScopes.snapshot(in: session)?.combined.scope == all, "a full read failure preserves the shared scope")
         let newSession = UUID()
+        sharedScopes.discard(in: newSession)
+        check(sharedScopes.snapshot(in: session)?.combined.scope == all, "late invalidation from another session cannot erase the active scope")
+        sharedScopes.discard(in: session)
+        check(sharedScopes.snapshot(in: session) == nil, "brokerage authentication rejection clears the verified scope immediately")
+        sharedScopes.accept(brokerage([failedFirst, linked[1]]), session: session, directory: directory)
+        check(sharedScopes.snapshot(in: session)?.combined.scope == secondOnly,
+              "a later partial read cannot restore holdings from before the rejected brokerage credentials")
+        sharedScopes.accept(brokerage([linked[1]]), session: session, directory: directory)
+        check(sharedScopes.snapshot(in: session)?.accounts.map(\.id) == [linked[1].id],
+              "an open account reader can tell removal from a same-name account still included in All accounts")
         check(sharedScopes.snapshot(in: newSession) == nil, "a different connection cannot read an earlier account")
         sharedScopes.accept(brokerage([failedFirst, linked[1]]), session: newSession, directory: directory)
         check(sharedScopes.snapshot(in: session) == nil && sharedScopes.snapshot(in: newSession)?.combined.scope == secondOnly,

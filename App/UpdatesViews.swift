@@ -428,7 +428,7 @@ private struct LinkedHoldingsFilingUpdates: View {
                 Button("Retry holdings") { retries += 1 }.buttonStyle(SecondaryButtonStyle())
             }
             if let snapshot {
-                holdings(snapshot, accountName: account?.name)
+                holdings(snapshot, account: account)
                     .id(account?.id)
             } else if !failed {
                 ProgressView("Reading linked holdings").font(.kea(.footnote))
@@ -441,9 +441,16 @@ private struct LinkedHoldingsFilingUpdates: View {
             guard owner.isConnected, result.session == owner.sessionID else { return }
             accept(result.receipt)
         }
+        .onReceive(owner.$recentBrokeragePortfolio) { receipt in
+            if receipt == nil, owner.isConnected, readAt != nil {
+                readAt = nil
+                failed = true
+            }
+        }
     }
 
-    @ViewBuilder private func holdings(_ snapshot: LinkedHoldingsFilingScope.Snapshot, accountName: String?) -> some View {
+    @ViewBuilder private func holdings(_ snapshot: LinkedHoldingsFilingScope.Snapshot, account: LinkedHoldingsFilingScope.Account?) -> some View {
+        let accountName = account?.name
         if snapshot.accountCount == 0 {
             Text("Link a brokerage in Portfolio to see its holdings here.")
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
@@ -466,7 +473,8 @@ private struct LinkedHoldingsFilingUpdates: View {
                                                                   portfolioName: name)
             let digest = PortfolioDigestScope(name: name, symbols: Set(snapshot.scope.companies.map(\.symbol)), isSample: false,
                 extraListings: snapshot.scope.listings, expectedListedIssuers: snapshot.scope.expectedIssuers,
-                selectionID: "updates-holdings:\(selectedAccount ?? "all")", linkedHoldingsSession: owner.sessionID,
+                selectionID: "updates-holdings:\(account?.id ?? "all")",
+                linkedAccounts: account.map { .account($0.id) } ?? .all, linkedHoldingsSession: owner.sessionID,
                 holdingsNotice: failed ? "Showing filings for the last reported holdings." : snapshot.retentionNote)
             PortfolioChangesSection(scope: snapshot.scope, unreadableAccounts: snapshot.unreadable,
                                     lastReadAccounts: snapshot.retained, origin: .updates, linkedDigest: digest, followEntry: follow)
@@ -477,7 +485,13 @@ private struct LinkedHoldingsFilingUpdates: View {
         guard visible, owner.isConnected else { return }
         let requestedRetry = retries != handledRetry
         handledRetry = retries
-        if !requestedRetry, !failed, let readAt, Date.now.timeIntervalSince(readAt) < OwnerResearchStore.brokerageRefreshInterval { return }
+        if !requestedRetry, !failed {
+            if let readAt, Date.now.timeIntervalSince(readAt) < OwnerResearchStore.brokerageRefreshInterval { return }
+            if owner.recentBrokeragePortfolio != nil, !owner.brokeragePortfolioReadIsDue {
+                readAt = .now
+                return
+            }
+        }
         let session = owner.sessionID
         do {
             guard let result = try await owner.readBrokeragePortfolio(), result.status != .unavailable else {

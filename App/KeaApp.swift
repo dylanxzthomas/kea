@@ -45,6 +45,9 @@ struct KeaApp: App {
                     guard ownerStore.isConnected, result.session == ownerStore.sessionID else { return }
                     linkedFilingStore.accept(result.receipt, session: result.session, directory: ownerStore.companies)
                 }
+                .onReceive(ownerStore.$recentBrokeragePortfolio) { receipt in
+                    if receipt == nil { linkedFilingStore.discard(in: ownerStore.sessionID) }
+                }
                 .onChange(of: store.mode) { _, _ in priceAlertChecks.reset() }
                 .task(id: filingAlertReadKey) {
                     guard let key = filingAlertReadKey else { return }
