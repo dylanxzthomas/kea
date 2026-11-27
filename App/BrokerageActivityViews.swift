@@ -633,7 +633,7 @@ struct BrokerageFundingLine: View {
             let style = Decimal.FormatStyle.Currency.currency(code: currency).locale(locale)
                 .presentation(currency == "USD" ? .standard : .isoCode)
             let text = amount.formatted(amount == 0 ? style : style.sign(strategy: .always()))
-            Text(text).foregroundStyle(ChangeTint.forAmount(amount, relativePercent: relativePercent)).monospacedDigit()
+            ChangeTint.amountAndRate(text, change: amount, relativePercent: relativePercent, locale: locale).monospacedDigit()
         }
         .font(.kea(.subheadline, weight: .semibold))
     }

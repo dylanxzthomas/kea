@@ -92,6 +92,11 @@ enum ChangeTint {
         guard amount != nil else { return percentText }
         return amountText + Text(" (").foregroundStyle(Palette.muted) + percentText + Text(")").foregroundStyle(Palette.muted)
     }
+
+    static func amountAndRate(_ text: String, change: Decimal, relativePercent: Decimal?, locale: Locale) -> Text {
+        paired(amount: text, percent: relativePercent.map { MarketFormat.percent($0, locale: locale) },
+               amountChange: change, percentChange: relativePercent)
+    }
 }
 
 // BEGIN FOUNDATION CHANGE MAGNITUDE

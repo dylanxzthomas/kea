@@ -1302,7 +1302,7 @@ struct RevenueMixSection: View {
             DisclosureGroup("What drove the change") {
                 VStack(alignment: .leading, spacing: 10) {
                     LabeledContent("Consolidated change") {
-                        Text(signedAmount(net)).foregroundStyle(ChangeTint.forAmount(net, relativePercent: netPercent))
+                        ChangeTint.amountAndRate(signedAmount(net), change: net, relativePercent: netPercent, locale: locale)
                     }
                     .font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
                     Text("Compared with the same period last year")
@@ -1314,7 +1314,7 @@ struct RevenueMixSection: View {
                         let tint = ChangeTint.forAmount(row.difference, relativePercent: percent)
                         VStack(alignment: .leading, spacing: 4) {
                             LabeledContent(row.component.label) {
-                                Text(signedAmount(row.difference)).foregroundStyle(tint)
+                                ChangeTint.amountAndRate(signedAmount(row.difference), change: row.difference, relativePercent: percent, locale: locale)
                             }
                             .font(.kea(.footnote)).monospacedDigit()
                             GeometryReader { geometry in
@@ -2104,7 +2104,7 @@ private struct OwnerANTQuarterlyView: View {
             if let change = line.change, let priorValue = line.prior, let prior {
                 let amount = Decimal(change)
                 let relative = ChangeMagnitude.relativePercent(change: amount, baseline: Decimal(priorValue))
-                (Text(ANTQuarterReading.usd(change, signed: true)).foregroundStyle(ChangeTint.forAmount(amount, relativePercent: relative))
+                (ChangeTint.amountAndRate(ANTQuarterReading.usd(change, signed: true), change: amount, relativePercent: relative, locale: locale)
                  + Text(" vs \(ANTQuarterReading.label(prior)) (\(ANTQuarterReading.usd(priorValue)))").foregroundStyle(Palette.muted))
                     .font(.kea(.caption)).monospacedDigit()
             }

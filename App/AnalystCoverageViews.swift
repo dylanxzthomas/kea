@@ -722,7 +722,7 @@ struct AnalystCoverageView: View {
                 if let revision = next.revision, let earlier = next.earlierConsensus, let date = next.earlierAsOf {
                     let relative = ChangeMagnitude.relativePercent(change: revision, baseline: earlier)
                     (Text("Previous estimate \(money(earlier, currency: next.currency)) on \(date). Revision ")
-                     + Text(signed(revision)).foregroundStyle(ChangeTint.forAmount(revision, relativePercent: relative))
+                     + ChangeTint.amountAndRate(signed(revision), change: revision, relativePercent: relative, locale: locale)
                      + Text(" per share."))
                         .font(.kea(.footnote))
                 }
@@ -750,7 +750,7 @@ struct AnalystCoverageView: View {
                        let difference = estimate.difference(from: actual) {
                         let relative = ChangeMagnitude.relativePercent(change: difference, baseline: estimate.consensus)
                         (Text("Consensus \(money(estimate.consensus, currency: estimate.currency)) · Difference ")
-                         + Text(signed(difference)).foregroundStyle(ChangeTint.forAmount(difference, relativePercent: relative)))
+                         + ChangeTint.amountAndRate(signed(difference), change: difference, relativePercent: relative, locale: locale))
                             .font(.kea(.subheadline)).monospacedDigit()
                         Text("\(estimate.contributors) estimates · As of \(estimate.asOf)").font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }

@@ -1870,8 +1870,7 @@ struct EarningsCalendarView: View {
                 if let revenue = result.revenue {
                     resultLine("Revenue",
                                current: EarningsCalendarResult.revenueText(revenue.current.amountMillions, currency: revenue.currency, locale: locale),
-                               change: EarningsCalendarResult.percentText(revenue.changePercent, locale: locale),
-                               tint: ChangeTint.forPercent(revenue.changePercent),
+                               change: revenueMovement(revenue),
                                baseline: EarningsCalendarResult.revenueText(revenue.prior.amountMillions, currency: revenue.currency, locale: locale))
                 } else {
                     Text("Revenue isn't verified in this exhibit.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
@@ -1880,8 +1879,9 @@ struct EarningsCalendarView: View {
                     let signed = change.formatted(.number.precision(.fractionLength(2...4)).sign(strategy: .always(includingZero: false)).locale(locale))
                     let unit = eps.currency == "TWD" ? "per ordinary share" : "per share"
                     let relative = ChangeMagnitude.relativePercent(change: change, baseline: eps.prior.amount)
+                    let movement = ChangeTint.amountAndRate(signed, change: change, relativePercent: relative, locale: locale)
                     resultLine(event.dilutedEPSLabel, current: EarningsCalendarResult.epsText(eps.current.amount, currency: eps.currency, locale: locale),
-                               change: "\(signed) \(unit)", tint: ChangeTint.forAmount(change, relativePercent: relative),
+                               change: movement + Text(" \(unit)").foregroundStyle(Palette.muted),
                                baseline: EarningsCalendarResult.epsText(eps.prior.amount, currency: eps.currency, locale: locale))
                 } else {
                     Text(result.epsWithheld ? "Diluted EPS in this exhibit doesn't match these quarters, so it isn't shown."
@@ -1898,11 +1898,22 @@ struct EarningsCalendarView: View {
         .accessibilityIdentifier("calendar.results.\(event.id)")
     }
 
-    private func resultLine(_ title: String, current: String, change: String, tint: Color, baseline: String) -> some View {
+    private func revenueMovement(_ revenue: OwnerFilingWatch.VerifiedRevenue) -> Text {
+        let rate = EarningsCalendarResult.percentText(revenue.changePercent, locale: locale)
+        guard let currency = revenue.currency else {
+            return Text(rate).foregroundStyle(ChangeTint.forPercent(revenue.changePercent))
+        }
+        let amount = revenue.current.amountMillions - revenue.prior.amountMillions
+        let magnitude = EarningsCalendarResult.revenueText(abs(amount), currency: currency, locale: locale)
+        let sign = amount > 0 ? "+" : amount < 0 ? "−" : ""
+        return ChangeTint.paired(amount: sign + magnitude, percent: rate, amountChange: amount, percentChange: revenue.changePercent)
+    }
+
+    private func resultLine(_ title: String, current: String, change: Text, baseline: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
             Text(current).font(.kea(.headline)).foregroundStyle(Palette.ink).monospacedDigit()
-            (Text(change).foregroundStyle(tint) + Text(" from \(baseline)").foregroundStyle(Palette.ink))
+            (change + Text(" from \(baseline)").foregroundStyle(Palette.ink))
                 .font(.kea(.footnote)).monospacedDigit().fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)

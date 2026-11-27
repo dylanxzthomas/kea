@@ -2023,8 +2023,8 @@ private struct BroadcomGuidanceComparisonSection: View {
             LabeledContent("Actual revenue", value: IssuerEarningsRelease.usd(comparison.actualMillions, locale: locale)).monospacedDigit()
             LabeledContent("Guided on \(ResearchDate.display(comparison.guidancePublishedAt))",
                            value: "about " + IssuerEarningsRelease.usd(comparison.guidedMillions, locale: locale)).monospacedDigit()
-            (Text(IssuerEarningsRelease.usd(comparison.differenceMillions, signed: true, locale: locale))
-                .foregroundStyle(ChangeTint.forAmount(comparison.differenceMillions, relativePercent: relative))
+            (ChangeTint.amountAndRate(IssuerEarningsRelease.usd(comparison.differenceMillions, signed: true, locale: locale),
+                                     change: comparison.differenceMillions, relativePercent: relative, locale: locale)
              + Text(" versus management’s approximate point."))
                 .font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
             CompactSECFilingLink(title: "Open this quarter’s earnings release", url: exhibit)
