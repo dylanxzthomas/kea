@@ -59,6 +59,11 @@ struct PortfolioDigestScope {
 
 /// Current and prior-year figures checked against the same filing, exhibit or monthly release.
 struct DigestReportedFigures: Equatable {
+    struct AmountMove: Equatable {
+        let text: String
+        let value: Decimal
+    }
+
     struct Line: Equatable {
         enum Movement: Equatable {
             case percent(Decimal)
@@ -71,6 +76,7 @@ struct DigestReportedFigures: Equatable {
         /// Year-over-year change, when the prior figure allows one.
         let change: String?
         var movement: Movement? = nil
+        var amountMove: AmountMove? = nil
     }
 
     /// e.g. "Quarter ended Oct 26, 2026 · compared with Oct 27, 2025"
@@ -85,7 +91,9 @@ struct DigestReportedFigures: Equatable {
         var lines = [Line(label: "Revenue", current: revenueText(revenue.current.amountMillions, currency: revenue.currency, locale: locale),
                           prior: revenueText(revenue.prior.amountMillions, currency: revenue.currency, locale: locale),
                           change: percentText(revenue.changePercent, locale: locale) + " year over year",
-                          movement: .percent(revenue.changePercent))]
+                          movement: .percent(revenue.changePercent),
+                          amountMove: signedAmount((revenue.current.amountMillions - revenue.prior.amountMillions) * 1_000_000,
+                                                   currency: revenue.currency, locale: locale))]
         // EPS only from the same exhibit, currency and both quarter ends as the revenue.
         if let eps, eps.exhibit == revenue.exhibit, eps.currency == revenue.currency,
            eps.current.end == revenue.current.periodEnd, eps.prior.end == revenue.prior.periodEnd {
@@ -94,7 +102,8 @@ struct DigestReportedFigures: Equatable {
                 .formatted(.number.precision(.fractionLength(2...4)).sign(strategy: .always(includingZero: false)).locale(locale))
             lines.append(Line(label: dilutedEPSLabel, current: perShare(eps.current.amount, currency: eps.currency, locale: locale),
                               prior: perShare(eps.prior.amount, currency: eps.currency, locale: locale),
-                              change: "\(change) per share", movement: .perShare(change: difference, prior: eps.prior.amount)))
+                              change: "\(change) per share", movement: .perShare(change: difference, prior: eps.prior.amount),
+                              amountMove: signedAmount(difference, currency: eps.currency, perShare: true, locale: locale)))
         }
         return Self(period: "Quarter ended \(day(revenue.current.periodEnd, locale: locale)) · compared with \(day(revenue.prior.periodEnd, locale: locale))",
                     lines: lines, source: revenue.exhibit, isEarningsExhibit: true)
@@ -106,7 +115,8 @@ struct DigestReportedFigures: Equatable {
         return Self(period: "Month ended \(day(month.currentEnd, locale: locale)) · compared with \(day(month.priorEnd, locale: locale))",
                     lines: [Line(label: "Monthly revenue", current: amount(month.currentTWD, currency: "TWD", locale: locale),
                                  prior: amount(month.priorTWD, currency: "TWD", locale: locale),
-                                 change: change, movement: percent.map(Line.Movement.percent))],
+                                 change: change, movement: percent.map(Line.Movement.percent),
+                                 amountMove: signedAmount(month.currentTWD - month.priorTWD, currency: "TWD", locale: locale))],
                     source: month.filing)
     }
 
@@ -119,7 +129,10 @@ struct DigestReportedFigures: Equatable {
         let period = "\(report.quarterly ? "Quarter" : "Fiscal year") ended \(day(report.current.end, locale: locale))"
         let basis = report.isUnaudited ? " · Unaudited" : ""
         let line = Line(label: "Revenue", current: amount(report.current.amount, currency: report.currency, locale: locale),
-                        prior: prior, change: change, movement: percent.map(Line.Movement.percent))
+                        prior: prior, change: change, movement: percent.map(Line.Movement.percent),
+                        amountMove: sameReport.flatMap {
+                            signedAmount(report.current.amount - $0.amount, currency: report.currency, locale: locale)
+                        })
         return Self(period: period + basis, lines: [line], source: source)
     }
 
@@ -133,7 +146,8 @@ struct DigestReportedFigures: Equatable {
         let line = Line(label: row.revenueLabel, current: amount(current, currency: row.unit, locale: locale),
                         prior: amount(prior, currency: row.unit, locale: locale),
                         change: percentText(percent, locale: locale) + " year over year",
-                        movement: .percent(percent))
+                        movement: .percent(percent),
+                        amountMove: signedAmount(current - prior, currency: row.unit, locale: locale))
         return Self(period: "\(period == .quarterly ? "Quarter" : "Fiscal year") ended \(end)", lines: [line], source: source)
     }
 
@@ -149,14 +163,16 @@ struct DigestReportedFigures: Equatable {
                 return Line(label: "\(metric.accountingBasis) diluted EPS",
                             current: perShare(figures.current, currency: currency, locale: locale),
                             prior: perShare(figures.prior, currency: currency, locale: locale),
-                            change: "\(signed) per share", movement: .perShare(change: difference, prior: figures.prior))
+                            change: "\(signed) per share", movement: .perShare(change: difference, prior: figures.prior),
+                            amountMove: signedAmount(difference, currency: currency, perShare: true, locale: locale))
             }
             let percent = figures.prior > 0 ? (figures.current - figures.prior) / figures.prior * 100 : nil
             let change = percent.map { percentText($0, locale: locale) + " year over year" }
             return Line(label: metric.displayLabel,
                         current: amount(figures.current, currency: metric.unit, locale: locale),
                         prior: amount(figures.prior, currency: metric.unit, locale: locale),
-                        change: change, movement: percent.map(Line.Movement.percent))
+                        change: change, movement: percent.map(Line.Movement.percent),
+                        amountMove: signedAmount(figures.current - figures.prior, currency: metric.unit, locale: locale))
         }
         guard !lines.isEmpty else { return nil }
         let period = report.form.hasPrefix("10-Q") || report.form == "6-K" ? "Quarter" : "Fiscal year"
@@ -182,6 +198,15 @@ struct DigestReportedFigures: Equatable {
     static func perShare(_ value: Decimal, currency: String?, locale: Locale) -> String {
         let number = value.formatted(.number.precision(.fractionLength(2...4)).locale(locale))
         return currency.map { "\($0) \(number) per diluted share" } ?? "\(number) per diluted share (reported dollars)"
+    }
+
+    static func signedAmount(_ value: Decimal, currency: String?, perShare isPerShare: Bool = false,
+                             locale: Locale = .current) -> AmountMove? {
+        guard let currency, !value.isNaN else { return nil }
+        let magnitude = isPerShare ? perShare(abs(value), currency: currency, locale: locale)
+            : ReportedAmountText.compact(abs(value), currency: currency, locale: locale)
+        let sign = value > 0 ? "+" : value < 0 ? "−" : ""
+        return AmountMove(text: sign + magnitude, value: value)
     }
 
     static func percentText(_ percent: Decimal, locale: Locale) -> String {
@@ -222,7 +247,9 @@ struct InvestorDigest {
         var quarterStatement: QuarterStatement? = nil
         var periodicFiling: PeriodicFiling? = nil
         var currentEvent: OwnerFilingWatch.VerifiedCurrentEvent? = nil
+        var earningsWithheld = false
     }
+    static let earningsDisagreement = "Available records disagree on this release. Check the original SEC filing for the figures."
     struct PeriodicFiling: Equatable {
         let listing: SECListing
         let accession: String
@@ -442,7 +469,7 @@ struct InvestorDigest {
             return copy
         }
         let checked = Self(entries: []).addingListedFilings(explicitlyFollowedFilings(watch), listingWatch: watch, now: now)
-        let reports = checked.addingIncludedTimeline(Self(entries: included)).entries.filter {
+        let reports = checked.addingIncludedTimeline(Self(entries: included), now: now).entries.filter {
             ($0.figures != nil || $0.priority <= 2) && !excluding.contains($0.id)
         }
         return recent(reports, now: now)
@@ -451,7 +478,7 @@ struct InvestorDigest {
     static func holdingFilingPreview(included: Self, followed: [HeldSECFilingReceipt.Entry],
                                      watch: SECListingWatchReceipt?, monitored: Self? = nil, now: Date) -> Entry? {
         let checked = (monitored ?? Self(entries: [])).addingListedFilings(followed, listingWatch: watch, now: now)
-        let material = checked.addingIncludedTimeline(included).entries.filter { entry in
+        let material = checked.addingIncludedTimeline(included, now: now).entries.filter { entry in
             entry.source != nil && (entry.figures != nil || entry.managementNote != nil || entry.priority <= 2)
         }
         return recent(material, now: now).first ?? included.entries.max { $0.day < $1.day }
@@ -492,13 +519,15 @@ struct InvestorDigest {
         return Self(entries: entries)
     }
 
-    /// An included report can enrich a notice about the same original filing. Keep the
-    /// connected briefing link and prefer the connected figures when it has its own proof.
-    func addingIncludedTimeline(_ included: Self) -> Self {
+    /// An included report can enrich a notice about the same original filing. Earnings copies must
+    /// agree before their figures appear. The original filing stays available on a disagreement.
+    func addingIncludedTimeline(_ included: Self, now: Date = .now) -> Self {
         let connectedIDs = Set(entries.map(\.id))
         let archived = Dictionary(included.entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let merged = entries.map { live -> Entry in
-            guard live.figures == nil, let copy = archived[live.id], copy.isIncludedReport,
+            guard let copy = archived[live.id], copy.isIncludedReport else { return live }
+            if let reconciled = Self.reconcilingEarnings(live, with: copy, now: now) { return reconciled }
+            guard live.figures == nil,
                   copy.company.cik == live.company.cik, copy.company.symbol == live.company.symbol,
                   copy.day == live.day, let figures = copy.figures,
                   let source = live.source,
@@ -553,7 +582,7 @@ struct InvestorDigest {
                                       periodicFiling: PeriodicFiling(listing: listing, filing: filing, now: now))
                 }
                 if let index = indexes[id] {
-                    updated[index] = Self.enriching(updated[index], with: candidate, original: url)
+                    updated[index] = Self.enriching(updated[index], with: candidate, original: url, now: now)
                 } else {
                     indexes[id] = updated.count
                     updated.append(candidate)
@@ -563,8 +592,56 @@ struct InvestorDigest {
         return Self(entries: updated)
     }
 
+    /// The checked, retained and included routes all use the same exact release comparison.
+    private static func reconcilingEarnings(_ existing: Entry, with candidate: Entry, now: Date) -> Entry? {
+        guard existing.id == candidate.id, existing.company.cik == candidate.company.cik,
+              existing.company.symbol == candidate.company.symbol else { return nil }
+        if existing.earningsWithheld { return existing }
+        if candidate.earningsWithheld {
+            return withheldEarnings(existing, original: existing.earningsReceipt.flatMap { URL(string: $0.sourceUrl) } ?? candidate.source)
+        }
+        guard let current = existing.earningsReceipt, let incoming = candidate.earningsReceipt else {
+            if let current = existing.earningsReceipt, candidate.figures == nil,
+               let earlier = URL(string: current.sourceUrl), let latest = candidate.source,
+               differentPrimaryDocuments(earlier, latest, eventID: existing.id) {
+                return withheldEarnings(existing, original: latest)
+            }
+            if let incoming = candidate.earningsReceipt, existing.figures == nil,
+               let earlier = existing.source, let latest = URL(string: incoming.sourceUrl),
+               differentPrimaryDocuments(earlier, latest, eventID: existing.id) {
+                return withheldEarnings(existing, original: earlier)
+            }
+            return nil
+        }
+        guard let currentResult = EarningsCalendarResult.from(current, now: now),
+              let incomingResult = EarningsCalendarResult.from(incoming, now: now) else { return nil }
+        guard existing.day == candidate.day, current.form == incoming.form, current.sourceUrl == incoming.sourceUrl,
+              let reconciled = EarningsCalendarResult.reconcile([currentResult, incomingResult]) else {
+            return withheldEarnings(existing, original: URL(string: current.sourceUrl))
+        }
+        guard reconciled != currentResult, reconciled == incomingResult, let figures = candidate.figures else { return existing }
+        return Entry(id: existing.id, day: existing.day, company: existing.company, title: existing.title,
+                     detail: figures.period, priority: min(existing.priority, candidate.priority), filing: existing.filing,
+                     source: figures.source, figures: figures, earningsReceipt: incoming,
+                     isIncludedReport: candidate.isIncludedReport, managementNote: existing.managementNote,
+                     quarterStatement: existing.quarterStatement, periodicFiling: existing.periodicFiling)
+    }
+
+    private static func differentPrimaryDocuments(_ first: URL, _ second: URL, eventID: String) -> Bool {
+        let accession = String(eventID.suffix(20))
+        let indexes: Set<String> = ["\(accession)-index.html", "\(accession)-index.htm"]
+        return first != second && first.deletingLastPathComponent() == second.deletingLastPathComponent()
+            && !indexes.contains(first.lastPathComponent) && !indexes.contains(second.lastPathComponent)
+    }
+
+    private static func withheldEarnings(_ entry: Entry, original: URL?) -> Entry {
+        .init(id: entry.id, day: entry.day, company: entry.company, title: "Earnings release", detail: nil,
+              priority: 0, filing: nil, source: original, earningsWithheld: true)
+    }
+
     /// Merge only an identical report, keeping any working route to a full Kea brief.
-    private static func enriching(_ existing: Entry, with candidate: Entry, original: URL) -> Entry {
+    private static func enriching(_ existing: Entry, with candidate: Entry, original: URL, now: Date) -> Entry {
+        if let reconciled = reconcilingEarnings(existing, with: candidate, now: now) { return reconciled }
         let canAddFigures = existing.figures == nil && candidate.figures != nil
         let canAddNote = existing.managementNote == nil && candidate.managementNote != nil
         let periodic = candidate.periodicFiling.flatMap { $0.matches(existing) ? $0 : nil }
@@ -627,22 +704,22 @@ struct InvestorDigest {
     }
 
     func addingEarnings(_ reports: [(ResearchCompany, [OwnerFilingWatch.Item])], after firstDay: String?, now: Date) -> Self {
-        let knownFigures = Set(entries.filter { $0.figures != nil }.map(\.id))
-        var results: [String: Entry] = [:]
+        var updated = entries
+        var indexes = Dictionary(entries.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
         for (company, items) in reports {
-            for item in items where !knownFigures.contains(item.eventId) {
-                if let entry = Self.includedRelease([item], company: company, periodFrom: nil,
-                                                    now: now, dilutedEPSLabel: "GAAP diluted EPS"), entry.day >= (firstDay ?? "") {
-                    if results[entry.id] == nil { results[entry.id] = entry }
+            for item in items {
+                guard let entry = Self.includedRelease([item], company: company, periodFrom: nil,
+                                                       now: now, dilutedEPSLabel: "GAAP diluted EPS"),
+                      entry.day >= (firstDay ?? ""), let original = URL(string: item.sourceUrl) else { continue }
+                if let index = indexes[entry.id] {
+                    updated[index] = Self.enriching(updated[index], with: entry, original: original, now: now)
+                } else {
+                    indexes[entry.id] = updated.count
+                    updated.append(entry)
                 }
             }
         }
-        let matched = entries.map { existing -> Entry in
-            guard let candidate = results.removeValue(forKey: existing.id),
-                  let original = candidate.earningsReceipt.flatMap({ URL(string: $0.sourceUrl) }) else { return existing }
-            return Self.enriching(existing, with: candidate, original: original)
-        }
-        return Self(entries: matched + results.values.sorted { $0.id < $1.id })
+        return Self(entries: updated)
     }
 
     func addingTransaction(_ transaction: CorporateTransaction, issuers: Set<String>, locale: Locale = .current) -> Self {
@@ -932,6 +1009,7 @@ struct DigestBriefingScript: Equatable {
         let speech: String
         let source: URL?
         var quarterStatementSource: URL? = nil
+        var hasEarningsFigures = false
     }
 
     static let itemLimit = 8
@@ -943,6 +1021,9 @@ struct DigestBriefingScript: Equatable {
     let omitted: Int
 
     var transcript: String { segments.map(\.text).joined(separator: "\n\n") }
+    func containsEarningsFigures(for events: Set<String>) -> Bool {
+        segments.contains { $0.hasEarningsFigures && events.contains($0.id) }
+    }
     var itemCount: Int { segments.count - 2 }
     /// Rough listening time at about 150 spoken words a minute.
     var estimatedMinutes: Int { max(1, Int((Double(segments.map { $0.speech.split(separator: " ").count }.reduce(0, +)) / 150).rounded(.up))) }
@@ -971,7 +1052,10 @@ struct DigestBriefingScript: Equatable {
         for entry in entries.prefix(eventCount) {
             var text = "\(fiction)\(entry.company.displayName) (\(entry.company.symbol)): \(entry.title)."
             var speech = "\(fiction)\(entry.company.displayName): \(entry.title)."
-            if let figures = entry.figures, !isSample {
+            if entry.earningsWithheld && !isSample {
+                text += " " + InvestorDigest.earningsDisagreement
+                speech += " " + InvestorDigest.earningsDisagreement
+            } else if let figures = entry.figures, !isSample {
                 text += " " + figures.period + "."
                 speech += " " + spokenPeriod(figures.period) + "."
                 for line in figures.lines {
@@ -1005,7 +1089,8 @@ struct DigestBriefingScript: Equatable {
                 speech += " The quarterly report was filed \(date)."
             }
             segments.append(Segment(id: entry.id, text: text, speech: speech, source: isSample ? nil : entry.source,
-                                    quarterStatementSource: statement?.source))
+                                    quarterStatementSource: statement?.source,
+                                    hasEarningsFigures: !isSample && entry.figures?.isEarningsExhibit == true))
         }
         if !moves.isEmpty {
             let heading = "Largest price moves since previous close."
@@ -1137,12 +1222,31 @@ struct PortfolioFilingLookup {
 import SwiftUI
 
 extension DigestReportedFigures.Line.Movement {
+    var relativePercent: Decimal? {
+        switch self {
+        case .percent(let change): change
+        case .perShare(let change, let prior): ChangeMagnitude.relativePercent(change: change, baseline: prior)
+        }
+    }
+
     var tint: Color {
         switch self {
         case .percent(let change): ChangeTint.forPercent(change)
         case .perShare(let change, let prior):
             ChangeTint.forAmount(change, relativePercent: ChangeMagnitude.relativePercent(change: change, baseline: prior))
         }
+    }
+}
+
+extension DigestReportedFigures.Line {
+    func styledChange(locale: Locale) -> Text? {
+        if let amountMove {
+            let rate = movement?.relativePercent
+            return ChangeTint.paired(amount: amountMove.text, percent: rate.map { DigestReportedFigures.percentText($0, locale: locale) },
+                                     amountChange: amountMove.value, percentChange: rate)
+                + Text(" year over year").foregroundStyle(Palette.muted)
+        }
+        return change.map { Text($0).foregroundStyle(movement?.tint ?? Palette.muted) }
     }
 }
 
@@ -1686,8 +1790,16 @@ struct InvestorDigestView: View {
         guard let listedScope else { return [] }
         let retained = owner.retainedHeldSECFilings(for: listedScope.holdings.listings,
                                                    expectedIssuers: listedScope.holdings.expectedIssuers)
-        return PortfolioChanges.resolvedListings(listedScope.holdings, listed: listed ?? [],
+        let rejected = rejectedListedHoldings
+        let rejectedIDs = Set(rejected.map(\.id))
+        let current = rejected + (listed ?? []).filter { !rejectedIDs.contains($0.id) }
+        return PortfolioChanges.resolvedListings(listedScope.holdings, listed: current,
                                                 listingWatch: owner.currentListingWatch, retained: retained, now: .now)
+    }
+
+    private var rejectedListedHoldings: [HeldSECFilingReceipt.Entry] {
+        guard let listedScope else { return [] }
+        return owner.rejectedHeldSECFilings(for: listedScope.listings, expectedIssuers: listedScope.expectedIssuers)
     }
 
     private var connectedListings: [HeldSECFilingReceipt.Entry]? {
@@ -1787,8 +1899,9 @@ struct InvestorDigestView: View {
     private var locallyMatchedListings: [SECListing] {
         guard !isSample else { return [] }
         guard let portfolio else { return IncludedListingWatchlist.listings(from: includedListings) }
+        let rejected = Set(rejectedListedHoldings.map(\.id))
         return portfolio.extraListings.compactMap { holding in
-            guard let cik = portfolio.expectedListedIssuers[holding.id] else { return nil }
+            guard !rejected.contains(holding.id), let cik = portfolio.expectedListedIssuers[holding.id] else { return nil }
             return IncludedReportedScreens.exactListings(symbol: holding.normalizedSymbol).first { $0.cik == cik && $0.exchange == holding.exchange }
         }
     }
@@ -1899,10 +2012,11 @@ struct InvestorDigestView: View {
         if let connectedListings {
             merged = (merged ?? .init(entries: [])).addingListedFilings(connectedListings, listingWatch: owner.currentListingWatch, now: now)
         }
-        if let listedEarningsSession, let listedEarnings, listedEarnings.session == listedEarningsSession {
-            merged = (merged ?? .init(entries: [])).addingListedEarnings(listedEarnings.archive, for: scopedEarningsListings, now: now)
+        if let listedEarningsSession,
+           let archive = owner.currentListedEarningsArchive ?? (listedEarnings?.session == listedEarningsSession ? listedEarnings?.archive : nil) {
+            merged = (merged ?? .init(entries: [])).addingListedEarnings(archive, for: scopedEarningsListings, now: now)
         }
-        if let merged { return merged.addingIncludedTimeline(included) }
+        if let merged { return merged.addingIncludedTimeline(included, now: now) }
         return available ?? (watched.isEmpty ? .init(entries: []) : nil)
     }
 
@@ -1930,6 +2044,7 @@ struct InvestorDigestView: View {
 
     private var digestPage: some View {
         let shown = digest
+        let withheldEvents = Set(shown?.entries.filter(\.earningsWithheld).map(\.id) ?? [])
         let companies = filterCompanies
         let now = Date.now
         let baseGroups = statementGroups(shown?.groups(on: selectedDay) ?? [], using: [], now: now)
@@ -2139,6 +2254,9 @@ struct InvestorDigestView: View {
         .onChange(of: speechKey) { previous, _ in
             if speech.isCurrent(previous) { speech.stop() }
         }
+        .onChange(of: withheldEvents, initial: true) { _, events in
+            if speech.script?.containsEarningsFigures(for: events) == true { speech.stop() }
+        }
         .fullScreenCover(item: $workspace) { OwnerWorkspaceView(start: $0) }
     }
 
@@ -2235,7 +2353,8 @@ struct InvestorDigestView: View {
         listedRequestID = requestID
         await readExactFilingWatch(scope.session)
         guard !Task.isCancelled, scope == listedScope, listedRequestID == requestID else { return }
-        let remaining = PortfolioChanges.holdingsNeedingLookup(scope.holdings, listingWatch: owner.currentListingWatch, now: .now)
+        let remaining = PortfolioChanges.holdingsNeedingLookup(scope.holdings, listingWatch: owner.currentListingWatch,
+                                                              now: .now, rechecking: Set(rejectedListedHoldings.map(\.id)))
         var entries: [HeldSECFilingReceipt.Entry] = []
         for batch in LinkedAccountPricing.batches(remaining) {
             guard scope == listedScope, listedRequestID == requestID, !Task.isCancelled else { return }
@@ -2466,7 +2585,10 @@ struct InvestorDigestView: View {
 
     @ViewBuilder private func disclosure(_ row: InvestorDigest.Entry) -> some View {
         Text(row.title).font(.kea(.subheadline, weight: .semibold))
-        if let detail = row.detail { Text(detail).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
+        if row.earningsWithheld {
+            Text(InvestorDigest.earningsDisagreement).font(.kea(.footnote)).foregroundStyle(Palette.caution)
+                .accessibilityIdentifier("digest.earnings.disagreement.\(row.id)")
+        } else if let detail = row.detail { Text(detail).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
         if !isSample, let item = row.filing, let status = briefStatus(item.status) {
             Text(status).font(.kea(.caption)).foregroundStyle(Palette.muted)
                 .accessibilityIdentifier("digest.briefStatus.\(row.id)")
@@ -2486,9 +2608,8 @@ struct InvestorDigestView: View {
                         Text(line.prior.map { "\(line.current) vs \($0)" } ?? line.current)
                             .font(.kea(.subheadline)).monospacedDigit()
                             .fixedSize(horizontal: false, vertical: true)
-                        if let change = line.change {
-                            Text(change).font(.kea(.footnote)).monospacedDigit()
-                                .foregroundStyle(line.movement?.tint ?? Palette.muted)
+                        if let change = line.styledChange(locale: locale) {
+                            change.font(.kea(.footnote)).monospacedDigit()
                         }
                     }
                     .accessibilityElement(children: .combine)

@@ -347,6 +347,10 @@ import Foundation
         guard case .percent(let growth) = figures.lines[0].movement else { preconditionFailure("revenue change uses a percentage") }
         precondition(growth > 62 && growth < 63)
         precondition(figures.lines[1].movement == .perShare(change: Decimal(string: "0.52")!, prior: Decimal(string: "0.78")!))
+        precondition(figures.lines[0].amountMove?.text == "+USD 21.92B")
+        precondition(figures.lines[1].amountMove == .init(text: "+USD 0.52 per diluted share", value: Decimal(string: "0.52")!))
+        precondition(DigestReportedFigures.signedAmount(-50, currency: "USD", locale: locale) == .init(text: "−USD 50", value: -50))
+        precondition(DigestReportedFigures.signedAmount(50, currency: nil, locale: locale) == nil)
         let exhibit = "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000200/q3fy27pr.htm"
         precondition(figures.source.absoluteString == exhibit && entry.source?.absoluteString == exhibit, "the original exhibit link is unchanged")
 
@@ -361,6 +365,7 @@ import Foundation
         precondition(month.figures?.lines.count == 1 && monthlyLine.label == "Monthly revenue")
         precondition(monthlyLine.current == "TWD 330.98B" && monthlyLine.prior == "TWD 314.24B")
         precondition(monthlyLine.change == "+5.3% year over year" && monthlyGrowth > 5 && monthlyGrowth < 6)
+        precondition(monthlyLine.amountMove?.text == "+TWD 16.74B")
         precondition(month.figures?.source.absoluteString == salesURL)
 
         // Revenue-only when EPS isn't verified for the same quarters; reported millions when no currency was proven.
@@ -371,6 +376,7 @@ import Foundation
         let unproven = try digest([release("0001045810-26-000203", currency: nil)])
         precondition(unproven.entries[0].figures?.lines.first?.current == "57.01B reported")
         precondition(unproven.entries[0].figures?.lines.last?.current == "1.30 per diluted share (reported dollars)")
+        precondition(unproven.entries[0].figures?.lines.allSatisfy { $0.amountMove == nil } == true)
         // Pairing rule directly: EPS from another exhibit is never shown beside the revenue.
         let receipt = try ResearchJSON.decoder.decode(OwnerFilingWatch.Item.self, from: JSONSerialization.data(withJSONObject: release("0001045810-26-000204")))
         let revenue = receipt.verifiedRevenue(now: now)!, eps = receipt.verifiedDilutedEPS(now: now)!
@@ -585,6 +591,55 @@ import Foundation
         let spoken = DigestBriefingScript.make(groups: enriched.groups(on: release.day),
                                                day: release.day, scope: "portfolio", isSample: false, locale: locale)
         precondition(spoken?.segments.contains { $0.source == release.source && $0.text.contains("GAAP diluted EPS") } == true)
+        func modifiedRelease(_ change: (inout [String: Any]) -> Void) throws -> OwnerFilingWatch.Item {
+            let raw = try JSONSerialization.jsonObject(with: Data(contentsOf: publicArchive)) as! [String: [[String: Any]]]
+            var row = raw[exact.id]![0]
+            change(&row)
+            return try ResearchJSON.decoder.decode(OwnerFilingWatch.Item.self, from: JSONSerialization.data(withJSONObject: row))
+        }
+        let revenueOnly = try modifiedRelease { $0.removeValue(forKey: "reported_eps") }
+        let incomplete = empty.addingEarnings([(zscaler, [revenueOnly])], after: nil, now: latest)
+        precondition(incomplete.entries.first?.figures?.lines.count == 1)
+        let complete = incomplete.addingIncludedTimeline(included, now: latest)
+        precondition(complete.entries.first?.figures == release.figures && complete.entries.first?.isIncludedReport == true)
+
+        let disagreement = try modifiedRelease { row in
+            var revenue = row["reported_revenue"] as! [String: Any]
+            var current = revenue["current"] as! [String: Any]
+            current["amount_millions"] = "1000"
+            revenue["current"] = current
+            row["reported_revenue"] = revenue
+        }
+        let conflictingArchive = ListedEarningsArchiveReceipt(schemaVersion: "sec-listed-earnings-v1", releases: [exact.id: .init([disagreement])])
+        try conflictingArchive.validate()
+        precondition(conflictingArchive.releases(for: exact, now: latest).first?.verifiedRevenue(now: latest) != nil)
+        let watchedDigest = empty.addingListedFilings([own], listingWatch: listingWatch, now: latest)
+        let conflicts = [watchedDigest.addingListedEarnings(conflictingArchive, for: [exact], now: latest).addingIncludedTimeline(included, now: latest),
+                         empty.addingListedEarnings(conflictingArchive, for: [exact], now: latest).addingIncludedTimeline(included, now: latest),
+                         empty.addingEarnings([(zscaler, [disagreement, item]), (zscaler, [item])], after: nil, now: latest)]
+        for conflict in conflicts {
+            precondition(conflict.entries.count == 1)
+            let withheld = conflict.entries[0]
+            precondition(withheld.earningsWithheld && withheld.id == release.id && withheld.source?.absoluteString == item.sourceUrl)
+            precondition(withheld.figures == nil && withheld.earningsReceipt == nil && withheld.filing == nil)
+            let briefing = DigestBriefingScript.make(groups: conflict.groups(on: release.day), day: release.day,
+                                                     scope: "portfolio", isSample: false, locale: locale)!
+            let chapter = briefing.segments.first { $0.id == release.id }!
+            precondition(chapter.text.contains(InvestorDigest.earningsDisagreement) && chapter.speech.contains(InvestorDigest.earningsDisagreement))
+            precondition(!chapter.text.contains("GAAP diluted EPS") && !chapter.speech.contains("year over year") && chapter.source == withheld.source)
+            precondition(!briefing.containsEarningsFigures(for: [release.id]))
+        }
+        precondition(spoken?.containsEarningsFigures(for: [release.id]) == true)
+        precondition(spoken?.containsEarningsFigures(for: ["unrelated"]) == false)
+        let otherPrimary = URL(string: item.sourceUrl)!.deletingLastPathComponent().appendingPathComponent("different-primary.htm")
+        let alternateFiling = SECListingDetailReceipt.Filing(form: parent.form, accession: parent.accession,
+            filedAt: parent.filedAt, documentUrl: otherPrimary.absoluteString, noticeKind: .earningsRelease)
+        let assertedPrimary = HeldSECFilingReceipt.Entry(requestedSymbol: exact.symbol, exchange: exact.exchange,
+            status: .available, listing: exact, filingsRetrievedAt: own.filingsRetrievedAt, filings: [alternateFiling])
+        let fromDirect = watchedDigest.addingListedFilings([assertedPrimary], now: latest).entries.first!
+        let fromArchive = empty.addingListedFilings([assertedPrimary], now: latest)
+            .addingIncludedTimeline(included, now: latest).entries.first!
+        precondition([fromDirect, fromArchive].allSatisfy { $0.earningsWithheld && $0.source == otherPrimary && $0.figures == nil })
         let otherVenue = SECListing(symbol: exact.symbol, name: exact.name, cik: exact.cik, exchange: "NYSE")
         precondition(empty.addingListedEarnings(retained, for: [otherVenue], now: latest).entries.isEmpty)
         precondition(empty.addingListedEarnings(retained, for: [], now: latest).entries.isEmpty)

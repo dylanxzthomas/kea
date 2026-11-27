@@ -511,6 +511,7 @@ struct IncludedFilingUpdates: View {
     var excluding: Set<String> = []
     var featuresLead = true
     @EnvironmentObject private var router: AppRouter
+    @Environment(\.locale) private var locale
     @State private var showing: Source?
 
     private struct Source: Identifiable { let url: URL; var id: URL { url } }
@@ -550,14 +551,28 @@ struct IncludedFilingUpdates: View {
         return nil
     }
 
-    private func changePill(percent: Decimal, text: String, label: String) -> some View {
+    private func changePill(_ pill: KeaChangePill, label: String) -> some View {
         HStack(spacing: 6) {
-            KeaChangePill(change: percent, text: text)
+            pill
             Text("YoY").font(.kea(.caption)).foregroundStyle(Palette.muted)
         }
         .fixedSize()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
+    }
+
+    private func movement(_ line: DigestReportedFigures.Line) -> (pill: KeaChangePill, label: String)? {
+        if let move = line.amountMove {
+            let percent = line.movement?.relativePercent
+            let rate = percent.map { DigestReportedFigures.percentText($0, locale: locale) }
+            let label = [move.text, rate].compactMap { $0 }.joined(separator: ", ") + " year over year"
+            return (KeaChangePill(change: move.value, text: move.text, measure: .amount,
+                                  percentText: rate, relativePercent: percent), label)
+        }
+        if case .percent(let percent)? = line.movement, let change = line.change, let pill = UpdatesWhy.pill(change) {
+            return (KeaChangePill(change: percent, text: pill.text), change)
+        }
+        return nil
     }
 
     private func row(_ entry: InvestorDigest.Entry, featured: Bool) -> some View {
@@ -578,21 +593,21 @@ struct IncludedFilingUpdates: View {
                 .accessibilityIdentifier("updates.included.why.\(entry.id)")
             if let figures = entry.figures, let line = figures.lines.first {
                 Text(line.label).font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
-                if case .percent(let percent)? = line.movement, let change = line.change, let pill = UpdatesWhy.pill(change) {
+                if let change = movement(line) {
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             amount(line.current, featured: featured).fixedSize(horizontal: true, vertical: false)
-                            changePill(percent: percent, text: pill.text, label: change)
+                            changePill(change.pill, label: change.label)
                         }
                         VStack(alignment: .leading, spacing: 6) {
                             amount(line.current, featured: featured)
-                            changePill(percent: percent, text: pill.text, label: change)
+                            changePill(change.pill, label: change.label)
                         }
                     }
                 } else {
                     amount(line.current, featured: featured)
-                    if let change = line.change {
-                        Text(change).font(.kea(.footnote)).foregroundStyle(line.movement?.tint ?? Palette.muted)
+                    if let change = line.styledChange(locale: locale) {
+                        change.font(.kea(.footnote)).monospacedDigit()
                     }
                 }
                 Text(figures.period).font(.kea(.caption)).foregroundStyle(Palette.muted)

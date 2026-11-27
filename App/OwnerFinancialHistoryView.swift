@@ -558,8 +558,8 @@ struct OwnerFinancialHistorySection: View {
                         ForEach(lines, id: \.label) { line in
                             (Text("\(line.label) ").foregroundStyle(Palette.muted) + Text(line.current).fontWeight(.semibold))
                                 .font(.kea(.subheadline)).monospacedDigit()
-                            if let change = line.change {
-                                Text(change).font(.kea(.footnote)).monospacedDigit().foregroundStyle(line.movement?.tint ?? Palette.muted)
+                            if let change = line.styledChange(locale: locale) {
+                                change.font(.kea(.footnote)).monospacedDigit()
                             }
                         }
                         Text("From the SEC earnings exhibit. The chart and filed statements use their own reporting periods.")

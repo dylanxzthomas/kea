@@ -981,9 +981,8 @@ struct ListedFilingNotificationPage: View {
     }
 
     @ViewBuilder private func movement(_ line: DigestReportedFigures.Line) -> some View {
-        if let change = line.change {
-            Text(change).font(.kea(.footnote, weight: .semibold)).monospacedDigit()
-                .foregroundStyle(line.movement?.tint ?? Palette.muted)
+        if let change = line.styledChange(locale: locale) {
+            change.font(.kea(.footnote, weight: .semibold)).monospacedDigit()
         }
     }
 }

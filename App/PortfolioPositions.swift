@@ -2178,8 +2178,9 @@ enum PortfolioChanges {
         followedEntry(holding, scope: scope, watch: watch, now: now)?.recentVerifiedCheck(at: now)
     }
 
-    static func holdingsNeedingLookup(_ scope: PortfolioChangesScope, listingWatch: SECListingWatchReceipt?, now: Date) -> [HeldSECListing] {
-        scope.listings.filter { followedCheck($0, scope: scope, watch: listingWatch, now: now) == nil }
+    static func holdingsNeedingLookup(_ scope: PortfolioChangesScope, listingWatch: SECListingWatchReceipt?,
+                                      now: Date, rechecking: Set<String> = []) -> [HeldSECListing] {
+        scope.listings.filter { rechecking.contains($0.id) || followedCheck($0, scope: scope, watch: listingWatch, now: now) == nil }
     }
 
     struct ResolvedListing {
@@ -2951,14 +2952,8 @@ struct PortfolioChangesSection: View {
                 .font(.kea(.caption)).foregroundStyle(Palette.muted)
             if let figures = entry.figures {
                 if let line = figures.lines.first {
-                    let moneyChange = entry.earningsReceipt.flatMap { receipt -> (text: String, value: Decimal)? in
-                        guard receipt.eventId == entry.id, let revenue = receipt.verifiedRevenue(now: .now),
-                              revenue.exhibit == figures.source else { return nil }
-                        return filedMoneyMove((revenue.current.amountMillions - revenue.prior.amountMillions) * 1_000_000,
-                                              currency: revenue.currency)
-                    }
                     Text(line.label).font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
-                    reportedAmount(line.current, change: line.change, movement: line.movement, featured: featured, amountMove: moneyChange)
+                    reportedAmount(line.current, change: line.change, movement: line.movement, featured: featured, amountMove: line.amountMove)
                 }
                 if let eps = figures.lines.first(where: { $0.label == "GAAP diluted EPS" }) {
                     Text("\(eps.label) · \(eps.current)")
@@ -3052,7 +3047,7 @@ struct PortfolioChangesSection: View {
                     let difference = amount.current - amount.prior
                     let percent = ChangeMagnitude.relativePercent(change: difference, baseline: amount.prior)
                     let changeText = percent.map { DigestReportedFigures.percentText($0, locale: .current) + " year over year" }
-                    let moneyChange = filedMoneyMove(difference, currency: amount.currency, perShare: perShare)
+                    let moneyChange = DigestReportedFigures.signedAmount(difference, currency: amount.currency, perShare: perShare)
                     Text(amount.label).font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                     reportedAmount(value, change: changeText, movement: percent.map { .percent($0) }, featured: primary, amountMove: moneyChange)
                     Text("\(prior) a year earlier").font(.kea(.caption)).foregroundStyle(Palette.muted)
@@ -3088,16 +3083,8 @@ struct PortfolioChangesSection: View {
         }
     }
 
-    private func filedMoneyMove(_ change: Decimal, currency: String?, perShare: Bool = false) -> (text: String, value: Decimal)? {
-        guard let currency, !change.isNaN else { return nil }
-        let magnitude = perShare ? DigestReportedFigures.perShare(abs(change), currency: currency, locale: .current)
-            : ReportedAmountText.compact(abs(change), currency: currency, locale: .current)
-        let sign = change > 0 ? "+" : change < 0 ? "−" : ""
-        return (sign + magnitude, change)
-    }
-
     @ViewBuilder private func reportedAmount(_ value: String, change: String?, movement: DigestReportedFigures.Line.Movement?,
-                                             featured: Bool, amountMove: (text: String, value: Decimal)? = nil) -> some View {
+                                             featured: Bool, amountMove: DigestReportedFigures.AmountMove? = nil) -> some View {
         let amount = Text(value).font(featured ? .display(size: 34, weight: .light) : .kea(.subheadline, weight: .semibold))
             .monospacedDigit()
         if let amountMove {
@@ -3174,9 +3161,8 @@ struct PortfolioChangesSection: View {
         guard !Task.isCancelled, owner.isConnected, requested == key else { return }
         let watch = freshWatch ?? owner.currentFilingWatch
         let earlierRejections = owner.rejectedHeldSECFilings(for: requested.scope.listings, expectedIssuers: requested.scope.expectedIssuers)
-        let unchecked = PortfolioChanges.holdingsNeedingLookup(requested.scope, listingWatch: listingWatch, now: .now)
-        let pendingIDs = Set(unchecked.map(\.id) + earlierRejections.map(\.id))
-        let remaining = requested.scope.listings.filter { pendingIDs.contains($0.id) }
+        let remaining = PortfolioChanges.holdingsNeedingLookup(requested.scope, listingWatch: listingWatch, now: .now,
+                                                              rechecking: Set(earlierRejections.map(\.id)))
         if newScope, !remaining.isEmpty || !archiveListings.isEmpty {
             let changes = PortfolioChanges.select(watch: watch, directory: owner.companies, scope: requested.scope,
                                                   listed: earlierRejections, listingWatch: listingWatch,
@@ -3810,8 +3796,8 @@ private struct HoldingUpdatesEntry: View {
                         Text(report.title).font(.kea(.footnote)).foregroundStyle(Palette.ink)
                         if let figure = report.figures?.lines.first {
                             Text("\(figure.label) · \(figure.current)").font(.kea(.footnote)).foregroundStyle(Palette.ink)
-                            if let change = figure.change {
-                                Text(change).font(.kea(.caption)).foregroundStyle(figure.movement?.tint ?? Palette.muted)
+                            if let change = figure.styledChange(locale: .current) {
+                                change.font(.kea(.caption)).monospacedDigit()
                             }
                         }
                         Text("\(report.isIncludedReport ? "Included SEC report" : "SEC") · Filed \(ResearchDate.display(report.day))")

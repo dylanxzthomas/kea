@@ -3427,29 +3427,19 @@ private struct SECReportedChangeFigures: View {
     }
 
     private func metricRow(_ metric: SECListingDetailReceipt.ReportedChanges.Report.Metric, current: Decimal, prior: Decimal) -> some View {
-        let difference = current - prior
-        let direction: String = difference > 0 ? "Increase" : difference < 0 ? "Decrease" : "No change"
-        let magnitude = difference < 0 ? -difference : difference
-        let comparison: String
-        if difference == 0 {
-            comparison = direction
-        } else if prior > 0 && current >= 0 {
-            let fraction = magnitude / prior
-            comparison = "\(direction) \(fraction.formatted(.percent.precision(.fractionLength(0...1)).locale(locale)))"
-        } else {
-            comparison = "\(direction) \(amount(magnitude, unit: metric.unit))"
-        }
+        let comparison = Self.movement(current: current, prior: prior, unit: metric.unit, locale: locale)
+            .font(.kea(.footnote, weight: .semibold)).monospacedDigit()
         return VStack(alignment: .leading, spacing: 4) {
             Text(metric.displayLabel).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
             ViewThatFits(in: .horizontal) {
-                HStack {
+                HStack(alignment: .firstTextBaseline) {
                     Text(amount(current, unit: metric.unit)).font(.kea(.headline)).monospacedDigit()
                     Spacer(minLength: 8)
-                    Text(comparison).font(.kea(.footnote, weight: .semibold))
+                    comparison
                 }.fixedSize(horizontal: true, vertical: false)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(amount(current, unit: metric.unit)).font(.kea(.headline)).monospacedDigit()
-                    Text(comparison).font(.kea(.footnote, weight: .semibold))
+                    comparison
                 }
             }
             Text("Prior year \(amount(prior, unit: metric.unit)) · \(metric.accountingBasis)")
@@ -3459,6 +3449,18 @@ private struct SECReportedChangeFigures: View {
 
     private func amount(_ value: Decimal, unit: String) -> String {
         SECListingSeries.amountText(value, unit: unit, locale: locale)
+    }
+
+    static func movement(current: Decimal, prior: Decimal, unit: String, locale: Locale) -> Text {
+        let difference = current - prior
+        guard difference != 0 else { return Text("No change").foregroundStyle(Palette.muted) }
+        let currency = String(unit.prefix(3))
+        guard let move = DigestReportedFigures.signedAmount(difference, currency: currency,
+                                                            perShare: unit.hasSuffix("/shares"), locale: locale) else {
+            return Text("Change unavailable").foregroundStyle(Palette.muted)
+        }
+        let rate = ChangeMagnitude.relativePercent(change: difference, baseline: prior)
+        return ChangeTint.amountAndRate(move.text, change: difference, relativePercent: rate, locale: locale)
     }
 }
 
@@ -3560,12 +3562,10 @@ struct SECListingStatementView: View {
                 FinancialNumberText(text: DigestReportedFigures.amount(values.current, currency: revenue.unit, locale: locale),
                                     value: values.current, contextID: comparison.accession)
                     .font(.display(size: figureSize, weight: .light)).lineLimit(1).minimumScaleFactor(0.65)
-                if values.prior > 0 {
-                    let rate = (values.current - values.prior) / values.prior * 100
-                    let change = DigestReportedFigures.percentText(rate, locale: locale)
-                    Text("\(change) year over year").font(.kea(.footnote))
-                        .foregroundStyle(ChangeTint.forPercent(rate))
-                }
+                (SECReportedChangeFigures.movement(current: values.current, prior: values.prior, unit: revenue.unit, locale: locale)
+                 + Text(" year over year").foregroundStyle(Palette.muted))
+                    .font(.kea(.footnote, weight: .semibold)).monospacedDigit()
+                    .accessibilityIdentifier("sec.listing.statement.revenueChange")
                 Text("Period ended \(ResearchDate.display(comparison.periodEnd)) · \(revenue.accountingBasis)")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 if let margin = comparison.operatingMargins {
@@ -5796,6 +5796,7 @@ struct CompanyComparisonDesk: View {
     typealias Period = FinancialHistorySelection.Period
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var store: ResearchStore
+    @Environment(\.locale) private var locale
     private let close: () -> Void
     private let openFinancials: (String, Period) -> Void
     private let comparisonLimit = 4
@@ -6357,10 +6358,11 @@ struct CompanyComparisonDesk: View {
                     readingRow("EPS vs prior year") { figures in
                         guard case .success(let eps) = figures.eps else { return Text("—").foregroundStyle(Palette.muted) }
                         guard let prior = eps.prior else { return Text("No comparable prior").foregroundStyle(Palette.muted) }
-                        let change = prior.change.formatted(.number.precision(.fractionLength(2...4)).sign(strategy: .always(includingZero: false)))
+                        let change = prior.change.formatted(.number.precision(.fractionLength(2...4))
+                            .sign(strategy: .always(includingZero: false)).locale(locale))
                         let relative = ChangeMagnitude.relativePercent(change: prior.change, baseline: prior.value)
-                        return Text(change).foregroundStyle(ChangeTint.forAmount(prior.change, relativePercent: relative))
-                            + Text(" from \(prior.value.formatted(.number.precision(.fractionLength(2...4)))) (\(ResearchDate.display(prior.periodEnd)))")
+                        return ChangeTint.amountAndRate(change, change: prior.change, relativePercent: relative, locale: locale)
+                            + Text(" from \(prior.value.formatted(.number.precision(.fractionLength(2...4)).locale(locale))) (\(ResearchDate.display(prior.periodEnd)))")
                     }
                     valueRow("Basis") { $0.basis }
                     if !samplePreview {

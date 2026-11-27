@@ -333,6 +333,7 @@ flowchart TD
     ImportedHistory --> PortfolioHomeChart
     LinkedAccounts --> LinkedFilingGlance["What changed · newest material filing for the selected accounts"]
     LinkedFilingGlance --> HoldingsDigest
+    HoldingsDigest --> DigestEarningsEvidence["Reconcile the exact earnings copies · original SEC document on disagreement"]
     LinkedFilingGlance --> RetainedHoldingFilings["Last verified exact SEC listing read · current private session"]
     LinkedFilingGlance --> HeldEarningsEvidence["Same listing and accession · reconcile watched and archived earnings · open original on disagreement"]
     LinkedFilingGlance --> RetainedCompanyMonitor["Last validated issuer-monitor receipt · exact filing reader · original SEC link"]
