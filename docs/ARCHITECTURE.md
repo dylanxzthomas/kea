@@ -519,13 +519,14 @@ flowchart TD
     Activity --> FullInsiderReader["Insider transactions · reported trades and original Form 4 filings"]
     Activity --> Hub
     Updates --> UpdatesNow["Now · what changed and alert tools"]
-    UpdatesNow --> LinkedHoldingsFeed["Linked holdings · current accounts and labeled prior filings on partial sync"]
+    UpdatesNow --> LinkedHoldingsFeed["Linked holdings · recheck while visible and retain the chosen scope through refresh"]
     LinkedHoldingsFeed --> PortfolioFollowPicker["Review exact holdings and opt into automatic filing checks"]
     LinkedAccounts --> PortfolioFollowPicker
     PortfolioFollowPicker --> FollowedStockReader
     LinkedHoldingsFeed --> HeldNews
     LinkedHoldingsFeed --> Evidence
     LinkedHoldingsFeed --> LinkedFilingScope["Shared in one private connection · per-account SEC identities and labeled last reported holdings"]
+    LinkedHoldingsFeed --> LinkedRemoved["Removed selected account · clear filings and wait for an explicit scope switch"]
     PortfolioHome --> LinkedFilingScope
     LinkedFilingScope --> HeldFilingSelection["Exact held listing check · fresh verified monitor result or bounded lookup"]
     LinkedFilingScope --> HoldingsDigest

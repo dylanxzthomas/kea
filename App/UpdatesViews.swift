@@ -391,7 +391,7 @@ private struct LinkedHoldingsFilingUpdates: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var linkedFilingStore: LinkedHoldingsFilingStore
-    @State private var readAt: Date?
+    @State private var hasReadHoldings = false
     @State private var failed = false
     @State private var retries = 0
     @State private var handledRetry = 0
@@ -405,9 +405,10 @@ private struct LinkedHoldingsFilingUpdates: View {
         let scopeRead = linkedFilingStore.snapshot(in: owner.sessionID)
         let accounts = scopeRead?.accounts ?? []
         let account = accounts.first { $0.id == selectedAccount }
-        let snapshot = account?.filings ?? scopeRead?.combined
+        let removed = scopeRead != nil && selectedAccount != nil && account == nil
+        let snapshot = selectedAccount == nil ? scopeRead?.combined : account?.filings
         VStack(alignment: .leading, spacing: 12) {
-            if accounts.count > 1 {
+            if accounts.count > 1 && !removed {
                 Picker("Brokerage account", selection: $selectedAccount) {
                     Text("All linked accounts").tag(String?.none)
                     ForEach(accounts) { option in
@@ -427,7 +428,16 @@ private struct LinkedHoldingsFilingUpdates: View {
             if failed || (snapshot?.unreadable ?? 0) > 0 {
                 Button("Retry holdings") { retries += 1 }.buttonStyle(SecondaryButtonStyle())
             }
-            if let snapshot {
+            if removed {
+                Text("The selected brokerage account is no longer linked.")
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                if accounts.isEmpty {
+                    openPortfolio
+                } else {
+                    Button("Show all linked accounts") { selectedAccount = nil }
+                        .buttonStyle(SecondaryButtonStyle())
+                }
+            } else if let snapshot {
                 holdings(snapshot, account: account)
                     .id(account?.id)
             } else if !failed {
@@ -436,17 +446,24 @@ private struct LinkedHoldingsFilingUpdates: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("updates.linkedHoldings")
-        .task(id: Trigger(visible: visible, retries: retries)) { await read() }
+        .task(id: Trigger(visible: visible, retries: retries)) { await readWhileVisible() }
         .onReceive(owner.brokeragePortfolioUpdates) { result in
             guard owner.isConnected, result.session == owner.sessionID else { return }
-            accept(result.receipt)
+            accept()
         }
         .onReceive(owner.$recentBrokeragePortfolio) { receipt in
-            if receipt == nil, owner.isConnected, readAt != nil {
-                readAt = nil
+            if receipt == nil, owner.isConnected, hasReadHoldings {
+                hasReadHoldings = false
                 failed = true
             }
         }
+    }
+
+    private var openPortfolio: some View {
+        Button("Open Portfolio") {
+            router.portfolio = []
+            router.show(.portfolio)
+        }.buttonStyle(SecondaryButtonStyle())
     }
 
     @ViewBuilder private func holdings(_ snapshot: LinkedHoldingsFilingScope.Snapshot, account: LinkedHoldingsFilingScope.Account?) -> some View {
@@ -454,10 +471,7 @@ private struct LinkedHoldingsFilingUpdates: View {
         if snapshot.accountCount == 0 {
             Text("Link a brokerage in Portfolio to see its holdings here.")
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-            Button("Open Portfolio") {
-                router.portfolio = []
-                router.show(.portfolio)
-            }.buttonStyle(SecondaryButtonStyle())
+            openPortfolio
         } else if snapshot.scope.isEmpty {
             Text(snapshot.unreadable > 0 ? "No linked stock holdings could be verified."
                                         : accountName.map { "\($0) has no supported stock holdings." } ?? "Linked accounts have no supported stock holdings.")
@@ -481,16 +495,21 @@ private struct LinkedHoldingsFilingUpdates: View {
         }
     }
 
+    @MainActor private func readWhileVisible() async {
+        while visible, owner.isConnected, !Task.isCancelled {
+            await read()
+            do { try await Task.sleep(for: .seconds(OwnerResearchStore.brokerageRefreshInterval)) }
+            catch { return }
+        }
+    }
+
     @MainActor private func read() async {
-        guard visible, owner.isConnected else { return }
+        guard visible, owner.isConnected, !Task.isCancelled else { return }
         let requestedRetry = retries != handledRetry
         handledRetry = retries
-        if !requestedRetry, !failed {
-            if let readAt, Date.now.timeIntervalSince(readAt) < OwnerResearchStore.brokerageRefreshInterval { return }
-            if owner.recentBrokeragePortfolio != nil, !owner.brokeragePortfolioReadIsDue {
-                readAt = .now
-                return
-            }
+        if !requestedRetry, !owner.brokeragePortfolioReadIsDue, failed || owner.recentBrokeragePortfolio != nil {
+            if owner.recentBrokeragePortfolio != nil { hasReadHoldings = true }
+            return
         }
         let session = owner.sessionID
         do {
@@ -499,7 +518,7 @@ private struct LinkedHoldingsFilingUpdates: View {
                 return
             }
             guard !Task.isCancelled, session == owner.sessionID else { return }
-            accept(result)
+            accept()
         } catch is CancellationError {
             return
         } catch {
@@ -507,11 +526,8 @@ private struct LinkedHoldingsFilingUpdates: View {
         }
     }
 
-    private func accept(_ receipt: BrokeragePortfolioReceipt) {
-        if let selectedAccount, !receipt.accounts.contains(where: { $0.id == selectedAccount }) {
-            self.selectedAccount = nil
-        }
-        readAt = .now
+    private func accept() {
+        hasReadHoldings = true
         failed = false
     }
 }
