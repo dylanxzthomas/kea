@@ -127,6 +127,28 @@ The three memos were run once, then rerun once after the single permitted fix. M
 
 **Measured cost of the configuration that stands:** $0.77 to $0.99 a refresh live. With batch pricing on reading and the four roles, about $0.48 to $0.60.
 
+## Stale earnings fix, November 26, 2026
+
+In the test, Nvidia's rating started from earnings a quarter old, because its newest results were in a release but not yet in the structured figures. The harness now extracts the new quarter's revenue, net income, diluted earnings per share and diluted shares from the release. Code keeps a figure only if it appears in its quote, the quote appears in the release, and earnings per share times shares matches net income; it then rolls the trailing twelve months forward. If any check fails, the figures stay as they were and the memo says they are behind. The rules are in `backend/analyst/latest.py` with tests.
+
+Conditions fixed before one Nvidia rerun (`analyst-lab/memos-v3/`), same documents and news as the first run:
+
+| Condition | Result |
+|---|---|
+| Every extracted figure verified | Pass: four of four |
+| Rolled-forward trailing earnings per share within 1% of the published $9.31 | Pass: $9.31 |
+| The four memo checks still pass | Pass |
+| The rating starts from the rolled-forward figures | Pass |
+
+| | First run, stale base | Rerun, current base |
+|---|---|---|
+| Rating and conviction | Strong Buy, high | Strong Buy, high |
+| Earnings the cases start from | $6.61 a share | $7.93 a share |
+| Expected return a year, three years | 22.0% | 14.3% |
+| Buy below | $206.36 | $170.34 |
+
+The label held, but the stale base had overstated the expected return by about eight points and the buy-below price by $36. Balance sheet items, annual ratios and cash flow still wait for the filed quarterly report. The rerun's roles cost $0.67; its news was reused from the first run.
+
 ## Data sources
 
 | Need | Source for the test | Source for the product | Cost |

@@ -19,8 +19,9 @@ On branch `claude/analyst-redesign` ([dylanxzthomas/kea#2](https://github.com/dy
   - `ratings.py`: `evaluate(scenarios, share_price=..., required_return=..., reported_earnings_per_share=..., revenue_per_share=...)` returns returns for 1, 3, 5 and 10 years, investor-target checks and price levels. Raises `CaseError` with a reason.
   - `conviction.py`: `relative_labels` (the label from rank), `conviction` (high, medium or low from fixed checks), `spearman`, `fragile`.
   - `figures.py`: `check_figures(cited, evidence, tables)`.
+  - `latest.py`: `figure_in_quote`, `verify_latest_quarter` and `roll_forward`, which bring trailing figures up to date from a results release only when code can confirm them.
   - `sources.py`: `verify_notes` (keeps a note only if its quote is in the document word for word), `label_sources` (drops any source the search did not return and labels the rest corroborated or single source), and `check_memo` (quotes, figures, citations and structure of a finished memo).
-- `tests/test_analyst_calculation.py`, `test_analyst_conviction.py`, `test_analyst_evidence.py`, `test_analyst_sources.py` — 75 offline tests. The full offline suite (334 tests) passes with `python3 -m unittest discover -s tests -p 'test_*.py'`.
+- `tests/test_analyst_calculation.py`, `test_analyst_conviction.py`, `test_analyst_evidence.py`, `test_analyst_sources.py`, `test_analyst_latest.py` — 89 offline tests. The full offline suite (348 tests) passes with `python3 -m unittest discover -s tests -p 'test_*.py'`.
 - `analyst-lab/` — the test harness the design came from. Reference only. `docs/TEAM.md` forbids runtime links to it.
 
 The backend port was checked against the lab on all sixty test companies: required return, earnings multiple, market value and revenue per share match exactly. `sources.check_memo` gives the same verdicts as the lab on the three test memos.
@@ -58,7 +59,7 @@ The figures-only analyst ranked companies much as a cheapness sort does. The app
 
 **Known gaps to carry into the build:**
 
-- When a results release is newer than the structured figures, the rating arithmetic starts from older earnings. The lab adds a `figures_note` telling the analyst to use the release; refreshing the figures first would be better.
+- **Fixed in the lab, to carry over:** when a results release is newer than the structured figures, `backend/analyst/latest.py` verifies the new quarter's figures against the release and rolls the trailing twelve months forward (`verify_latest_quarter`, `roll_forward`). `analyst-lab/latest.py` shows the extraction prompt and how the starting earnings are updated. On Nvidia the stale base had overstated the expected return by about eight points.
 - The lab's reader prompt allows up to 60 notes per part, which made company files of 46,000 to 60,000 tokens.
 - The test used Alpha Vantage's free transcript endpoint. Showing transcript quotes to users needs a feed with display rights.
 
