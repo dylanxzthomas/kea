@@ -460,6 +460,8 @@ flowchart TD
     Updates --> UpdatesNow["Now · what changed and alert tools"]
     UpdatesNow --> LinkedHoldingsFeed["Linked holdings · current accounts and labeled prior filings on partial sync"]
     LinkedHoldingsFeed --> PortfolioFollowPicker["Review exact holdings and opt into automatic filing checks"]
+    LinkedAccounts --> PortfolioFollowPicker
+    PortfolioFollowPicker --> FollowedStockReader
     LinkedHoldingsFeed --> HeldNews
     LinkedHoldingsFeed --> Evidence
     LinkedHoldingsFeed --> HeldFilingSelection["Exact held listing check · fresh verified monitor result or bounded lookup"]

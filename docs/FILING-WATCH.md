@@ -34,7 +34,7 @@ Kea can request an iOS background refresh using the active private connection. I
 
 ## Linked portfolio updates
 
-**Follow portfolio filings** appears near the linked Portfolio snapshot and before the filing cards in **Updates → Linked holdings**. It counts current subscriptions, including first checks still pending and listings that need another verified check. Open the picker to review exact listings. You can select eligible rows together when they fit within the watch limit, then confirm the follow. The displayed holdings and the private connection scope the picker.
+**Follow portfolio filings** appears in the linked account’s **What changed** section and before the filing cards in **Updates → Linked holdings**. It counts current subscriptions, including first checks still pending and listings that need another verified check. Open the picker to review its named account scope and exact listings from the current holdings. You can select eligible rows together when they fit within the watch limit, then confirm the follow. **See followed filings** opens the watch and its exact company pages from the picker.
 
 Already-followed rows show whether they are waiting for the first check, current, due, or need verification. When available, the row also shows the last completed check. The picker rereads the private monitor while open. **Refresh check status** rereads it immediately and keeps the current selection for any holdings still eligible to follow.
 

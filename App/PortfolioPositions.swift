@@ -2025,9 +2025,13 @@ struct LinkedHoldingsFilingScope {
 
     private var previous: [String: PortfolioChangesScope] = [:]
 
+    static func canReadHoldings(_ account: BrokeragePortfolioReceipt.Account) -> Bool {
+        account.connectionStatus != .disconnected && account.connectionStatus != .needsReconnect && account.positions != nil
+    }
+
     mutating func update(_ accounts: [BrokeragePortfolioReceipt.Account], directory: [ResearchCompany]) -> Snapshot {
         let active = accounts.filter { $0.connectionStatus != .disconnected && $0.connectionStatus != .needsReconnect }
-        let readable = active.filter { $0.positions != nil }
+        let readable = active.filter(Self.canReadHoldings)
         let unavailable = active.filter { $0.positions == nil }.compactMap { account in
             previous[account.id].map { (id: account.id, scope: $0) }
         }
@@ -2621,6 +2625,7 @@ struct PortfolioChangesSection: View {
     var lastReadAccounts = 0
     var origin: AppTab = .portfolio
     var linkedDigest: PortfolioDigestScope? = nil
+    var followEntry: PortfolioFilingFollowEntry? = nil
     var openHolding: ((String) -> Void)? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
@@ -2687,6 +2692,10 @@ struct PortfolioChangesSection: View {
         VStack(alignment: .leading, spacing: 8) {
             if let linkedDigest, !scope.isEmpty {
                 linkedHeader(linkedDigest)
+                if let followEntry {
+                    followEntry
+                    Hairline()
+                }
             }
             if !owner.isConnected, !scope.isEmpty {
                 if !included.isEmpty || !transactions.isEmpty {
@@ -3027,6 +3036,7 @@ struct PortfolioFilingFollowEntry: View {
     /// Distinct held rows in view, so coverage can say how many were identified.
     let holdings: Int
     var symbol: String? = nil
+    var portfolioName: String? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
     @State private var presented = false
 
@@ -3050,7 +3060,7 @@ struct PortfolioFilingFollowEntry: View {
             }
             .padding(.vertical, 5)
             .sheet(isPresented: $presented) {
-                PortfolioFilingFollowSheet(scope: scope, holdings: holdings).id(owner.sessionID)
+                PortfolioFilingFollowSheet(scope: scope, holdings: holdings, portfolioName: portfolioName).id(owner.sessionID)
             }
             .onChange(of: owner.sessionID) { presented = false }
             .onChange(of: scope) { presented = false }
@@ -3107,6 +3117,7 @@ private struct PortfolioFilingFollowSheet: View {
     let scope: PortfolioChangesScope
     let holdings: Int
     var symbol: String? = nil
+    var portfolioName: String? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @Environment(\.dismiss) private var dismiss
@@ -3142,6 +3153,7 @@ private struct PortfolioFilingFollowSheet: View {
 
     private var page: some View {
         List { content }
+            .listStyle(.plain).scrollContentBackground(.hidden).canvasBackground()
             .navigationTitle(symbol.map { "Follow \($0) filings" } ?? "Follow portfolio filings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -3154,6 +3166,10 @@ private struct PortfolioFilingFollowSheet: View {
 
     @ViewBuilder private var content: some View {
         Section {
+            if let portfolioName {
+                Text(portfolioName).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                    .accessibilityIdentifier("portfolio.followFilings.account")
+            }
             Text(symbol.map { "Follow \($0) to see its SEC filings in Updates. Kea checks filings while your private server is running." }
                 ?? "Choose the stocks you want Kea to watch for SEC filings. The watch uses each stock’s ticker, issuer and exchange.")
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
@@ -3218,7 +3234,7 @@ private struct PortfolioFilingFollowSheet: View {
                                 : "Now following \(added) more companies. Their SEC filings appear in Updates under Followed stock filings.")
                     .font(.kea(.subheadline)).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("portfolio.followFilings.done")
-                NavigationLink("See followed filings") { FollowedListingFilingsView() }
+                NavigationLink("See followed filings") { FollowedListingFilingsView(inFollowSheet: symbol == nil) }
                     .accessibilityIdentifier("portfolio.followFilings.seeFollowed")
                 if symbol == nil {
                     Button("Open Updates") {
@@ -6638,12 +6654,13 @@ private struct LinkedBrokerageAccounts: View {
             }
             marketSummary(selected)
             if sample == nil {
-                let digest = PortfolioDigestScope(name: scope == "all" ? "All linked accounts" : (selected.first?.name ?? "Linked account"),
+                let name = scope == "all" ? "All linked accounts" : (selected.first?.name ?? "Linked account")
+                let digest = PortfolioDigestScope(name: name,
                                                   symbols: Set(changesScope.companies.map(\.symbol)), isSample: false,
                                                   extraListings: changesScope.listings, expectedListedIssuers: changesScope.expectedIssuers,
                                                   selectionID: "linked:\(scope)")
                 PortfolioChangesSection(scope: changesScope, unreadableAccounts: selected.filter { $0.positions == nil }.count,
-                                        linkedDigest: digest, openHolding: openCompany)
+                                        linkedDigest: digest, followEntry: accountFilingFollow(selected, name: name), openHolding: openCompany)
                     .id(scope)
             }
             let stockPositions = PositionsByStock.make(accounts: selected, directory: sample == nil ? owner.companies : ResearchCompany.initial, mark: mark)
@@ -6668,10 +6685,6 @@ private struct LinkedBrokerageAccounts: View {
                 } else if let account = selected.first {
                     accountHistory(account)
                 }
-            }
-            if sample == nil {
-                PortfolioFilingFollowEntry(scope: changesScope,
-                                           holdings: Set(selected.flatMap { $0.positions ?? [] }.map(\.ticker)).count)
             }
             if sample == nil, !selected.isEmpty {
                 NavigationLink {
@@ -6710,6 +6723,14 @@ private struct LinkedBrokerageAccounts: View {
             }
             if sample == nil { connectSection(title: "Link another brokerage", dashboard: true) }
         }
+    }
+
+    private func accountFilingFollow(_ selected: [BrokeragePortfolioReceipt.Account], name: String) -> PortfolioFilingFollowEntry? {
+        guard !accountRefreshFailed else { return nil }
+        let current = selected.filter(LinkedHoldingsFilingScope.canReadHoldings)
+        let scope = PortfolioChangesScope.linked(current, directory: owner.companies)
+        guard !scope.isEmpty else { return nil }
+        return .init(scope: scope, holdings: Set(current.flatMap { $0.positions ?? [] }.map(\.ticker)).count, portfolioName: name)
     }
 
     @ViewBuilder private var manualEntry: some View {

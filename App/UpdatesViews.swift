@@ -443,7 +443,7 @@ private struct LinkedHoldingsFilingUpdates: View {
                                             : "Filings for stocks across \(snapshot.accountCount) linked accounts")
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             if !failed {
-                PortfolioFilingFollowEntry(scope: snapshot.current, holdings: snapshot.holdingCount)
+                PortfolioFilingFollowEntry(scope: snapshot.current, holdings: snapshot.holdingCount, portfolioName: "All linked accounts")
             }
             PortfolioChangesSection(scope: snapshot.scope, unreadableAccounts: snapshot.unreadable,
                                     lastReadAccounts: snapshot.retained, origin: .updates)
@@ -1052,6 +1052,7 @@ enum UpdatesReconnect {
 /// Filings Kea's server last checked for the SEC listings the reader follows, grouped by exact issuer.
 /// Private to the connected desk; nothing here is generated, summarized or notified.
 struct FollowedListingFilingsView: View {
+    var inFollowSheet = false
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @Environment(\.locale) private var locale
@@ -1121,16 +1122,14 @@ struct FollowedListingFilingsView: View {
 
     @ViewBuilder private func group(_ entry: SECListingWatchReceipt.Entry) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button { router.push(.secListing(entry.listing), in: .updates) } label: {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.listing.name).font(.kea(.headline)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
-                        Text("\(entry.listing.symbol) · \(entry.listing.exchange)").font(.kea(.caption)).foregroundStyle(Palette.muted)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.kea(.footnote)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+            Group {
+                if inFollowSheet {
+                    NavigationLink {
+                        SECListingView(listing: entry.listing, originTab: router.tab)
+                    } label: { listingLabel(entry.listing) }
+                } else {
+                    Button { router.push(.secListing(entry.listing)) } label: { listingLabel(entry.listing) }
                 }
-                .frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(RowPressStyle())
             // The exact followed listing, so the company opens directly without another search.
@@ -1149,6 +1148,18 @@ struct FollowedListingFilingsView: View {
                 Button("Show all \(filings.count) filings") { expanded.insert(entry.id) }.font(.kea(.footnote, weight: .semibold))
             }
         }
+    }
+
+    private func listingLabel(_ listing: SECListing) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(listing.name).font(.kea(.headline)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                Text("\(listing.symbol) · \(listing.exchange)").font(.kea(.caption)).foregroundStyle(Palette.muted)
+            }
+            Spacer()
+            Image(systemName: "chevron.right").font(.kea(.footnote)).foregroundStyle(Palette.muted).accessibilityHidden(true)
+        }
+        .frame(minHeight: 44).contentShape(Rectangle())
     }
 
     @ViewBuilder private func row(_ filing: SECListingDetailReceipt.Filing, entry: SECListingWatchReceipt.Entry) -> some View {
