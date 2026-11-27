@@ -358,7 +358,8 @@ flowchart TD
     ExactHoldingWatch --> HeldListingFilings
     ExactHoldingWatch --> ListedFilingFeed
     LinkedAccounts --> ConsolidatedPositions["All accounts · positions by exact stock and account breakdown"]
-    LinkedAccounts --> StockExposure["Stock exposure · market value and weights within selected accounts"]
+    LinkedAccounts --> StockExposure["Stock exposure · exact opened accounts, USD stock values and weights"]
+    SharedBrokerageRead --> StockExposure
     BrokerAdapter --> DatedHoldings["Brokerage holdings estimates · dates, currencies and cost coverage"]
     DatedHoldings --> ConsolidatedPositions
     DatedHoldings --> StockExposure

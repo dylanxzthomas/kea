@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Combined Stock exposure now rereads the exact linked accounts selected at opening. The iPhone simulator verified that a temporary outage preserves dated estimates, a partial read hides the weights, a successful read recalculates them, and newly linked accounts only enter after reopening from Portfolio. A removed account or rejected credential clears combined amounts without closing the reader. Native portfolio tests passed. Simulator accounts were fictional. The authenticated filing monitor responded with USD 18.852268 in remaining AI allowance. This change follows build 77.
+
 Open Holdings allocation now recomputes weights after a verified refresh of the same account. The original account and selected position stay fixed even if another account becomes the only one available. A temporary outage keeps the dated allocation with a last-reported label. A confirmed account removal, rejected credential or partial read without holdings clears the values. The iPhone simulator passed those transitions with fictional accounts. Native portfolio checks passed. This change follows build 77.
 
 Today’s ranked market moves show dollars and percentages together when the quote includes both. The quarterly growth comparison shows the signed revenue amount and rate for the selected quarter and shades each trend reading by its own rate. The simulator verified both palette colors beside the total on the primary Portfolio screen in dark and light mode using fictional accounts, then opened NVIDIA from its paired sample market move. Apple’s Company Overview also passed its paired-figure check. Native palette contrast, company market, watchlist heatmap and company comparison checks passed. This work follows build 77.

@@ -2099,6 +2099,156 @@ private struct BrokerageAllocationReader: View {
     }
 }
 
+private struct StockExposureScope: Hashable {
+    let accountIDs: Set<String>
+    let session: UUID
+    let lastReported: Bool
+}
+
+private struct BrokerageStockExposureReader<StockTitle: View>: View {
+    let scope: StockExposureScope
+    let sample: BrokerageSample?
+    let mark: (BrokeragePortfolioReceipt.Position) -> LinkedPositionMark?
+    @ViewBuilder let stockTitle: (PositionsByStock.Row) -> StockTitle
+
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.locale) private var locale
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var lastReported: Bool
+    @State private var refreshing = false
+
+    init(scope: StockExposureScope, sample: BrokerageSample?, mark: @escaping (BrokeragePortfolioReceipt.Position) -> LinkedPositionMark?,
+         @ViewBuilder stockTitle: @escaping (PositionsByStock.Row) -> StockTitle) {
+        self.scope = scope
+        self.sample = sample
+        self.mark = mark
+        self.stockTitle = stockTitle
+        _lastReported = State(initialValue: scope.lastReported)
+    }
+
+    private var connected: Bool { sample == nil && owner.isConnected && owner.sessionID == scope.session }
+
+    private var receipt: BrokeragePortfolioReceipt? {
+        if let sample { return sample.portfolio }
+        guard connected, let receipt = owner.recentBrokeragePortfolio, receipt.status == .available else { return nil }
+        return receipt
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let receipt {
+                    let accounts = receipt.accounts.filter { scope.accountIDs.contains($0.id) }
+                    if accounts.count != scope.accountIDs.count {
+                        SectionStatusView(status: .unavailable, title: "An account is no longer linked",
+                                          message: "Return to Portfolio to see exposure for your current accounts.")
+                    } else if accounts.contains(where: { $0.positions == nil || BrokerageHoldingEstimate.needsReconnect($0) }) {
+                        SectionStatusView(status: .unavailable, title: "Some holdings are unavailable",
+                                          message: "Kea needs holdings from each of these accounts to calculate combined exposure.")
+                    } else {
+                        exposure(accounts, containsOtherAccounts: accounts.count != receipt.accounts.count)
+                    }
+                } else {
+                    SectionStatusView(status: .unavailable, title: "Stock exposure unavailable",
+                                      message: "Kea couldn’t verify the holdings for these accounts.")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20).readableWidth()
+        }
+        .canvasBackground().navigationTitle("Stock exposure").navigationBarTitleDisplayMode(.inline)
+        .privacySensitive()
+        .toolbar {
+            if connected {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { Task { await refresh() } } label: {
+                        if refreshing { ProgressView() }
+                        else { Image(systemName: "arrow.clockwise") }
+                    }
+                    .disabled(refreshing)
+                    .accessibilityLabel("Refresh stock exposure")
+                    .accessibilityIdentifier("brokerage.exposure.refresh")
+                }
+            }
+        }
+        .refreshable { await refresh() }
+        .task(id: scenePhase == .active && connected) {
+            if scenePhase == .active, connected, owner.brokeragePortfolioReadIsDue { await refresh() }
+        }
+        .onReceive(owner.brokeragePortfolioUpdates) { update in
+            if update.session == scope.session { lastReported = false }
+        }
+    }
+
+    @ViewBuilder private func exposure(_ accounts: [BrokeragePortfolioReceipt.Account], containsOtherAccounts: Bool) -> some View {
+        let directory = sample == nil ? owner.companies : ResearchCompany.initial
+        let positions = PositionsByStock.make(accounts: accounts, directory: directory) { lastReported ? nil : mark($0) }
+        let exposure = LinkedStockExposure.make(positions) ?? LinkedStockExposure.brokerage(positions)
+        let name = accounts.count == 1 ? accounts[0].name : containsOtherAccounts ? "\(accounts.count) selected accounts" : "All accounts"
+        if let exposure {
+            let source = exposure.brokerageDay.map { "USD · Brokerage estimates · \(ResearchDate.display($0)) UTC" } ?? "USD · priced stocks"
+            SectionHeader(title: name, detail: sample == nil ? source : "Fictional sample · " + source)
+            if lastReported {
+                Text("Showing the last reported exposure.").font(.kea(.footnote)).foregroundStyle(Palette.caution)
+            }
+            if containsOtherAccounts, accounts.count > 1 {
+                Text("Return to Portfolio to include your other linked accounts.").font(.kea(.caption)).foregroundStyle(Palette.muted)
+            }
+            LabeledContent("Long exposure", value: dollars(exposure.long)).monospacedDigit()
+            if exposure.short > 0 { LabeledContent("Short exposure", value: dollars(exposure.short)).monospacedDigit() }
+            let coverage = exposure.brokerageDay == nil ? "fully priced" : "with same-date estimates"
+            Text("\(exposure.priced) of \(exposure.known) identified stocks \(coverage). Weights use the size of each stock’s net position. Cash is shown separately in Portfolio.")
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            if accounts.contains(where: { $0.unsupportedPositions > 0 }) || positions.separate > 0 {
+                Text("Some holdings could not be included.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            }
+            ForEach(exposure.holdings) { holding in
+                holdingRow(holding, dated: exposure.brokerageDay != nil)
+                Hairline()
+            }
+        } else {
+            SectionHeader(title: name)
+            SectionStatusView(status: .unavailable, title: "No priced stocks",
+                              message: lastReported ? "Kea couldn’t refresh these accounts and has no dated estimates to show."
+                                  : "Kea couldn’t calculate exposure from the available stock prices or brokerage estimates.")
+        }
+    }
+
+    private func holdingRow(_ holding: LinkedStockExposure.Holding, dated: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            stockTitle(holding.stock)
+            let weight = holding.weight.formatted(.percent.precision(.fractionLength(1)).locale(locale))
+            let side = holding.value < 0 ? "Short" : "Long"
+            LabeledContent("\(side) · \(dollars(abs(holding.value)))", value: weight).monospacedDigit()
+            ProgressView(value: NSDecimalNumber(decimal: holding.weight).doubleValue)
+                .tint(holding.value < 0 ? Palette.caution : Palette.focus)
+                .accessibilityHidden(true)
+            if !dated, let mark = holding.stock.lots.compactMap(\.mark).min(by: { $0.trade < $1.trade }) {
+                Text("\(mark.feed) · \(mark.trade.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+            }
+        }
+    }
+
+    private func dollars(_ value: Decimal) -> String { value.formatted(.currency(code: "USD").locale(locale)) }
+
+    @MainActor private func refresh() async {
+        guard connected, !refreshing else { return }
+        refreshing = true
+        defer { refreshing = false }
+        do {
+            let result = try await owner.readBrokeragePortfolio()
+            guard connected, !Task.isCancelled else { return }
+            lastReported = result?.status == .unavailable
+        } catch is CancellationError {
+            return
+        } catch {
+            guard connected, !Task.isCancelled else { return }
+            lastReported = true
+        }
+    }
+}
+
 private struct LinkedTickerActivityLink: View {
     let account: BrokeragePortfolioReceipt.Account
     let ticker: String
@@ -6862,6 +7012,7 @@ private struct LinkedBrokerageAccounts: View {
     @Environment(\.dismiss) private var dismiss
     /// Expanded Positions by stock rows; view state only, never saved.
     @State private var expandedStocks: Set<String> = []
+    @State private var openedExposure: StockExposureScope?
     @State private var state: LoadState = .loading
     @State private var accountRefreshFailed = false
     @State private var localScope = "all"
@@ -7075,6 +7226,9 @@ private struct LinkedBrokerageAccounts: View {
             if portal == nil { portalAttempt = nil }
         }
         .privacySensitive()
+        .navigationDestination(item: $openedExposure) { scope in
+            BrokerageStockExposureReader(scope: scope, sample: sample, mark: mark, stockTitle: stockTitle)
+        }
         .task(id: accountRead) { await refreshAccounts() }
         .refreshable { if sample == nil { await refreshAccounts(force: true) } }
         .onReceive(owner.brokeragePortfolioUpdates) { result in
@@ -7344,8 +7498,8 @@ private struct LinkedBrokerageAccounts: View {
                     .equatable()
             }
             marketSummary(selected)
-            if allocated == nil, let exposure = LinkedStockExposure.make(stockPositions) ?? LinkedStockExposure.brokerage(stockPositions) {
-                stockExposure(exposure, positions: stockPositions, accounts: selected)
+            if allocated == nil, (LinkedStockExposure.make(stockPositions) ?? LinkedStockExposure.brokerage(stockPositions)) != nil {
+                stockExposure(selected)
             }
             if sample == nil, let fund = FundResearch.included,
                let overlap = FundPortfolioOverlap.make(fund: fund, issuer: FundIssuerHoldings.included,
@@ -7607,44 +7761,10 @@ private struct LinkedBrokerageAccounts: View {
         .accessibilityIdentifier("brokerage.holdingsAllocation")
     }
 
-    private func stockExposure(_ exposure: LinkedStockExposure, positions: PositionsByStock,
-                               accounts: [BrokeragePortfolioReceipt.Account]) -> some View {
-        let unavailable = accounts.contains { $0.positions == nil || $0.unsupportedPositions > 0 } || positions.separate > 0
-        let scopeName = accounts.count == 1 ? accounts[0].name : "All accounts"
-        return NavigationLink {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    let source = exposure.brokerageDay.map { "USD · Brokerage estimates · \(ResearchDate.display($0)) UTC" }
-                        ?? "USD · priced stocks"
-                    SectionHeader(title: scopeName, detail: sample == nil ? source : "Fictional sample · " + source)
-                    LabeledContent("Long exposure", value: markAmount(exposure.long)).monospacedDigit()
-                    if exposure.short > 0 { LabeledContent("Short exposure", value: markAmount(exposure.short)).monospacedDigit() }
-                    let coverage = exposure.brokerageDay == nil ? "fully priced" : "with same-date estimates"
-                    Text("\(exposure.priced) of \(exposure.known) identified stocks \(coverage). Weights use the size of each stock’s net position. Cash is shown separately in Portfolio.")
-                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                    if unavailable {
-                        Text("Some holdings or accounts could not be included.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                    }
-                    ForEach(exposure.holdings) { holding in
-                        VStack(alignment: .leading, spacing: 6) {
-                            stockTitle(holding.stock)
-                            let weight = holding.weight.formatted(.percent.precision(.fractionLength(1)))
-                            let side = holding.value < 0 ? "Short" : "Long"
-                            LabeledContent("\(side) · \(markAmount(abs(holding.value)))", value: weight).monospacedDigit()
-                            ProgressView(value: NSDecimalNumber(decimal: holding.weight).doubleValue)
-                                .tint(holding.value < 0 ? Palette.caution : Palette.focus)
-                                .accessibilityHidden(true)
-                            if exposure.brokerageDay == nil, let mark = holding.stock.lots.compactMap(\.mark).min(by: { $0.trade < $1.trade }) {
-                                Text("\(mark.feed) · \(mark.trade.formatted(date: .abbreviated, time: .shortened))")
-                                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                            }
-                        }
-                        Hairline()
-                    }
-                }
-                .padding(20).readableWidth()
-            }
-            .canvasBackground().navigationTitle("Stock exposure").navigationBarTitleDisplayMode(.inline)
+    private func stockExposure(_ accounts: [BrokeragePortfolioReceipt.Account]) -> some View {
+        Button {
+            openedExposure = StockExposureScope(accountIDs: Set(accounts.map(\.id)), session: owner.sessionID,
+                                                lastReported: accountRefreshFailed)
         } label: {
             Label("Stock exposure", systemImage: "chart.bar.xaxis")
                 .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
