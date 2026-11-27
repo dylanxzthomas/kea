@@ -32,11 +32,17 @@ struct PortfolioDigestScope {
 /// Current and prior-year figures checked against the same filing, exhibit or monthly release.
 struct DigestReportedFigures: Equatable {
     struct Line: Equatable {
+        enum Movement: Equatable {
+            case percent(Decimal)
+            case perShare(Decimal)
+        }
+
         let label: String
         let current: String
         let prior: String?
         /// Year-over-year change, when the prior figure allows one.
         let change: String?
+        var movement: Movement? = nil
     }
 
     /// e.g. "Quarter ended Oct 26, 2026 · compared with Oct 27, 2025"
@@ -50,24 +56,29 @@ struct DigestReportedFigures: Equatable {
                         locale: Locale = .current, dilutedEPSLabel: String = "Diluted EPS") -> Self {
         var lines = [Line(label: "Revenue", current: revenueText(revenue.current.amountMillions, currency: revenue.currency, locale: locale),
                           prior: revenueText(revenue.prior.amountMillions, currency: revenue.currency, locale: locale),
-                          change: percentText(revenue.changePercent, locale: locale) + " year over year")]
+                          change: percentText(revenue.changePercent, locale: locale) + " year over year",
+                          movement: .percent(revenue.changePercent))]
         // EPS only from the same exhibit, currency and both quarter ends as the revenue.
         if let eps, eps.exhibit == revenue.exhibit, eps.currency == revenue.currency,
            eps.current.end == revenue.current.periodEnd, eps.prior.end == revenue.prior.periodEnd {
-            let change = (eps.current.amount - eps.prior.amount)
+            let difference = eps.current.amount - eps.prior.amount
+            let change = difference
                 .formatted(.number.precision(.fractionLength(2...4)).sign(strategy: .always(includingZero: false)).locale(locale))
             lines.append(Line(label: dilutedEPSLabel, current: perShare(eps.current.amount, currency: eps.currency, locale: locale),
-                              prior: perShare(eps.prior.amount, currency: eps.currency, locale: locale), change: "\(change) per share"))
+                              prior: perShare(eps.prior.amount, currency: eps.currency, locale: locale),
+                              change: "\(change) per share", movement: .perShare(difference)))
         }
         return Self(period: "Quarter ended \(day(revenue.current.periodEnd, locale: locale)) · compared with \(day(revenue.prior.periodEnd, locale: locale))",
                     lines: lines, source: revenue.exhibit, isEarningsExhibit: true)
     }
 
     static func monthly(_ month: OwnerFilingWatch.VerifiedMonthlyRevenue, locale: Locale = .current) -> Self {
-        let change = month.change.map { percentText($0 * 100, locale: locale) + " year over year" }
+        let percent = month.change.map { $0 * 100 }
+        let change = percent.map { percentText($0, locale: locale) + " year over year" }
         return Self(period: "Month ended \(day(month.currentEnd, locale: locale)) · compared with \(day(month.priorEnd, locale: locale))",
                     lines: [Line(label: "Monthly revenue", current: amount(month.currentTWD, currency: "TWD", locale: locale),
-                                 prior: amount(month.priorTWD, currency: "TWD", locale: locale), change: change)],
+                                 prior: amount(month.priorTWD, currency: "TWD", locale: locale),
+                                 change: change, movement: percent.map(Line.Movement.percent))],
                     source: month.filing)
     }
 
@@ -75,11 +86,12 @@ struct DigestReportedFigures: Equatable {
         let source = report.current.filingURL
         let sameReport = report.prior.flatMap { $0.filingURL == source ? $0 : nil }
         let prior = sameReport.map { amount($0.amount, currency: report.currency, locale: locale) }
-        let change = prior.flatMap { _ in report.change }.map { percentText($0 * 100, locale: locale) + " year over year" }
+        let percent = prior.flatMap { _ in report.change }.map { $0 * 100 }
+        let change = percent.map { percentText($0, locale: locale) + " year over year" }
         let period = "\(report.quarterly ? "Quarter" : "Fiscal year") ended \(day(report.current.end, locale: locale))"
         let basis = report.isUnaudited ? " · Unaudited" : ""
         let line = Line(label: "Revenue", current: amount(report.current.amount, currency: report.currency, locale: locale),
-                        prior: prior, change: change)
+                        prior: prior, change: change, movement: percent.map(Line.Movement.percent))
         return Self(period: period + basis, lines: [line], source: source)
     }
 
@@ -89,9 +101,11 @@ struct DigestReportedFigures: Equatable {
         guard let source = row.filing, let current = row.reportedRevenue, let prior = row.priorRevenue,
               current >= 0, prior > 0 else { return nil }
         let end = day(row.periodEnd, locale: locale)
+        let percent = (current - prior) / prior * 100
         let line = Line(label: row.revenueLabel, current: amount(current, currency: row.unit, locale: locale),
                         prior: amount(prior, currency: row.unit, locale: locale),
-                        change: percentText((current - prior) / prior * 100, locale: locale) + " year over year")
+                        change: percentText(percent, locale: locale) + " year over year",
+                        movement: .percent(percent))
         return Self(period: "\(period == .quarterly ? "Quarter" : "Fiscal year") ended \(end)", lines: [line], source: source)
     }
 
@@ -106,11 +120,12 @@ struct DigestReportedFigures: Equatable {
                             current: perShare(figures.current, currency: currency, locale: locale),
                             prior: perShare(figures.prior, currency: currency, locale: locale), change: nil)
             }
-            let change = figures.prior > 0
-                ? percentText((figures.current - figures.prior) / figures.prior * 100, locale: locale) + " year over year" : nil
+            let percent = figures.prior > 0 ? (figures.current - figures.prior) / figures.prior * 100 : nil
+            let change = percent.map { percentText($0, locale: locale) + " year over year" }
             return Line(label: metric.displayLabel,
                         current: amount(figures.current, currency: metric.unit, locale: locale),
-                        prior: amount(figures.prior, currency: metric.unit, locale: locale), change: change)
+                        prior: amount(figures.prior, currency: metric.unit, locale: locale),
+                        change: change, movement: percent.map(Line.Movement.percent))
         }
         guard !lines.isEmpty else { return nil }
         let period = report.form.hasPrefix("10-Q") || report.form == "6-K" ? "Quarter" : "Fiscal year"
@@ -1011,6 +1026,15 @@ struct PortfolioFilingLookup {
 
 #if os(iOS)
 import SwiftUI
+
+private extension DigestReportedFigures.Line.Movement {
+    var tint: Color {
+        switch self {
+        case .percent(let change): ChangeTint.forPercent(change)
+        case .perShare(let change): ChangeTint.forAmount(change)
+        }
+    }
+}
 
 struct FilingManagementExcerpt: View {
     let note: SECListingStatementReceipt.ManagementContext.Note
@@ -2236,7 +2260,10 @@ struct InvestorDigestView: View {
                         Text(line.prior.map { "\(line.current) vs \($0)" } ?? line.current)
                             .font(.kea(.subheadline)).monospacedDigit()
                             .fixedSize(horizontal: false, vertical: true)
-                        if let change = line.change { Text(change).font(.kea(.footnote)).monospacedDigit() }
+                        if let change = line.change {
+                            Text(change).font(.kea(.footnote)).monospacedDigit()
+                                .foregroundStyle(line.movement?.tint ?? Palette.muted)
+                        }
                     }
                     .accessibilityElement(children: .combine)
                 }

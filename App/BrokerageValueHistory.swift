@@ -696,6 +696,9 @@ struct ValueHistoryChart: View {
         let movement = values.first.map { selected.amount - $0.amount }
         let tint = movement.map(ChangeTint.forAmount) ?? Palette.muted
         let cutoff = picked == nil ? nil : selected.day
+        let isolatedSegments = Set(Dictionary(grouping: values, by: \.segment).compactMap { segment, samples in
+            samples.count == 1 ? segment : nil
+        })
         Chart {
             if integrated, let first = values.first, values.count > 1 {
                 RuleMark(y: .value("Start of range", NSDecimalNumber(decimal: first.amount).doubleValue))
@@ -722,7 +725,8 @@ struct ValueHistoryChart: View {
                         .foregroundStyle(Palette.muted.opacity(0.32))
                         .lineStyle(StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
                 }
-                if pointsOnly || values.count <= 12 {
+                if value.day != selected.day && (pointsOnly || isolatedSegments.contains(value.segment)
+                    || (!integrated && values.count <= 12)) {
                     PointMark(x: .value("Date", value.day), y: .value(amountLabel, NSDecimalNumber(decimal: value.amount).doubleValue))
                         .symbol(value.day == brokeragePoint ? .diamond : .circle)
                         .foregroundStyle(value.day == brokeragePoint ? Palette.focus
@@ -1237,7 +1241,7 @@ struct CombinedBrokerageHistoryView: View {
     private func historyAttribution(_ source: Source) -> String {
         switch source {
         case .snapTrade:
-            inline ? (sampleRead == nil ? "SnapTrade estimates include cash and transfers." : "Fictional sample balances")
+            inline ? (sampleRead == nil ? "Includes cash and transfers" : "Fictional sample balances")
                 : "SnapTrade estimates use UTC dates and include cash and transfers. Combined values use one currency and dates shared by every included account."
         case .recorded: "Recorded on this iPhone · matching report dates and currency · includes cash and transfers"
         case .statements: "Statement closes are saved on this iPhone. Each series uses the same accounts and currency."

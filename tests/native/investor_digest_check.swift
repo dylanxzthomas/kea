@@ -244,9 +244,12 @@ import Foundation
         let entry = paired.entries.first { $0.company.symbol == "NVDA" }!
         guard let figures = entry.figures else { preconditionFailure("release figures") }
         precondition(entry.title == "Quarterly earnings release" && entry.detail == "Quarter ended Oct 26, 2026 · compared with Oct 26, 2025")
-        precondition(figures.lines == [
+        precondition(figures.lines.map { DigestReportedFigures.Line(label: $0.label, current: $0.current, prior: $0.prior, change: $0.change) } == [
             .init(label: "Revenue", current: "USD 57.01B", prior: "USD 35.08B", change: "+62.5% year over year"),
             .init(label: "Diluted EPS", current: "USD 1.30 per diluted share", prior: "USD 0.78 per diluted share", change: "+0.52 per share")])
+        guard case .percent(let growth) = figures.lines[0].movement else { preconditionFailure("revenue change uses a percentage") }
+        precondition(growth > 62 && growth < 63)
+        precondition(figures.lines[1].movement == .perShare(Decimal(string: "0.52")!))
         let exhibit = "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000200/q3fy27pr.htm"
         precondition(figures.source.absoluteString == exhibit && entry.source?.absoluteString == exhibit, "the original exhibit link is unchanged")
 
@@ -256,7 +259,11 @@ import Foundation
         // TSMC monthly revenue: its verified monthly pair and document.
         let month = paired.entries.first { $0.company.symbol == "TSM" }!
         precondition(month.title == "Monthly revenue" && month.detail == "Month ended Oct 31, 2026 · compared with Oct 31, 2025")
-        precondition(month.figures?.lines == [.init(label: "Monthly revenue", current: "TWD 330.98B", prior: "TWD 314.24B", change: "+5.3% year over year")])
+        guard let monthlyLine = month.figures?.lines.first,
+              case .percent(let monthlyGrowth) = monthlyLine.movement else { preconditionFailure("monthly growth uses a percentage") }
+        precondition(month.figures?.lines.count == 1 && monthlyLine.label == "Monthly revenue")
+        precondition(monthlyLine.current == "TWD 330.98B" && monthlyLine.prior == "TWD 314.24B")
+        precondition(monthlyLine.change == "+5.3% year over year" && monthlyGrowth > 5 && monthlyGrowth < 6)
         precondition(month.figures?.source.absoluteString == salesURL)
 
         // Revenue-only when EPS isn't verified for the same quarters; reported millions when no currency was proven.

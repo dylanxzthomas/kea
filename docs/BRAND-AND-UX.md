@@ -32,12 +32,16 @@ The spectral field has a specific job. Use it for the lead dated value and plot 
 | Secondary text | #515B6F | #A5ACBC |
 | Source focus | #263FBA | #A5BAFF |
 | Sample text | #45454A | #C2C2C7 |
+| Currency gain | #07604B | #50DAB0 |
+| Percentage gain | #36651F | #8BDD72 |
+| Currency loss | #9E2547 | #FF83A1 |
+| Percentage loss | #A23225 | #FFA18E |
 
 The native launch screen fills the display with the ultramarine field and centers the ice-white mark while iOS starts Kea. Welcome uses the same artwork and leads to private research. Today shows a progress indicator when its feed is checking. Sources and figures use flat light or dark reading surfaces.
 
 Primary actions remain monochrome. Source links use blue and caution keeps its contextual treatment. Fictional status is textual. Dark is the initial appearance, with Light and Match system available.
 
-Currency gains use pine in light mode and jade in dark mode. Percentage gains use leaf green. Currency losses use cranberry or rose red, and percentage losses use a warmer red. Apply the tones to signed changes and to plotted moves where the chart represents one series. Keep prices, balances, holdings weights, peer identities and comparison periods in their usual colors. Signed values keep their signs. Zero stays neutral. Blue marks focus or Kea branding.
+Currency gains use jade, and percentage gains use leaf green. Currency losses use rose red, and percentage losses use a warmer red. Pair both changes beside the headline value when they share a baseline. Use the matching hue on single-series plots. Prices, balances, holdings weights, peer identities, comparison periods and zero changes stay neutral. Keep the signed text and units visible. Blue marks focus or Kea branding.
 
 Linked Portfolio opens with Kea’s wordmark and one balance above a screen-width chart. The range controls and reported cash sit just below it. Scrubbing shows the selected date and change with the bold part of the line ending at that date. The full history view keeps axes and detailed sources. Kea shows a matching latest balance once, chart dates use UTC, and account sync time is shown in the local zone.
 
