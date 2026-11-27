@@ -2827,6 +2827,7 @@ private struct SECPeerComparisonSection: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("\(listing.symbol) · \(EarningsCalendarResult.percentText(change, locale: locale)) since start")
                 .font(.mono(.subheadline, weight: .semibold))
+                .foregroundStyle(ChangeTint.forPercent(change))
                 .accessibilityIdentifier("sec.peer.growth." + listing.symbol)
             side(listing, point, metric, period: period)
         }
@@ -2917,6 +2918,7 @@ private struct SECPeerComparisonSection: View {
             if let rate {
                 Text("\(EarningsCalendarResult.percentText(rate.percent, locale: locale)) year over year")
                     .font(.display(.title2)).monospacedDigit()
+                    .foregroundStyle(ChangeTint.forPercent(rate.percent))
                     .accessibilityIdentifier("sec.peer.yoy.\(listing.symbol)")
                 Text("\(value(rate.current, metric)) · Ended \(ResearchDate.display(rate.current.periodEnd))")
                     .font(.kea(.subheadline, weight: .semibold))
@@ -2978,6 +2980,7 @@ private struct SECPeerComparisonSection: View {
                     : "\(ResearchDate.display(point.periodStart)) – \(ResearchDate.display(point.periodEnd))"
                 Text("\(date) · \(metric.accountingBasis)")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("sec.peer.fiscalInterval." + listing.symbol)
                 if let url = listing.originalURL(point.filingUrl, accession: point.accession) {
                     comparisonSource("\(point.form) · Filed \(ResearchDate.display(point.filedAt))", url: url)
                         .accessibilityIdentifier("sec.peer.source." + listing.symbol)
