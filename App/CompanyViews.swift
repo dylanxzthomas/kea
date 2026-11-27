@@ -3341,6 +3341,7 @@ private struct SECListingReader: View {
                 // Price first, as on directory company pages, through this listing's own exact-identity route.
                 CompanyMarketSection(listing: listing, source: marketSource)
                 listedEarningsSummary
+                if case .loaded = state { sectionLinks(reader) }
                 CorporateTransactionEntry(issuers: [listing.cik], recentOnly: false)
                 CompanyPositionsEntry(context: .init(company: .init(symbol: listing.symbol, name: listing.name, cik: listing.cik), listing: listing))
                     .id(listing.id)
@@ -3377,18 +3378,9 @@ private struct SECListingReader: View {
                     SECListingOverviewActivityView(activity: activity, listing: listing, receipt: receipt,
                                                    openFilings: { withAnimation { reader.scrollTo(Anchor.filings, anchor: .top) } },
                                                    openCompany: { router.push(.company($0)) })
-                    // The detailed sections stay one tap away. Insider and industry previews above
-                    // load when this always-present row first appears.
-                    HStack(spacing: 16) {
-                        Button("Financials") { withAnimation { reader.scrollTo(Anchor.financials, anchor: .top) } }
-                        Button("Compare") { withAnimation { reader.scrollTo(Anchor.compare, anchor: .top) } }
-                        if owner.isConnected { Button("Analysts") { withAnimation { reader.scrollTo(Anchor.analysts, anchor: .top) } } }
-                        Button("Filings") { withAnimation { reader.scrollTo(Anchor.filings, anchor: .top) } }
-                    }
-                    .font(.kea(.subheadline, weight: .semibold)).buttonStyle(.borderless)
-                    .task(id: CompanyOverviewActivity.key(owner: owner, listing: listing)) {
-                        await activity.load(listing: listing, owner: owner)
-                    }
+                        .task(id: CompanyOverviewActivity.key(owner: owner, listing: listing)) {
+                            await activity.load(listing: listing, owner: owner)
+                        }
                     Hairline()
                     VStack(alignment: .leading, spacing: 18) { figures(receipt) }.id(Anchor.financials)
                     SECPeerComparisonSection(first: listing, firstReceipt: receipt).id(Anchor.compare)
@@ -3412,6 +3404,27 @@ private struct SECListingReader: View {
             } catch is CancellationError { return }
             catch { if !Task.isCancelled { state = .failed } }
         }
+    }
+
+    private func sectionLinks(_ reader: ScrollViewProxy) -> some View {
+        FlowLayout(spacing: 12) {
+            sectionLink("Financials", .financials, reader: reader)
+            sectionLink("Compare", .compare, reader: reader)
+            if owner.isConnected { sectionLink("Analysts", .analysts, reader: reader) }
+            sectionLink("Filings", .filings, reader: reader)
+                .accessibilityIdentifier("sec.listing.section.filings")
+        }
+    }
+
+    private func sectionLink(_ title: String, _ anchor: Anchor, reader: ScrollViewProxy) -> some View {
+        Button {
+            withAnimation { reader.scrollTo(anchor, anchor: .top) }
+        } label: {
+            Text(title).font(.kea(.subheadline, weight: .semibold))
+                .padding(.horizontal, 10).frame(minHeight: 34)
+                .background(Palette.raised, in: Capsule())
+                .frame(minHeight: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
 
     @ViewBuilder private var includedPreview: some View {

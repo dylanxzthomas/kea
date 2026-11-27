@@ -158,6 +158,8 @@ flowchart TD
     ListedExhibits --> FiledCalendar
     ListedEarnings --> Evidence
     ListedSources --> Evidence
+    SECCompany --> ConnectedSections["Overview shortcuts · Financials, Compare, Analysts, Filings"]
+    ConnectedSections --> Evidence
     ListedHistory --> FinancialChart
     ListedHistory --> FiledCalendar["Reported calendar · filter by filing date, company or holdings"]
     FiledCalendar --> Evidence
