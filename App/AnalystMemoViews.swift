@@ -57,12 +57,18 @@ struct AnalystMemoView: View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 6) {
                 Kicker(text: "\(memo.ticker)  ·  ANALYST VIEW", tint: KeaBrand.welcomeMuted)
-                Text(period?.rating ?? memo.rating)
-                    .font(.display(size: 46, weight: .light))
-                    .foregroundStyle(KeaBrand.ice)
-                    .lineLimit(1).minimumScaleFactor(0.6)
-                    .contentTransition(.opacity)
-                    .accessibilityAddTraits(.isHeader)
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(period?.rating ?? memo.rating)
+                        .font(.display(size: 46, weight: .light))
+                        .foregroundStyle(KeaSignal.rating(period?.rating ?? memo.rating))
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .contentTransition(.opacity)
+                        .accessibilityAddTraits(.isHeader)
+                    Image(systemName: KeaSignal.ratingSymbol(period?.rating ?? memo.rating))
+                        .font(.system(size: 22, weight: .regular))
+                        .foregroundStyle(KeaSignal.rating(period?.rating ?? memo.rating))
+                        .accessibilityHidden(true)
+                }
                 Text("\(memo.conviction.prefix(1).uppercased() + memo.conviction.dropFirst()) conviction  ·  \(AnalystMemoFormat.display(memo.writtenOn))")
                     .font(.kea(.footnote)).foregroundStyle(KeaBrand.welcomeMuted)
             }
@@ -80,7 +86,7 @@ struct AnalystMemoView: View {
                     Label(hit.clears ? "These cases clear \(AnalystMemoFormat.percent(target)) a year over \(years == 1 ? "1 year" : "\(years) years")."
                                      : "These cases do not clear \(AnalystMemoFormat.percent(target)) a year over \(years == 1 ? "1 year" : "\(years) years").",
                           systemImage: hit.clears ? "checkmark.circle" : "xmark.circle")
-                        .font(.kea(.footnote, weight: .medium)).foregroundStyle(KeaBrand.ice)
+                        .font(.kea(.footnote, weight: .medium)).foregroundStyle(hit.clears ? KeaSignal.favorable : KeaSignal.unfavorable)
                         .fixedSize(horizontal: false, vertical: true)
                         .transition(.opacity)
                 }
@@ -219,7 +225,7 @@ struct AnalystMemoView: View {
                             Text("odds").font(.kea(.caption2)).foregroundStyle(Palette.muted)
                             Hairline()
                             Text(AnalystMemoFormat.signedPercent(item.annualReturn)).font(.mono(.subheadline, weight: .semibold))
-                                .foregroundStyle(Palette.ink)
+                                .foregroundStyle(KeaSignal.figure(item.annualReturn))
                             Text("a year, \(memo.headlineHoldingYears)-year hold").font(.kea(.caption2)).foregroundStyle(Palette.muted)
                         }
                         .padding(12)
@@ -273,7 +279,7 @@ struct AnalystMemoView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Badge(text: memo.consensus.differs ? "Differs from consensus" : "Agrees with consensus",
                       symbol: memo.consensus.differs ? "arrow.triangle.branch" : "equal.circle",
-                      tint: Palette.ink, fill: Palette.raised)
+                      tint: memo.consensus.differs ? KeaSignal.buy : Palette.ink, fill: Palette.raised)
                 if let view = memo.consensus.view {
                     Text(view).font(.kea(.body)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                 }
@@ -374,15 +380,15 @@ private struct AnalystPriceLadder: View {
                 GeometryReader { proxy in
                     let width = proxy.size.width
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.10)).frame(height: 8)
-                        Capsule().fill(LinearGradient(colors: [Color(hex: 0x24C5FA), Color(hex: 0x7C9EFF)], startPoint: .leading, endPoint: .trailing))
+                        Capsule().fill(KeaSignal.strongAvoid.opacity(0.55)).frame(height: 8)
+                        Capsule().fill(LinearGradient(colors: [KeaSignal.strongBuy, KeaSignal.buy], startPoint: .leading, endPoint: .trailing))
                             .frame(width: max(8, width * position(buy)), height: 8)
-                        Rectangle().fill(Color.white.opacity(0.28))
+                        Rectangle().fill(KeaSignal.hold.opacity(0.75))
                             .frame(width: max(0, width * (position(avoid) - position(buy))), height: 8)
                             .offset(x: width * position(buy))
                         Circle().fill(KeaBrand.ice).frame(width: 16, height: 16)
                             .overlay(Circle().strokeBorder(KeaBrand.ink.opacity(0.5), lineWidth: 2))
-                            .shadow(color: Color(hex: 0x24C5FA).opacity(0.7), radius: 8)
+                            .shadow(color: KeaSignal.rating(memo.rating).opacity(0.8), radius: 8)
                             .offset(x: min(max(0, width * position(memo.sharePrice) - 8), width - 16))
                     }
                     .frame(height: 16)
@@ -393,7 +399,8 @@ private struct AnalystPriceLadder: View {
                 HStack(alignment: .top) {
                     ForEach(Array(marks.enumerated()), id: \.offset) { index, mark in
                         if index > 0 { Spacer(minLength: 8) }
-                        ladderLabel(mark.0, AnalystMemoFormat.price(mark.1))
+                        ladderLabel(mark.0, AnalystMemoFormat.price(mark.1),
+                                    tint: mark.0 == "Buy below" ? KeaSignal.strongBuy : mark.0 == "Avoid above" ? KeaSignal.strongAvoid : KeaBrand.ice)
                     }
                 }
             }
@@ -402,10 +409,10 @@ private struct AnalystPriceLadder: View {
         }
     }
 
-    private func ladderLabel(_ label: String, _ value: String) -> some View {
+    private func ladderLabel(_ label: String, _ value: String, tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(label).font(.kea(.caption2)).foregroundStyle(KeaBrand.welcomeMuted)
-            Text(value).font(.mono(.footnote, weight: .semibold)).foregroundStyle(KeaBrand.ice)
+            Text(value).font(.mono(.footnote, weight: .semibold)).foregroundStyle(tint)
         }
     }
 }
@@ -443,7 +450,24 @@ private struct AnalystSourceSheet: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        NavigationStack {
+        VStack(alignment: .leading, spacing: 0) {
+            Capsule().fill(Palette.faint).frame(width: 40, height: 5).frame(maxWidth: .infinity).padding(.top, 10)
+                .accessibilityHidden(true)
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Kicker(text: "SOURCES")
+                    Text(list.title).font(.display(.title3)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
+                }
+                Spacer(minLength: 12)
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
+                        .frame(width: 34, height: 34).background(Palette.raised, in: Circle())
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close sources")
+            }
+            .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 6)
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(list.sources) { source in
@@ -481,12 +505,12 @@ private struct AnalystSourceSheet: View {
                 .padding(18)
                 .readableWidth()
             }
-            .canvasBackground()
-            .navigationTitle("\(list.title) sources")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+        .background(Palette.canvas.ignoresSafeArea())
         .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.hidden)
+        .presentationCornerRadius(28)
+        .presentationBackground(Palette.canvas)
     }
 }
 
@@ -496,26 +520,37 @@ struct AnalystMemoPreviewGallery: View {
     private let memos = AnalystMemoFixtures.memos
 
     var body: some View {
-        List {
-            Section {
-                Text("Memos written by the analyst test run on real filings and news, priced from a privately sourced close. They are test output, not published research.")
-                    .font(.kea(.footnote)).foregroundStyle(.secondary)
-            }
-            ForEach(memos) { memo in
-                NavigationLink { AnalystMemoView(memo: memo, isTestOutput: true) } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("\(memo.ticker)  ·  \(memo.rating)").font(.mono(.subheadline, weight: .semibold))
-                        Text("\(memo.company) · \(memo.conviction) conviction · \(memo.sources.count) sources")
-                            .font(.kea(.caption)).foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                NoticeView(text: "Memos written by the analyst test run on real filings and news, priced from a privately sourced close. They are test output, not published research.",
+                           symbol: "flask", tone: .sample)
+                ForEach(memos) { memo in
+                    NavigationLink { AnalystMemoView(memo: memo, isTestOutput: true) } label: {
+                        HStack(alignment: .center, spacing: 14) {
+                            Image(systemName: KeaSignal.ratingSymbol(memo.rating)).font(.system(size: 24, weight: .regular))
+                                .foregroundStyle(KeaSignal.rating(memo.rating)).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(memo.rating).font(.display(.title3, weight: .regular)).foregroundStyle(KeaSignal.rating(memo.rating))
+                                Text("\(memo.ticker)  ·  \(memo.company)  ·  \(memo.conviction) conviction")
+                                    .font(.mono(.caption)).foregroundStyle(Palette.muted)
+                            }
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(Palette.faint).accessibilityHidden(true)
+                        }
+                        .surface()
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                }
+                if memos.count != AnalystMemoFixtures.json.count {
+                    NoticeView(text: "\(AnalystMemoFixtures.json.count - memos.count) fixture(s) failed to decode.", symbol: "xmark.octagon", tone: .caution)
                 }
             }
-            if memos.count != AnalystMemoFixtures.json.count {
-                Label("\(AnalystMemoFixtures.json.count - memos.count) fixture(s) failed to decode", systemImage: "xmark.octagon")
-                    .foregroundStyle(Palette.caution)
-            }
+            .padding(18)
+            .readableWidth()
         }
-        .navigationTitle("Analyst memos (test)")
+        .canvasBackground()
+        .navigationTitle("Analyst memos")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

@@ -43,6 +43,42 @@ enum Palette {
     static let sampleWash = surface
 }
 
+/// Meaning-bearing hues. Each rating has its own hue so the call reads at a glance: green to go,
+/// the brand cyan for a positive lean, slate for neutral, amber for caution, red to stop. The word is
+/// always shown beside the color, so nothing depends on hue alone.
+enum KeaSignal {
+    static let strongBuy = Color(light: 0x0A7A4E, dark: 0x3DDC97)
+    static let buy = Color(light: 0x0B6FA8, dark: 0x4CC9F0)
+    static let hold = Color(light: 0x515B6F, dark: 0xA5ACBC)
+    static let avoid = Color(light: 0x9A5800, dark: 0xF0B357)
+    static let strongAvoid = Color(light: 0xB3261E, dark: 0xFF6B6B)
+    /// A favorable or unfavorable figure, such as a case's return.
+    static let favorable = strongBuy
+    static let unfavorable = strongAvoid
+
+    static func rating(_ label: String) -> Color {
+        switch label.lowercased() {
+        case "strong buy": strongBuy
+        case "buy": buy
+        case "avoid": avoid
+        case "strong avoid": strongAvoid
+        default: hold
+        }
+    }
+
+    static func ratingSymbol(_ label: String) -> String {
+        switch label.lowercased() {
+        case "strong buy": "arrow.up.right.circle.fill"
+        case "buy": "arrow.up.right.circle"
+        case "avoid": "arrow.down.right.circle"
+        case "strong avoid": "arrow.down.right.circle.fill"
+        default: "equal.circle"
+        }
+    }
+
+    static func figure(_ value: Double) -> Color { value > 0 ? favorable : value < 0 ? unfavorable : Palette.ink }
+}
+
 enum KeaBrand {
     static let ink = Color(hex: 0x0B0C0F)
     static let ice = Color(hex: 0xF1F8FF)
