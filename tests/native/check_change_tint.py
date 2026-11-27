@@ -34,6 +34,9 @@ def check_contrast(source):
             for value, backgrounds in ((light, ("F6F8FC", "EDF1F8", "E4E9F2")),
                                        (dark, ("0B0C0F", "151821", "222634"))):
                 foreground = rgb(value)
+                hue = rgb_to_hsv(*foreground)[0] * 360
+                in_direction = 70 <= hue <= 175 if family.endswith("Gain") else hue >= 330 or hue <= 20
+                assert in_direction, (family, value, "green or red by direction")
                 for background in backgrounds:
                     base = rgb(background)
                     pill = tuple(text * 0.12 + surface * 0.88 for text, surface in zip(foreground, base))

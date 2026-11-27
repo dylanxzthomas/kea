@@ -73,15 +73,15 @@ enum ChangeTint {
         return shades[band.rawValue]
     }
 
-    // Ordered from subtle to strong. Dollar changes use jade and red, percentages use leaf and coral.
+    // Ordered from subtle to strong. Currency uses emerald and cool red. Rates use leaf and warm red.
     private static let amountGain: [Color] = [Color(light: 0x3A6459, dark: 0x83B9AA),
-        Color(light: 0x09614B, dark: 0x56D9AE), Color(light: 0x00523D, dark: 0x43F2BA)]
+        Color(light: 0x09614B, dark: 0x59D69A), Color(light: 0x00523D, dark: 0x43EE9E)]
     private static let amountLoss: [Color] = [Color(light: 0x874856, dark: 0xD49AA8),
-        Color(light: 0x9D2544, dark: 0xEA7993), Color(light: 0x941031, dark: 0xFF749C)]
+        Color(light: 0x9D2544, dark: 0xF3798F), Color(light: 0x941031, dark: 0xFF6D81)]
     private static let percentGain: [Color] = [Color(light: 0x4A633A, dark: 0xA5BC92),
         Color(light: 0x3A6122, dark: 0x9DDA76), Color(light: 0x2C5312, dark: 0xACF274)]
     private static let percentLoss: [Color] = [Color(light: 0x874C42, dark: 0xD7A497),
-        Color(light: 0xA1362B, dark: 0xFF9B84), Color(light: 0x962218, dark: 0xFF836D)]
+        Color(light: 0xA1362B, dark: 0xFD9B87), Color(light: 0x962218, dark: 0xFF8A78)]
 
     static func paired(amount: String?, percent: String?, amountChange: Decimal?, percentChange: Decimal?) -> Text {
         let amountTint = amountChange.map { forAmount($0, relativePercent: percentChange) } ?? Palette.muted

@@ -473,7 +473,7 @@ enum SECPeerComparison {
         let amount: Decimal
         let revenueLabel: String
         let currency: String
-        let growth: Decimal?
+        let priorRevenue: Decimal?
         let dilutedEPS: Decimal?
     }
 
@@ -529,7 +529,15 @@ enum SECPeerComparison {
             candidates.max { $0.0.periodEnd < $1.0.periodEnd }
         }
         guard let (point, source, amount) = quarter else { return nil }
-        let growth = yearOverYearRevenue(revenue, listing: listing, period: .quarterly)[point.periodEnd]?.percent
+        let priorRevenue: Decimal? = if let comparison = yearOverYearRevenue(revenue, listing: listing, period: .quarterly)[point.periodEnd],
+                                        comparison.current.periodStart == point.periodStart,
+                                        comparison.current.accession == point.accession,
+                                        comparison.current.decimal == amount,
+                                        listing.originalURL(comparison.current.filingUrl, accession: point.accession) == source {
+            comparison.prior.decimal
+        } else {
+            nil
+        }
         let eps = metrics.first {
             $0.id == OwnerFinancialHistory.Metric.ID.dilutedEPS.rawValue
                 && $0.unit == "\(revenue.unit)/shares" && $0.accountingBasis == revenue.accountingBasis
@@ -538,7 +546,7 @@ enum SECPeerComparison {
                 && listing.originalURL($0.filingUrl, accession: $0.accession) == source
         }?.decimal
         return .init(point: point, source: source, amount: amount, revenueLabel: revenue.displayLabel,
-                     currency: revenue.unit, growth: growth, dilutedEPS: eps)
+                     currency: revenue.unit, priorRevenue: priorRevenue, dilutedEPS: eps)
     }
 
     struct RevenueRatePair: Identifiable {
@@ -1359,8 +1367,11 @@ private struct IncludedSECListingReader: View {
                             SectionHeader(title: "Reported ratios", detail: "Ended \(ResearchDate.display(row.periodEnd)) · \(row.basis)")
                             ForEach(group) { fact in
                                 if let rate = fact.result.signedRate {
-                                    LabeledContent(fact.metric.label, value: change(rate, metric: fact.metric))
-                                        .font(.kea(.subheadline)).monospacedDigit()
+                                    LabeledContent(fact.metric.label) {
+                                        Text(ReportedScreenPreset.figureText(rate, metric: fact.metric, locale: locale))
+                                            .foregroundStyle(ReportedScreenPreset.figureTint(rate, metric: fact.metric))
+                                    }
+                                    .font(.kea(.subheadline)).monospacedDigit()
                                 }
                             }
                             if row.accession != latest?.result.accession, let source = row.filing {
@@ -1427,17 +1438,21 @@ private struct IncludedSECListingReader: View {
     }
 
     private func releaseFigure(_ item: OwnerFilingWatch.Item, revenue: OwnerFilingWatch.VerifiedRevenue) -> some View {
-        let figures = revenue.current.amountMillions * 1_000_000
+        let amount = revenue.current.amountMillions * 1_000_000
+        let figures = DigestReportedFigures.release(revenue, eps: nil, locale: locale)
         return VStack(alignment: .leading, spacing: 6) {
             Text("SEC earnings release · \(ResearchDate.display(item.publishedAt))")
                 .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
             Text("Reported quarterly revenue").font(.kea(.subheadline, weight: .semibold))
-            FinancialNumberText(text: IssuerEarningsRelease.usd(revenue.current.amountMillions, locale: locale),
-                                value: figures, contextID: item.eventId)
+            FinancialNumberText(text: ReportedAmountText.compact(amount, currency: revenue.currency, locale: locale),
+                                value: amount, contextID: item.eventId)
                 .font(.display(size: figureSize, weight: .light)).lineLimit(1).minimumScaleFactor(0.65)
-                .accessibilityLabel("USD \(figures.formatted(.number.locale(locale)))")
-            Text("\(EarningsCalendarResult.percentText(revenue.changePercent, locale: locale)) year over year")
-                .font(.mono(.subheadline, weight: .semibold)).foregroundStyle(ChangeTint.forPercent(revenue.changePercent))
+                .accessibilityLabel(revenue.currency.map { "\($0) \(amount.formatted(.number.locale(locale)))" }
+                                    ?? "\(amount.formatted(.number.locale(locale))) reported")
+            if let change = figures.lines.first?.styledChange(locale: locale) {
+                change.font(.mono(.subheadline, weight: .semibold))
+                    .accessibilityIdentifier("company.included.revenueGrowth")
+            }
             Text("Quarter ended \(ResearchDate.display(revenue.current.periodEnd))")
                 .font(.kea(.caption)).foregroundStyle(Palette.muted)
             if let eps = item.verifiedDilutedEPS(now: .now) {
@@ -1466,10 +1481,11 @@ private struct IncludedSECListingReader: View {
                     .accessibilityLabel("\(row.unit) \(amount.formatted(.number.locale(locale)))")
             }
             Text("Ended \(ResearchDate.display(row.periodEnd)) · \(row.basis)").font(.kea(.caption)).foregroundStyle(Palette.muted)
-            if let growth = comparison?.result, let rate = growth.signedRate, let previous = growth.priorRevenue,
+            if let growth = comparison?.result, growth.signedRate != nil, let current = row.reportedRevenue, let previous = growth.priorRevenue,
                let priorEnd = growth.previousEnd {
-                Text("\((rate / 100).formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))) year over year")
-                    .font(.mono(.subheadline, weight: .semibold)).foregroundStyle(ChangeTint.forPercent(rate))
+                (SECReportedChangeFigures.movement(current: current, prior: previous, unit: row.unit, locale: locale)
+                    + Text(" year over year").foregroundStyle(Palette.muted))
+                    .font(.mono(.subheadline, weight: .semibold))
                     .accessibilityIdentifier("company.included.revenueGrowth")
                 Text("Prior year \(SECListingSeries.amountText(previous, unit: row.unit, locale: locale)) · Ended \(ResearchDate.display(priorEnd))")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
@@ -1480,13 +1496,6 @@ private struct IncludedSECListingReader: View {
             }
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading).keaFluidField()
-    }
-
-    private func change(_ rate: Decimal, metric: ReportedScreenMetric) -> String {
-        if metric == .operatingMarginChange {
-            return rate.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale)) + " pp"
-        }
-        return (rate / 100).formatted(.percent.precision(.fractionLength(1)).locale(locale))
     }
 }
 
@@ -2775,27 +2784,24 @@ private struct SECPeerComparisonSection: View {
     }
 
     private func releaseRow(_ listing: SECListing, quarter: SECPeerComparison.QuarterlyRelease, identifier: String) -> some View {
-        let revenue = quarter.revenue
-        let amount = ReportedAmountText.compact(revenue.current.amountMillions * 1_000_000, currency: revenue.currency, locale: locale)
         let eps = quarter.eps.map { "Diluted EPS " + EarningsCalendarResult.epsText($0.current.amount, currency: $0.currency, locale: locale) }
-        return quarterSourceRow(listing, end: revenue.current.periodEnd, revenue: "Revenue \(amount)", growth: revenue.changePercent,
-                                eps: eps, attribution: "SEC earnings exhibit · Filed \(ResearchDate.display(quarter.filedAt))",
-                                url: revenue.exhibit, identifier: identifier)
+        return releaseSourceRow(listing, revenue: quarter.revenue, eps: eps, filedAt: quarter.filedAt, identifier: identifier)
     }
 
     @ViewBuilder private func quarterRow(_ listing: SECListing, release: CompanyLatestReport.Earnings?,
                                          statement: SECPeerComparison.QuarterlyStatement?, identifier: String? = nil) -> some View {
         if let release {
-            let revenue = release.revenue
-            let amount = ReportedAmountText.compact(revenue.current.amountMillions * 1_000_000, currency: revenue.currency, locale: locale)
             let eps = release.eps.map { "GAAP diluted EPS " + EarningsCalendarResult.epsText($0.current.amount, currency: $0.currency, locale: locale) }
-            quarterSourceRow(listing, end: revenue.current.periodEnd, revenue: "Revenue \(amount)", growth: revenue.changePercent,
-                             eps: eps, attribution: "SEC earnings exhibit · Filed \(ResearchDate.display(release.item.publishedAt))",
-                             url: revenue.exhibit, identifier: identifier ?? "sec.peer.earnings.\(listing.symbol)")
+            releaseSourceRow(listing, revenue: release.revenue, eps: eps, filedAt: release.item.publishedAt,
+                             identifier: identifier ?? "sec.peer.earnings.\(listing.symbol)")
         } else if let statement {
             let amount = SECListingSeries.amountText(statement.amount, unit: statement.currency, locale: locale)
             let eps = statement.dilutedEPS.map { "Diluted EPS " + EarningsCalendarResult.epsText($0, currency: statement.currency, locale: locale) }
-            quarterSourceRow(listing, end: statement.point.periodEnd, revenue: "\(statement.revenueLabel) \(amount)", growth: statement.growth,
+            let move = statement.priorRevenue.map {
+                SECReportedChangeFigures.movement(current: statement.amount, prior: $0, unit: statement.currency, locale: locale)
+                    + Text(" year over year").foregroundStyle(Palette.muted)
+            }
+            quarterSourceRow(listing, end: statement.point.periodEnd, revenue: "\(statement.revenueLabel) \(amount)", move: move,
                              eps: eps, attribution: "Form \(statement.point.form) · Filed \(ResearchDate.display(statement.point.filedAt))",
                              url: statement.source, identifier: identifier ?? "sec.peer.latestStatement.\(listing.symbol)")
         } else {
@@ -2803,20 +2809,25 @@ private struct SECPeerComparisonSection: View {
         }
     }
 
-    private func quarterSourceRow(_ listing: SECListing, end: String, revenue: String, growth: Decimal?, eps: String?,
+    private func releaseSourceRow(_ listing: SECListing, revenue: OwnerFilingWatch.VerifiedRevenue, eps: String?,
+                                  filedAt: String, identifier: String) -> some View {
+        let line = DigestReportedFigures.release(revenue, eps: nil, locale: locale).lines.first
+        let amount = ReportedAmountText.compact(revenue.current.amountMillions * 1_000_000, currency: revenue.currency, locale: locale)
+        return quarterSourceRow(listing, end: revenue.current.periodEnd, revenue: "Revenue \(amount)", move: line?.styledChange(locale: locale),
+                                eps: eps, attribution: "SEC earnings exhibit · Filed \(ResearchDate.display(filedAt))",
+                                url: revenue.exhibit, identifier: identifier)
+    }
+
+    private func quarterSourceRow(_ listing: SECListing, end: String, revenue: String, move: Text?, eps: String?,
                                   attribution: String, url: URL, identifier: String) -> some View {
         Button { source = .init(url: url) } label: {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("\(listing.symbol) · Quarter ended \(ResearchDate.display(end))")
                         .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
-                    let amount = Text(revenue).foregroundStyle(Palette.ink)
-                    if let growth {
-                        (amount + Text(" · \(EarningsCalendarResult.percentText(growth, locale: locale)) YoY")
-                            .foregroundStyle(ChangeTint.forPercent(growth)))
-                            .font(.kea(.subheadline)).monospacedDigit()
-                    } else {
-                        amount.font(.kea(.subheadline)).monospacedDigit()
+                    Text(revenue).font(.kea(.subheadline)).foregroundStyle(Palette.ink).monospacedDigit()
+                    if let move {
+                        move.font(.mono(.footnote, weight: .medium))
                     }
                     if let eps {
                         Text(eps).font(.kea(.footnote)).monospacedDigit().foregroundStyle(Palette.muted)
