@@ -114,3 +114,36 @@ def holding_return(multiple_today: float, growth: float, return_on_new_investmen
         "ending_multiple": round(ending_multiple, 2),
         "warranted_multiple_today": round(warranted_multiple(growth, return_on_new_investment, years, required_return), 2),
     }
+
+
+def implied_return(multiple_today: float, cases: list[tuple]) -> float | None:
+    """The annual return today's price offers if the cases hold, with no required return assumed.
+
+    `cases` are (weight, growth, return_on_new_investment, advantage_years).
+    It is the discount rate at which the probability-weighted value of the
+    cases equals the price: the same idea as a bond's yield. Because no
+    required return goes in, a reader can compare it with any return they
+    require, and a change in that requirement moves the gap by exactly the
+    same amount.
+
+    Returns None when no rate between 0.1% and 200% a year fits.
+    """
+    if multiple_today <= 0 or not cases:
+        return None
+    total = sum(c[0] for c in cases)
+    if total <= 0:
+        return None
+
+    def gap(rate: float) -> float:
+        return sum(w * warranted_multiple(g, roi, years, rate) for w, g, roi, years in cases) / total - multiple_today
+
+    low, high = 0.001, 2.0
+    if gap(low) < 0 or gap(high) > 0:
+        return None
+    for _ in range(100):
+        mid = (low + high) / 2
+        if gap(mid) > 0:
+            low = mid
+        else:
+            high = mid
+    return round((low + high) / 2, 4)
