@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Opted-in filing notifications now check both retained watches about every two minutes while Kea is open on any tab. A quick foreground return uses the remaining interval, and a newly enabled or reconnected session checks promptly. The iPhone simulator stayed on Saved while a fictional followed holding progressed from a quiet baseline to one scheduled alert. Native checks covered interval reuse, independent watch failures and private session isolation. The live filing watch remained reachable. This change follows build 56.
+
 Combined iPhone build 56 compiled from `d9d8c39` with the updated linked valuations and Position details navigation. The build number, arm64 executable, privacy manifest and bundled earnings archive were verified. The iPhone was unavailable and the package is staged unsigned.
 
 Linked Position details now opens in Kea’s right-side panel. It keeps the selected account underneath, hides the Portfolio controls until closing finishes, and shows quoted dollar changes with the dollar sign. The simulator opened Allocation, Financials and Compare and returned to the same holding. It also closed and reopened the panel, opened Apple’s company page from the original holding after closing, and verified that cancelling the brokerage chooser restores Portfolio. The shared panel lifecycle and portfolio filing-follow checks passed. These checks used a fictional brokerage connection.

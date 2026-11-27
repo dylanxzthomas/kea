@@ -28,7 +28,7 @@ Company Financials and the Overview revenue card share verified SEC Company Fact
 
 ## Device notifications
 
-With permission and at least one chosen filing type, Kea reads the two retained watch receipts on foreground checks. The first verified check records a quiet baseline. Updates → Now → Filing notifications shows up to 40 alerts accepted for scheduling on that phone, by source date and exact issuer/accession. The list only reads the active origin’s alert record.
+Once filing notifications are enabled, a connected Kea checks both retained watches while the app is active, including when another tab stays open. Checks run roughly every two minutes. A quick return to the app waits out the current interval. The first verified check records a quiet baseline, and only enabled filing types can notify. These reads use the server’s saved results. Updates → Now → Filing notifications shows up to 40 alerts accepted for scheduling on that phone, by source date and exact issuer/accession. The list only reads the active origin’s alert record.
 
 Kea can request an iOS background refresh using the active private connection. It uses the same two read-only routes and opt-in rules. iOS sets execution times, and an app process launched without an active connection skips the check. The in-app route and a foreground notification were exercised in the simulator. Background execution on a physical phone remains unverified. [Apple background tasks](https://developer.apple.com/documentation/uikit/using-background-tasks-to-update-your-app)
 

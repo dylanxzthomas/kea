@@ -251,6 +251,8 @@ final class OwnerResearchStore: ObservableObject {
     private var heldFilingRequests: [String: UUID] = [:]
     private var brokeragePortfolioRead: Task<BrokeragePortfolioReceipt?, Error>?
     private var lastBrokerageRead: Date?
+    private var lastForegroundFilingAlertRead: (enablement: UUID, at: Date)?
+    static let filingAlertRefreshInterval: TimeInterval = 120
     static let brokerageRefreshInterval: TimeInterval = 120
     private let brokerageReceipts = PassthroughSubject<(session: UUID, receipt: BrokeragePortfolioReceipt), Never>()
     var brokeragePortfolioUpdates: AnyPublisher<(session: UUID, receipt: BrokeragePortfolioReceipt), Never> {
@@ -396,6 +398,7 @@ final class OwnerResearchStore: ObservableObject {
         heldFilingRequests.removeAll()
         brokeragePortfolioRead?.cancel(); brokeragePortfolioRead = nil
         lastBrokerageRead = nil
+        lastForegroundFilingAlertRead = nil
         listings = [:]; listErrors = [:]; loadingSymbols = []
         selectedDraft = nil; requestedDraftID = nil; requestedDraftSymbol = nil; detailPhase = .idle
         deskExpiries = []
@@ -694,6 +697,25 @@ final class OwnerResearchStore: ObservableObject {
         try response?.validate(companies: registry, now: now())
         if let response { didReadFilingWatch?(response, capturedSession) }
         return response
+    }
+
+    /// Check both retained watches on a bounded foreground cadence, independent of the selected tab.
+    /// The existing observers keep notification scope and validation at the receipt boundary.
+    func refreshForegroundFilingAlerts(session: UUID, enablement: UUID) async -> TimeInterval? {
+        guard !Task.isCancelled, isConnected, session == sessionID else { return nil }
+        let started = now()
+        let interval = Self.filingAlertRefreshInterval
+        if let last = lastForegroundFilingAlertRead, last.enablement == enablement {
+            let elapsed = started.timeIntervalSince(last.at)
+            if elapsed >= 0 && elapsed < interval { return interval - elapsed }
+        }
+        lastForegroundFilingAlertRead = (enablement, started)
+        async let monitored = try? readFilingWatch()
+        async let listed = try? readListingWatch()
+        _ = await (monitored, listed)
+        guard !Task.isCancelled, isConnected, session == sessionID else { return nil }
+        let elapsed = max(0, now().timeIntervalSince(started))
+        return max(1, interval - elapsed)
     }
 
     /// Financials use the current session for a separate read. They never generate a brief.

@@ -488,6 +488,7 @@ flowchart TD
     QuarterCompanion --> Evidence
     Updates --> UpdatesUpcoming["Upcoming · followed stocks, confirmed dates and last releases"]
     UpdatesNow --> Events["Automatic SEC filing changes"]
+    Events --> OnDeviceFilingAlerts["Opt-in notification checks across all foreground tabs · retained monitor receipts"]
     UpdatesNow --> FollowedStockReader["Followed stock filings · refresh pending first checks while visible"]
     FollowedStockReader --> Events
     UpdatesNow --> PriceAlerts

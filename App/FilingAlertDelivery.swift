@@ -1,8 +1,7 @@
 import Foundation
 
-/// Local filing notifications. Kea notices a new eligible filing only when it reads the private
-/// filing monitor on this iPhone; there is no push service or background refresh. The first read for
-/// an origin, and for each newly followed issuer, records the current filings quietly.
+/// Local filing notifications from retained private monitor reads, during foreground use or an
+/// iOS-granted background refresh. The first read for an origin or newly followed issuer is quiet.
 enum FilingAlert {
     static let prefix = "kea.filing.v1:"
     static let route = "filing-update.v1"
@@ -381,6 +380,7 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
     private var tail: Task<Void, Never>?
     private var blocked = false
     private var settingsVersion = UUID()
+    var enablementVersion: UUID { settingsVersion }
 
     init(center: FilingAlertCenter, files: ResearchFileStore, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
         self.center = center; self.files = files; self.defaults = defaults; self.now = now
@@ -695,7 +695,7 @@ struct FilingAlertSetting: View {
                 .font(.kea(.footnote)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if store.enabled && connected && !sampleMode && !store.topics.isEmpty {
-                Text("With an active connection, iOS may also check filings in the background.")
+                Text("While Kea is open, it checks about every two minutes. iOS may also run checks in the background.")
                     .font(.kea(.footnote)).foregroundStyle(.secondary)
             }
             if store.enabled && !sampleMode {

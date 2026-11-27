@@ -37,12 +37,10 @@ struct KeaApp: App {
                 }
                 .onChange(of: ownerStore.sessionID) { _, _ in priceAlertChecks.reset() }
                 .onChange(of: store.mode) { _, _ in priceAlertChecks.reset() }
-                .task(id: filingAlertReadSession) {
-                    guard filingAlertReadSession != nil else { return }
+                .task(id: filingAlertReadKey) {
+                    guard let key = filingAlertReadKey else { return }
                     observeFilingReads()
-                    async let monitored = try? ownerStore.readFilingWatch()
-                    async let listed = try? ownerStore.readListingWatch()
-                    _ = await (monitored, listed)
+                    await checkFilingsInForeground(key)
                 }
                 .task(id: recordedBalanceReadSession) {
                     guard recordedBalanceReadSession != nil else { return }
@@ -111,10 +109,23 @@ struct KeaApp: App {
         }
     }
 
-    private var filingAlertReadSession: UUID? {
+    private struct ForegroundFilingAlertKey: Equatable {
+        let session: UUID
+        let enablement: UUID
+    }
+
+    private var filingAlertReadKey: ForegroundFilingAlertKey? {
         guard filingAlerts.enabled, scenePhase == .active, ownerStore.isConnected,
               store.onboardingComplete, store.mode != .demo else { return nil }
-        return ownerStore.sessionID
+        return .init(session: ownerStore.sessionID, enablement: filingAlerts.enablementVersion)
+    }
+
+    @MainActor private func checkFilingsInForeground(_ key: ForegroundFilingAlertKey) async {
+        while !Task.isCancelled, filingAlertReadKey == key {
+            guard let delay = await ownerStore.refreshForegroundFilingAlerts(session: key.session, enablement: key.enablement) else { return }
+            do { try await Task.sleep(for: .seconds(delay)) }
+            catch { return }
+        }
     }
 
     private var recordedBalanceReadSession: UUID? {

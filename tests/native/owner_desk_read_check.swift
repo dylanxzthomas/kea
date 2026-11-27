@@ -124,6 +124,53 @@ import Foundation
         catch is CancellationError { checks += 1 }
         check(observedSessions.count == 1, "Invalid and disconnected receipts never reach the observer")
 
+        // The app-wide alert poll uses both retained watches and keeps the cadence across foreground reentry.
+        var clock = Date(), issuerReads = 0, listedReads = 0, failIssuerRead = false
+        let listedWatch = SECListingWatchReceipt(schemaVersion: "sec-listing-watch-v1", results: [])
+        let alerts = OwnerResearchStore(files: ResearchFileStore(directory: root.appendingPathComponent("foreground-alerts")),
+                                        now: { clock }, factory: { _, _ in
+            OwnerResearchLoaders(companies: { [first.company.researchCompany] },
+                                 drafts: { _ in throw OwnerResearchError.invalidResponse },
+                                 draft: { _, _ in throw OwnerResearchError.invalidResponse },
+                                 filingWatch: {
+                                     issuerReads += 1
+                                     if failIssuerRead { throw OwnerResearchError.timedOut }
+                                     return currentWatch
+                                 }, listingWatch: {
+                                     listedReads += 1
+                                     return listedWatch
+                                 })
+        })
+        var acceptedIssuerReads = 0, acceptedListedReads = 0
+        alerts.didReadFilingWatch = { _, _ in acceptedIssuerReads += 1 }
+        alerts.didReadListingWatch = { _, _, _ in acceptedListedReads += 1 }
+        try alerts.connect(address: "http://127.0.0.1:8788", sessionToken: String(repeating: "a", count: 64))
+        try await waitFor { alerts.isConnected }
+        let alertSession = alerts.sessionID, enablement = UUID()
+        let spacing = OwnerResearchStore.filingAlertRefreshInterval
+        let firstPoll = await alerts.refreshForegroundFilingAlerts(session: alertSession, enablement: enablement)
+        check(firstPoll == spacing && issuerReads == 1 && listedReads == 1
+              && acceptedIssuerReads == 1 && acceptedListedReads == 1, "First foreground check reads and observes both watches")
+        clock += 30
+        let remaining = await alerts.refreshForegroundFilingAlerts(session: alertSession, enablement: enablement)
+        check(remaining == spacing - 30 && issuerReads == 1 && listedReads == 1, "Early reentry waits only the remaining interval")
+        clock += spacing - 30
+        failIssuerRead = true
+        _ = await alerts.refreshForegroundFilingAlerts(session: alertSession, enablement: enablement)
+        check(issuerReads == 2 && listedReads == 2 && acceptedIssuerReads == 1 && acceptedListedReads == 2,
+              "A timed-out issuer watch still delivers the successful exact-listing read")
+        failIssuerRead = false
+        _ = await alerts.refreshForegroundFilingAlerts(session: alertSession, enablement: UUID())
+        check(issuerReads == 3 && listedReads == 3, "Turning alerts back on starts their fresh baseline immediately")
+        alerts.disconnect()
+        let stalePoll = await alerts.refreshForegroundFilingAlerts(session: alertSession, enablement: enablement)
+        check(stalePoll == nil && issuerReads == 3 && listedReads == 3, "An old session cannot restart the foreground poll")
+        try alerts.connect(address: "http://127.0.0.1:8788", sessionToken: String(repeating: "a", count: 64))
+        try await waitFor { alerts.isConnected }
+        _ = await alerts.refreshForegroundFilingAlerts(session: alerts.sessionID, enablement: enablement)
+        check(issuerReads == 4 && listedReads == 4, "The first check in a new private session is independent of the old cadence")
+        alerts.disconnect()
+
         // No selected/saved draft exists: desk-only deadlines still publish access changes.
         let deadline = Date().addingTimeInterval(1.4)
         var transient = try variant(deadline)
