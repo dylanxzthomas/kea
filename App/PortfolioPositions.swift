@@ -1463,12 +1463,9 @@ struct CompanyPositionContext {
     static func brokerageRead(_ accounts: [BrokeragePortfolioReceipt.Account], previous: LinkedPortfolioLastReported) -> BrokerageRead {
         var retained: Set<String> = []
         let display = accounts.map { account -> BrokeragePortfolioReceipt.Account in
-            guard account.positions == nil, !BrokerageHoldingEstimate.needsReconnect(account),
-                  let last = previous.holdings[account.id], !last.positions.isEmpty else { return account }
+            guard let dated = previous.accountWithRetainedHoldings(account) else { return account }
             retained.insert(account.id)
-            return .init(id: account.id, name: account.name, positionsAsOf: last.asOf, cashAsOf: account.cashAsOf,
-                         positions: last.positions, cash: account.cash, unsupportedPositions: last.unsupported,
-                         reportedNetValue: account.reportedNetValue, connectionStatus: account.connectionStatus)
+            return dated
         }
         return .init(accounts: display, retainedIDs: retained, unreadableCount: accounts.filter { $0.positions == nil }.count)
     }
@@ -3779,6 +3776,7 @@ private struct HoldingUpdatesEntry: View {
     var holding: HeldSECListing? = nil
     var issuer: String? = nil
     var linkedPosition: PortfolioDigestScope.LinkedPosition? = nil
+    var openUpdates: ((PortfolioDigestScope) -> Void)? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
     @State private var monitor: (session: UUID, receipt: OwnerFilingWatch)?
 
@@ -3818,30 +3816,33 @@ private struct HoldingUpdatesEntry: View {
         let scope = PortfolioDigestScope(name: company?.displayName ?? listing?.name ?? symbol,
                                          symbols: company.map { [$0.symbol] } ?? [], isSample: false,
                                          extraListings: holding.map { [$0] } ?? [], expectedListedIssuers: issuers,
-                                         selectionID: "holding:\(listing?.id ?? holding?.id ?? company?.cik ?? symbol)",
+                                         selectionID: linkedPosition?.scopeID ?? "holding:\(listing?.id ?? holding?.id ?? company?.cik ?? symbol)",
                                          positionSymbol: symbol, openingFilingDay: report?.day, linkedPosition: linkedPosition,
                                          linkedHoldingsSession: linkedPosition?.session)
 
-        return Section("Company updates") {
-            NavigationLink {
-                InvestorDigestView(portfolio: scope)
-            } label: {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("\(symbol) updates").font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
-                    if let report {
-                        Text(report.title).font(.kea(.footnote)).foregroundStyle(Palette.ink)
-                        if let figure = report.figures?.lines.first {
-                            Text("\(figure.label) · \(figure.current)").font(.kea(.footnote)).foregroundStyle(Palette.ink)
-                            if let change = figure.styledChange(locale: .current) {
-                                change.font(.kea(.caption)).monospacedDigit()
-                            }
-                        }
-                        Text("\(report.isIncludedReport ? "Included SEC report" : "SEC") · Filed \(ResearchDate.display(report.day))")
-                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
+        let label = VStack(alignment: .leading, spacing: 5) {
+            Text("\(symbol) updates").font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+            if let report {
+                Text(report.title).font(.kea(.footnote)).foregroundStyle(Palette.ink)
+                if let figure = report.figures?.lines.first {
+                    Text("\(figure.label) · \(figure.current)").font(.kea(.footnote)).foregroundStyle(Palette.ink)
+                    if let change = figure.styledChange(locale: .current) {
+                        change.font(.kea(.caption)).monospacedDigit()
                     }
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(minHeight: 44, alignment: .leading)
+                Text("\(report.isIncludedReport ? "Included SEC report" : "SEC") · Filed \(ResearchDate.display(report.day))")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(minHeight: 44, alignment: .leading)
+        return Section("Company updates") {
+            Group {
+                if let openUpdates {
+                    Button { openUpdates(scope) } label: { label }.buttonStyle(RowPressStyle())
+                } else {
+                    NavigationLink { InvestorDigestView(portfolio: scope) } label: { label }
+                }
             }
             .accessibilityIdentifier("portfolio.holding.updates.\(symbol)")
             PortfolioFilingFollowEntry(scope: holdings, holdings: 1, symbol: symbol)
@@ -6639,6 +6640,7 @@ private struct LinkedBrokerageAccounts: View {
     @State private var showsHoldingDetails = false
     /// Match the containing Portfolio stack's route type when SwiftUI restores it on dismissal.
     @State private var holdingPath: [Route] = []
+    @State private var holdingUpdateScope: PortfolioDigestScope?
     /// Rereads the account snapshot after the SnapTrade portal closes, without bumping the quote refresh.
     @State private var snapshotPass = 0
     @State private var previousAccountRead: (request: AccountRead, at: Date)?
@@ -6814,7 +6816,10 @@ private struct LinkedBrokerageAccounts: View {
         }
         // Choose first; the portal opens only after the chooser has closed, so the two never overlap.
         .toolbar(coversPortfolio ? .hidden : .automatic, for: .navigationBar, .tabBar)
-        .keaSidePanel(isPresented: $showsHoldingDetails, onDismiss: { detailedHolding = nil }) { close in
+        .keaSidePanel(isPresented: $showsHoldingDetails, onDismiss: {
+            detailedHolding = nil
+            holdingUpdateScope = nil
+        }) { close in
             if let selection = detailedHolding {
                 linkedHoldingDetails(selection, close: close)
             }
@@ -7764,6 +7769,7 @@ private struct LinkedBrokerageAccounts: View {
 
     private func openHoldingDetails(_ selection: HoldingSelection) {
         holdingPath = []
+        holdingUpdateScope = nil
         detailedHolding = selection
         showsHoldingDetails = true
     }
@@ -7830,18 +7836,19 @@ private struct LinkedBrokerageAccounts: View {
                         if sample == nil {
                             let comparisonScope = holdingComparisonScope(position, account: account)
                             let positionContext = PortfolioDigestScope.LinkedPosition(
-                                session: session, accountName: account.name, shares: position.quantity, syncedAt: account.positionsAsOf,
-                                weight: exposure.map { .init(fraction: $0.holding.weight, currency: $0.group.currency) })
+                                session: session, accountID: account.id, position: position)
                             LinkedTickerActivityLink(account: account, ticker: position.ticker)
                             if let company = position.researchCompany(in: owner.companies) {
-                                HoldingUpdatesEntry(symbol: company.symbol, company: company, linkedPosition: positionContext)
+                                HoldingUpdatesEntry(symbol: company.symbol, company: company, linkedPosition: positionContext,
+                                                    openUpdates: { holdingUpdateScope = $0 })
                                 NavigationLink {
                                     CompanyHub(company: company, originTab: .portfolio, startingSection: .financials, startingFinancials: .init())
                                 } label: { holdingFinancialsLabel(company.symbol) }
                                 .accessibilityIdentifier("portfolio.holding.financials.\(company.symbol)")
                                 HoldingComparisonEntry(listing: PortfolioComparisonListing.company(company), company: company, scoped: comparisonScope)
                             } else if let held = position.heldSECListing(outside: owner.companies) {
-                                HoldingUpdatesEntry(symbol: held.symbol, holding: held, linkedPosition: positionContext)
+                                HoldingUpdatesEntry(symbol: held.symbol, holding: held, linkedPosition: positionContext,
+                                                    openUpdates: { holdingUpdateScope = $0 })
                                 let listed = PortfolioComparisonListing.held(held)
                                 NavigationLink {
                                     if let listed {
@@ -7863,6 +7870,12 @@ private struct LinkedBrokerageAccounts: View {
                 .readableWidth()
             }
             .withRouteDestinations(in: .portfolio)
+            .navigationDestination(isPresented: Binding(
+                get: { holdingUpdateScope != nil },
+                set: { if !$0 { holdingUpdateScope = nil } }
+            )) {
+                if let holdingUpdateScope { InvestorDigestView(portfolio: holdingUpdateScope) }
+            }
             .monospacedDigit()
             .overviewBackground()
             .accessibilityIdentifier("brokerage.holding.panel")

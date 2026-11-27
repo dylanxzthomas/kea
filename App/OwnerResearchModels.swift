@@ -1742,6 +1742,15 @@ struct LinkedPortfolioLastReported {
         }
     }
 
+    /// A display-only copy of a still-linked account using one dated holdings snapshot.
+    func accountWithRetainedHoldings(_ account: BrokeragePortfolioReceipt.Account) -> BrokeragePortfolioReceipt.Account? {
+        guard account.positions == nil, account.connectionStatus != .disconnected,
+              account.connectionStatus != .needsReconnect, let last = holdings[account.id], !last.positions.isEmpty else { return nil }
+        return .init(id: account.id, name: account.name, positionsAsOf: last.asOf, cashAsOf: account.cashAsOf,
+                     positions: last.positions, cash: account.cash, unsupportedPositions: last.unsupported,
+                     reportedNetValue: account.reportedNetValue, connectionStatus: account.connectionStatus)
+    }
+
     static func unavailable(_ account: BrokeragePortfolioReceipt.Account) -> [String] {
         var fields: [String] = []
         if account.positions == nil { fields.append("Holdings") }

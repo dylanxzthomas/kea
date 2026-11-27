@@ -27,17 +27,47 @@ extension OwnerFilingWatch.VerifiedCurrentEvent {
 }
 
 struct PortfolioDigestScope {
-    struct LinkedPosition {
-        struct Weight {
-            let fraction: Decimal
-            let currency: String
+    struct LinkedPosition: Equatable {
+        enum Read {
+            case verified(BrokeragePortfolioReceipt.Account, BrokeragePortfolioReceipt.Position, retained: Bool)
+            case removed
+            case unavailable
         }
 
         let session: UUID
-        let accountName: String
-        let shares: String
-        let syncedAt: String?
-        let weight: Weight?
+        let accountID: String
+        let positionID: String
+        let ticker: String
+        let kind: BrokeragePortfolioReceipt.Position.Kind
+        let venue: String?
+        let currency: String?
+
+        init(session: UUID, accountID: String, position: BrokeragePortfolioReceipt.Position) {
+            self.session = session
+            self.accountID = accountID
+            positionID = position.id
+            ticker = position.ticker
+            kind = position.kind
+            venue = position.secExchange ?? position.exchange
+            currency = position.currency
+        }
+
+        var scopeID: String { "holding:\(accountID)|\(positionID)" }
+
+        func read(_ current: BrokeragePortfolioReceipt?, previous: LinkedPortfolioLastReported, session: UUID) -> Read {
+            guard self.session == session, let current, current.status == .available else { return .unavailable }
+            guard let account = current.accounts.first(where: { $0.id == accountID }) else { return .removed }
+            let dated = previous.accountWithRetainedHoldings(account)
+            let display = dated ?? account
+            guard let positions = display.positions else { return .unavailable }
+            guard let position = positions.first(where: {
+                $0.id == positionID && $0.ticker == ticker && $0.kind == kind && $0.currency == currency
+                    && ($0.secExchange ?? $0.exchange) == venue
+            }), let shares = Decimal(string: position.quantity, locale: Locale(identifier: "en_US_POSIX")),
+                !shares.isNaN, shares != 0 else { return dated == nil ? .removed : .unavailable }
+            let retained = dated != nil || account.connectionStatus == .disconnected || account.connectionStatus == .needsReconnect
+            return .verified(display, position, retained: retained)
+        }
     }
 
     let name: String
@@ -1707,6 +1737,8 @@ struct InvestorDigestView: View {
     @State private var failed = false
     @State private var headlines: (session: UUID, receipt: IssuerHeadlineReceipt)?
     @State private var headlinesFailed = false
+    @State private var positionRefreshFailed = false
+    @State private var refreshingPosition = false
     @State private var workspace: OwnerWorkspaceStart?
     @ObservedObject private var speech = DigestSpeechSession.shared
     @State private var marketRead: (scope: MarketReadScope, moves: [DigestBriefingScript.MarketMove])?
@@ -2025,6 +2057,16 @@ struct InvestorDigestView: View {
         return owner.isConnected && owner.sessionID == session
     }
 
+    private var activePosition: PortfolioDigestScope.LinkedPosition? {
+        guard owner.isConnected, let reference = portfolio?.linkedPosition, reference.session == owner.sessionID else { return nil }
+        return reference
+    }
+
+    private var foregroundPosition: PortfolioDigestScope.LinkedPosition? {
+        guard scenePhase == .active, router.tab == origin else { return nil }
+        return activePosition
+    }
+
     var body: some View {
         Group {
             if hasLinkedHoldingsAccess {
@@ -2063,8 +2105,9 @@ struct InvestorDigestView: View {
                     if companies.count <= 1, !symbols.isEmpty {
                         Text(symbols.sorted().joined(separator: " · ")).font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
-                    if let position = portfolio.linkedPosition, owner.isConnected, position.session == owner.sessionID {
-                        linkedPositionSummary(position)
+                    if let position = activePosition {
+                        linkedPositionSummary(position.read(owner.recentBrokeragePortfolio, previous: owner.lastReportedBrokerageDetails,
+                                                            session: owner.sessionID))
                     }
                 }
                 companyFilter(companies)
@@ -2193,6 +2236,7 @@ struct InvestorDigestView: View {
         .navigationTitle(portfolio?.positionSymbol.map { "\($0) updates" } ?? (portfolio == nil ? "Watchlist digest" : "Portfolio updates"))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable {
+            async let position: Void = refreshPosition(force: true)
             await refresh()
             if let listedScope { await readListedHoldings(listedScope) }
             else if let session = listedWatchSession { await readExactFilingWatch(session) }
@@ -2201,6 +2245,18 @@ struct InvestorDigestView: View {
             if let calendarScope { await readUpcoming(calendarScope) }
             if let reportRead { await readPeriodicStatements(reportRead, retryMissingFigures: true) }
             await readRetainedEarnings(listedEarningsSession)
+            await position
+        }
+        .task(id: foregroundPosition) {
+            guard let position = foregroundPosition else { return }
+            while !Task.isCancelled, position == foregroundPosition {
+                await refreshPosition(force: false)
+                do { try await Task.sleep(for: .seconds(OwnerResearchStore.brokerageRefreshInterval)) }
+                catch { return }
+            }
+        }
+        .onReceive(owner.brokeragePortfolioUpdates) { read in
+            if read.session == activePosition?.session { positionRefreshFailed = false }
         }
         .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(isSample)|\(publishers.keys.sorted().joined(separator: ","))|\(watched.isEmpty)") {
             if load?.session != owner.sessionID || isSample { load = nil; failed = false }
@@ -2264,22 +2320,76 @@ struct InvestorDigestView: View {
         InvestorDigest.companyChoices(audience)
     }
 
-    private func linkedPositionSummary(_ position: PortfolioDigestScope.LinkedPosition) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(position.accountName).font(.kea(.subheadline, weight: .semibold))
-            LabeledContent("Shares", value: position.shares).font(.kea(.footnote)).monospacedDigit()
-            if let weight = position.weight {
-                LinkedHoldingWeight(weight: weight.fraction, currency: weight.currency)
+    @ViewBuilder private func linkedPositionSummary(_ read: PortfolioDigestScope.LinkedPosition.Read) -> some View {
+        switch read {
+        case .verified(let account, let position, let retained):
+            linkedPositionCard(account, position: position, lastReported: retained || positionRefreshFailed)
+        case .removed:
+            NoticeView(text: "This position is no longer reported in the selected account.", symbol: "info.circle", tone: .neutral)
+                .accessibilityIdentifier("digest.linkedPosition.removed")
+        case .unavailable:
+            HStack(spacing: 8) {
+                Text("Position details are unavailable.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                Spacer()
+                positionRefreshButton
             }
-            if let stamp = position.syncedAt {
-                Text("SnapTrade · Positions synced \(ResearchDate.displayWithTimeZone(stamp))")
+            .accessibilityIdentifier("digest.linkedPosition.unavailable")
+        }
+    }
+
+    private func linkedPositionCard(_ account: BrokeragePortfolioReceipt.Account, position: BrokeragePortfolioReceipt.Position,
+                                    lastReported: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                Text(account.name).font(.kea(.subheadline, weight: .semibold))
+                Spacer(minLength: 0)
+                positionRefreshButton
+            }
+            LabeledContent("Shares", value: position.quantity).font(.kea(.footnote)).monospacedDigit()
+            if let exposure = BrokerageHoldingsAllocation.make(account)?.position(position.id) {
+                LinkedHoldingWeight(weight: exposure.holding.weight, currency: exposure.group.currency)
+            }
+            if let stamp = account.positionsAsOf {
+                let label = lastReported ? "Last reported positions" : "Positions synced"
+                Text("SnapTrade · \(label) \(ResearchDate.displayWithTimeZone(stamp))")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("digest.linkedPosition.date")
+            } else {
+                Text("SnapTrade · Sync time unavailable").font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
         }
         .padding(12).frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("digest.linkedPosition")
+        .privacySensitive()
+    }
+
+    private var positionRefreshButton: some View {
+        Button {
+            Task { await refreshPosition(force: true) }
+        } label: {
+            Label("Refresh position", systemImage: "arrow.clockwise")
+                .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(refreshingPosition)
+        .accessibilityIdentifier("digest.linkedPosition.refresh")
+    }
+
+    @MainActor private func refreshPosition(force: Bool) async {
+        guard let position = activePosition, !Task.isCancelled, !refreshingPosition,
+              force || owner.brokeragePortfolioReadIsDue else { return }
+        refreshingPosition = true
+        defer { refreshingPosition = false }
+        do {
+            let result = try await owner.readBrokeragePortfolio()
+            guard !Task.isCancelled, position == activePosition else { return }
+            positionRefreshFailed = result?.status == .unavailable
+        } catch {
+            guard !Task.isCancelled, position == activePosition else { return }
+            positionRefreshFailed = true
+        }
     }
 
     @ViewBuilder private func companyFilter(_ options: [ResearchCompany]) -> some View {

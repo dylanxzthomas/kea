@@ -3,6 +3,7 @@ import Foundation
 @main struct InvestorDigestCheck {
     static func main() throws {
         let today = "2026-11-23"
+        verifyLinkedPosition()
         try verifyQuarterStatement()
         try verifyCurrentReport()
         try verifyEquityPlacement()
@@ -137,6 +138,48 @@ import Foundation
         try reportedFigureChecks()
         try checkTransaction()
         print("Digest checks passed for filing day, ranking, issuer selection, sample routes, date gaps, source identity, reported figures and the spoken briefing script.")
+    }
+
+    private static func verifyLinkedPosition() {
+        let session = UUID()
+        let day = "2026-11-26T21:00:00Z"
+        func lot(_ ticker: String, _ quantity: String, venue: String = "XNAS", currency: String = "USD") -> BrokeragePortfolioReceipt.Position {
+            .init(id: "share-class", kind: .stock, ticker: ticker, name: ticker, exchange: venue, quantity: quantity,
+                  averageCost: nil, currency: currency)
+        }
+        func account(_ id: String, _ positions: [BrokeragePortfolioReceipt.Position]?,
+                     connection: BrokeragePortfolioReceipt.Account.ConnectionStatus? = nil) -> BrokeragePortfolioReceipt.Account {
+            .init(id: id, name: "Same label", positionsAsOf: positions == nil ? nil : day, cashAsOf: nil, positions: positions, cash: nil,
+                  unsupportedPositions: 0, connectionStatus: connection)
+        }
+        func receipt(_ accounts: [BrokeragePortfolioReceipt.Account]) -> BrokeragePortfolioReceipt {
+            .init(schemaVersion: "brokerage-portfolio-v1", status: .available, source: "SnapTrade", retrievedAt: day, accounts: accounts)
+        }
+        let original = lot("GOOG", "2")
+        let other = account("another", [original])
+        let reference = PortfolioDigestScope.LinkedPosition(session: session, accountID: "chosen", position: original)
+        precondition(reference.scopeID != PortfolioDigestScope.LinkedPosition(session: session, accountID: other.id, position: original).scopeID)
+        var previous = LinkedPortfolioLastReported()
+        previous.update([other, account("chosen", [original])])
+        if case .verified(let display, let position, let retained) = reference.read(receipt([other, account("chosen", nil)]),
+                                                                                         previous: previous, session: session) {
+            precondition(retained && display.id == "chosen" && display.positionsAsOf == day && position.quantity == "2")
+        } else { preconditionFailure("A partial account read can retain its exact dated position") }
+        if case .verified(let display, let position, let retained) = reference.read(receipt([other, account("chosen", [lot("GOOG", "5", venue: "XNGS")])]),
+                                                                                         previous: previous, session: session) {
+            precondition(!retained && display.id == "chosen" && position.quantity == "5")
+        } else { preconditionFailure("A confirmed snapshot can update quantity on an equivalent Nasdaq venue") }
+        for accounts: [BrokeragePortfolioReceipt.Account] in [[other], [other, account("chosen", [])],
+             [account("chosen", [lot("GOOGL", "5")])], [account("chosen", [lot("GOOG", "5", venue: "XNYS")])],
+             [account("chosen", [lot("GOOG", "5", currency: "CAD")])], [account("chosen", [lot("GOOG", "0")])]] {
+            if case .removed = reference.read(receipt(accounts), previous: previous, session: session) { continue }
+            preconditionFailure("An authoritative removal never borrows another account or share class")
+        }
+        guard case .unavailable = reference.read(receipt([account("chosen", nil, connection: .needsReconnect)]), previous: previous, session: session),
+              case .unavailable = reference.read(receipt([account("chosen", [original])]), previous: previous, session: UUID()),
+              case .unavailable = reference.read(nil, previous: previous, session: session) else {
+            preconditionFailure("Unconfirmed connection data cannot reveal the original route's private position")
+        }
     }
 
     static func verifyCurrentReport() throws {

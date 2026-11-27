@@ -470,6 +470,7 @@ import Combine
         defer { observation.cancel() }
         try store.connect(address: connectedOrigin, sessionToken: String(repeating: "e", count: 64))
         for _ in 0..<200 where !store.isConnected { try await Task.sleep(for: .milliseconds(5)) }
+        precondition(store.brokeragePortfolioReadIsDue)
         await store.refreshRecordedBrokerageBalances()
         precondition(portfolioReads == 0)
         _ = try optIns.enable(anotherOrigin, value: nil, now: receiptClock)
@@ -486,7 +487,7 @@ import Combine
         holdPortfolioRead = nil
         await foreground.value
         _ = try await explicitRead.value
-        precondition(portfolioReads == 1, "the active screen shares the foreground request")
+        precondition(portfolioReads == 1 && !store.brokeragePortfolioReadIsDue, "the active screen shares the foreground request")
         precondition(delivered.count == 1 && delivered[0].session == store.sessionID
                      && delivered[0].retrievedAt == receiptClock.formatted(.iso8601) && delivered[0].accountCount == 2,
                      "one validated snapshot from a coalesced read reaches listeners in the same session")
@@ -521,6 +522,7 @@ import Combine
         precondition(portfolioReads == 1, "foreground retries are throttled")
         portfolioDelay = false
         receiptClock += 3_600
+        precondition(store.brokeragePortfolioReadIsDue)
         malformedPortfolio = true
         includedBalance = balance("999", at: "2026-11-26T11:00:00Z")
         await store.refreshRecordedBrokerageBalances()

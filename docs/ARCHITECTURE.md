@@ -209,6 +209,8 @@ flowchart TD
     ManualHoldings --> HoldingDetails["Position details · cost, quote timestamp and attribution"]
     HoldingDetails --> PositionUpdates["Company updates · one held issuer, previewed filing day and account position"]
     PositionUpdates --> FilingWatch["Reuse the current session's checked filings for the exact listing"]
+    PositionUpdates --> HeldPositionSnapshot["Exact account and share class · shared brokerage sync, dated fallback and date-independent filing route"]
+    HeldPositionSnapshot --> RecordedRead
     PositionUpdates --> HoldingsDigest
     HoldingsDigest -->|Keep the last verified receipt through a failed refresh| FilingWatch
     ManualHoldings --> Hub
