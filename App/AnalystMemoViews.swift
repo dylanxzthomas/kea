@@ -8,7 +8,6 @@ struct AnalystMemoView: View {
     /// Test output is always marked. Published memos will arrive through the research contract.
     var isTestOutput = false
 
-    @State private var years: Int
     @State private var target: Double?
     @State private var selectedCase: String
     @State private var shownSources: SourceList?
@@ -17,11 +16,9 @@ struct AnalystMemoView: View {
     init(memo: AnalystMemo, isTestOutput: Bool = false) {
         self.memo = memo
         self.isTestOutput = isTestOutput
-        _years = State(initialValue: memo.headlineHoldingYears)
         _selectedCase = State(initialValue: memo.cases.first { $0.name == "base" }?.name ?? memo.cases.first?.name ?? "")
     }
 
-    private var period: AnalystMemo.HoldingPeriod? { memo.period(years: years) }
 
     var body: some View {
         ScrollView {
@@ -58,48 +55,40 @@ struct AnalystMemoView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Kicker(text: "\(memo.ticker)  ·  ANALYST VIEW", tint: KeaBrand.welcomeMuted)
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(period?.rating ?? memo.rating)
+                    Text(memo.label)
                         .font(.display(size: 46, weight: .light))
-                        .foregroundStyle(KeaSignal.rating(period?.rating ?? memo.rating))
+                        .foregroundStyle(KeaSignal.rating(memo.label))
                         .lineLimit(1).minimumScaleFactor(0.6)
-                        .contentTransition(.opacity)
                         .accessibilityAddTraits(.isHeader)
-                    Image(systemName: KeaSignal.ratingSymbol(period?.rating ?? memo.rating))
+                    Image(systemName: KeaSignal.ratingSymbol(memo.label))
                         .font(.system(size: 22, weight: .regular))
-                        .foregroundStyle(KeaSignal.rating(period?.rating ?? memo.rating))
+                        .foregroundStyle(KeaSignal.rating(memo.label))
                         .accessibilityHidden(true)
                 }
-                Text("\(memo.conviction.prefix(1).uppercased() + memo.conviction.dropFirst()) conviction  ·  \(AnalystMemoFormat.display(memo.writtenOn))")
+                Text("Ranked \(memo.rank) of \(memo.rankedAmong) companies  ·  \(memo.conviction.prefix(1).uppercased() + memo.conviction.dropFirst()) conviction")
                     .font(.kea(.footnote)).foregroundStyle(KeaBrand.welcomeMuted)
             }
             AnalystPriceLadder(memo: memo)
             HStack(alignment: .top, spacing: 0) {
-                heroFigure(AnalystMemoFormat.signedPercent(period?.expectedAnnualReturn ?? 0), "Expected a year")
+                heroFigure(memo.impliedAnnualReturn.map { AnalystMemoFormat.percent($0, decimals: 1) } ?? "n/a", "Priced to return a year")
                 heroFigure(AnalystMemoFormat.percent(memo.requiredReturn, decimals: 1), "Required a year")
             }
             VStack(alignment: .leading, spacing: 10) {
-                heroChips(title: "Holding period", options: memo.holdingPeriods.map { ($0.years, $0.years == 1 ? "1 year" : "\($0.years) years") },
-                          selected: years) { value in years = value }
-                heroChips(title: "Your target return", options: (period?.targets ?? []).map { ($0.target, AnalystMemoFormat.percent($0.target)) },
+                heroChips(title: "Your target return", options: memo.targetPrices.map { ($0.target, AnalystMemoFormat.percent($0.target)) },
                           selected: target) { value in target = target == value ? nil : value }
-                if let target, let hit = period?.targets.first(where: { $0.target == target }) {
-                    Label(hit.clears ? "These cases clear \(AnalystMemoFormat.percent(target)) a year over \(years == 1 ? "1 year" : "\(years) years")."
-                                     : "These cases do not clear \(AnalystMemoFormat.percent(target)) a year over \(years == 1 ? "1 year" : "\(years) years").",
-                          systemImage: hit.clears ? "checkmark.circle" : "xmark.circle")
-                        .font(.kea(.footnote, weight: .medium)).foregroundStyle(hit.clears ? KeaSignal.favorable : KeaSignal.unfavorable)
+                if let target, let hit = memo.targetPrices.first(where: { $0.target == target }) {
+                    let clears = memo.sharePrice <= hit.price
+                    Label("These cases offer \(AnalystMemoFormat.percent(target)) a year at \(AnalystMemoFormat.price(hit.price)) or below. Today’s \(AnalystMemoFormat.price(memo.sharePrice)) is \(clears ? "below" : "above") that.",
+                          systemImage: clears ? "checkmark.circle" : "xmark.circle")
+                        .font(.kea(.footnote, weight: .medium)).foregroundStyle(clears ? KeaSignal.favorable : KeaSignal.unfavorable)
                         .fixedSize(horizontal: false, vertical: true)
                         .transition(.opacity)
-                }
-                if years == 1 {
-                    Text("One year is indicative only: over so short a period prices move mostly on news and sentiment.")
-                        .font(.kea(.caption)).foregroundStyle(KeaBrand.welcomeMuted).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .keaFluidField()
-        .animation(Motion.animation(Motion.select, reduceMotion: reduceMotion), value: years)
         .animation(Motion.animation(Motion.fade, reduceMotion: reduceMotion), value: target)
     }
 
@@ -213,7 +202,7 @@ struct AnalystMemoView: View {
 
     private var cases: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "The three cases", detail: "The rating is calculated from these, weighted by their odds.")
+            SectionHeader(title: "The three cases", detail: "Each shows the yearly return today’s price offers if that case alone holds. Green clears the required return.")
             HStack(alignment: .top, spacing: 8) {
                 ForEach(memo.cases) { item in
                     let isOn = item.name == selectedCase
@@ -224,9 +213,9 @@ struct AnalystMemoView: View {
                                 .foregroundStyle(Palette.ink).lineLimit(1).minimumScaleFactor(0.7)
                             Text("odds").font(.kea(.caption2)).foregroundStyle(Palette.muted)
                             Hairline()
-                            Text(AnalystMemoFormat.signedPercent(item.annualReturn)).font(.mono(.subheadline, weight: .semibold))
-                                .foregroundStyle(KeaSignal.figure(item.annualReturn))
-                            Text("a year, \(memo.headlineHoldingYears)-year hold").font(.kea(.caption2)).foregroundStyle(Palette.muted)
+                            Text(item.impliedReturn.map { AnalystMemoFormat.percent($0, decimals: 1) } ?? "n/a").font(.mono(.subheadline, weight: .semibold))
+                                .foregroundStyle(item.impliedReturn.map { $0 >= memo.requiredReturn ? KeaSignal.favorable : KeaSignal.unfavorable } ?? Palette.ink)
+                            Text("a year if it holds").font(.kea(.caption2)).foregroundStyle(Palette.muted)
                         }
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -236,7 +225,7 @@ struct AnalystMemoView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("\(item.title) case, \(AnalystMemoFormat.percent(item.weight)) odds, \(AnalystMemoFormat.signedPercent(item.annualReturn)) a year")
+                    .accessibilityLabel("\(item.title) case, \(AnalystMemoFormat.percent(item.weight)) odds, priced to return \(item.impliedReturn.map { AnalystMemoFormat.percent($0, decimals: 1) } ?? "not available") a year if it holds")
                     .accessibilityAddTraits(isOn ? [.isSelected, .isButton] : .isButton)
                 }
             }
@@ -255,8 +244,29 @@ struct AnalystMemoView: View {
                 .id(item.name)
                 .transition(.opacity)
             }
-            Text("Weighted return \(AnalystMemoFormat.signedPercent(period?.expectedAnnualReturn ?? 0)) a year over \(years == 1 ? "1 year" : "\(years) years"), against \(AnalystMemoFormat.percent(memo.requiredReturn, decimals: 1)) required. Earnings start from \(AnalystMemoFormat.price(memo.earningsPerShareUsed)) a share (\(memo.earningsBasis == "reported" ? "reported" : "a normal-year margin on current revenue")).")
+            Text("Weighted by their odds, the cases are priced to return \(memo.impliedAnnualReturn.map { AnalystMemoFormat.percent($0, decimals: 1) } ?? "n/a") a year. Earnings start from \(AnalystMemoFormat.price(memo.earningsPerShareUsed)) a share (\(memo.earningsBasis == "reported" ? "reported" : "a normal-year margin on current revenue")).")
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            if !memo.holdingPeriods.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Kicker(text: "IF THE MARKET COMES ROUND SOONER")
+                    Text("If the price reached the cases’ value within the period, the yearly return would be:")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        ForEach(memo.holdingPeriods) { item in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(AnalystMemoFormat.signedPercent(item.expectedAnnualReturn)).font(.mono(.subheadline, weight: .semibold))
+                                    .foregroundStyle(KeaSignal.figure(item.expectedAnnualReturn - memo.requiredReturn))
+                                Text(item.years == 1 ? "1 year" : "\(item.years) years").font(.kea(.caption2)).foregroundStyle(Palette.muted)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                    Text("These swing widely with the required return and with timing. One year is indicative only.")
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                .surface(padding: 14)
+            }
         }
     }
 
@@ -326,7 +336,7 @@ struct AnalystMemoView: View {
     }
 
     private var disclosure: some View {
-        Text("Written by Kea’s AI analyst from the documents and news listed. It is a research opinion for general readers, not advice for your situation. The rating is calculated from the three cases against a required return of \(AnalystMemoFormat.percent(memo.requiredReturn, decimals: 1)) a year, using the \(AnalystMemoFormat.display(memo.priceDate)) closing price of \(AnalystMemoFormat.price(memo.sharePrice)).")
+        Text("Written by Kea’s AI analyst from the documents and news listed. It is a research opinion for general readers, not advice for your situation. The label is this company’s rank among \(memo.rankedAmong) companies by how far its implied return exceeds its required return of \(AnalystMemoFormat.percent(memo.requiredReturn, decimals: 1)) a year, using the \(AnalystMemoFormat.display(memo.priceDate)) closing price of \(AnalystMemoFormat.price(memo.sharePrice)).")
             .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
     }
 
@@ -367,50 +377,52 @@ struct SourceList: Identifiable {
     var id: String { title + sources.map(\.id).joined() }
 }
 
-/// Where today's price sits against the prices at which the three-year rating would change.
+/// Today's price against the price at which the cases offer exactly the required return.
 private struct AnalystPriceLadder: View {
     let memo: AnalystMemo
 
     var body: some View {
-        if let buy = memo.buyBelow, let avoid = memo.avoidAbove, avoid > buy {
-            let low = min(memo.sharePrice, buy) * 0.82
-            let high = max(memo.sharePrice, avoid) * 1.12
+        if let fair = memo.pricedAboutRightAt, fair > 0 {
+            let low = min(memo.sharePrice, fair) * 0.7
+            let high = max(memo.sharePrice, fair) * 1.3
             let position: (Double) -> CGFloat = { CGFloat(($0 - low) / (high - low)) }
+            let cheap = memo.sharePrice <= fair
             VStack(alignment: .leading, spacing: 8) {
                 GeometryReader { proxy in
                     let width = proxy.size.width
                     ZStack(alignment: .leading) {
                         Capsule().fill(KeaSignal.strongAvoid.opacity(0.55)).frame(height: 8)
                         Capsule().fill(LinearGradient(colors: [KeaSignal.strongBuy, KeaSignal.buy], startPoint: .leading, endPoint: .trailing))
-                            .frame(width: max(8, width * position(buy)), height: 8)
-                        Rectangle().fill(KeaSignal.hold.opacity(0.75))
-                            .frame(width: max(0, width * (position(avoid) - position(buy))), height: 8)
-                            .offset(x: width * position(buy))
+                            .frame(width: max(8, width * position(fair)), height: 8)
+                        Rectangle().fill(KeaBrand.ice).frame(width: 2, height: 16).offset(x: width * position(fair) - 1)
                         Circle().fill(KeaBrand.ice).frame(width: 16, height: 16)
                             .overlay(Circle().strokeBorder(KeaBrand.ink.opacity(0.5), lineWidth: 2))
-                            .shadow(color: KeaSignal.rating(memo.rating).opacity(0.8), radius: 8)
+                            .shadow(color: (cheap ? KeaSignal.strongBuy : KeaSignal.strongAvoid).opacity(0.8), radius: 8)
                             .offset(x: min(max(0, width * position(memo.sharePrice) - 8), width - 16))
                     }
                     .frame(height: 16)
                 }
                 .frame(height: 16)
                 // Labels read low to high, the same order as the marks on the track.
-                let marks = [("Today", memo.sharePrice), ("Buy below", buy), ("Avoid above", avoid)].sorted { $0.1 < $1.1 }
                 HStack(alignment: .top) {
-                    ForEach(Array(marks.enumerated()), id: \.offset) { index, mark in
-                        if index > 0 { Spacer(minLength: 8) }
-                        ladderLabel(mark.0, AnalystMemoFormat.price(mark.1),
-                                    tint: mark.0 == "Buy below" ? KeaSignal.strongBuy : mark.0 == "Avoid above" ? KeaSignal.strongAvoid : KeaBrand.ice)
+                    if cheap {
+                        ladderLabel("Today", AnalystMemoFormat.price(memo.sharePrice), tint: KeaBrand.ice, trailing: false)
+                        Spacer(minLength: 8)
+                        ladderLabel("Worth, at \(AnalystMemoFormat.percent(memo.requiredReturn, decimals: 1)) required", AnalystMemoFormat.price(fair), tint: KeaSignal.strongBuy, trailing: true)
+                    } else {
+                        ladderLabel("Worth, at \(AnalystMemoFormat.percent(memo.requiredReturn, decimals: 1)) required", AnalystMemoFormat.price(fair), tint: KeaSignal.strongAvoid, trailing: false)
+                        Spacer(minLength: 8)
+                        ladderLabel("Today", AnalystMemoFormat.price(memo.sharePrice), tint: KeaBrand.ice, trailing: true)
                     }
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Price today \(AnalystMemoFormat.price(memo.sharePrice)). Buy below \(AnalystMemoFormat.price(buy)). Avoid above \(AnalystMemoFormat.price(avoid)).")
+            .accessibilityLabel("Price today \(AnalystMemoFormat.price(memo.sharePrice)). The cases value it at \(AnalystMemoFormat.price(fair)) at the required return.")
         }
     }
 
-    private func ladderLabel(_ label: String, _ value: String, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
+    private func ladderLabel(_ label: String, _ value: String, tint: Color, trailing: Bool) -> some View {
+        VStack(alignment: trailing ? .trailing : .leading, spacing: 1) {
             Text(label).font(.kea(.caption2)).foregroundStyle(KeaBrand.welcomeMuted)
             Text(value).font(.mono(.footnote, weight: .semibold)).foregroundStyle(tint)
         }
@@ -527,10 +539,10 @@ struct AnalystMemoPreviewGallery: View {
                 ForEach(memos) { memo in
                     NavigationLink { AnalystMemoView(memo: memo, isTestOutput: true) } label: {
                         HStack(alignment: .center, spacing: 14) {
-                            Image(systemName: KeaSignal.ratingSymbol(memo.rating)).font(.system(size: 24, weight: .regular))
-                                .foregroundStyle(KeaSignal.rating(memo.rating)).accessibilityHidden(true)
+                            Image(systemName: KeaSignal.ratingSymbol(memo.label)).font(.system(size: 24, weight: .regular))
+                                .foregroundStyle(KeaSignal.rating(memo.label)).accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(memo.rating).font(.display(.title3, weight: .regular)).foregroundStyle(KeaSignal.rating(memo.rating))
+                                Text(memo.label).font(.display(.title3, weight: .regular)).foregroundStyle(KeaSignal.rating(memo.label))
                                 Text("\(memo.ticker)  ·  \(memo.company)  ·  \(memo.conviction) conviction")
                                     .font(.mono(.caption)).foregroundStyle(Palette.muted)
                             }

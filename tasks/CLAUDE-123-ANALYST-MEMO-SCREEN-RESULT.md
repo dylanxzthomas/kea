@@ -15,6 +15,18 @@
 - Existing market-move colors (ultramarine up, amber down in `KeaChangePill` and the heatmap) were not changed. Whether they move to `KeaSignal` is an open design decision for the whole app.
 - The user's rule: no stock Apple screens anywhere. The memo list is Kea surfaces, not a `List`, and the sources sheet has its own header and close control. Settings and other Debug galleries still use stock `List`.
 
+## Headline changed to the implied return (later the same day)
+
+The analyst branch found that the old three-year rating moved two or more steps on a two-point change in the required return for 37 of 63 stored ratings. The screen now leads with:
+
+- the rank label and "Ranked N of M companies";
+- the price today against the price at which the cases offer exactly the required return;
+- "Priced to return X% a year" beside the required return;
+- a target-return check that gives the price at which the cases offer the chosen target;
+- per case, the yearly return today's price offers if that case alone holds.
+
+The holding-period returns moved to a secondary panel under the cases, marked as swinging with timing and the required return. Checked on the simulator in dark mode: the list, the Nvidia memo's hero and the 10% target chip. The ranking in the fixtures is among the 60 test companies, not a production coverage set.
+
 ## Honesty rules kept
 
 - Every memo opened from the preview carries a "Test memo … not published research" notice. The fixtures are test output priced from a privately sourced close and are compiled into Debug builds only.

@@ -5,16 +5,16 @@ import Foundation
 /// calculated by backend code from the analyst's stated cases; nothing here is computed on device
 /// except formatting and day counts.
 struct AnalystMemo: Decodable, Identifiable, Equatable {
-    struct Target: Decodable, Equatable {
+    /// The share price at which the cases would offer this yearly return.
+    struct TargetPrice: Decodable, Equatable {
         let target: Double
-        let clears: Bool
+        let price: Double
     }
 
+    /// A secondary view: the yearly return if the price reached the cases' value within this many years.
     struct HoldingPeriod: Decodable, Equatable, Identifiable {
         let years: Int
         let expectedAnnualReturn: Double
-        let rating: String
-        let targets: [Target]
         var id: Int { years }
     }
 
@@ -38,7 +38,8 @@ struct AnalystMemo: Decodable, Identifiable, Equatable {
         let earningsGrowth: Double
         let returnOnNewInvestment: Double
         let advantageYears: Double
-        let annualReturn: Double
+        /// The yearly return today's price offers if this case alone holds.
+        let impliedReturn: Double?
         let revenue: String?
         let margin: String?
         let shareCount: String?
@@ -88,15 +89,21 @@ struct AnalystMemo: Decodable, Identifiable, Equatable {
     let writtenOn: String
     let sharePrice: Double
     let priceDate: String
-    let rating: String
+    /// The word comes from this company's rank among every covered company, not from a fixed cut-off.
+    let label: String
+    let rank: Int
+    let rankedAmong: Int
     let conviction: String
     let convictionFailedChecks: [String]
+    /// The yearly return today's price offers if the cases hold. It assumes no required return.
+    let impliedAnnualReturn: Double?
     let requiredReturn: Double
-    let headlineHoldingYears: Int
-    let holdingPeriods: [HoldingPeriod]
     let buyBelow: Double?
+    /// The price at which the cases offer exactly the required return.
     let pricedAboutRightAt: Double?
     let avoidAbove: Double?
+    let targetPrices: [TargetPrice]
+    let holdingPeriods: [HoldingPeriod]
     let earningsBasis: String
     let earningsPerShareUsed: Double
     let whatThePriceAssumes: String
@@ -113,7 +120,6 @@ struct AnalystMemo: Decodable, Identifiable, Equatable {
 
     var id: String { ticker }
 
-    func period(years: Int) -> HoldingPeriod? { holdingPeriods.first { $0.years == years } }
 
     /// The cited sources for one claim, in the order cited, skipping ids the memo does not carry.
     func sources(for citations: [String]) -> [Source] {
