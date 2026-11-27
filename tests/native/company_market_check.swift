@@ -85,6 +85,23 @@ struct CompanyMarketCheck {
         let snapshotOnly = decodes(payload(#"\#(head),"status":"available",\#(feed),\#(snapshot),"points":[]"#))
         check(snapshotOnly?.price != nil && snapshotOnly?.points.isEmpty == true && snapshotOnly?.hasDisplayablePrice == true, "latest trade alone is displayable")
         check(snapshotOnly?.chartMove(through: 0) == nil, "latest trade alone does not imply a chart change")
+        let refresh = #""as_of":"2026-11-20T21:15:00Z","price":105.5,"change":5.5,"change_percent":5.5"#
+        let quoteRefresh = decodes(payload(#"\#(head),"status":"available",\#(feed),\#(refresh),"points":[]"#))
+        let retained = full.flatMap { quoteRefresh?.retainingChart(from: $0) }
+        check(retained?.points == full?.points && retained?.asOf == quoteRefresh?.asOf && retained?.price?.value == Decimal(string: "105.5"),
+              "retaining bars preserves their date while using the independently verified newer quote")
+        check(retained?.chartMove(through: 2) == fullMove && retained?.changePercent?.value == Decimal(string: "5.5"),
+              "retained bars and refreshed quote keep separate comparison bases")
+        check(full.flatMap { $0.retainingChart(from: $0) } == nil, "a refresh with bars always keeps its own chart")
+        let otherFeed = decodes(payload(#"\#(head),"status":"available","feed":"Another feed",\#(refresh),"points":[]"#))
+        check(full.flatMap { otherFeed?.retainingChart(from: $0) } == nil, "a changed feed never reuses earlier bars")
+        let dayHead = head.replacingOccurrences(of: "\"1M\"", with: "\"1D\"")
+        let dayChart = decodes(payload(#"\#(dayHead),"status":"available",\#(feed),\#(snapshot),\#(points)"#), range: .day)
+        let sameDay = decodes(payload(#"\#(dayHead),"status":"available",\#(feed),\#(refresh),"points":[]"#), range: .day)
+        let nextDay = decodes(payload(#"\#(dayHead),"status":"available",\#(feed),\#(refresh.replacingOccurrences(of: "2026-11-20", with: "2026-11-23")),"points":[]"#), range: .day)
+        check(dayChart.flatMap { sameDay?.retainingChart(from: $0) } != nil, "a same-day quote can retain a temporary intraday gap")
+        check(dayChart.flatMap { nextDay?.retainingChart(from: $0) } == nil, "a new market day must not inherit yesterday's intraday chart")
+        check(full.flatMap { sameDay?.retainingChart(from: $0) } == nil, "never retain bars from another range")
         let empty = decodes(payload(#"\#(head),"status":"available",\#(feed),\#(noSnapshot),"points":[]"#))
         check(empty?.hasDisplayablePrice == false, "nothing priced is not displayable")
 

@@ -144,6 +144,24 @@ struct MarketSnapshot: Equatable, Sendable {
         guard !amount.isNaN, !percent.isNaN else { return nil }
         return ChartMove(amount: .init(value: amount, scale: max(first.price.scale, selected.price.scale)), percent: percent)
     }
+
+    func sharesSeries(with prior: Self) -> Bool {
+        ticker == prior.ticker && currency == prior.currency && range == prior.range && feed == prior.feed
+    }
+
+    /// A quote can update independently of its bars. Never carry an intraday chart into a new exchange day.
+    func retainingChart(from prior: Self) -> Self? {
+        guard availability == .available, prior.availability == .available, sharesSeries(with: prior),
+              price != nil, let asOf, points.isEmpty, prior.points.count >= 2, let last = prior.points.last else { return nil }
+        if range == .day {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = MarketFormat.exchangeZone
+            guard calendar.isDate(asOf, inSameDayAs: last.time) else { return nil }
+        }
+        return Self(ticker: ticker, currency: currency, range: range, feed: feed, asOf: asOf, asOfText: asOfText,
+                    session: session, price: price, change: change, changePercent: changePercent,
+                    points: prior.points, availability: availability)
+    }
 }
 
 struct MarketBenchmark: Equatable {

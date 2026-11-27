@@ -124,7 +124,7 @@ struct CompanyMarketSection: View {
     @State private var filings: (session: UUID, items: [OwnerFilingWatch.Item])?
 
     private enum Phase {
-        case loaded(MarketSnapshot)
+        case loaded(MarketSnapshot, retention: RetainedPrice? = nil)
         case notConfigured
         /// The desk has no price route for this listing; as compact as no feed.
         case noPath
@@ -132,16 +132,32 @@ struct CompanyMarketSection: View {
         case failed(String)
     }
 
+    private enum RetainedPrice {
+        case chart, prices
+
+        var message: String {
+            switch self {
+            case .chart: "Couldn’t refresh the chart. The last verified chart is shown."
+            case .prices: "Couldn’t refresh prices. The last verified prices are shown."
+            }
+        }
+    }
+
     private var range: MarketRange { MarketRange(rawValue: rangeRaw) ?? .month }
-    private var key: String { "\(isSample ? "sample" : source?.id ?? "none")|\(symbol)|\(range.rawValue)|\(attempt)" }
+    private var key: String { "\(isSample ? "sample" : source?.id ?? "none")|\(symbol)|\(range.rawValue)" }
+    private var refreshID: String { key + "|\(attempt)" }
     private var phase: Phase? {
         guard let result, result.key == key else { return nil }
         return result.phase
     }
+    private var verified: MarketSnapshot? {
+        guard case .loaded(let snapshot, _) = phase else { return nil }
+        return snapshot
+    }
 
     private var benchmarkKey: String? {
         guard let selectedBenchmark, availableBenchmarks.contains(selectedBenchmark),
-              case .loaded(let snapshot) = phase, snapshot.points.count >= 2 else { return nil }
+              let verified, verified.points.count >= 2 else { return nil }
         return key + "|" + selectedBenchmark.rawValue
     }
 
@@ -153,7 +169,7 @@ struct CompanyMarketSection: View {
     private var filingSession: UUID? {
         guard !isSample, let filingCompany, owner.isConnected,
               owner.companies.contains(where: { $0.symbol == filingCompany.symbol && $0.cik == filingCompany.cik }),
-              case .loaded(let snapshot) = phase, snapshot.points.count >= 2 else { return nil }
+              let verified, verified.points.count >= 2 else { return nil }
         return owner.sessionID
     }
 
@@ -162,7 +178,7 @@ struct CompanyMarketSection: View {
             if isSample {
                 Text("Sample chart · fictional USD prices").font(.kea(.subheadline, weight: .semibold))
                     .foregroundStyle(Palette.muted)
-                if case .loaded(let snapshot)? = phase {
+                if let snapshot = verified {
                     priceChart(snapshot).id(key)
                     Text("Through \(MarketFormat.instant(SampleMarketSeries.end, range: .day))")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted)
@@ -180,9 +196,19 @@ struct CompanyMarketSection: View {
                     noFeed
                 case .noPath?:
                     compact(title: "Market data unavailable", message: "This private desk has no price for \(symbol).")
-                case .loaded(let snapshot)?:
-                    priceChart(snapshot)
+                case .loaded(let snapshot, let retention)?:
+                    if let retention {
+                        Text(retention.message).font(.kea(.caption, weight: .medium)).foregroundStyle(Palette.caution)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("company.market.retained")
+                    }
+                    priceChart(snapshot).id(key)
                     MarketSourceLine(snapshot: snapshot)
+                    if retention != nil {
+                        Button("Refresh prices") { attempt += 1 }
+                            .buttonStyle(SecondaryButtonStyle())
+                            .accessibilityIdentifier("company.market.refresh")
+                    }
                 case .unavailable(let snapshot)?:
                     compact(title: "No \(range.spoken) price for \(symbol)", message: unavailableMessage(snapshot))
                     rangePicker
@@ -192,7 +218,7 @@ struct CompanyMarketSection: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: scenePhase == .active ? key : nil) {
+        .task(id: scenePhase == .active ? refreshID : nil) {
             guard scenePhase == .active else { return }
             if isSample {
                 result = (key, .loaded(SampleMarketSeries.snapshot(symbol: symbol, range: range)))
@@ -222,7 +248,7 @@ struct CompanyMarketSection: View {
         guard source != nil else { return false }
         switch phase {
         case nil: return nil
-        case .loaded(let snapshot)?: return snapshot.points.count >= 2 || snapshot.price != nil
+        case .loaded(let snapshot, _)?: return snapshot.points.count >= 2 || snapshot.price != nil
         default: return false
         }
     }
@@ -318,7 +344,10 @@ struct CompanyMarketSection: View {
             .buttonStyle(.plain)
         }
         if retry {
-            Button("Try again") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
+            Button("Try again") {
+                result = nil
+                attempt += 1
+            }.buttonStyle(SecondaryButtonStyle())
         }
     }
 
@@ -345,31 +374,57 @@ struct CompanyMarketSection: View {
     private func load() async {
         guard let loader = source?.load, !isSample else { return }
         let requested = key
+        let refresh = refreshID
         let symbol = symbol
         let range = range
         do {
             let snapshot = try await loader(symbol, range)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, refresh == refreshID else { return }
             // A response for another company or range is never drawn under this one.
             guard snapshot.ticker.uppercased() == symbol.uppercased(), snapshot.range == range else {
                 result = (requested, .failed(MarketDataError.mismatchedTicker.errorDescription ?? ""))
                 return
             }
-            let phase: Phase = switch snapshot.availability {
-            case .notConfigured: .notConfigured
-            case .available where snapshot.hasDisplayablePrice: .loaded(snapshot)
-            default: .unavailable(snapshot)
+            switch snapshot.availability {
+            case .notConfigured:
+                result = (requested, .notConfigured)
+            case .available where snapshot.hasDisplayablePrice:
+                if let prior = verified, let combined = snapshot.retainingChart(from: prior) {
+                    result = (requested, .loaded(combined, retention: .chart))
+                } else {
+                    result = (requested, .loaded(snapshot))
+                }
+            default:
+                if let prior = verified, snapshot.sharesSeries(with: prior) {
+                    result = (requested, .loaded(prior, retention: .prices))
+                } else {
+                    result = (requested, .unavailable(snapshot))
+                }
             }
-            result = (requested, phase)
         } catch is CancellationError {
             return
         } catch is MarketPathUnavailable {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, refresh == refreshID else { return }
             result = (requested, .noPath)
         } catch {
-            guard !Task.isCancelled else { return }
-            let message = (error as? MarketDataError)?.errorDescription ?? "Couldn’t read a price from the quote feed."
-            result = (requested, .failed(message))
+            guard !Task.isCancelled, refresh == refreshID else { return }
+            if let prior = verified, Self.canRetainPrices(after: error) {
+                result = (requested, .loaded(prior, retention: .prices))
+            } else {
+                let message = (error as? MarketDataError)?.errorDescription
+                    ?? ((error as? OwnerResearchError) == .authenticationRequired
+                        ? "Reconnect Kea’s research service to see prices." : "Couldn’t read a price from the quote feed.")
+                result = (requested, .failed(message))
+            }
+        }
+    }
+
+    private static func canRetainPrices(after error: Error) -> Bool {
+        guard let failure = error as? OwnerResearchError else { return false }
+        switch failure {
+        case .offline, .timedOut: return true
+        case .serverStatus(let status): return status == 429 || (500...599).contains(status)
+        default: return false
         }
     }
 }
