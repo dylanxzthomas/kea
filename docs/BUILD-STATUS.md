@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Compare holdings keeps compatible quarterly and annual SEC archive periods visible when the private service supplies a shorter series. Connected figures win for overlapping periods, and an archive label identifies individual reported figures. Revenue growth links to the original baseline filing. The simulator opened connected ADI and WDAY from Portfolio, selected the latest and aligned periods, opened the archived original and the growth baseline, and returned to the same comparison. The verification used a simulated short connected response and the bundled archive. The native comparison suite passed.
+
 Portfolio shows the reviewed net deposits and withdrawals under the same chart when a reader returns from Activity. If comparable balance dates and complete transaction coverage allow it, the chart also shows balance change after funding. The simulator verified one account, combined accounts, an incomplete sync, retry, and return to the same range. Both chart dates, currency and account membership are required to reuse a review. The native combined history checks and 21 backend brokerage checks passed. This follows build 62.
 
 Combined iPhone build 62 compiled from `0582f42`. It includes the last-reported holdings scope, signed amount and percentage hues, dated briefing controls and exact statement comparisons in the transcript. The app identity, build number, arm64 executable, privacy manifest and bundled earnings archive passed verification. The paired iPhone was unavailable. The unsigned package is staged at `.cache/kea-device-build-62-ready/derived/Build/Products/Release-iphoneos/Kea.app`.

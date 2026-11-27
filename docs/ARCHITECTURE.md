@@ -231,6 +231,7 @@ flowchart TD
     HeldResearch --> Evidence
     LinkedAccounts --> HeldPair["Compare holdings · selected account scope"]
     HeldPair --> PeerReportDates
+    PeerReportDates --> PeerArchive["Connected periods plus compatible included SEC history and original filings"]
     HeldPair --> HeldResearch
     LinkedAccounts --> RecordedBalances["Optional on-device balance history · selected account, provider report dates"]
     RecordedBalances --> RecordedBalanceSettings["Privacy · stop recording and remove saved balances"]

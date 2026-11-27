@@ -773,16 +773,64 @@ enum SECPeerComparison {
         return peerMetricOrder.filter { a.contains($0) && b.contains($0) }
     }
 
-    static func includedFallbacks(verified: [SECListingDetailReceipt.Metric], included: [SECListingDetailReceipt.Metric]) -> [SECListingDetailReceipt.Metric] {
-        let checked = Set(verified.map(\.id))
-        return included.filter { !checked.contains($0.id) }
+    struct History {
+        let figures: [SECListingDetailReceipt.Metric]
+        let includedPeriods: [String: Set<String>]
+
+        func usesIncluded(_ id: String, ending end: String) -> Bool {
+            let dependencies = SECPeerComparison.marginMetrics.first { $0.id == id }.map { ["revenue", $0.operand] } ?? []
+            return ([id] + dependencies).contains { includedPeriods[$0]?.contains(end) == true }
+        }
     }
 
-    static func usesIncluded(_ id: String, includedIDs: Set<String>) -> Bool {
-        if let margin = marginMetrics.first(where: { $0.id == id }) {
-            return includedIDs.contains("revenue") || includedIDs.contains(margin.operand)
+    /// Keep connected observations for overlapping fiscal periods. Extend only with original SEC points
+    /// of the same measure and basis, so a shorter live receipt cannot erase verified history.
+    static func addingIncludedHistory(verified: [SECListingDetailReceipt.Metric], included: [SECListingDetailReceipt.Metric],
+                                     listing: SECListing, period: ReportedScreenPeriod) -> History {
+        let archiveByID = Dictionary(grouping: included, by: \.id)
+        var includedPeriods: [String: Set<String>] = [:]
+        var figures = verified.map { current -> SECListingDetailReceipt.Metric in
+            guard let candidates = archiveByID[current.id], candidates.count == 1, let archived = candidates.first,
+                  current.unit == archived.unit, current.accountingBasis == archived.accountingBasis,
+                  current.isNetRevenue == archived.isNetRevenue, current.revenueConcept == archived.revenueConcept else { return current }
+            let ends = Set(current.points.map(\.periodEnd))
+            let pairedDates = isBalanceMetric(current.id) ? [] : current.points.compactMap { point -> (Date, Date)? in
+                guard let start = day(point.periodStart), let end = day(point.periodEnd) else { return nil }
+                return (start, end)
+            }
+            let week: TimeInterval = 7 * 86_400
+            let additions = archivePoints(archived, listing: listing, period: period).filter { point in
+                !ends.contains(point.point.periodEnd) && !pairedDates.contains { start, end in
+                    abs(start.timeIntervalSince(point.start)) <= week && abs(end.timeIntervalSince(point.end)) <= week
+                }
+            }.map(\.point)
+            guard !additions.isEmpty else { return current }
+            includedPeriods[current.id] = Set(additions.map(\.periodEnd))
+            return .init(id: current.id, label: current.label, unit: current.unit, accountingBasis: current.accountingBasis,
+                         points: (current.points + additions).sorted { $0.periodEnd > $1.periodEnd },
+                         revenueConcept: current.revenueConcept, revenueNetOfInterest: current.revenueNetOfInterest)
         }
-        return includedIDs.contains(id)
+        let checked = Set(verified.map(\.id))
+        for archived in included where !checked.contains(archived.id) && archiveByID[archived.id]?.count == 1 {
+            let points = archivePoints(archived, listing: listing, period: period).map(\.point)
+            guard !points.isEmpty else { continue }
+            figures.append(.init(id: archived.id, label: archived.label, unit: archived.unit, accountingBasis: archived.accountingBasis,
+                                 points: points, revenueConcept: archived.revenueConcept, revenueNetOfInterest: archived.revenueNetOfInterest))
+            includedPeriods[archived.id] = Set(points.map(\.periodEnd))
+        }
+        return .init(figures: figures, includedPeriods: includedPeriods)
+    }
+
+    private static func archivePoints(_ metric: SECListingDetailReceipt.Metric, listing: SECListing,
+                                      period: ReportedScreenPeriod) -> [(point: OwnerFinancialHistory.Point, start: Date, end: Date)] {
+        let counts = Dictionary(grouping: metric.points, by: \.periodEnd).mapValues(\.count)
+        return metric.points.compactMap { point in
+            guard counts[point.periodEnd] == 1, let amount = point.decimal, !amount.isNaN,
+                  let start = day(point.periodStart), let end = day(point.periodEnd),
+                  listing.originalURL(point.filingUrl, accession: point.accession) != nil else { return nil }
+            let matches = isBalanceMetric(metric.id) ? start == end : period.window.contains(Int(end.timeIntervalSince(start) / 86_400) + 1)
+            return matches ? (point, start, end) : nil
+        }.sorted { $0.point.periodEnd > $1.point.periodEnd }
     }
 
     /// Fiscal periods paired by nearest close within about half their length, most recent first.
@@ -2306,10 +2354,8 @@ private struct SECPeerComparisonSection: View {
         case cursor(Date)
     }
 
-    private struct Series {
-        let figures: [SECListingDetailReceipt.Metric]
-        let includedIDs: Set<String>
-    }
+    private typealias Series = SECPeerComparison.History
+    private typealias PairHistory = (first: Series, peer: Series)
 
     private struct Source: Identifiable {
         let url: URL
@@ -2367,8 +2413,7 @@ private struct SECPeerComparisonSection: View {
         return Dictionary(uniqueKeysWithValues: ReportedScreenPeriod.allCases.map { period in
             let figures = verified[period] ?? []
             let included = SECListingSeries.includedMetrics(archivedListing, period: period, includePeerStatements: true)
-            let fallback = SECPeerComparison.includedFallbacks(verified: figures, included: included)
-            return (period, Series(figures: figures + fallback, includedIDs: Set(fallback.map(\.id))))
+            return (period, SECPeerComparison.addingIncludedHistory(verified: figures, included: included, listing: listing, period: period))
         })
     }
 
@@ -2665,11 +2710,12 @@ private struct SECPeerComparisonSection: View {
                 }
                 .pickerStyle(.menu).tint(Palette.accent).accessibilityIdentifier("sec.peer.metric")
             }
-            let included = [(first, firstSeries), (peer, peerSeries)].compactMap { listing, series in
-                SECPeerComparison.usesIncluded(id, includedIDs: series.includedIDs) ? listing.symbol : nil
+            let histories: PairHistory = (firstSeries, peerSeries)
+            let included = [(first, lhs, firstSeries), (peer, rhs, peerSeries)].compactMap { listing, metric, series in
+                metric.points.contains { series.usesIncluded(id, ending: $0.periodEnd) } ? listing.symbol : nil
             }
             if connectsToDirectory, !included.isEmpty {
-                Text("Included SEC figures for \(included.joined(separator: " and "))")
+                Text("Includes archived SEC figures for \(included.joined(separator: " and "))")
                     .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("sec.peer.includedFigures")
             }
@@ -2700,21 +2746,21 @@ private struct SECPeerComparisonSection: View {
                 .accessibilityIdentifier("sec.peer.chartScale")
             }
             if scale == .yearOverYear {
-                yearOverYearChart(firstRates, peerRates, rows: rows, lhs: lhs, rhs: rhs, peer: peer, period: period)
+                yearOverYearChart(firstRates, peerRates, rows: rows, lhs: lhs, rhs: rhs, peer: peer, period: period, histories: histories)
             } else if scale == .growth {
                 if !canPlotAmounts {
                     Text("Revenue growth · each company’s reported currency and accounting basis")
                         .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                 }
-                growthChart(growth, lhs, rhs, peer: peer, period: period)
+                growthChart(growth, lhs, rhs, peer: peer, period: period, histories: histories)
             } else {
-                reportedPeriods(rows, firstMetric: lhs, peerMetric: rhs, peer: peer, period: period)
+                reportedPeriods(rows, firstMetric: lhs, peerMetric: rhs, peer: peer, period: period, histories: histories)
                 if canPlotAmounts { chart(lhs, rhs, peer: peer) }
             }
             if rows.count > 1 {
                 DisclosureGroup("All reported periods", isExpanded: $showsEarlierPeriods) {
                     VStack(alignment: .leading, spacing: 7) {
-                        ForEach(rows) { row in pair(row, lhs, rhs, peer: peer, period: period) }
+                        ForEach(rows) { row in pair(row, lhs, rhs, peer: peer, period: period, histories: histories) }
                     }.padding(.top, 8)
                 }
                 .font(.kea(.subheadline, weight: .medium))
@@ -2726,7 +2772,7 @@ private struct SECPeerComparisonSection: View {
 
     @ViewBuilder private func reportedPeriods(_ rows: [SECPeerComparison.Row], firstMetric: SECListingDetailReceipt.Metric,
                                               peerMetric: SECListingDetailReceipt.Metric, peer: SECListing,
-                                              period: ReportedScreenPeriod) -> some View {
+                                              period: ReportedScreenPeriod, histories: PairHistory) -> some View {
         let asOf = SECPeerComparison.isBalanceMetric(firstMetric.id)
         let aligned = SECPeerComparison.latestAlignedRow(in: rows, period: period, asOf: asOf)
         let latest = SECPeerComparison.latestReportedRow(first: firstMetric, second: peerMetric,
@@ -2750,7 +2796,7 @@ private struct SECPeerComparisonSection: View {
                 .pickerStyle(.menu)
                 .accessibilityIdentifier(firstMetric.unit == "%" ? "sec.peer.marginPeriod" : "sec.peer.reportedPeriod")
             }
-            pair(active, firstMetric, peerMetric, peer: peer, period: period)
+            pair(active, firstMetric, peerMetric, peer: peer, period: period, histories: histories)
             exportButton(period: period, mode: .reported, figures: [
                 .init(listing: first, metric: firstMetric, current: active.first),
                 .init(listing: peer, metric: peerMetric, current: active.second),
@@ -2845,7 +2891,8 @@ private struct SECPeerComparisonSection: View {
     }
 
     private func growthChart(_ growth: [SECPeerComparison.RevenueGrowth], _ a: SECListingDetailReceipt.Metric,
-                             _ b: SECListingDetailReceipt.Metric, peer: SECListing, period: ReportedScreenPeriod) -> some View {
+                             _ b: SECListingDetailReceipt.Metric, peer: SECListing, period: ReportedScreenPeriod,
+                             histories: PairHistory) -> some View {
         let selection = selectedEnd.flatMap { target in
             growth.min { abs($0.date.timeIntervalSince(target)) < abs($1.date.timeIntervalSince(target)) }
         } ?? growth.last
@@ -2885,9 +2932,11 @@ private struct SECPeerComparisonSection: View {
                 }
                 .pickerStyle(.menu)
                 .accessibilityIdentifier("sec.peer.chartPeriod")
-                growthFigure(first, point: selection.first, change: selection.firstChange, metric: a, period: period)
-                growthFigure(peer, point: selection.second, change: selection.secondChange, metric: b, period: period)
                 if let baseline = growth.first {
+                    growthFigure(first, point: selection.first, baseline: baseline.first, change: selection.firstChange,
+                                 metric: a, period: period, history: histories.first)
+                    growthFigure(peer, point: selection.second, baseline: baseline.second, change: selection.secondChange,
+                                 metric: b, period: period, history: histories.peer)
                     exportButton(period: period, mode: .growth, figures: [
                         .init(listing: first, metric: a, current: selection.first, baseline: baseline.first, change: selection.firstChange),
                         .init(listing: peer, metric: b, current: selection.second, baseline: baseline.second, change: selection.secondChange),
@@ -2897,21 +2946,26 @@ private struct SECPeerComparisonSection: View {
         }
     }
 
-    private func growthFigure(_ listing: SECListing, point: OwnerFinancialHistory.Point, change: Decimal,
-                              metric: SECListingDetailReceipt.Metric, period: ReportedScreenPeriod) -> some View {
+    private func growthFigure(_ listing: SECListing, point: OwnerFinancialHistory.Point, baseline: OwnerFinancialHistory.Point, change: Decimal,
+                              metric: SECListingDetailReceipt.Metric, period: ReportedScreenPeriod, history: Series) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("\(listing.symbol) · \(EarningsCalendarResult.percentText(change, locale: locale)) since start")
                 .font(.mono(.subheadline, weight: .semibold))
                 .foregroundStyle(ChangeTint.forPercent(change))
                 .accessibilityIdentifier("sec.peer.growth." + listing.symbol)
-            side(listing, point, metric, period: period)
+            side(listing, point, metric, period: period, history: history)
+            if point.filingUrl != baseline.filingUrl, let url = listing.originalURL(baseline.filingUrl, accession: baseline.accession) {
+                let title = history.usesIncluded(metric.id, ending: baseline.periodEnd) ? "Growth baseline filing · Included archive" : "Growth baseline filing"
+                comparisonSource(title, url: url).accessibilityIdentifier("sec.peer.growth.source.\(listing.symbol).baseline")
+            }
         }
     }
 
     private func yearOverYearChart(_ firstRates: [String: SECPeerComparison.RevenueYearOverYear],
                                    _ peerRates: [String: SECPeerComparison.RevenueYearOverYear],
                                    rows: [SECPeerComparison.Row], lhs: SECListingDetailReceipt.Metric,
-                                   rhs: SECListingDetailReceipt.Metric, peer: SECListing, period: ReportedScreenPeriod) -> some View {
+                                   rhs: SECListingDetailReceipt.Metric, peer: SECListing, period: ReportedScreenPeriod,
+                                   histories: PairHistory) -> some View {
         let periods = SECPeerComparison.yearOverYearPairs(in: rows, first: firstRates, second: peerRates)
         let options = (periods.latest.map { [$0] } ?? []) + periods.history.filter { $0.id != periods.latest?.id }
         let selected: SECPeerComparison.RevenueRatePair? = switch revenueRateSelection {
@@ -2972,9 +3026,9 @@ private struct SECPeerComparisonSection: View {
                     Text("The companies’ fiscal periods end on different dates.")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
-                yearOverYearFigure(first, rate: selected.first, metric: lhs)
+                yearOverYearFigure(first, rate: selected.first, metric: lhs, history: histories.first)
                 Hairline()
-                yearOverYearFigure(peer, rate: selected.second, metric: rhs)
+                yearOverYearFigure(peer, rate: selected.second, metric: rhs, history: histories.peer)
                 exportButton(period: period, mode: .yearOverYear, figures: [
                     .init(listing: first, metric: lhs, current: selected.first?.current,
                           baseline: selected.first?.prior, change: selected.first?.percent),
@@ -2986,7 +3040,7 @@ private struct SECPeerComparisonSection: View {
     }
 
     private func yearOverYearFigure(_ listing: SECListing, rate: SECPeerComparison.RevenueYearOverYear?,
-                                   metric: SECListingDetailReceipt.Metric) -> some View {
+                                   metric: SECListingDetailReceipt.Metric, history: Series) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text("\(listing.symbol) · \(metric.displayLabel) · \(metric.accountingBasis)")
                 .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
@@ -2999,6 +3053,9 @@ private struct SECPeerComparisonSection: View {
                     .font(.kea(.subheadline, weight: .semibold))
                 Text("\(value(rate.prior, metric)) · Ended \(ResearchDate.display(rate.prior.periodEnd))")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                if history.usesIncluded(metric.id, ending: rate.current.periodEnd) || history.usesIncluded(metric.id, ending: rate.prior.periodEnd) {
+                    Text("Includes archived SEC figures").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                }
                 if let url = listing.originalURL(rate.current.filingUrl, accession: rate.current.accession) {
                     comparisonSource(rate.current.filingUrl == rate.prior.filingUrl ? "Original SEC filing" : "Current period filing", url: url)
                         .accessibilityIdentifier("sec.peer.yoy.source.\(listing.symbol).current")
@@ -3016,15 +3073,15 @@ private struct SECPeerComparisonSection: View {
     }
 
     @ViewBuilder private func pair(_ row: SECPeerComparison.Row, _ a: SECListingDetailReceipt.Metric, _ b: SECListingDetailReceipt.Metric,
-                                   peer: SECListing, period: ReportedScreenPeriod) -> some View {
+                                   peer: SECListing, period: ReportedScreenPeriod, histories: PairHistory) -> some View {
         let sides = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
         VStack(alignment: .leading, spacing: 10) {
             sides {
-                side(first, row.first, a, period: period)
+                side(first, row.first, a, period: period, history: histories.first)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                side(peer, row.second, b, period: period)
+                side(peer, row.second, b, period: period, history: histories.peer)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if case .comparable(let difference, let higher) = row.status {
@@ -3043,7 +3100,7 @@ private struct SECPeerComparisonSection: View {
     }
 
     @ViewBuilder private func side(_ listing: SECListing, _ point: OwnerFinancialHistory.Point?, _ metric: SECListingDetailReceipt.Metric,
-                                   period: ReportedScreenPeriod) -> some View {
+                                   period: ReportedScreenPeriod, history: Series) -> some View {
         if let point {
             VStack(alignment: .leading, spacing: 3) {
                 Text(listing.symbol).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
@@ -3056,6 +3113,10 @@ private struct SECPeerComparisonSection: View {
                 Text("\(date) · \(metric.accountingBasis)")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("sec.peer.fiscalInterval." + listing.symbol)
+                if connectsToDirectory, history.usesIncluded(metric.id, ending: point.periodEnd) {
+                    Text("Included SEC archive").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        .accessibilityIdentifier("sec.peer.archive.\(listing.symbol)")
+                }
                 if let url = listing.originalURL(point.filingUrl, accession: point.accession) {
                     comparisonSource("\(point.form) · Filed \(ResearchDate.display(point.filedAt))", url: url)
                         .accessibilityIdentifier("sec.peer.source." + listing.symbol)

@@ -77,8 +77,9 @@
         precondition(cashMargins.first?.filingUrl == cashPoint?.filingUrl && cashMargins.status == .differentClose)
         precondition(SECPeerComparison.sharedMetrics([analogCashMargin], [workdayCashMargin]) == [cashMarginID])
         precondition(SECPeerComparison.marginFormula(cashMarginID)?.contains("same filing and period") == true)
-        precondition(SECPeerComparison.usesIncluded(cashMarginID, includedIDs: ["free_cash_flow"]))
-        precondition(!SECPeerComparison.usesIncluded(cashMarginID, includedIDs: ["net_income"]))
+        let cashProvenance = SECPeerComparison.History(figures: [], includedPeriods: ["free_cash_flow": ["2025-12-31"]])
+        precondition(cashProvenance.usesIncluded(cashMarginID, ending: "2025-12-31"))
+        precondition(!cashProvenance.usesIncluded(cashMarginID, ending: "2024-12-31"))
         let cashMarginCSV = SECPeerComparison.csv(period: .annual, mode: "Reported", figures: [
             .init(listing: analog.listing, metric: analogCashMargin, current: cashMargins.first),
         ])!
@@ -180,13 +181,36 @@
             in: [revenueForGlance, metric("diluted_eps", unit: "USD/shares", [anotherFilingEPS])], listing: googl)?.dilutedEPS == nil)
         let fullYear = point("500", "2025-01-01", "2025-12-31", issuer: "1652044")
         precondition(SECPeerComparison.latestQuarterlyStatement(in: [metric("revenue", [fullYear])], listing: goog) == nil)
-        let archiveFallback = SECPeerComparison.includedFallbacks(verified: [analogRevenue], included: [analogRevenue, analogAssets])
-        let includedIDs = Set(archiveFallback.map(\.id))
-        precondition(archiveFallback.map(\.id) == ["balance_assets"])
-        precondition(!SECPeerComparison.usesIncluded("revenue", includedIDs: includedIDs))
-        precondition(SECPeerComparison.usesIncluded("balance_assets", includedIDs: includedIDs))
-        precondition(SECPeerComparison.usesIncluded("operating_margin", includedIDs: ["operating_income"]))
-        precondition(!SECPeerComparison.usesIncluded("net_margin", includedIDs: ["operating_income"]))
+        let archiveFallback = SECPeerComparison.addingIncludedHistory(verified: [analogRevenue], included: [analogRevenue, analogAssets],
+                                                                    listing: analog.listing, period: .quarterly)
+        precondition(archiveFallback.figures.map(\.id) == ["revenue", "balance_assets"])
+        precondition(archiveFallback.includedPeriods["revenue"] == nil)
+        precondition(archiveFallback.usesIncluded("balance_assets", ending: analogAssets.points[0].periodEnd))
+        let short = Metric(id: analogRevenue.id, label: analogRevenue.label, unit: analogRevenue.unit,
+                           accountingBasis: analogRevenue.accountingBasis, points: Array(analogRevenue.points.prefix(1)),
+                           revenueConcept: analogRevenue.revenueConcept, revenueNetOfInterest: analogRevenue.revenueNetOfInterest)
+        let extended = SECPeerComparison.addingIncludedHistory(verified: [short], included: [analogRevenue], listing: analog.listing, period: .quarterly)
+        let stitched = extended.figures[0]
+        precondition(stitched.points.map(\.periodEnd) == analogRevenue.points.map(\.periodEnd))
+        precondition(stitched.points[0].filingUrl == short.points[0].filingUrl && !extended.usesIncluded("revenue", ending: stitched.points[0].periodEnd))
+        precondition(extended.usesIncluded("revenue", ending: stitched.points[1].periodEnd)
+                     && extended.usesIncluded("operating_margin", ending: stitched.points[1].periodEnd))
+        precondition(SECPeerComparison.yearOverYearRevenue(stitched, listing: analog.listing, period: .quarterly)
+            .values.contains { extended.usesIncluded("revenue", ending: $0.prior.periodEnd) })
+        for incompatible in [metric("revenue", basis: "IFRS", analogRevenue.points), metric("revenue", unit: "TWD", analogRevenue.points)] {
+            let rejected = SECPeerComparison.addingIncludedHistory(verified: [short], included: [incompatible],
+                                                                 listing: analog.listing, period: .quarterly)
+            precondition(rejected.figures[0].points.count == 1 && rejected.includedPeriods.isEmpty)
+        }
+        var netArchive = metric("revenue", [priorQuarter])
+        netArchive.revenueNetOfInterest = true
+        let shifted = point("99", "2026-07-03", "2026-10-02", issuer: "1652044", accession: "0001652044-26-000099", form: "10-Q")
+        let sparse = SECPeerComparison.addingIncludedHistory(verified: [metric("revenue", [firstQuarter])],
+            included: [metric("revenue", [shifted, priorQuarter, wrongIssuer, fullYear])], listing: googl, period: .quarterly)
+        precondition(sparse.figures[0].points.map(\.value) == ["125", "100"])
+        let changedBasis = SECPeerComparison.addingIncludedHistory(verified: [metric("revenue", [firstQuarter])],
+            included: [netArchive], listing: googl, period: .quarterly)
+        precondition(changedBasis.figures[0].points.map(\.value) == ["125"] && changedBasis.includedPeriods.isEmpty)
         let mismatchedLatest = SECPeerComparison.rows(first: analogRevenue, second: workdayRevenue,
                                                      firstListing: analog.listing, secondListing: workday.listing, period: .quarterly)
         let alignedADI = SECPeerComparison.latestAlignedRow(in: mismatchedLatest, period: .quarterly)
