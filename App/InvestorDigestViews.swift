@@ -1752,6 +1752,7 @@ struct InvestorDigestView: View {
     @State private var includeScreenIdeas = false
     @State private var screenRead: (scope: LiveDayScope, screen: ReportedStockScreenReceipt?)?
     @State private var showBriefingOptions = false
+    @State private var showSourceCoverage = false
     /// Opt-in upcoming reports from first-party issuer calendars. The preference holds no holdings or accounts.
     @AppStorage("kea.digest.upcomingReports.v1") private var includeUpcoming = false
     private struct CalendarScope: Equatable {
@@ -2173,73 +2174,10 @@ struct InvestorDigestView: View {
                            in: ...Date(), displayedComponents: .date)
                     .environment(\.timeZone, InvestorDigest.zone)
                 quickDates(shown)
-                if liveDayScope == nil, !isSample, owner.isConnected, hasSelectedCompanies {
-                    Button("Open today’s briefing") { selectDay(InvestorDigest.day(.now)) }
-                        .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.focus)
-                        .accessibilityIdentifier("digest.upcoming.today")
-                }
-                if speech.isCurrent(speechKey) || !onDay.isEmpty || !marketBriefingMoves.isEmpty || !briefingIdeas.isEmpty || upcomingBlock != nil {
-                    listen(onDay)
-                }
-                if liveDayScope != nil {
-                    briefingOptions
-                }
                 if isSample {
                     Text("Sample digest · fictional events").font(.kea(.subheadline, weight: .semibold))
-                } else if !owner.isConnected && shown != nil {
-                    Text("Included filings and company news")
-                        .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
-                } else if let checked = current?.lastCheckedAt {
-                    Text("SEC monitor last checked \(ownerClock(checked))")
-                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                } else if owner.isConnected, !watched.isEmpty, load?.session != owner.sessionID,
-                          shown?.entries.contains(where: \.isIncludedReport) == true {
-                    ProgressView("Checking for newer filings").font(.kea(.caption))
-                }
-                if !isSample, let current, failed || current.status != .active || current.checkIsOverdue(at: Date()) {
-                    Text("Showing earlier filings. Monitoring coverage may be out of date.")
-                        .font(.kea(.footnote)).foregroundStyle(Palette.caution)
-                }
-                if !isSample, owner.isConnected, failed, current == nil, shown != nil {
-                    Text(recentlyCheckedHeldIssuers.isEmpty ? "SEC filing updates are unavailable." : "Some filing sources couldn’t refresh.")
-                        .font(.kea(.footnote)).foregroundStyle(Palette.caution)
-                }
-                if let headlineNotice {
-                    Text(headlineNotice).font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                }
-                if !unconfirmedHoldings.isEmpty {
-                    Text("Automatic source coverage unconfirmed for \(unconfirmedHoldings.joined(separator: ", ")).").font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                }
-                if let listedScope {
-                    if listed != nil {
-                        let available = Set(resolvedHoldings.filter { $0.checkedThrough != nil }.map(\.entry.id))
-                        let missing = listedScope.listings.filter { !available.contains($0.id) }.map(\.symbol)
-                        if !missing.isEmpty {
-                            Text("SEC filing lookup unavailable for \(missing.joined(separator: ", ")).")
-                                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                        }
-                    } else {
-                        ProgressView(portfolio?.positionSymbol.map { "Checking \($0) filings" } ?? "Checking recent SEC filings for holdings")
-                    }
-                }
-                if let checkScope {
-                    let checking = requested == checkScope
-                    let title = portfolio?.positionSymbol.map { checking ? "Checking \($0) filings…" : "Check \($0) filings" }
-                        ?? (checking ? "Checking holdings…" : "Check holdings for recent SEC filings")
-                    Button(title) {
-                        requested = checkScope
-                    }.buttonStyle(SecondaryButtonStyle()).disabled(checking)
-                    if let result = checked {
-                        DisclosureGroup("Filing check results (\(result.issuers.count) issuers)") {
-                            ForEach(result.issuers.keys.sorted(), id: \.self) { cik in
-                                if let item = result.issuers[cik] {
-                                    let status = item.failed ? "Check unavailable" : item.acquisition == "cached_snapshot" ? "Cached SEC metadata" : item.acquisition == "network" ? "SEC checked" : "SEC metadata"
-                                    Text("\(item.company.symbol) · \(status)\(item.retrieved.map { " · " + ownerClock($0) } ?? "")\(item.more ? " · first 100 filings" : "")")
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                            }
-                        }.font(.kea(.footnote))
-                    }
+                } else if owner.isConnected, !onDay.isEmpty {
+                    coverageDisclosure(shown, now: now)
                 }
                 if let portfolio, portfolio.symbols.isEmpty && portfolio.extraListings.isEmpty {
                     if let linkedCoverage {
@@ -2276,7 +2214,10 @@ struct InvestorDigestView: View {
                                 companyLink(group.company)
                                 ForEach(group.entries) { row in disclosure(row) }
                             }
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier("digest.company.\(group.company.cik)")
                             Hairline()
+                            if group.id == groups.first?.id { briefingTools(groups) }
                         }
                         if let earlier = digest.earlier(than: selectedDay) {
                             dayButton("Previous update day", earlier)
@@ -2294,6 +2235,10 @@ struct InvestorDigestView: View {
                     Text("The filing monitor is unavailable.").foregroundStyle(Palette.muted)
                     Button("Try again") { Task { await refresh() } }
                 } else if listedScope == nil { ProgressView("Reading company updates") }
+                if onDay.isEmpty {
+                    if !isSample { coverageDetails(shown, now: now) }
+                    briefingTools(onDay)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(20).readableWidth()
@@ -2384,6 +2329,94 @@ struct InvestorDigestView: View {
             if speech.script?.containsEarningsFigures(for: events) == true { speech.stop() }
         }
         .fullScreenCover(item: $workspace) { OwnerWorkspaceView(start: $0) }
+    }
+
+    @ViewBuilder private func briefingTools(_ groups: [InvestorDigest.Group]) -> some View {
+        if liveDayScope == nil, !isSample, owner.isConnected, hasSelectedCompanies {
+            Button("Open today’s briefing") { selectDay(InvestorDigest.day(.now)) }
+                .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.focus)
+                .accessibilityIdentifier("digest.upcoming.today")
+        }
+        if speech.isCurrent(speechKey) || !groups.isEmpty || !marketBriefingMoves.isEmpty || !briefingIdeas.isEmpty || upcomingBlock != nil {
+            listen(groups)
+        }
+        if liveDayScope != nil { briefingOptions }
+    }
+
+    private var missingFilingLookups: [String] {
+        guard let listedScope, listed != nil else { return [] }
+        let available = Set(resolvedHoldings.filter { $0.checkedThrough != nil }.map(\.entry.id))
+        return listedScope.listings.filter { !available.contains($0.id) }.map(\.symbol)
+    }
+
+    private func monitoringIsOutOfDate(_ now: Date) -> Bool {
+        guard let current else { return false }
+        return failed || current.status != .active || current.checkIsOverdue(at: now)
+    }
+
+    private func coverageDisclosure(_ shown: InvestorDigest?, now: Date) -> some View {
+        let incomplete = failed || monitoringIsOutOfDate(now) || headlineNotice != nil
+            || !unconfirmedHoldings.isEmpty || !missingFilingLookups.isEmpty
+        return DisclosureGroup(isExpanded: $showSourceCoverage) {
+            VStack(alignment: .leading, spacing: 8) {
+                coverageDetails(shown, now: now)
+            }
+            .padding(.top, 6)
+        } label: {
+            Text(incomplete ? "Sources and coverage · Some checks incomplete" : "Sources and coverage")
+                .font(.kea(.footnote, weight: .medium))
+                .foregroundStyle(incomplete ? Palette.caution : Palette.muted)
+        }
+        .accessibilityIdentifier("digest.sourceCoverage")
+    }
+
+    @ViewBuilder private func coverageDetails(_ shown: InvestorDigest?, now: Date) -> some View {
+        if !owner.isConnected && shown != nil {
+            Text("Included filings and company news").font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+        } else if let checked = current?.lastCheckedAt {
+            Text("SEC monitor last checked \(ownerClock(checked))").font(.kea(.caption)).foregroundStyle(Palette.muted)
+        } else if owner.isConnected, !watched.isEmpty, load?.session != owner.sessionID,
+                  shown?.entries.contains(where: \.isIncludedReport) == true {
+            ProgressView("Checking for newer filings").font(.kea(.caption))
+        }
+        if monitoringIsOutOfDate(now) {
+            Text("Showing earlier filings. Monitoring coverage may be out of date.")
+                .font(.kea(.footnote)).foregroundStyle(Palette.caution)
+        } else if owner.isConnected, failed, current == nil, shown != nil {
+            Text(recentlyCheckedHeldIssuers.isEmpty ? "SEC filing updates are unavailable." : "Some filing sources couldn’t refresh.")
+                .font(.kea(.footnote)).foregroundStyle(Palette.caution)
+        }
+        if let headlineNotice {
+            Text(headlineNotice).font(.kea(.footnote)).foregroundStyle(Palette.muted)
+        }
+        if !unconfirmedHoldings.isEmpty {
+            Text("Automatic source coverage unconfirmed for \(unconfirmedHoldings.joined(separator: ", ")).")
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+        }
+        if let listedScope, !listedScope.listings.isEmpty, listed == nil {
+            ProgressView(portfolio?.positionSymbol.map { "Checking \($0) filings" } ?? "Checking recent SEC filings for holdings")
+        } else if !missingFilingLookups.isEmpty {
+            Text("SEC filing lookup unavailable for \(missingFilingLookups.joined(separator: ", ")).")
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+        }
+        if let checkScope {
+            let checking = requested == checkScope
+            let title = portfolio?.positionSymbol.map { checking ? "Checking \($0) filings…" : "Check \($0) filings" }
+                ?? (checking ? "Checking holdings…" : "Check holdings for recent SEC filings")
+            Button(title) { requested = checkScope }
+                .buttonStyle(SecondaryButtonStyle()).disabled(checking)
+            if let result = checked {
+                DisclosureGroup("Filing check results (\(result.issuers.count) issuers)") {
+                    ForEach(result.issuers.keys.sorted(), id: \.self) { cik in
+                        if let item = result.issuers[cik] {
+                            let status = item.failed ? "Check unavailable" : item.acquisition == "cached_snapshot" ? "Cached SEC metadata" : item.acquisition == "network" ? "SEC checked" : "SEC metadata"
+                            Text("\(item.company.symbol) · \(status)\(item.retrieved.map { " · " + ownerClock($0) } ?? "")\(item.more ? " · first 100 filings" : "")")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }.font(.kea(.footnote))
+            }
+        }
     }
 
     private var filterCompanies: [ResearchCompany] {
@@ -2782,7 +2815,7 @@ struct InvestorDigestView: View {
             Text(status).font(.kea(.caption)).foregroundStyle(Palette.muted)
                 .accessibilityIdentifier("digest.briefStatus.\(row.id)")
         }
-        if owner.isConnected && row.isIncludedReport {
+        if row.isIncludedReport {
             Text("Included SEC report").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 .accessibilityIdentifier("digest.included.\(row.id)")
         }
