@@ -2664,7 +2664,6 @@ private struct SECPeerComparisonSection: View {
                 .padding(.top, 6)
             }
             .font(.kea(.subheadline, weight: .semibold))
-            .accessibilityIdentifier("sec.peer.latestQuarterlyResults")
         }
     }
 
