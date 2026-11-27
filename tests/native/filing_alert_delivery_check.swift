@@ -74,6 +74,7 @@ import Foundation
     }
 
     @MainActor static func main() async {
+        leadershipTopicChecks()
         // Designated types only.
         let probe = receipt([item("AAPL", apple, 1, form: "8-K", notice: "earnings_release"), item("AAPL", apple, 2, form: "8-K", notice: "director_or_officer_notice"),
                              item("AAPL", apple, 3, form: "8-K"), item("AAPL", apple, 4), item("AAPL", apple, 5, form: "10-K"),
@@ -290,6 +291,44 @@ import Foundation
         await topicChecks()
         await checkListedAlerts()
         print("Filing alert delivery checks passed: \(passed) assertions (designated types, exact routes, opt-in permission, quiet baselines, issuer and listing scope, both watches, retries, bounds and filing topics).")
+    }
+
+    private static func leadershipTopicChecks() {
+        let nvidia = company("NVDA").cik
+        let followed = scope(["NVDA"])
+        let symbols = [nvidia: ["NVDA"]]
+        let topics: Set<FilingAlert.Kind> = [.leadershipChange]
+        var metadata = item("NVDA", nvidia, 55, form: "8-K", published: "2026-11-23T10:05:00Z", notice: "director_or_officer_notice")
+        let url = "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000055/nvda-20261122.htm"
+        metadata["source_url"] = url
+        var verified = metadata
+        verified["reported_current_event"] = ["schema_version": "sec-current-report-facts-v1", "kind": "ceo_reinstatement",
+            "source_sha256": String(repeating: "c", count: 64), "source_url": url, "retrieved_at": "2026-11-23T10:10:00Z",
+            "activity_date": "2026-11-22", "leadership": ["chief_executive": "Jen-Hsun Huang", "chief_financial_officer": "Colette M. Kress"]] as [String: Any]
+        let incoming = receipt([verified], symbols: symbols)
+        let initial = FilingAlert.plan(receipt([], symbols: symbols), scope: followed, baseline: nil, now: now, topics: topics)
+        let pending = FilingAlert.plan(receipt([metadata], symbols: symbols), scope: followed, baseline: initial.baseline, now: now, topics: topics)
+        check(pending.deliver.isEmpty && pending.baseline.entries.isEmpty, "an opted-in new leadership notice waits for verified roles")
+        let listing = SECListing(symbol: "NVDA", name: company("NVDA").name, cik: nvidia, exchange: "Nasdaq")
+        let report = SECListingDetailReceipt.Filing(form: "8-K", accession: "0001045810-26-000055", filedAt: "2026-11-23",
+            documentUrl: url, noticeKind: .directorOrOfficerNotice)
+        let exactWatch = SECListingWatchReceipt(schemaVersion: "sec-listing-watch-v1", results: [
+            .init(listing: listing, followedAt: "2026-11-21T12:00:00Z", filingsRetrievedAt: "2026-11-23T11:50:00Z",
+                  status: .watching, filings: [report]),
+        ])
+        let exact = FilingAlert.planListed(exactWatch, origin: followed.origin, baseline: pending.baseline, now: now, topics: topics)
+        check(exact.deliver.isEmpty && exact.baseline.entries.isEmpty, "listing metadata cannot consume an expected issuer-verified alert")
+        let proof = FilingAlert.plan(incoming, scope: followed, baseline: exact.baseline, now: now, topics: topics)
+        check(proof.deliver.count == 1 && proof.deliver[0].kind == .leadershipChange, "new verified leadership proof queues exactly one alert")
+        let notice = FilingAlert.notice(for: proof.deliver[0])
+        check(FilingAlert.route(from: notice.userInfo)?.eventID == metadata["event_id"] as? String, "executive alert opens the exact filing")
+        let off = FilingAlert.plan(incoming, scope: followed, baseline: initial.baseline, now: now)
+        check(off.deliver.isEmpty && off.baseline.entries.first?.state == .seen, "executive notifications start off")
+        check(FilingAlert.plan(incoming, scope: followed, baseline: off.baseline, now: now, topics: topics).deliver.isEmpty,
+              "enabling the topic does not announce earlier verified changes")
+        let quiet = FilingAlert.plan(receipt([metadata], symbols: symbols), scope: followed, baseline: nil, now: now, topics: topics)
+        check(FilingAlert.plan(incoming, scope: followed, baseline: quiet.baseline, now: now, topics: topics).deliver.isEmpty,
+              "source verification preserves the first check's quiet baseline")
     }
 
     @MainActor private static func checkListedAlerts() async {

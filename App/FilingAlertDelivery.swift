@@ -12,7 +12,7 @@ enum FilingAlert {
     static let capacity = 400
 
     enum Kind: String, Codable, Equatable, CaseIterable, Identifiable {
-        case earningsRelease, quarterlyReport, annualReport, monthlyRevenue, materialAgreement
+        case earningsRelease, quarterlyReport, annualReport, monthlyRevenue, materialAgreement, leadershipChange
         var id: Self { self }
         /// The topic as the reader chooses it.
         var topic: String {
@@ -22,6 +22,7 @@ enum FilingAlert {
             case .annualReport: "Annual reports"
             case .monthlyRevenue: "Monthly revenue reports"
             case .materialAgreement: "Material agreements"
+            case .leadershipChange: "Executive changes"
             }
         }
         var forms: String {
@@ -31,6 +32,7 @@ enum FilingAlert {
             case .annualReport: "10-K, 20-F, 40-F"
             case .monthlyRevenue: "TSMC 6-K"
             case .materialAgreement: "8-K Item 1.01"
+            case .leadershipChange: "Verified NVIDIA 8-K Item 5.02"
             }
         }
         var label: String {
@@ -40,6 +42,7 @@ enum FilingAlert {
             case .annualReport: "Annual report"
             case .monthlyRevenue: "Monthly revenue report"
             case .materialAgreement: "Material agreement"
+            case .leadershipChange: "Executive change"
             }
         }
     }
@@ -56,19 +59,24 @@ enum FilingAlert {
         listing.symbol == "TSM" && listing.cik == "0001046179" && listing.exchange == "NYSE"
     }
 
-    /// Original periodic reports, designated 8-K notices and verified TSMC monthly revenue.
+    /// Original periodic reports, designated 8-K notices and verified disclosures.
     static func kind(of item: OwnerFilingWatch.Item, now: Date) -> Kind? {
+        if case .ceoReinstatement? = item.verifiedCurrentEvent(now: now) { return .leadershipChange }
         switch item.form {
-        case "8-K": currentReportKind(item.noticeKind)
-        case "10-Q": .quarterlyReport
-        case "10-K", "20-F": .annualReport
-        case "6-K": item.verifiedMonthlyRevenue(now: now) != nil ? .monthlyRevenue : nil
-        default: nil
+        case "8-K": return currentReportKind(item.noticeKind)
+        case "10-Q": return .quarterlyReport
+        case "10-K", "20-F": return .annualReport
+        case "6-K": return item.verifiedMonthlyRevenue(now: now) != nil ? .monthlyRevenue : nil
+        default: return nil
         }
     }
 
+    private static func awaitsLeadershipEvidence(issuer: String, form: String, notice: OwnerFilingWatch.Item.NoticeKind?) -> Bool {
+        issuer == "0001045810" && form == "8-K" && notice == .directorOrOfficerNotice
+    }
+
     /// Which filing types may notify. Stored apart from the on/off setting and the filing record.
-    /// Readers from before topics keep the original four. Material agreements are opt-in.
+    /// Readers from before topics keep the original four. Agreements and executive changes are opt-in.
     enum Topics {
         static let key = "kea.filingAlerts.topics.v1"
         static let defaults: Set<Kind> = [.earningsRelease, .quarterlyReport, .annualReport, .monthlyRevenue]
@@ -282,6 +290,10 @@ enum FilingAlert {
             guard let issuer = issuer(of: item.eventId), scope.issuers.contains(issuer) else { continue }
             let kind = kind(of: item, now: now)
             if item.form == "6-K", kind == nil { continue }
+            // Let a new 5.02 notice finish source verification before marking it seen. A quiet baseline,
+            // an off topic or an expired filing still records the notice, so it cannot replay later.
+            if kind == nil, awaitsLeadershipEvidence(issuer: issuer, form: item.form, notice: item.noticeKind),
+               deliver, baselined.contains(issuer), topics.contains(.leadershipChange), fresh(item.publishedAt, now: now) { continue }
             if let index = next.entries.firstIndex(where: { $0.eventID == item.eventId }) {
                 // A delivery that didn't complete is retried with the same identifier while still fresh.
                 if next.entries[index].state == .queued && next.entries[index].listedReport == nil {
@@ -378,7 +390,9 @@ enum FilingAlert {
                                               listedReport: report, listedSubscription: subscription))
                     continue
                 }
-                guard earlier.map({ $0 < checked }) ?? true, seen.insert(report.eventID).inserted else { continue }
+                // The issuer watch verifies the specific executive action. Listing metadata alone cannot do that.
+                guard !awaitsLeadershipEvidence(issuer: entry.listing.cik, form: filing.form, notice: filing.noticeKind),
+                      earlier.map({ $0 < checked }) ?? true, seen.insert(report.eventID).inserted else { continue }
                 let kind: Kind? = switch filing.form {
                     case "8-K": currentReportKind(filing.noticeKind)
                     case "10-Q": .quarterlyReport
