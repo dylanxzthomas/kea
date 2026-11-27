@@ -483,6 +483,7 @@ flowchart TD
     FollowedStockReader --> Events
     UpdatesNow --> PriceAlerts
     UpdatesNow --> IncludedRecentFilings["Recent included filings · exact followed issuers · original SEC documents"]
+    Events -->|Watchlist issuers outside automatic coverage| IncludedRecentFilings
     IncludedRecentFilings --> ExactQuarter
     IncludedRecentFilings --> Evidence
     UpdatesNow --> ListedFilingFeed["Followed stock filings · checked receipts plus included reports by exact SEC accession"]

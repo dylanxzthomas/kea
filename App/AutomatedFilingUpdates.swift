@@ -91,7 +91,7 @@ struct AutomatedFilingUpdates: View {
                 if focus == nil {
                     followedReports(directory: receipt, featuresLead: selected == nil)
                     if issuerScope != nil && coveredIssuers(in: receipt).isEmpty && followedWatch == nil {
-                        note("Choose All monitored to see additional monitored companies.")
+                        note("Automatic checks aren’t set up for these companies. Choose All monitored to see the desk’s coverage.")
                     } else {
                         if !coveredIssuers(in: receipt).isEmpty { monitorStatus(receipt) }
                         recentFilings(receipt, excluding: selected?.id)
@@ -137,7 +137,8 @@ struct AutomatedFilingUpdates: View {
     @ViewBuilder private func followedReports(directory: OwnerFilingWatch?, featuresLead: Bool) -> some View {
         let monitored = Set(directory?.issuers.map(\.cik) ?? [])
         let listings = archiveListings.filter { !monitored.contains($0.cik) }
-        let companies = directory == nil ? archiveCompanies : []
+        // The desk roster is independent of the watchlist. A partial monitor must not hide public reports for other follows.
+        let companies = directory != nil && issuerScope == nil ? [] : archiveCompanies.filter { !monitored.contains($0.cik) }
         let events = Set(directory?.items.filter(includes).map(\.eventId) ?? [])
         let watch = followedWatch
         if listingReadFailed && (watch != nil || !listings.isEmpty) {

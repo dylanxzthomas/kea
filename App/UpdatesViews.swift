@@ -510,7 +510,7 @@ struct IncludedFilingUpdates: View {
         let entries = if let watch {
             InvestorDigest.recentFollowedFilings(companies: companies, listings: listings, watch: watch, excluding: excluding, now: now)
         } else {
-            InvestorDigest.recentIncluded(companies: companies, listings: listings, now: now)
+            InvestorDigest.recentIncluded(companies: companies, listings: listings, now: now).filter { !excluding.contains($0.id) }
         }
         var seen = Set<String>()
         return Array(entries.filter { seen.insert($0.company.cik).inserted }.prefix(5))
