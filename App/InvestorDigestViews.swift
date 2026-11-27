@@ -24,6 +24,8 @@ struct PortfolioDigestScope {
     var positionSymbol: String? = nil
     var openingFilingDay: String? = nil
     var linkedPosition: LinkedPosition? = nil
+    var linkedHoldingsSession: UUID? = nil
+    var holdingsNotice: String? = nil
     func companies(in directory: [ResearchCompany]) -> [ResearchCompany] {
         directory.filter { symbols.contains($0.symbol) }
     }
@@ -1774,13 +1776,38 @@ struct InvestorDigestView: View {
         return available ?? (watched.isEmpty ? .init(entries: []) : nil)
     }
 
+    private var hasLinkedHoldingsAccess: Bool {
+        guard let session = portfolio?.linkedHoldingsSession else { return true }
+        return owner.isConnected && owner.sessionID == session
+    }
+
     var body: some View {
+        Group {
+            if hasLinkedHoldingsAccess {
+                digestPage
+            } else {
+                RouteUnavailableView(title: "Portfolio updates unavailable", message: "Open Portfolio to choose an account in the current connection.")
+            }
+        }
+        .onChange(of: hasLinkedHoldingsAccess) { _, available in
+            if !available {
+                workspace = nil
+                speech.stop()
+            }
+        }
+    }
+
+    private var digestPage: some View {
         let shown = digest
         let companies = filterCompanies
-        ScrollView {
+        return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let portfolio {
                     Text(portfolio.name).font(.kea(.headline))
+                    if let notice = portfolio.holdingsNotice {
+                        NoticeView(text: notice, symbol: "clock", tone: .caution)
+                            .accessibilityIdentifier("digest.portfolio.priorHoldings")
+                    }
                     let symbols = portfolio.symbols.union(portfolio.extraListings.map(\.symbol))
                     if companies.count <= 1, !symbols.isEmpty {
                         Text(symbols.sorted().joined(separator: " · ")).font(.kea(.caption)).foregroundStyle(Palette.muted)
@@ -2153,7 +2180,7 @@ struct InvestorDigestView: View {
         let listed = listedScope?.listings.map { listing in
             listing.id + ":" + (listedScope?.expectedIssuers[listing.id] ?? "")
         }.joined(separator: ",") ?? ""
-        return "\(owner.sessionID)|\(isSample)|\(portfolio?.selectionID ?? portfolio?.name ?? "watchlist")|\(watched.map(\.symbol).sorted().joined(separator: ","))|\(listed)|\(includedListed.map(\.id).joined(separator: ","))|\(focusedIssuer ?? "all")|\(selectedDay)|\(includeScreenIdeas)|\(includeUpcoming)"
+        return "\(owner.sessionID)|\(isSample)|\(portfolio?.selectionID ?? portfolio?.name ?? "watchlist")|\(watched.map(\.symbol).sorted().joined(separator: ","))|\(listed)|\(includedListed.map(\.id).joined(separator: ","))|\(focusedIssuer ?? "all")|\(selectedDay)|\(includeScreenIdeas)|\(includeUpcoming)|\(portfolio?.holdingsNotice ?? "")"
     }
 
     private func readBriefingIdeas(_ session: UUID) async {
@@ -2174,8 +2201,9 @@ struct InvestorDigestView: View {
     @ViewBuilder private func listen(_ groups: [InvestorDigest.Group]) -> some View {
         let key = speechKey
         let live = speech.isCurrent(key)
+        let spokenScope = portfolio?.holdingsNotice == nil ? scopeName : "\(scopeName), using the last reported holdings"
         // The playing briefing keeps its own text; otherwise the script for what's on screen now.
-        if let script = live ? speech.script : DigestBriefingScript.make(groups: groups, day: selectedDay, scope: scopeName, isSample: isSample,
+        if let script = live ? speech.script : DigestBriefingScript.make(groups: groups, day: selectedDay, scope: spokenScope, isSample: isSample,
                                                                          market: marketBriefingMoves, ideas: briefingIdeas,
                                                                          upcoming: upcomingBlock) {
             VStack(alignment: .leading, spacing: 8) {

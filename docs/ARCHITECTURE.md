@@ -479,8 +479,10 @@ flowchart TD
     PortfolioFollowPicker --> FollowedStockReader
     LinkedHoldingsFeed --> HeldNews
     LinkedHoldingsFeed --> Evidence
-    LinkedHoldingsFeed --> HeldFilingSelection["Exact held listing check · fresh verified monitor result or bounded lookup"]
-    PortfolioHome --> HeldFilingSelection
+    LinkedHoldingsFeed --> LinkedFilingScope["Shared in one private connection · per-account SEC identities and labeled last reported holdings"]
+    PortfolioHome --> LinkedFilingScope
+    LinkedFilingScope --> HeldFilingSelection["Exact held listing check · fresh verified monitor result or bounded lookup"]
+    LinkedFilingScope --> HoldingsDigest
     HoldingsDigest --> HeldFilingSelection
     HeldFilingSelection --> HeldMaterialLead["Linked surfaces rank material filings from both monitors by SEC filing day"]
     HeldMaterialLead --> ListedFilingNotice

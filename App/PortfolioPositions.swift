@@ -2033,6 +2033,12 @@ struct LinkedHoldingsFilingScope {
         let unreadable: Int
         let retained: Int
         let holdingCount: Int
+
+        var retentionNote: String? {
+            guard retained > 0 else { return nil }
+            return retained == 1 ? "Showing filings for the last reported holdings in one account."
+                : "Showing filings for the last reported holdings in \(retained) accounts."
+        }
     }
 
     struct Account: Identifiable {
@@ -2061,9 +2067,10 @@ struct LinkedHoldingsFilingScope {
         return snapshot(accounts, directory: directory)
     }
 
-    private func snapshot(_ accounts: [BrokeragePortfolioReceipt.Account], directory: [ResearchCompany]) -> Snapshot {
+    func snapshot(_ accounts: [BrokeragePortfolioReceipt.Account], directory: [ResearchCompany]) -> Snapshot {
+        let linked = accounts.filter { $0.connectionStatus != .disconnected && $0.connectionStatus != .needsReconnect }
         let readable = accounts.filter(Self.canReadHoldings)
-        let carried = accounts.filter { $0.positions == nil }.compactMap { previous[$0.id] }
+        let carried = linked.filter { $0.positions == nil }.compactMap { previous[$0.id] }
         let current = PortfolioChangesScope.linked(readable, directory: directory)
         let companies = Set(current.companies + carried.flatMap(\.companies))
         var listings: [String: HeldSECListing] = [:]
@@ -2374,6 +2381,36 @@ enum PortfolioChanges {
     }
 }
 // END FOUNDATION PORTFOLIO CHANGES
+
+// BEGIN FOUNDATION SHARED LINKED FILING SCOPE
+/// Shares the filing scope between Portfolio and Updates for one private connection.
+/// The snapshot holds account choices and SEC identities, without quantities, costs or balances.
+@MainActor final class LinkedHoldingsFilingStore: ObservableObject {
+    struct Read {
+        let session: UUID
+        let combined: LinkedHoldingsFilingScope.Snapshot
+        let accounts: [LinkedHoldingsFilingScope.Account]
+    }
+
+    private var retention = LinkedHoldingsFilingScope()
+    @Published private var read: Read?
+
+    func snapshot(in session: UUID) -> Read? { read?.session == session ? read : nil }
+
+    func accept(_ receipt: BrokeragePortfolioReceipt, session: UUID, directory: [ResearchCompany]) {
+        guard receipt.status != .unavailable else { return }
+        if read?.session != session { retention = .init() }
+        let combined = retention.update(receipt.accounts, directory: directory)
+        read = .init(session: session, combined: combined, accounts: retention.choices)
+    }
+
+    func reset(for session: UUID) {
+        guard read?.session != session else { return }
+        read = nil
+        retention = .init()
+    }
+}
+// END FOUNDATION SHARED LINKED FILING SCOPE
 
 // BEGIN FOUNDATION PORTFOLIO FILING FOLLOW
 /// Follow portfolio filings: the exact SEC listings behind the holdings in one `PortfolioChangesScope`, reviewed
@@ -6344,6 +6381,7 @@ private struct PortfolioPriceChangesOverview: View {
 private struct LinkedBrokerageAccounts: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var linkedFilingStore: LinkedHoldingsFilingStore
     @Environment(\.locale) private var locale
     @Environment(\.companyMarketSource) private var market
     @Environment(\.scenePhase) private var scenePhase
@@ -6751,7 +6789,6 @@ private struct LinkedBrokerageAccounts: View {
                 .accessibilityIdentifier("brokerage.scope")
             }
             let selected = receipt.accounts.filter { scope == "all" || $0.id == scope }
-            let changesScope = PortfolioChangesScope.linked(selected, directory: owner.companies)
             if selected.isEmpty {
                 Text("The selected account is no longer in this response.")
                 Button("Show all accounts") { scope = "all" }
@@ -6783,14 +6820,7 @@ private struct LinkedBrokerageAccounts: View {
                 accountHoldings(account)
             }
             if sample == nil {
-                let name = scope == "all" ? "All linked accounts" : (selected.first?.name ?? "Linked account")
-                let digest = PortfolioDigestScope(name: name,
-                                                  symbols: Set(changesScope.companies.map(\.symbol)), isSample: false,
-                                                  extraListings: changesScope.listings, expectedListedIssuers: changesScope.expectedIssuers,
-                                                  selectionID: "linked:\(scope)")
-                PortfolioChangesSection(scope: changesScope, unreadableAccounts: selected.filter { $0.positions == nil }.count,
-                                        linkedDigest: digest, followEntry: accountFilingFollow(selected, name: name), openHolding: openCompany)
-                    .id(scope)
+                filingUpdates(for: selected)
             }
             if (scope != "all" || receipt.accounts.count == 1), let account = selected.first {
                 accountActivity(account)
@@ -6850,12 +6880,24 @@ private struct LinkedBrokerageAccounts: View {
         }
     }
 
-    private func accountFilingFollow(_ selected: [BrokeragePortfolioReceipt.Account], name: String) -> PortfolioFilingFollowEntry? {
-        guard !accountRefreshFailed else { return nil }
-        let current = selected.filter(LinkedHoldingsFilingScope.canReadHoldings)
-        let scope = PortfolioChangesScope.linked(current, directory: owner.companies)
-        guard !scope.isEmpty else { return nil }
-        return .init(scope: scope, holdings: Set(current.flatMap { $0.positions ?? [] }.map(\.ticker)).count, portfolioName: name)
+    @ViewBuilder private func filingUpdates(for selected: [BrokeragePortfolioReceipt.Account]) -> some View {
+        let read = linkedFilingStore.snapshot(in: owner.sessionID)
+        let scoped = scope == "all" ? read?.combined : read?.accounts.first { $0.id == scope }?.filings
+        let snapshot = scoped ?? LinkedHoldingsFilingScope().snapshot(selected, directory: owner.companies)
+        let name = scope == "all" ? "All linked accounts" : (selected.first?.name ?? "Linked account")
+        let holdingsNotice = accountRefreshFailed ? "Showing filings for the last reported holdings." : snapshot.retentionNote
+        let digest = PortfolioDigestScope(name: name, symbols: Set(snapshot.scope.companies.map(\.symbol)), isSample: false,
+            extraListings: snapshot.scope.listings, expectedListedIssuers: snapshot.scope.expectedIssuers,
+            selectionID: "linked:\(scope)", linkedHoldingsSession: owner.sessionID, holdingsNotice: holdingsNotice)
+        let follow = accountRefreshFailed || snapshot.current.isEmpty ? nil
+            : PortfolioFilingFollowEntry(scope: snapshot.current, holdings: snapshot.holdingCount, portfolioName: name)
+        if !accountRefreshFailed, let notice = snapshot.retentionNote {
+            NoticeView(text: notice, symbol: "clock", tone: .caution)
+                .accessibilityIdentifier("portfolio.changes.priorHoldings")
+        }
+        PortfolioChangesSection(scope: snapshot.scope, unreadableAccounts: snapshot.unreadable, lastReadAccounts: snapshot.retained,
+                                linkedDigest: digest, followEntry: follow, openHolding: openCompany)
+            .id(scope)
     }
 
     @ViewBuilder private var manualEntry: some View {

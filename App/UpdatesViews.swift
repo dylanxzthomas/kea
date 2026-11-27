@@ -390,8 +390,7 @@ private struct LinkedHoldingsFilingUpdates: View {
     @Binding var selectedAccount: String?
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
-    @State private var retention = LinkedHoldingsFilingScope()
-    @State private var previous: LinkedHoldingsFilingScope.Snapshot?
+    @EnvironmentObject private var linkedFilingStore: LinkedHoldingsFilingStore
     @State private var readAt: Date?
     @State private var failed = false
     @State private var retries = 0
@@ -403,13 +402,15 @@ private struct LinkedHoldingsFilingUpdates: View {
     }
 
     var body: some View {
-        let account = retention.choices.first { $0.id == selectedAccount }
-        let snapshot = account?.filings ?? previous
+        let scopeRead = linkedFilingStore.snapshot(in: owner.sessionID)
+        let accounts = scopeRead?.accounts ?? []
+        let account = accounts.first { $0.id == selectedAccount }
+        let snapshot = account?.filings ?? scopeRead?.combined
         VStack(alignment: .leading, spacing: 12) {
-            if retention.choices.count > 1 {
+            if accounts.count > 1 {
                 Picker("Brokerage account", selection: $selectedAccount) {
                     Text("All linked accounts").tag(String?.none)
-                    ForEach(retention.choices) { option in
+                    ForEach(accounts) { option in
                         Text(option.name).tag(Optional(option.id))
                     }
                 }
@@ -420,10 +421,8 @@ private struct LinkedHoldingsFilingUpdates: View {
                 NoticeView(text: snapshot == nil ? "Couldn’t read linked holdings."
                                                   : "Couldn’t refresh linked holdings. Updates still use the last account read.",
                            symbol: "exclamationmark.triangle", tone: .caution)
-            } else if let snapshot, snapshot.retained > 0 {
-                NoticeView(text: snapshot.retained == 1 ? "Showing filings for the last reported holdings in one account."
-                                                        : "Showing filings for the last reported holdings in \(snapshot.retained) accounts.",
-                           symbol: "clock", tone: .caution)
+            } else if let notice = snapshot?.retentionNote {
+                NoticeView(text: notice, symbol: "clock", tone: .caution)
             }
             if failed || (snapshot?.unreadable ?? 0) > 0 {
                 Button("Retry holdings") { retries += 1 }.buttonStyle(SecondaryButtonStyle())
@@ -439,7 +438,7 @@ private struct LinkedHoldingsFilingUpdates: View {
         .accessibilityIdentifier("updates.linkedHoldings")
         .task(id: Trigger(visible: visible, retries: retries)) { await read() }
         .onReceive(owner.brokeragePortfolioUpdates) { result in
-            guard owner.isConnected, result.session == owner.sessionID, visible || previous != nil else { return }
+            guard owner.isConnected, result.session == owner.sessionID else { return }
             accept(result.receipt)
         }
     }
@@ -465,13 +464,10 @@ private struct LinkedHoldingsFilingUpdates: View {
             let name = accountName ?? "All linked accounts"
             let follow = failed ? nil : PortfolioFilingFollowEntry(scope: snapshot.current, holdings: snapshot.holdingCount,
                                                                   portfolioName: name)
-            let digest = snapshot.current.isEmpty ? nil : PortfolioDigestScope(
-                name: name, symbols: Set(snapshot.current.companies.map(\.symbol)), isSample: false,
-                extraListings: snapshot.current.listings, expectedListedIssuers: snapshot.current.expectedIssuers,
-                selectionID: "updates-holdings:\(selectedAccount ?? "all")")
-            if digest == nil, let follow {
-                follow
-            }
+            let digest = PortfolioDigestScope(name: name, symbols: Set(snapshot.scope.companies.map(\.symbol)), isSample: false,
+                extraListings: snapshot.scope.listings, expectedListedIssuers: snapshot.scope.expectedIssuers,
+                selectionID: "updates-holdings:\(selectedAccount ?? "all")", linkedHoldingsSession: owner.sessionID,
+                holdingsNotice: failed ? "Showing filings for the last reported holdings." : snapshot.retentionNote)
             PortfolioChangesSection(scope: snapshot.scope, unreadableAccounts: snapshot.unreadable,
                                     lastReadAccounts: snapshot.retained, origin: .updates, linkedDigest: digest, followEntry: follow)
         }
@@ -498,8 +494,7 @@ private struct LinkedHoldingsFilingUpdates: View {
     }
 
     private func accept(_ receipt: BrokeragePortfolioReceipt) {
-        previous = retention.update(receipt.accounts, directory: owner.companies)
-        if let selectedAccount, !retention.choices.contains(where: { $0.id == selectedAccount }) {
+        if let selectedAccount, !receipt.accounts.contains(where: { $0.id == selectedAccount }) {
             self.selectedAccount = nil
         }
         readAt = .now

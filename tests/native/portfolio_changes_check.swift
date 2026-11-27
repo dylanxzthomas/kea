@@ -86,6 +86,12 @@
         let partial = retained.update([failedFirst, linked[1]], directory: directory)
         check(partial.scope == all && partial.current == secondOnly && partial.retained == 1 && partial.unreadable == 1,
               "the old issuer scope stays visible but follow proposals use just checked positions")
+        let selectedPartial = retained.snapshot([failedFirst], directory: directory)
+        check(selectedPartial.scope == firstOnly && selectedPartial.current.isEmpty && selectedPartial.retentionNote != nil,
+              "Portfolio’s selected partial account retains only that account’s filing scope and labels it")
+        let selectedCurrent = retained.snapshot([linked[1]], directory: directory)
+        check(selectedCurrent.scope == secondOnly && selectedCurrent.retentionNote == nil,
+              "a different selected account does not display the partial account’s filings or warning")
         let retainedAccount = retained.choices.first { $0.id == linked[0].id }?.filings
         let currentAccount = retained.choices.first { $0.id == linked[1].id }?.filings
         check(retainedAccount?.scope == firstOnly && retainedAccount?.current.isEmpty == true && retainedAccount?.retained == 1,
@@ -99,6 +105,8 @@
         check(retained.update([failedFirst, linked[1]], directory: directory).retained == 0, "a returning account cannot inherit the removed cache")
         _ = retained.update(linked, directory: directory)
         let disabled = reread(linked[0], positions: linked[0].positions, connection: .needsReconnect)
+        check(retained.snapshot([reread(linked[0], positions: nil, connection: .disconnected)], directory: directory).scope.isEmpty,
+              "a disconnected selection cannot carry forward the prior issuer scope even before retention is updated")
         check(retained.update([disabled, linked[1]], directory: directory).scope == secondOnly, "a disabled brokerage clears its earlier filing scope")
         check(retained.update([failedFirst, linked[1]], directory: directory).retained == 0, "a disabled account scope stays cleared")
         _ = retained.update(linked, directory: directory)
@@ -109,6 +117,25 @@
         let sameOtherAccount = reread(linked[1], positions: linked[0].positions)
         let overlapping = retained.update([failedFirst, sameOtherAccount], directory: directory)
         check(overlapping.scope == firstOnly && overlapping.current == firstOnly, "shared issuers and exact listings appear once across current and earlier scopes")
+        let sharedScopes = LinkedHoldingsFilingStore()
+        func brokerage(_ accounts: [BrokeragePortfolioReceipt.Account], status: BrokeragePortfolioReceipt.Status = .available) -> BrokeragePortfolioReceipt {
+            .init(schemaVersion: "brokerage-portfolio-v1", status: status, source: "SnapTrade", retrievedAt: nil, accounts: accounts)
+        }
+        sharedScopes.accept(brokerage(linked), session: session, directory: directory)
+        sharedScopes.accept(brokerage([failedFirst, linked[1]]), session: session, directory: directory)
+        check(sharedScopes.snapshot(in: session)?.combined.scope == all && sharedScopes.snapshot(in: session)?.combined.current == secondOnly,
+              "a newly opened tab sees the current session’s retained and confirmed scopes")
+        sharedScopes.accept(brokerage([], status: .unavailable), session: session, directory: directory)
+        check(sharedScopes.snapshot(in: session)?.combined.scope == all, "a full read failure preserves the shared scope")
+        let newSession = UUID()
+        check(sharedScopes.snapshot(in: newSession) == nil, "a different connection cannot read an earlier account")
+        sharedScopes.accept(brokerage([failedFirst, linked[1]]), session: newSession, directory: directory)
+        check(sharedScopes.snapshot(in: session) == nil && sharedScopes.snapshot(in: newSession)?.combined.scope == secondOnly,
+              "a partial read on a new connection cannot inherit previous holdings for the same account ID")
+        sharedScopes.reset(for: newSession)
+        check(sharedScopes.snapshot(in: newSession)?.combined.scope == secondOnly, "session notification keeps a newly accepted snapshot")
+        sharedScopes.reset(for: UUID())
+        check(sharedScopes.snapshot(in: newSession) == nil, "a connection change clears the shared account read")
 
         let nvdaListing = HeldSECListing(symbol: "NVDA", exchange: "Nasdaq")
         let nvdaOtherVenue = HeldSECListing(symbol: "NVDA", exchange: "NYSE")

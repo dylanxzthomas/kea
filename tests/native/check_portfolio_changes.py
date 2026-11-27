@@ -21,8 +21,9 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="portfolio-changes-") as directory:
         temporary = Path(directory)
         source = temporary / "check.swift"
-        source.write_text("import Foundation\n" + block("App/TodayViews.swift", "TODAY FILING")
+        source.write_text("import Foundation\nimport Combine\n" + block("App/TodayViews.swift", "TODAY FILING")
                           + block("App/PortfolioPositions.swift", "PORTFOLIO CHANGES")
+                          + block("App/PortfolioPositions.swift", "SHARED LINKED FILING SCOPE")
                           + (ROOT / "tests/native/portfolio_changes_check.swift").read_text())
         binary = temporary / "check"
         resources = temporary / "IncludedFinancials"
