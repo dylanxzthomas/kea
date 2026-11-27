@@ -168,9 +168,10 @@ struct BrokerageActivityView: View {
                 .font(.kea(.subheadline, weight: .semibold))
                 .accessibilityIdentifier("brokerage.activity.balanceInterval")
             if let change {
-                Text(change.formatted(currency: context.currency, locale: locale))
+                let parts = change.formattedParts(currency: context.currency, locale: locale, useCurrencySymbol: true)
+                ChangeTint.paired(amount: parts.amount, percent: parts.percent, change: change.amount)
                     .font(.display(.title2, weight: .light)).monospacedDigit()
-                    .accessibilityLabel("Balance change \(change.formatted(currency: context.currency, locale: locale))")
+                    .accessibilityLabel("Balance change \(change.formatted(currency: context.currency, locale: locale, useCurrencySymbol: true))")
                     .accessibilityIdentifier("brokerage.activity.balanceChange")
             }
             LabeledContent("Opening · \(ResearchDate.display(interval.after))", value: context.opening.formatted(format))

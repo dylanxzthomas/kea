@@ -43,6 +43,35 @@ enum Palette {
     static let sampleWash = surface
 }
 
+enum ChangeTint {
+    enum Measure: Equatable { case amount, percent }
+
+    static let gain = Color(light: 0x0E563B, dark: 0x76D6AE)
+    static let loss = Color(light: 0x8C253C, dark: 0xFF8898)
+    private static let percentGain = Color(light: 0x355724, dark: 0xAFE6AA)
+    private static let percentLoss = Color(light: 0x97341F, dark: 0xFFADA8)
+
+    static func forAmount(_ amount: Decimal) -> Color {
+        if amount > 0 { return gain }
+        if amount < 0 { return loss }
+        return Palette.muted
+    }
+
+    static func forPercent(_ amount: Decimal) -> Color {
+        if amount > 0 { return percentGain }
+        if amount < 0 { return percentLoss }
+        return Palette.muted
+    }
+
+    static func paired(amount: String?, percent: String?, change: Decimal) -> Text {
+        var result = Text(amount ?? "").foregroundStyle(forAmount(change))
+        if let percent {
+            result = result + Text(amount == nil ? percent : " (\(percent))").foregroundStyle(forPercent(change))
+        }
+        return result
+    }
+}
+
 enum KeaBrand {
     static let ink = Color(hex: 0x0B0C0F)
     static let ice = Color(hex: 0xF1F8FF)

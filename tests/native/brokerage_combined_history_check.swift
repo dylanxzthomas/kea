@@ -54,8 +54,10 @@ import Combine
         precondition(cadMove.formatted(currency: "CAD", locale: enUS) == "CAD +5.00 (+0.6%)")
         let loss = PortfolioValueDifference(amount: 800, date: "2026-11-02", baseline: 1000, baselineDate: "2026-11-01")!
         precondition(loss.fraction == Decimal(-2) / 10 && loss.formatted(currency: "USD", locale: enUS) == "USD -200.00 (-20.0%)")
+        precondition(loss.formatted(currency: "USD", locale: enUS, useCurrencySymbol: true) == "-$200.00 (-20.0%)")
         let zeroBase = PortfolioValueDifference(amount: 99, date: "2026-11-02", baseline: 0, baselineDate: "2026-11-01")!
         precondition(zeroBase.fraction == nil && zeroBase.formatted(currency: "USD", locale: enUS) == "USD +99.00")
+        precondition(zeroBase.formatted(currency: "USD", locale: enUS, useCurrencySymbol: true) == "+$99.00")
         precondition(PortfolioValueDifference(amount: 5, date: "2026-11-01", baseline: 5, baselineDate: "2026-11-01") == nil)
         precondition(mixed.omitted == [.init(account: d, reason: .unavailable), .init(account: e, reason: .failed), .init(account: f, reason: .unknownCurrency)])
         precondition(mixed.title(usd) == "Covered accounts" && mixed.title(cad) == "Covered accounts", "partial coverage is never an unqualified total")

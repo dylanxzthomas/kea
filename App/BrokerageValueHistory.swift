@@ -281,14 +281,26 @@ struct PortfolioValueDifference {
         self.fraction = fraction.flatMap { $0.isNaN ? nil : $0 }
     }
 
-    func formatted(currency: String, locale: Locale) -> String {
-        let style = Decimal.FormatStyle.number.precision(.fractionLength(2...4)).locale(locale)
-        let signed = amount.formatted(style.sign(strategy: .always(includingZero: false)))
-        guard let fraction else { return "\(currency) \(signed)" }
+    func formatted(currency: String, locale: Locale, useCurrencySymbol: Bool = false) -> String {
+        let parts = formattedParts(currency: currency, locale: locale, useCurrencySymbol: useCurrencySymbol)
+        return parts.percent.map { "\(parts.amount) (\($0))" } ?? parts.amount
+    }
+
+    func formattedParts(currency: String, locale: Locale, useCurrencySymbol: Bool = false) -> (amount: String, percent: String?) {
+        let signed: String
+        if useCurrencySymbol {
+            let money = amount.formatted(.currency(code: currency).locale(locale)
+                .presentation(currency == "USD" ? .standard : .isoCode).precision(.fractionLength(2...4)))
+            signed = (amount > 0 ? "+" : "") + money
+        } else {
+            let style = Decimal.FormatStyle.number.precision(.fractionLength(2...4)).locale(locale)
+            signed = "\(currency) " + amount.formatted(style.sign(strategy: .always(includingZero: false)))
+        }
+        guard let fraction else { return (signed, nil) }
         let percent = Decimal.FormatStyle.Percent.percent.precision(.fractionLength(1)).locale(locale)
         let change = fraction.formatted(percent)
         let sign = fraction > 0 && change != Decimal.zero.formatted(percent) ? "+" : ""
-        return "\(currency) \(signed) (\(sign)\(change))"
+        return (signed, sign + change)
     }
 }
 
@@ -582,27 +594,24 @@ struct PortfolioValueReadout: View {
     let formattedValue: String
     let context: String
     var firstValueLabel = "First value in this range"
+    var integrated = false
     @Environment(\.locale) private var locale
 
     var body: some View {
         let figure = FinancialNumberText(text: formattedValue, value: value.amount, contextID: context)
             .font(.display(.largeTitle, weight: .light)).monospacedDigit()
+            .foregroundStyle(Palette.ink)
             .accessibilityIdentifier("portfolio.history.amount")
         if let baseline, let change = PortfolioValueDifference(amount: value.amount, date: value.date,
                                                                baseline: baseline.amount, baselineDate: baseline.date) {
-            let text = change.formatted(currency: currency, locale: locale)
-            let badge = Text(text)
-                .font(.kea(.caption, weight: .semibold)).monospacedDigit()
-                .foregroundStyle(change.amount > 0 ? KeaField.onField : change.amount < 0 ? Palette.canvas : Palette.ink)
-                .padding(.horizontal, 9).padding(.vertical, 5)
-                .background(change.amount > 0 ? KeaField.ultramarine : change.amount < 0 ? Palette.caution : Palette.raised,
-                            in: RoundedRectangle(cornerRadius: 10))
-                .fixedSize(horizontal: false, vertical: true)
+            let parts = change.formattedParts(currency: currency, locale: locale, useCurrencySymbol: true)
+            let text = parts.percent.map { "\(parts.amount) (\($0))" } ?? parts.amount
+            let badge = KeaChangePill(change: change.amount, text: parts.amount, measure: .amount, percentText: parts.percent)
                 .accessibilityLabel("Change in value \(text) since \(ResearchDate.display(change.baselineDate))")
                 .accessibilityIdentifier("portfolio.history.changeFromPrevious")
             VStack(alignment: .leading, spacing: 3) {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
                         figure.fixedSize()
                         badge.fixedSize()
                     }
@@ -611,27 +620,42 @@ struct PortfolioValueReadout: View {
                         badge
                     }
                 }
-                Text("Value change vs \(ResearchDate.display(change.baselineDate))")
+                Text("Since \(ResearchDate.display(change.baselineDate))")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     .accessibilityHidden(true)
             }
         } else {
             VStack(alignment: .leading, spacing: 3) {
                 figure
-                Text(firstValueLabel).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                if !integrated { Text(firstValueLabel).font(.kea(.caption)).foregroundStyle(Palette.muted) }
             }
         }
     }
 }
 
 enum ValueHistoryRange: String, CaseIterable {
-    case month = "1M", threeMonths = "3M", year = "1Y"
-    var months: Int {
+    case week = "1W", month = "1M", threeMonths = "3M", yearToDate = "YTD", year = "1Y"
+
+    var spoken: String {
         switch self {
-        case .month: 1
-        case .threeMonths: 3
-        case .year: 12
+        case .week: "One week"
+        case .month: "One month"
+        case .threeMonths: "Three months"
+        case .yearToDate: "Year to date"
+        case .year: "One year"
         }
+    }
+
+    private func start(through latest: Date) -> Date {
+        let start: Date?
+        switch self {
+        case .week: start = Self.utc.date(byAdding: .day, value: -7, to: latest)
+        case .month: start = Self.utc.date(byAdding: .month, value: -1, to: latest)
+        case .threeMonths: start = Self.utc.date(byAdding: .month, value: -3, to: latest)
+        case .yearToDate: start = Self.utc.dateInterval(of: .year, for: latest)?.start
+        case .year: start = Self.utc.date(byAdding: .year, value: -1, to: latest)
+        }
+        return start ?? latest
     }
 
     static var utc: Calendar {
@@ -642,7 +666,7 @@ enum ValueHistoryRange: String, CaseIterable {
 
     /// Reported dates within the range ending at the latest one. Nothing is filled in between them.
     func samples(_ points: [(date: String, day: Date, amount: Decimal)], latest: Date) -> [ValueHistorySample] {
-        let start = Self.utc.date(byAdding: .month, value: -months, to: latest) ?? latest
+        let start = start(through: latest)
         var group = 0
         var previous: Date?
         return points.compactMap { point in
@@ -663,12 +687,22 @@ struct ValueHistoryChart: View {
     var amountLabel = "Estimated value"
     var pointsOnly = false
     var brokeragePoint: Date? = nil
+    var integrated = false
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let utc = ValueHistoryRange.utc
+        let movement = values.first.map { selected.amount - $0.amount }
+        let tint = movement.map(ChangeTint.forAmount) ?? Palette.muted
+        let cutoff = picked == nil ? nil : selected.day
         Chart {
+            if integrated, let first = values.first, values.count > 1 {
+                RuleMark(y: .value("Start of range", NSDecimalNumber(decimal: first.amount).doubleValue))
+                    .foregroundStyle(Palette.hairline.opacity(0.8))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 4]))
+                    .accessibilityHidden(true)
+            }
             if picked != nil && values.count > 1 {
                 RuleMark(x: .value("Selected date", selected.day))
                     .foregroundStyle(Palette.muted.opacity(0.55))
@@ -676,37 +710,55 @@ struct ValueHistoryChart: View {
                     .accessibilityHidden(true)
             }
             ForEach(values) { value in
-                if !pointsOnly {
+                if !pointsOnly && (cutoff.map { value.day <= $0 } ?? true) {
                     LineMark(x: .value("Date", value.day), y: .value(amountLabel, NSDecimalNumber(decimal: value.amount).doubleValue),
-                             series: .value("Reported interval", value.segment))
-                        .foregroundStyle(MarketTint.line)
+                             series: .value("Reported interval", "\(value.segment)-through"))
+                        .foregroundStyle(tint)
+                        .lineStyle(StrokeStyle(lineWidth: integrated ? 2.3 : 1.8, lineCap: .round, lineJoin: .round))
+                }
+                if !pointsOnly, let cutoff, value.day >= cutoff {
+                    LineMark(x: .value("Date", value.day), y: .value(amountLabel, NSDecimalNumber(decimal: value.amount).doubleValue),
+                             series: .value("Reported interval", "\(value.segment)-after"))
+                        .foregroundStyle(Palette.muted.opacity(0.32))
+                        .lineStyle(StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
                 }
                 if pointsOnly || values.count <= 12 {
                     PointMark(x: .value("Date", value.day), y: .value(amountLabel, NSDecimalNumber(decimal: value.amount).doubleValue))
                         .symbol(value.day == brokeragePoint ? .diamond : .circle)
-                        .foregroundStyle(value.day == brokeragePoint ? Palette.focus : MarketTint.line)
+                        .foregroundStyle(value.day == brokeragePoint ? Palette.focus
+                                         : (cutoff.map { value.day > $0 } ?? false) ? Palette.muted.opacity(0.32) : tint)
                 }
             }
             PointMark(x: .value("Date", selected.day), y: .value(amountLabel, NSDecimalNumber(decimal: selected.amount).doubleValue))
                 .symbol(selected.day == brokeragePoint ? .diamond : .circle)
-                .foregroundStyle(MarketTint.dot)
+                .foregroundStyle(tint)
         }
         .keaChartDateSelection($picked)
-        .chartXScale(range: .plotDimension(padding: 14))
-        .chartXAxis {
-            AxisMarks(values: axisDates) { mark in
-                AxisGridLine()
-                let date = mark.as(Date.self)
-                let anchor: UnitPoint = axisDates.count < 2 ? .top
-                    : date == axisDates.first ? .topLeading
-                    : date == axisDates.last ? .topTrailing : .top
-                AxisValueLabel(format: Date.FormatStyle(date: .omitted, time: .omitted, locale: locale,
-                                                      calendar: utc, timeZone: utc.timeZone).month(.abbreviated).day(),
-                               centered: false, anchor: anchor)
+        .chartXScale(range: .plotDimension(padding: integrated ? 7 : 14))
+        .chartYAxis {
+            if !integrated {
+                AxisMarks(position: .trailing, values: .automatic(desiredCount: 4)) {
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
+                    AxisValueLabel()
+                }
             }
         }
-        .chartYScale(domain: .automatic(includesZero: false))
-        .frame(height: 190)
+        .chartXAxis {
+            if !integrated {
+                AxisMarks(values: axisDates) { mark in
+                    AxisGridLine()
+                    let date = mark.as(Date.self)
+                    let anchor: UnitPoint = axisDates.count < 2 ? .top
+                        : date == axisDates.first ? .topLeading
+                        : date == axisDates.last ? .topTrailing : .top
+                    AxisValueLabel(format: Date.FormatStyle(date: .omitted, time: .omitted, locale: locale,
+                                                          calendar: utc, timeZone: utc.timeZone).month(.abbreviated).day(),
+                                   centered: false, anchor: anchor)
+                }
+            }
+        }
+        .chartYScale(domain: verticalDomain)
+        .frame(height: integrated ? 221 : 190)
         .accessibilityIdentifier("portfolio.history.chart")
         .accessibilityLabel(accessibilityText)
         .accessibilityValue("\(ResearchDate.display(selected.date)), \(selected.amount.formatted())")
@@ -720,6 +772,13 @@ struct ValueHistoryChart: View {
             }
             if values.indices.contains(next) { picked = values[next].day }
         }
+    }
+
+    private var verticalDomain: ClosedRange<Double> {
+        let amounts = values.map { NSDecimalNumber(decimal: $0.amount).doubleValue }
+        guard let bottom = amounts.min(), let top = amounts.max() else { return 0...1 }
+        let padding = max(0.01, max((top - bottom) * 0.12, abs(top) * 0.01))
+        return (bottom - padding)...(top + padding)
     }
 
     private var axisDates: [Date] {
@@ -775,6 +834,55 @@ struct CombinedBrokerageHistoryView: View {
     }
 
     private var inline: Bool { presentation == .inline }
+
+    private struct InlineBalance {
+        let amount: Decimal
+        let currency: String
+        let utcDay: String?
+        let syncedAt: Date?
+
+        func text(locale: Locale) -> String {
+            amount.formatted(.currency(code: currency).locale(locale).presentation(currency == "USD" ? .standard : .isoCode))
+        }
+
+        func syncText(locale: Locale) -> String {
+            if let syncedAt {
+                let formatter = DateFormatter()
+                formatter.locale = locale
+                formatter.setLocalizedDateFormatFromTemplate("MMM d jm z")
+                return "Synced " + formatter.string(from: syncedAt)
+            }
+            if let utcDay { return "Reported " + ResearchDate.display(utcDay) + " UTC" }
+            return "Sync time unavailable"
+        }
+    }
+
+    private var inlineBalances: [InlineBalance] {
+        if let account = recordedAccounts.first, recordedAccounts.count == 1,
+           let value = account.reportedNetValue,
+           let amount = Decimal(string: value.amount, locale: Locale(identifier: "en_US_POSIX")), !amount.isNaN {
+            let stamp = value.asOf.flatMap { OwnerFilingCheckValidator.timestamp($0) }
+            let day = stamp?.formatted(.iso8601.year().month().day().dateSeparator(.dash))
+            return [.init(amount: amount, currency: value.currency, utcDay: day, syncedAt: stamp)]
+        }
+        return CombinedBrokerageBalance.totals(recordedAccounts).map {
+            .init(amount: $0.amount, currency: $0.currency, utcDay: $0.day, syncedAt: nil)
+        }
+    }
+
+    private var inlineHasBalanceSeries: Bool {
+        guard let source = selectedSource, let history = history(for: source), let group = preferredGroup(history) else { return false }
+        return !displayedBalances(group, source: source).points.isEmpty
+    }
+
+    private func preferredGroup(_ history: CombinedBrokerageHistory) -> CombinedBrokerageHistory.Group? {
+        history.groups.first { $0.currency == selection.currency }
+            ?? history.groups.first { !$0.points.isEmpty } ?? history.groups.first
+    }
+
+    private func liveBalanceIdentifier(_ currency: String) -> String {
+        accounts.count == 1 ? "brokerage.accountValue" : "brokerage.combinedBalance.\(currency)"
+    }
 
     private enum Source: String, CaseIterable, Identifiable {
         case snapTrade = "SnapTrade"
@@ -892,7 +1000,7 @@ struct CombinedBrokerageHistoryView: View {
             if inline {
                 VStack(alignment: .leading, spacing: 10) {
                     historyContent
-                    fullHistoryLink
+                    if !inlineHasBalanceSeries { fullHistoryLink }
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("portfolio.home.linkedHistory")
@@ -942,9 +1050,10 @@ struct CombinedBrokerageHistoryView: View {
         if let first = accounts.first {
             let single = accounts.count == 1
             NavigationLink { fullHistory(single: single) } label: {
-                Label(single ? "Account value over time" : "Total value over time", systemImage: "chart.line.uptrend.xyaxis")
-                    .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+                Label("Full history", systemImage: "chart.line.uptrend.xyaxis")
+                    .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
             }
+            .accessibilityLabel(single ? "Account value over time" : "Total value over time")
             .accessibilityIdentifier(single ? "brokerage.history.\(first.id)" : "brokerage.history.all")
         }
     }
@@ -971,9 +1080,20 @@ struct CombinedBrokerageHistoryView: View {
 
     private var historyContent: some View {
         VStack(alignment: .leading, spacing: inline ? 10 : 16) {
-            if inline {
+            if inline && !inlineHasBalanceSeries {
+                ForEach(inlineBalances, id: \.currency) { balance in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Account value").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                        FinancialNumberText(text: balance.text(locale: locale), value: balance.amount,
+                                            contextID: "portfolio-current|\(owner.sessionID)|\(accounts.map(\.id))|\(balance.currency)")
+                            .font(.display(.largeTitle, weight: .light)).monospacedDigit()
+                        Text(balance.syncText(locale: locale)).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier(liveBalanceIdentifier(balance.currency))
+                }
                 Text("Value over time").font(.kea(.subheadline, weight: .semibold))
-            } else {
+            } else if !inline {
                 Text(presentation == .account ? (accounts.first?.name ?? "Linked account") : "All accounts").font(.display(.title2))
                 if sampleRead != nil { SampleBanner(text: "Fictional sample accounts and balances, dated as shown.") }
             }
@@ -1003,7 +1123,7 @@ struct CombinedBrokerageHistoryView: View {
                     providerContent
                 }
             }
-            if owner.isConnected, sampleRead == nil { historySetup }
+            if owner.isConnected, sampleRead == nil, !inline || !availableSources.contains(where: hasChart) { historySetup }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -1070,9 +1190,7 @@ struct CombinedBrokerageHistoryView: View {
                 Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
             }
             if !inline { coverage(combined, group: nil) }
-        } else {
-            let statementsOrProvider = combined.groups.first { $0.currency == selection.currency }
-                ?? combined.groups.first { !$0.points.isEmpty } ?? combined.groups[0]
+        } else if let statementsOrProvider = preferredGroup(combined) {
             let extended = source == .statements ? statementsOrProvider.includingLatestBalances(recordedAccounts, now: .now) : statementsOrProvider
             let canShowLatest = extended.points.last?.isBrokerageSnapshot == true
             let group = displayedBalances(statementsOrProvider, source: source)
@@ -1093,17 +1211,16 @@ struct CombinedBrokerageHistoryView: View {
             }
             if inline, !group.points.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("\(combined.title(group)) · \(group.currency)").font(.kea(.caption)).foregroundStyle(Palette.muted)
-                    series(group, source: source)
+                    series(group, source: source, coversAllAccounts: combined.isTotal(group))
                     if !combined.isTotal(group) {
                         Text("\(group.accounts.count) of \(combined.accounts.count) accounts in this series")
                             .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
-                }.padding(14).keaFluidField()
+                }
             } else {
                 let title = presentation == .account ? "Account value" : combined.title(group)
                 Text("\(title) · \(group.currency)").font(.kea(.subheadline, weight: .semibold))
-                series(group, source: source)
+                series(group, source: source, coversAllAccounts: combined.isTotal(group))
             }
             if !inline {
                 if source == .snapTrade {
@@ -1120,23 +1237,38 @@ struct CombinedBrokerageHistoryView: View {
     private func historyAttribution(_ source: Source) -> String {
         switch source {
         case .snapTrade:
-            inline ? (sampleRead == nil ? "SnapTrade estimates · includes cash and transfers" : "Fictional sample balances")
-                : "Estimated balances. Includes cash and transfers. Combined only within one reported currency, on dates every included account reported."
+            inline ? (sampleRead == nil ? "SnapTrade estimates include cash and transfers." : "Fictional sample balances")
+                : "SnapTrade estimates use UTC dates and include cash and transfers. Combined values use one currency and dates shared by every included account."
         case .recorded: "Recorded on this iPhone · matching report dates and currency · includes cash and transfers"
         case .statements: "Statement closes are saved on this iPhone. Each series uses the same accounts and currency."
         }
     }
 
-    @ViewBuilder private func series(_ group: CombinedBrokerageHistory.Group, source: Source) -> some View {
+    @ViewBuilder private func series(_ group: CombinedBrokerageHistory.Group, source: Source, coversAllAccounts: Bool) -> some View {
         if let latest = group.points.last?.day {
             let visible = selection.range.samples(group.points.map { ($0.date, $0.day, $0.amount) }, latest: latest)
             let selected = selection.picked.flatMap { target in
                 visible.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) }
             } ?? visible.last
             if let selected {
-                PortfolioValueReadout(value: selected, baseline: visible.first, currency: group.currency,
-                                      formattedValue: selected.amount.formatted(.currency(code: group.currency).locale(locale)),
-                                      context: "combined-history|\(source.rawValue)|\(group.currency)|\(selection.range.rawValue)|\(selected.date)")
+                let current = coversAllAccounts ? inlineBalances.first { $0.currency == group.currency } : nil
+                let displayValue = selected.amount.formatted(.currency(code: group.currency).locale(locale)
+                    .presentation(group.currency == "USD" ? .standard : .isoCode))
+                let showsCurrent = inline && selection.picked == nil && current?.text(locale: locale) == displayValue
+                    && (source == .snapTrade || current?.utcDay == selected.date)
+                VStack(alignment: .leading, spacing: 3) {
+                    if inline && !showsCurrent {
+                        Text(selection.picked == nil ? "Balance history" : ResearchDate.display(selected.date) + " · UTC")
+                            .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                            .accessibilityIdentifier("brokerage.history.readingDate")
+                    }
+                    PortfolioValueReadout(value: selected, baseline: visible.first, currency: group.currency,
+                                          formattedValue: displayValue,
+                                          context: "combined-history|\(source.rawValue)|\(group.currency)|\(selection.range.rawValue)|\(selected.date)",
+                                          integrated: inline)
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier(showsCurrent ? liveBalanceIdentifier(group.currency) : "brokerage.history.reading")
                 if source == .statements {
                     let fromBroker = group.includesBrokerageSnapshot(on: selected.date)
                     Text("\(fromBroker ? "SnapTrade balance" : "Statement close") · \(ResearchDate.display(selected.date))")
@@ -1146,9 +1278,10 @@ struct CombinedBrokerageHistoryView: View {
                         Text("Brokerage balances may be recorded during the day. Values include cash and transfers.")
                             .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
-                } else {
-                    Text(source == .recorded ? "Reported \(ResearchDate.display(selected.date))" : ResearchDate.display(selected.date))
-                        .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                } else if !inline {
+                    Text(ResearchDate.display(selected.date) + " · UTC")
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        .accessibilityIdentifier("brokerage.history.readingDate")
                 }
                 if source == .snapTrade || visible.count > 1 {
                     ValueHistoryChart(values: visible, selected: selected, picked: $selection.picked,
@@ -1157,23 +1290,88 @@ struct CombinedBrokerageHistoryView: View {
                                         : "\(source.chartLabel) in \(group.currency) by date",
                                       amountLabel: source.amountLabel,
                                       pointsOnly: source != .snapTrade,
-                                      brokeragePoint: group.points.last.flatMap { $0.isBrokerageSnapshot ? $0.day : nil })
+                                      brokeragePoint: group.points.last.flatMap { $0.isBrokerageSnapshot ? $0.day : nil },
+                                      integrated: inline)
+                        .padding(.horizontal, inline ? -8 : 0)
                 } else {
                     Text(singleDateMessage(group, source: source))
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
+                if inline {
+                    historyRanges
+                    portfolioCash
+                    if let current {
+                        Text(showsCurrent ? "\(current.syncText(locale: locale)) · Chart dates UTC"
+                             : "Latest \(current.text(locale: locale)) · \(current.syncText(locale: locale))")
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                            .accessibilityIdentifier(showsCurrent ? "brokerage.history.readingDate" : liveBalanceIdentifier(group.currency))
+                    }
+                }
             }
-            Picker("Value history range", selection: $selection.range) {
-                ForEach(ValueHistoryRange.allCases, id: \.self) { range in Text(range.rawValue).tag(range) }
-            }.pickerStyle(.segmented).onChange(of: selection.range) { _, _ in selection.picked = nil }
-            if let selected, sampleRead == nil, accounts.count == 1, let account = recordedAccounts.first,
-               group.accounts.first?.id == account.id {
-                BalanceActivityLink(account: account, baseline: visible.first, selected: selected, currency: group.currency,
-                                    closingIsBrokerageSnapshot: group.includesBrokerageSnapshot(on: selected.date))
+            if inline {
+                if selected != nil {
+                    FlowLayout(spacing: 18) {
+                        fullHistoryLink
+                        balanceActivity(baseline: visible.first, selected: selected, group: group)
+                    }
+                }
+            } else {
+                historyRanges
+                balanceActivity(baseline: visible.first, selected: selected, group: group)
             }
         } else {
             Text("These accounts reported no dates in common, so no combined value can be shown.")
                 .foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private func balanceActivity(baseline: ValueHistorySample?, selected: ValueHistorySample?,
+                                              group: CombinedBrokerageHistory.Group) -> some View {
+        if let selected, sampleRead == nil, accounts.count == 1, let account = recordedAccounts.first,
+           group.accounts.first?.id == account.id {
+            BalanceActivityLink(account: account, baseline: baseline, selected: selected, currency: group.currency,
+                                closingIsBrokerageSnapshot: group.includesBrokerageSnapshot(on: selected.date), compact: inline)
+        }
+    }
+
+    private var historyRanges: some View {
+        HStack(spacing: 4) {
+            ForEach(ValueHistoryRange.allCases, id: \.self) { range in
+                let current = selection.range == range
+                Button {
+                    selection.range = range
+                    selection.picked = nil
+                } label: {
+                    Text(range.rawValue)
+                        .font(.kea(.footnote, weight: current ? .semibold : .medium))
+                        .foregroundStyle(current ? Palette.focus : Palette.muted)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background { if current { Capsule().fill(Palette.focus.opacity(0.13)).padding(.vertical, 7) } }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(range.rawValue)
+                .accessibilityHint(range.spoken)
+                .accessibilityAddTraits(current ? .isSelected : [])
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Value history range")
+    }
+
+    @ViewBuilder private var portfolioCash: some View {
+        if recordedAccounts.count == 1, let account = recordedAccounts.first,
+           account.cash?.count == 1, let balance = account.cash?.first,
+           let value = balance.amount.flatMap({ Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX")) }) {
+            Hairline()
+            LabeledContent("Cash") {
+                Text(value.formatted(.currency(code: balance.currency).locale(locale)
+                    .presentation(balance.currency == "USD" ? .standard : .isoCode)))
+                    .font(.mono(.subheadline)).foregroundStyle(Palette.ink)
+            }
+            .font(.kea(.subheadline))
+            .padding(.vertical, 4)
+            .accessibilityIdentifier("brokerage.history.cash")
         }
     }
 
@@ -1213,6 +1411,7 @@ private struct BalanceActivityLink: View {
     let selected: ValueHistorySample
     let currency: String
     var closingIsBrokerageSnapshot = false
+    var compact = false
     @EnvironmentObject private var owner: OwnerResearchStore
 
     var body: some View {
@@ -1224,9 +1423,10 @@ private struct BalanceActivityLink: View {
                                                      closing: selected.amount, currency: currency,
                                                      closingIsBrokerageSnapshot: closingIsBrokerageSnapshot))
             } label: {
-                Label("Activity between balances", systemImage: "list.bullet.rectangle")
-                    .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+                Label(compact ? "Activity" : "Activity between balances", systemImage: "list.bullet.rectangle")
+                    .font(.kea(compact ? .footnote : .subheadline, weight: .semibold)).frame(minHeight: 44)
             }
+            .accessibilityLabel("Activity between balances")
             .buttonStyle(RowPressStyle())
             .accessibilityIdentifier("brokerage.history.activityInterval")
         }

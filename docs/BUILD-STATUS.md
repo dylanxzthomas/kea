@@ -4,6 +4,8 @@
 
 The requested overnight development window extends through Saturday, November 28, 2026 at 8:48 AM Pacific. The current goal tracker still lists 1:35 AM Pacific on November 28 and declined to replace the unfinished goal.
 
+Portfolio home now shows the linked balance once, with a screen-width plot, five date ranges, reported cash, and compact History and Activity links. Dollar and percentage changes use separate shades within the green and red families. The iPhone simulator verified the live Robinhood account, captured the latest loss and an earlier gain, and checked two-account switching with authored data. Native brokerage history, company market, watchlist heatmap and portfolio checks passed. This update follows build 48.
+
 Combined build 48 compiled from `39aa6e0` for arm64 iPhone and passed strict development signature and app privacy manifest verification. It contains the separate Form 10-Q links in Portfolio updates and SEC statement fallback for partial connected history. The signed package is at `.cache/kea-device-build-48-ready/signed/Kea.app`. Build 42 is the last confirmed installation on the paired iPhone. The existing profile expires November 27 at 10:05 AM Pacific.
 
 Kea's dedicated iPhone simulator opened Portfolio → Linked accounts using the existing private Robinhood connection. The simulator test found the account value and balance history, and the reopened screen rendered a three-month balance chart. A private HTTPS read separately returned holdings, cash and recent activity. The screenshot contains private account information and stays outside source control.

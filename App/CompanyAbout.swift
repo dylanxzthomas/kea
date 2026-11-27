@@ -1098,7 +1098,8 @@ private struct TSMCRevenueShareReader: View {
     @ViewBuilder private func heroFigure(_ row: TSMCRevenueShares.Row) -> some View {
         Text(share(row.current)).font(.display(.largeTitle, weight: .light)).monospacedDigit()
             .foregroundStyle(Palette.ink).accessibilityIdentifier("tsm.mix.headline")
-        Text(changeText(row)).font(.mono(.subheadline, weight: .medium)).foregroundStyle(Palette.focus)
+        Text(changeText(row)).font(.mono(.subheadline, weight: .medium))
+            .foregroundStyle(ChangeTint.forPercent(Decimal(row.change(comparison))))
             .accessibilityLabel(spokenChange(row))
             .accessibilityIdentifier("tsm.mix.headline.change")
     }
@@ -1134,7 +1135,8 @@ private struct TSMCRevenueShareReader: View {
     private func figures(_ row: TSMCRevenueShares.Row) -> some View {
         HStack(spacing: 9) {
             Text(share(row.current)).font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
-            Text(changeText(row)).font(.mono(.caption)).foregroundStyle(Palette.muted)
+            Text(changeText(row)).font(.mono(.caption))
+                .foregroundStyle(ChangeTint.forPercent(Decimal(row.change(comparison))))
         }
         .fixedSize()
     }

@@ -37,6 +37,10 @@ The native launch screen fills the display with the ultramarine field and center
 
 Primary actions remain monochrome. Source links use blue and caution keeps its contextual treatment. Fictional status is textual. Dark is the initial appearance, with Light and Match system available.
 
+Dollar gains use pine or mint, and percentage gains use a related leaf green. Dollar losses use cranberry or coral red, and percentage losses use a warmer red. Change labels retain their signs, zero uses a neutral tone, and blue marks focus or Kea branding. Charts and the watchlist carry the colors appropriate to their units.
+
+Linked Portfolio opens with Kea’s wordmark and one balance above a screen-width chart. The range controls and reported cash sit just below it. Scrubbing shows the selected date and change with the bold part of the line ending at that date. The full history view keeps axes and detailed sources. Kea shows a matching latest balance once, chart dates use UTC, and account sync time is shown in the local zone.
+
 Geist is Kea’s typeface throughout the app. Use `.font(.kea(...))` for body text and controls, `.display(...)` for headings, and the Light cut for large figures. Data text uses Geist with tabular figures and a plain zero. Use `.mono(...)` for tickers, figures, accessions and short labels. Text scales with Dynamic Type. Kea bundles four upright Geist faces and their license. Use `.keaFluidField()` for featured surfaces. [Geist release](https://github.com/vercel/geist-font/releases/tag/v1.9.2)
 
 ## First-use and reading flow

@@ -215,8 +215,8 @@ struct CompanyLatestReportSection: View {
             Text("Operating margin").font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
             FinancialNumberText(text: rate, value: margin.current, contextID: context + "|operating-margin")
                 .font(.display(.title3)).foregroundStyle(Palette.ink)
-            if let change {
-                Text(change).font(.kea(.caption)).foregroundStyle(Palette.muted)
+            if let change, let points = margin.changePoints {
+                Text(change).font(.kea(.caption)).foregroundStyle(ChangeTint.forPercent(points))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

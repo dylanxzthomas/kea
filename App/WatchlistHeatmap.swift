@@ -126,32 +126,25 @@ struct WatchlistHeatmapGrid: View {
         .frame(maxWidth: .infinity, minHeight: 76, alignment: .topLeading)
         .padding(12)
         .background { fill(tile, shape: shape) }
-        .overlay { shape.strokeBorder(Color.white.opacity(tile.direction == .up ? 0.14 : 0.06), lineWidth: 1) }
+        .overlay { shape.strokeBorder(foreground(tile).opacity(0.12), lineWidth: 1) }
         .contentShape(shape)
     }
 
     @ViewBuilder private func fill(_ tile: WatchlistHeatmap.Tile, shape: RoundedRectangle) -> some View {
-        switch tile.direction {
-        case .up:
-            // The brand field's ultramarine, lit toward ice cyan as the gain grows.
-            shape.fill(LinearGradient(colors: [KeaField.ultramarine.opacity(0.35 + 0.65 * tile.intensity),
-                                               KeaField.cyan.opacity(0.15 + 0.55 * tile.intensity)],
-                                      startPoint: .bottomTrailing, endPoint: .topLeading))
-                .background(shape.fill(KeaField.shadow))
-        case .down:
-            // Solid caution, brighter as the loss grows; low opacity over the dark surface read as brown.
-            shape.fill(LinearGradient(colors: [Palette.caution.opacity(0.62 + 0.38 * tile.intensity), Palette.caution.opacity(0.5 + 0.3 * tile.intensity)],
+        if tile.direction == .flat {
+            shape.fill(Palette.raised)
+        } else {
+            let tint = foreground(tile)
+            shape.fill(LinearGradient(colors: [tint.opacity(0.10 + 0.15 * tile.intensity),
+                                               tint.opacity(0.05 + 0.14 * tile.intensity)],
                                       startPoint: .topLeading, endPoint: .bottomTrailing))
                 .background(shape.fill(Palette.canvas))
-        case .flat:
-            shape.fill(Palette.raised)
         }
     }
 
     private func foreground(_ tile: WatchlistHeatmap.Tile) -> Color {
         switch tile.direction {
-        case .up: KeaField.onField
-        case .down: Palette.canvas
+        case .up, .down: ChangeTint.forPercent(tile.changePercent)
         case .flat: Palette.ink
         }
     }
@@ -184,29 +177,28 @@ struct WatchlistLayoutToggle: View {
     }
 }
 
-/// A filled change pill (the reference holdings list), labeled with what the change measures.
-/// Gains take the brand ultramarine, losses the caution color, no change the raised neutral.
+/// A signed change with the same financial colors as the chart and watchlist.
 struct KeaChangePill: View {
     let change: Decimal
     let text: String
+    var measure: ChangeTint.Measure = .percent
+    var percentText: String? = nil
 
     var body: some View {
-        Text(text).font(.kea(.caption, weight: .semibold)).monospacedDigit()
-            .foregroundStyle(change > 0 ? KeaField.onField : change < 0 ? Palette.canvas : Palette.ink)
+        let tint = measure == .amount ? ChangeTint.forAmount(change) : ChangeTint.forPercent(change)
+        let label = measure == .amount ? ChangeTint.paired(amount: text, percent: percentText, change: change)
+            : Text(text).foregroundStyle(tint)
+        label.font(.kea(.caption, weight: .semibold)).monospacedDigit()
             .padding(.horizontal, 9).padding(.vertical, 5)
             .background {
-                Capsule().fill(change > 0 ? KeaField.ultramarine : change < 0 ? Palette.caution : Palette.raised)
+                Capsule().fill(tint.opacity(0.12))
             }
             .fixedSize()
     }
 }
 
-/// The brand field's three colors (brand kit: blue shadow, ultramarine, ice cyan) for surfaces that sit
-/// on the field rather than the reading palette. Text on them uses `onField`.
+/// Foreground on a blue brand field.
 enum KeaField {
-    static let shadow = Color(red: 0x04 / 255, green: 0x05 / 255, blue: 0x25 / 255)
-    static let ultramarine = Color(red: 0x12 / 255, green: 0x1F / 255, blue: 0x9B / 255)
-    static let cyan = Color(red: 0x24 / 255, green: 0xC5 / 255, blue: 0xFA / 255)
     static let onField = Color(red: 0xF1 / 255, green: 0xF8 / 255, blue: 0xFF / 255)
 }
 #endif

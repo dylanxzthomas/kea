@@ -1596,7 +1596,8 @@ struct EarningsDocumentReader: View {
                             value: revenue.current.amountMillions, contextID: id)
             .font(.display(size: figureSize, weight: .light)).foregroundStyle(Palette.ink)
             .minimumScaleFactor(0.64).lineLimit(1)
-        Text("\(change) YoY").font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
+        Text("\(change) YoY").font(.mono(.footnote, weight: .semibold))
+            .foregroundStyle(ChangeTint.forPercent(revenue.changePercent))
             .fixedSize().accessibilityLabel("\(change) year over year")
     }
 

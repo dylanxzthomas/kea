@@ -57,11 +57,9 @@ extension View {
     func ownerMarketSource() -> some View { modifier(OwnerMarketSourceModifier()) }
 }
 
-/// Iced ultramarine for price lines and the selected range only (sky-to-ice in dark,
-/// deeper ultramarine in light for contrast). Direction is never colored good or bad.
+/// Iced ultramarine identifies the selected range.
 enum MarketTint {
     static let line = Color(light: 0x1D45D8, dark: 0x6FC6FF)
-    static let dot = Color(light: 0x1D45D8, dark: 0xE8F6FF)
 }
 
 /// The research step offered directly beneath a compact no-price state.
@@ -523,14 +521,15 @@ private struct MarketPriceChart: View {
             Text("Unchanged").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 .accessibilityIdentifier("company.market.dailyMove")
         } else {
-            let parts = [snapshot.change.map { MarketFormat.money($0, currency: snapshot.currency, signed: true) },
-                         snapshot.changePercent.map { "(\(MarketFormat.percent($0)))" }].compactMap { $0 }
+            let amount = snapshot.change.map { MarketFormat.money($0, currency: snapshot.currency, signed: true) }
+            let percent = snapshot.changePercent.map { MarketFormat.percent($0) }
+            let spoken = [amount, percent].compactMap { $0 }.joined(separator: ", ")
             let down = change.value.sign == .minus
             (Text(Image(systemName: down ? "arrow.down.right" : "arrow.up.right")).font(.kea(.caption, weight: .semibold))
-             + Text(" " + parts.joined(separator: " ")))
+                .foregroundStyle(ChangeTint.forAmount(change.value)) + Text(" ")
+             + ChangeTint.paired(amount: amount, percent: percent, change: change.value))
                 .font(.mono(.subheadline, weight: .semibold))
-                .foregroundStyle(Palette.ink)
-                .accessibilityLabel("\(down ? "Down" : "Up") \(parts.joined(separator: " "))")
+                .accessibilityLabel("\(down ? "Down" : "Up") \(spoken)")
                 .accessibilityIdentifier("company.market.dailyMove")
         }
     }
@@ -540,7 +539,7 @@ private struct MarketPriceChart: View {
     private func chartChange(_ change: Decimal, from start: Date, through end: Date) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text("Chart change \(MarketFormat.percent(change))")
-                .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink).monospacedDigit()
+                .font(.kea(.footnote, weight: .semibold)).foregroundStyle(ChangeTint.forPercent(change)).monospacedDigit()
             Text("\(MarketFormat.point(start, range: snapshot.range)) to \(MarketFormat.point(end, range: snapshot.range))")
                 .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
@@ -553,10 +552,13 @@ private struct MarketPriceChart: View {
         let low = extremes?.low.price.double ?? 0, high = extremes?.high.price.double ?? 1
         let pad = max((high - low) * 0.12, high * 0.001)
         let split = selectedIndex
+        let end = selected ?? points.last
+        let move = points.first.flatMap { start in end.map { $0.price.value - start.price.value } }
+        let tint = move.map(ChangeTint.forAmount) ?? Palette.muted
         return Chart {
             ForEach(points) { point in
                 AreaMark(x: .value("Time", point.time), yStart: .value("Floor", low - pad), yEnd: .value("Price", point.price.double))
-                    .foregroundStyle(LinearGradient(colors: [MarketTint.line.opacity(0.32), MarketTint.line.opacity(0.06), MarketTint.line.opacity(0)],
+                    .foregroundStyle(LinearGradient(colors: [tint.opacity(0.22), tint.opacity(0.04), tint.opacity(0)],
                                                     startPoint: .top, endPoint: .bottom))
             }
             ForEach(filingMarkers) { marker in
@@ -570,28 +572,28 @@ private struct MarketPriceChart: View {
                 if split.map({ index <= $0 }) ?? true {
                     // A soft halo under the line (the Cosmos board's glowing charts); decoration only.
                     LineMark(x: .value("Time", point.time), y: .value("Price", point.price.double), series: .value("Part", "glow"))
-                        .foregroundStyle(MarketTint.line.opacity(0.16))
+                        .foregroundStyle(tint.opacity(0.14))
                         .lineStyle(StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
                     LineMark(x: .value("Time", point.time), y: .value("Price", point.price.double), series: .value("Part", "through"))
-                        .foregroundStyle(MarketTint.line)
+                        .foregroundStyle(tint)
                         .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                 }
                 if let split, index >= split {
                     LineMark(x: .value("Time", point.time), y: .value("Price", point.price.double), series: .value("Part", "after"))
-                        .foregroundStyle(MarketTint.line.opacity(0.3))
+                        .foregroundStyle(tint.opacity(0.3))
                         .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                 }
             }
             if let selected {
                 RectangleMark(x: .value("Selected", selected.time), yStart: .value("Floor", low - pad),
                               yEnd: .value("Price", selected.price.double), width: 26)
-                    .foregroundStyle(LinearGradient(colors: [MarketTint.line.opacity(0.28), MarketTint.line.opacity(0)],
+                    .foregroundStyle(LinearGradient(colors: [tint.opacity(0.24), tint.opacity(0)],
                                                     startPoint: .top, endPoint: .bottom))
                 PointMark(x: .value("Selected", selected.time), y: .value("Price", selected.price.double))
-                    .foregroundStyle(MarketTint.line.opacity(0.25))
+                    .foregroundStyle(tint.opacity(0.25))
                     .symbolSize(260)
                 PointMark(x: .value("Selected", selected.time), y: .value("Price", selected.price.double))
-                    .foregroundStyle(MarketTint.dot)
+                    .foregroundStyle(tint)
                     .symbolSize(60)
                     .annotation(position: .top, spacing: 10,
                                 overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
@@ -605,10 +607,10 @@ private struct MarketPriceChart: View {
             } else if let last = points.last {
                 // The newest genuine point, marked so "now" is findable on the line.
                 PointMark(x: .value("Time", last.time), y: .value("Price", last.price.double))
-                    .foregroundStyle(MarketTint.line.opacity(0.25))
+                    .foregroundStyle(tint.opacity(0.25))
                     .symbolSize(180)
                 PointMark(x: .value("Time", last.time), y: .value("Price", last.price.double))
-                    .foregroundStyle(MarketTint.dot)
+                    .foregroundStyle(tint)
                     .symbolSize(36)
             }
         }
@@ -669,6 +671,7 @@ private struct MarketBenchmarkChart: View {
     var body: some View {
         let selected = selectedIndex.map { comparison.points[$0] }
         let point = selected ?? comparison.points[comparison.points.count - 1]
+        let stockTint = ChangeTint.forPercent(point.stockChange)
         VStack(alignment: .leading, spacing: 7) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 18) { readings(point) }
@@ -680,7 +683,7 @@ private struct MarketBenchmarkChart: View {
                 ForEach(comparison.points) { entry in
                     LineMark(x: .value("Time", entry.time), y: .value("Price change", decimalValue(entry.stockChange)),
                              series: .value("Series", ticker))
-                        .foregroundStyle(MarketTint.line)
+                        .foregroundStyle(stockTint)
                         .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
                     LineMark(x: .value("Time", entry.time), y: .value("Price change", decimalValue(entry.benchmarkChange)),
                              series: .value("Series", comparison.benchmark.rawValue))
@@ -691,7 +694,7 @@ private struct MarketBenchmarkChart: View {
                     RuleMark(x: .value("Selected time", selected.time))
                         .foregroundStyle(Palette.muted.opacity(0.45))
                     PointMark(x: .value("Time", selected.time), y: .value("Price change", decimalValue(selected.stockChange)))
-                        .foregroundStyle(MarketTint.line)
+                        .foregroundStyle(stockTint)
                     PointMark(x: .value("Time", selected.time), y: .value("Price change", decimalValue(selected.benchmarkChange)))
                         .foregroundStyle(Palette.muted)
                 }
@@ -726,9 +729,9 @@ private struct MarketBenchmarkChart: View {
     @ViewBuilder
     private func readings(_ point: MarketBenchmark.Point) -> some View {
         Text("\(ticker) \(MarketFormat.percent(point.stockChange))")
-            .foregroundStyle(MarketTint.line)
+            .foregroundStyle(ChangeTint.forPercent(point.stockChange))
         Text("\(comparison.benchmark.rawValue) \(MarketFormat.percent(point.benchmarkChange))")
-            .foregroundStyle(Palette.ink)
+            .foregroundStyle(ChangeTint.forPercent(point.benchmarkChange))
     }
 
     private func decimalValue(_ value: Decimal) -> Double { NSDecimalNumber(decimal: value).doubleValue }

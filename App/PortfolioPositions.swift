@@ -3471,7 +3471,14 @@ struct PortfolioHomeView: View {
         }
         .overviewBackground()
         .keaTabTitle("Portfolio")
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
+        .toolbar {
+            if #available(iOS 26.0, *) {
+                ToolbarItem(placement: .topBarLeading) { Wordmark() }.sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .topBarLeading) { Wordmark() }
+            }
+            ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() }
+        }
     }
 
     private var sourceSelector: some View {
@@ -3489,15 +3496,32 @@ struct PortfolioHomeView: View {
                     .accessibilityIdentifier("portfolio.openLinkedFromSamples")
                 }
             } else {
-                Picker("Portfolio source", selection: Binding(get: { source }, set: { savedSource = $0.rawValue })) {
-                    Text("Linked accounts").tag(Source.linked)
-                    Text("Manual portfolios").tag(Source.manual)
+                HStack(spacing: 22) {
+                    sourceLink("Linked accounts", .linked)
+                    sourceLink("Manual portfolios", .manual)
                 }
-                .pickerStyle(.segmented).accessibilityIdentifier("portfolio.home.source")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("portfolio.home.source")
             }
         }
-        .padding(.horizontal, 20).padding(.vertical, 10).readableWidth()
-        .background { OverviewBarBackground() }
+        .padding(.horizontal, 20).readableWidth()
+    }
+
+    private func sourceLink(_ title: String, _ target: Source) -> some View {
+        let selected = source == target
+        return Button { savedSource = target.rawValue } label: {
+            Text(title).font(.kea(.subheadline, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? Palette.ink : Palette.muted)
+                .frame(minHeight: 44)
+                .overlay(alignment: .bottom) {
+                    if selected {
+                        Capsule().fill(Palette.focus).frame(height: 2).padding(.bottom, 3)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func openCompany(_ ticker: String) { router.push(.company(ticker), in: .portfolio) }
@@ -5891,7 +5915,7 @@ private struct ImportedPortfolioHistory: View {
                 Text(money(item.amount, currency: currency)).font(.kea(.subheadline, weight: .medium)).monospacedDigit()
                 if let previous {
                     Text(money(item.amount - previous.amount, currency: currency, signed: true))
-                        .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
+                        .font(.kea(.caption)).foregroundStyle(ChangeTint.forAmount(item.amount - previous.amount)).monospacedDigit()
                 } else if hasEarlier {
                     Text("New in this report").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
@@ -5911,7 +5935,8 @@ private struct HoldingRowAmount {
         private enum Basis { case imported, quote, brokerageSnapshot }
 
         let amount: Decimal
-        let text: String
+        let amountText: String
+        let percentText: String?
         let currency: String
         private let basis: Basis
 
@@ -5929,7 +5954,12 @@ private struct HoldingRowAmount {
             case .brokerageSnapshot: "Est. gain/loss"
             }
         }
-        var fullText: String { "\(currency) \(text)" }
+        var fullText: String {
+            percentText.map { "\(currency) \(amountText) (\($0))" } ?? "\(currency) \(amountText)"
+        }
+        var pill: KeaChangePill {
+            KeaChangePill(change: amount, text: amountText, measure: .amount, percentText: percentText)
+        }
 
         static func make(for position: PortfolioPosition, value: Decimal, currency: String, imported: Bool,
                          locale: Locale = .current) -> Self? {
@@ -5954,8 +5984,8 @@ private struct HoldingRowAmount {
             let amountFormat = Decimal.FormatStyle.number.precision(.fractionLength(2)).sign(strategy: .always(includingZero: false)).locale(locale)
             let percentFormat = Decimal.FormatStyle.Percent.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale)
             let formattedAmount = amount.formatted(amountFormat)
-            let text = fraction.map { "\(formattedAmount) (\($0.formatted(percentFormat)))" } ?? formattedAmount
-            return .init(amount: amount, text: text, currency: currency, basis: basis)
+            return .init(amount: amount, amountText: formattedAmount, percentText: fraction?.formatted(percentFormat),
+                         currency: currency, basis: basis)
         }
     }
 
@@ -6025,11 +6055,11 @@ private struct HoldingRowLabel: View {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         label.fixedSize()
-                        KeaChangePill(change: change.amount, text: change.text).fixedSize()
+                        change.pill.fixedSize()
                     }
                     VStack(alignment: alignment, spacing: 4) {
                         label
-                        KeaChangePill(change: change.amount, text: change.text)
+                        change.pill
                     }
                 }
             }
@@ -6172,7 +6202,7 @@ private struct PortfolioHeadlineValue: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label).font(.kea(.subheadline)).foregroundStyle(Palette.muted)
             if let change {
-                let badge = KeaChangePill(change: change.amount, text: change.text)
+                let badge = change.pill
                     .accessibilityLabel("\(change.label) \(change.fullText)")
                     .accessibilityIdentifier("portfolio.headline.change.\(change.currency)")
                 ViewThatFits(in: .horizontal) {
@@ -6400,7 +6430,8 @@ private struct LinkedBrokerageAccounts: View {
                 }
             } else if owner.isConnected {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Refresh") { pass += 1 }
+                    Button { pass += 1 } label: { Image(systemName: "arrow.clockwise") }
+                        .accessibilityLabel("Refresh")
                 }
             }
         }
@@ -6612,8 +6643,8 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     @ViewBuilder private func accounts(_ receipt: BrokeragePortfolioReceipt) -> some View {
-        if let retrieved = receipt.retrievedAt {
-            Text((sample != nil ? "Fictional sample as of " : "Read from SnapTrade ") + displayTime(retrieved))
+        if sample != nil, let retrieved = receipt.retrievedAt {
+            Text("Fictional sample as of " + displayTime(retrieved))
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
         }
         if receipt.accounts.isEmpty {
@@ -6624,15 +6655,17 @@ private struct LinkedBrokerageAccounts: View {
             watchlistRoute
             sampleEntry
         } else {
-            Picker("Account", selection: $scope) {
-                Text("All accounts").tag("all")
-                ForEach(receipt.accounts) { account in Text(account.name).tag(account.id) }
-                if scope != "all" && !receipt.accounts.contains(where: { $0.id == scope }) {
-                    Text("Previously selected account").tag(scope)
+            if !embedded || receipt.accounts.count > 1 || scope != "all" {
+                Picker("Account", selection: $scope) {
+                    Text("All accounts").tag("all")
+                    ForEach(receipt.accounts) { account in Text(account.name).tag(account.id) }
+                    if scope != "all" && !receipt.accounts.contains(where: { $0.id == scope }) {
+                        Text("Previously selected account").tag(scope)
+                    }
                 }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("brokerage.scope")
             }
-            .pickerStyle(.menu)
-            .accessibilityIdentifier("brokerage.scope")
             let selected = receipt.accounts.filter { scope == "all" || $0.id == scope }
             let changesScope = PortfolioChangesScope.linked(selected, directory: owner.companies)
             if selected.isEmpty {
@@ -6644,14 +6677,19 @@ private struct LinkedBrokerageAccounts: View {
                     connectionWarning(account)
                 }
             }
-            reportedAccountValues(selected)
-            if sample == nil && !accountRefreshFailed { syncCoverage(selected) }
             if embedded, !selected.isEmpty {
                 CombinedBrokerageHistoryView(accounts: selected.map { .init(id: $0.id, name: $0.name) },
                                              sampleRead: sample.map { sample in { sample.history($0) } }, presentation: .inline,
                                              portfolioRefresh: pass, recordedAccounts: selected, selectAccount: { scope = $0 })
                     .id(scope)
+                if selected.count > 1 {
+                    DisclosureGroup("Balances by account") { reportedAccountValues(selected, includesCombinedTotals: false) }
+                        .font(.kea(.subheadline))
+                }
+            } else {
+                reportedAccountValues(selected)
             }
+            if sample == nil && !accountRefreshFailed { syncCoverage(selected) }
             marketSummary(selected)
             if sample == nil {
                 let name = scope == "all" ? "All linked accounts" : (selected.first?.name ?? "Linked account")
@@ -6858,7 +6896,9 @@ private struct LinkedBrokerageAccounts: View {
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
                 if let gain = summary.gain, !gain.isNaN {
-                    LabeledContent("Unrealized change", value: markAmount(gain)).monospacedDigit()
+                    LabeledContent("Unrealized change") {
+                        Text(markAmount(gain)).foregroundStyle(ChangeTint.forAmount(gain)).monospacedDigit()
+                    }
                         .accessibilityHint("Based on average cost for priced positions")
                 }
                 let rows = holdings.compactMap { position -> PortfolioPriceChanges.Holding? in
@@ -6887,8 +6927,10 @@ private struct LinkedBrokerageAccounts: View {
                 LabeledContent("Value of covered holdings", value: markAmount(group.estimate.amount, currency: group.currency))
                     .font(.kea(.subheadline)).monospacedDigit()
                 if let change = group.unrealized {
-                    LabeledContent("Estimated unrealized change", value: markAmount(change, currency: group.currency))
-                        .font(.kea(.subheadline)).monospacedDigit()
+                    LabeledContent("Estimated unrealized change") {
+                        Text(markAmount(change, currency: group.currency))
+                            .foregroundStyle(ChangeTint.forAmount(change)).monospacedDigit()
+                    }.font(.kea(.subheadline))
                 }
                 let positions = group.included == 1 ? "1 position" : "\(group.included) positions"
                 Text("SnapTrade · \(positions) · Holdings synced \(ResearchDate.display(group.estimate.day)) UTC")
@@ -7126,7 +7168,7 @@ private struct LinkedBrokerageAccounts: View {
         value.formatted(.currency(code: currency).presentation(.isoCode))
     }
 
-    @ViewBuilder private func reportedAccountValues(_ accounts: [BrokeragePortfolioReceipt.Account]) -> some View {
+    @ViewBuilder private func reportedAccountValues(_ accounts: [BrokeragePortfolioReceipt.Account], includesCombinedTotals: Bool = true) -> some View {
         if accounts.count == 1, let account = accounts.first, let reported = account.reportedNetValue,
            let value = Decimal(string: reported.amount, locale: Locale(identifier: "en_US_POSIX")) {
             VStack(alignment: .leading, spacing: 5) {
@@ -7138,14 +7180,16 @@ private struct LinkedBrokerageAccounts: View {
             .accessibilityIdentifier("brokerage.accountValue")
         } else if accounts.contains(where: { $0.reportedNetValue != nil }) {
             VStack(alignment: .leading, spacing: 10) {
-                SectionHeader(title: "Reported account values")
-                ForEach(CombinedBrokerageBalance.totals(accounts)) { total in
-                    PortfolioHeadlineValue(label: "Combined \(total.currency) balance", text: markAmount(total.amount, currency: total.currency),
-                                           value: total.amount, context: "linked|\(owner.sessionID)|all|\(total.currency)|\(total.day)")
-                        .accessibilityIdentifier("brokerage.combinedBalance.\(total.currency)")
-                    Text("SnapTrade · \(total.accounts) accounts reporting \(ResearchDate.display(total.day)) (UTC)")
-                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                    Hairline()
+                if includesCombinedTotals {
+                    SectionHeader(title: "Reported account values")
+                    ForEach(CombinedBrokerageBalance.totals(accounts)) { total in
+                        PortfolioHeadlineValue(label: "Combined \(total.currency) balance", text: markAmount(total.amount, currency: total.currency),
+                                               value: total.amount, context: "linked|\(owner.sessionID)|all|\(total.currency)|\(total.day)")
+                            .accessibilityIdentifier("brokerage.combinedBalance.\(total.currency)")
+                        Text("SnapTrade · \(total.accounts) accounts reporting \(ResearchDate.display(total.day)) (UTC)")
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        Hairline()
+                    }
                 }
                 ForEach(accounts) { account in
                     if let reported = account.reportedNetValue,
