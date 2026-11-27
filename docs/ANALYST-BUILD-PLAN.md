@@ -261,6 +261,36 @@ Run once on November 26, 2026. All four conditions pass, so the wider set is ado
 
 **Cost.** About $1.40 to $1.60 a company at list prices, roughly double. News is 60 cents of it, the roles 75 to 95 cents, and all the reading 4 cents.
 
+## The professional bar, November 26, 2026
+
+The user's standard: would this be acceptable work from an analyst at a major fund with significant capital at stake, and then better. Measured against that, the harness is a well-sourced briefing, not yet work a portfolio manager would act on. This section is the target; each item is closed by a test with conditions fixed beforehand.
+
+| Gap against a top analyst | What closes it | Needs buying |
+|---|---|---|
+| The same evidence can give a different call on a second run | Repeatability measured; if it fails, publish only the average of several runs | No |
+| Management's record is judged from two calls | A scorecard of every guidance figure against what was later reported, checked by code, over three years of results releases | No |
+| "Differs from consensus" is prose | Code states the gap between the memo's value and analysts' average target, and between the implied and required return | No |
+| One valuation method | A second valuation from peers' multiples, with disagreement flagged | No |
+| Two years of history | Five years of annual reports and eight calls | No |
+| Three cases instead of a model | Segment and quarterly forecasts set against consensus estimates line by line | Estimates feed |
+| Public documents only | Paid alternative data: card spending, web traffic, hiring, shipping | Yes |
+| No record | The frozen track record, scored monthly | Time and a price feed |
+
+### Test: scorecard, stated difference and repeatability
+
+Written and committed before the run. Setup name `memo-pro`, memos in `analyst-lab/memos-v5/`, each company written twice (`a` and `b`) from the same stored evidence.
+
+**What changes.** The figures gain two blocks calculated by code: `management_scorecard` (guidance against outcome, and guidance raised or cut, from the last twelve results releases) and, after the cases are stated, `stated_difference` (the memo's value a year out against analysts' average price target, and the implied return against the required return). Reading, news and documents are reused from the wider-evidence run.
+
+**Conditions.**
+
+1. The scorecard holds at least eight guidance figures matched to a reported outcome for at least two of the three companies. Every figure in it is found in its quote and every quote in its release.
+2. All three companies' memos use the scorecard in their argument.
+3. Quotes, figures, sources and structure pass on all six memos.
+4. Repeatability: for each company the two runs' implied returns differ by less than the 1.12-point calibration spread, with the same rank label and the same conviction.
+
+**Decision.** Conditions 1 to 3 decide whether the scorecard is adopted. Condition 4 is reported either way: if it fails for any company, the publishing rule becomes the average of several runs, which is then the next piece of work. One fix and one rerun at most.
+
 ## Data sources
 
 | Need | Source for the test | Source for the product | Cost |
