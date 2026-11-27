@@ -7001,6 +7001,7 @@ private struct LinkedBrokerageAccounts: View {
     @Environment(\.locale) private var locale
     @Environment(\.companyMarketSource) private var market
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var embedded = false
     let openCompany: ((String) -> Void)?
     var openManual: (() -> Void)? = nil
@@ -7810,33 +7811,85 @@ private struct LinkedBrokerageAccounts: View {
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             if row.lots.count > 1 || row.accountCount > 1 {
-                DisclosureGroup(isExpanded: Binding(get: { expandedStocks.contains(row.id) },
-                                                    set: { if $0 { expandedStocks.insert(row.id) } else { expandedStocks.remove(row.id) } })) {
-                    ForEach(row.lots) { lot in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(lot.accountName).font(.kea(.subheadline, weight: .semibold))
-                            LabeledContent("Quantity", value: lot.position.quantity).monospacedDigit()
-                            if let mark = lot.mark, quoted != nil || snapshot == nil {
-                                LabeledContent("Market value", value: markAmount(mark.value)).monospacedDigit()
-                                Text("\(mark.feed) · \(mark.trade.formatted(.dateTime.month().day().year().hour().minute().timeZone()))")
-                                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                            } else if let estimate = lot.brokerage {
-                                LabeledContent("Brokerage estimate", value: markAmount(estimate.amount)).monospacedDigit()
-                                Text("Holdings synced \(estimate.synced.formatted(.dateTime.month().day().year().hour().minute().timeZone()))")
-                                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                            } else {
-                                Text("No dated value for this account’s position.").font(.kea(.caption)).foregroundStyle(Palette.muted)
-                            }
-                        }
-                        .padding(.vertical, 2)
-                    }
-                } label: {
-                    Text("Accounts").font(.kea(.footnote, weight: .semibold))
+                stockAccounts(row, showQuote: quoted != nil || snapshot == nil)
+            } else if sample == nil, let lot = row.lots.first {
+                stockLotButton(lot) {
+                    Text("Position details · \(lot.accountName)").font(.kea(.footnote, weight: .semibold))
                 }
-                .accessibilityIdentifier("brokerage.byStock.\(row.id).accounts")
             }
         }
         .accessibilityElement(children: .contain)
+    }
+
+    private func stockAccounts(_ row: PositionsByStock.Row, showQuote: Bool) -> some View {
+        let expanded = expandedStocks.contains(row.id)
+        return VStack(alignment: .leading, spacing: 4) {
+            Button {
+                withMotion(Motion.disclose, reduceMotion: reduceMotion) {
+                    expandedStocks.formSymmetricDifference([row.id])
+                }
+            } label: {
+                HStack {
+                    Text("Accounts").font(.kea(.footnote, weight: .semibold))
+                    Spacer(minLength: 8)
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(.kea(.caption)).accessibilityHidden(true)
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(RowPressStyle())
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .accessibilityIdentifier("brokerage.byStock.\(row.id).accounts")
+            if expanded {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(row.lots) { lot in stockLot(lot, showQuote: showQuote) }
+                }
+                .transition(Motion.disclosure(reduceMotion: reduceMotion))
+            }
+        }
+    }
+
+    private func stockLot(_ lot: PositionsByStock.Lot, showQuote: Bool) -> some View {
+        let details = VStack(alignment: .leading, spacing: 2) {
+            Text(lot.accountName).font(.kea(.subheadline, weight: .semibold))
+            LabeledContent("Quantity", value: lot.position.quantity).monospacedDigit()
+            if let mark = lot.mark, showQuote {
+                LabeledContent("Market value", value: markAmount(mark.value)).monospacedDigit()
+                Text("\(mark.feed) · \(mark.trade.formatted(.dateTime.month().day().year().hour().minute().timeZone()))")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+            } else if let estimate = lot.brokerage {
+                LabeledContent("Brokerage estimate", value: markAmount(estimate.amount)).monospacedDigit()
+                Text("Holdings synced \(estimate.synced.formatted(.dateTime.month().day().year().hour().minute().timeZone()))")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+            } else {
+                Text("No dated value for this account’s position.").font(.kea(.caption)).foregroundStyle(Palette.muted)
+            }
+        }
+        return Group {
+            if sample == nil {
+                stockLotButton(lot) { details }
+            } else {
+                details
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func stockLotButton<Label: View>(_ lot: PositionsByStock.Lot, @ViewBuilder label: () -> Label) -> some View {
+        Button {
+            openHoldingDetails(HoldingSelection(session: owner.sessionID, accountID: lot.accountID, position: lot.position))
+        } label: {
+            HStack(spacing: 10) {
+                label().frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
+        .foregroundStyle(Palette.ink)
+        .accessibilityHint("Open \(lot.position.ticker) position details for this account")
+        .accessibilityIdentifier("brokerage.byStock.position.\(lot.id)")
     }
 
     private func aggregateHoldingAvailability(_ row: PositionsByStock.Row) -> String {
