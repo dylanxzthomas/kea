@@ -2,6 +2,10 @@
 
 ## November 27 development
 
+Combined iPhone build 57 compiled from `2a19044` with the foreground filing checks and verified TSMC monthly revenue alerts. The source revision, build number, arm64 executable, privacy manifest and bundled earnings archive were verified. The package is staged unsigned at `.cache/kea-device-build-57-ready/derived/Build/Products/Release-iphoneos/Kea.app`. Physical installation is pending.
+
+A TSMC follow from Portfolio now supports verified monthly revenue alerts. The simulator received the new exact-listing filing first and the verified monthly figures on a later check while Kea stayed on Saved. It scheduled one alert, opened the NYSE listing's alert details and displayed the original SEC document link. The 108 filing alert and 30 private session checks passed. Live TSMC evidence was available, and the live exact-listing watch had no TSM follow. Physical notification delivery remains unverified.
+
 Opted-in filing notifications now check both retained watches about every two minutes while Kea is open on any tab. A quick foreground return uses the remaining interval, and a newly enabled or reconnected session checks promptly. The iPhone simulator stayed on Saved while a fictional followed holding progressed from a quiet baseline to one scheduled alert. Native checks covered interval reuse, independent watch failures and private session isolation. The live filing watch remained reachable. This change follows build 56.
 
 Combined iPhone build 56 compiled from `d9d8c39` with the updated linked valuations and Position details navigation. The build number, arm64 executable, privacy manifest and bundled earnings archive were verified. The iPhone was unavailable and the package is staged unsigned.
