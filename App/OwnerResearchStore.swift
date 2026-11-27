@@ -247,6 +247,8 @@ final class OwnerResearchStore: ObservableObject {
     private var financialHistoryReads: [FinancialHistoryCacheKey: Task<OwnerFinancialHistory, Error>] = [:]
     private var listingDetailCache: [String: (receipt: SECListingDetailReceipt, expiresAt: Date)] = [:]
     private var listingDetailReads: [String: Task<SECListingDetailReceipt?, Error>] = [:]
+    private var heldFilingReads: [String: HeldSECFilingReceipt.Entry] = [:]
+    private var heldFilingRequests: [String: UUID] = [:]
     private var brokeragePortfolioRead: Task<BrokeragePortfolioReceipt?, Error>?
     private var lastBrokerageRead: Date?
     private var recordedBrokerageBalances: RecordedBrokerageBalances {
@@ -385,6 +387,8 @@ final class OwnerResearchStore: ObservableObject {
         listingDetailCache.removeAll()
         listingDetailReads.values.forEach { $0.cancel() }
         listingDetailReads.removeAll()
+        heldFilingReads.removeAll()
+        heldFilingRequests.removeAll()
         brokeragePortfolioRead?.cancel(); brokeragePortfolioRead = nil
         lastBrokerageRead = nil
         listings = [:]; listErrors = [:]; loadingSymbols = []
@@ -1054,11 +1058,38 @@ final class OwnerResearchStore: ObservableObject {
         try Task.checkCancellation()
         guard isConnected, let loader = loaders?.heldSECFilings else { return nil }
         let session = sessionID
+        let request = UUID()
+        for listing in listings { heldFilingRequests[listing.id] = request }
+        defer {
+            for listing in listings where heldFilingRequests[listing.id] == request {
+                heldFilingRequests[listing.id] = nil
+            }
+        }
         let result = try await loader(listings)
         try Task.checkCancellation()
         guard isConnected, session == sessionID else { throw CancellationError() }
         try result?.validate(expected: listings, now: now())
+        for entry in result?.results ?? [] where heldFilingRequests[entry.id] == request {
+            switch entry.status {
+            case .available: heldFilingReads[entry.id] = entry
+            case .unconfirmed: heldFilingReads[entry.id] = nil
+            case .unavailable: break
+            }
+        }
         return result
+    }
+
+    /// An earlier source read may be reused only for a holding with a known exact SEC issuer.
+    func retainedHeldSECFilings(for listings: [HeldSECListing], expectedIssuers: [String: String]) -> [HeldSECFilingReceipt.Entry] {
+        guard isConnected else { return [] }
+        let at = now()
+        return listings.compactMap { listing in
+            guard let issuer = expectedIssuers[listing.id], let entry = heldFilingReads[listing.id],
+                  entry.listing?.cik == issuer,
+                  let checked = entry.filingsRetrievedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
+                  checked <= at else { return nil }
+            return entry
+        }
     }
 
     /// Share overlapping reads within one private session. Completed holdings remain only in their callers.

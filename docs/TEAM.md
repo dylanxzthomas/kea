@@ -6,6 +6,8 @@ Claude’s separate analyst branch supplied the memo source checks and backend w
 
 Codex imported the source and calculation modules and their tests at `e8c664d` into its branch. The private evidence endpoint feeds real SEC history to that calculation layer and names newer archived results when they precede a refresh of the filed financials. Claude exported the three development memos in its proposed app contract in `f181610`. Those outputs and the model job remain on its separate lane.
 
+Claude’s independent analyst branch tested rolling forward reported earnings in `58448b1` and recorded the stale-earnings rerun in `6275129`. It tested rating sensitivity on stored outputs and changed its prototype calculation in `cfa42f5`, attributed to Claude Fable 5.2. Codex kept this work separate while verifying the iPhone portfolio’s filing continuity and its next signed package.
+
 ## November 25 work in progress
 
 The user sent Claude the separate signed-out listing Overview assignment in the evening. The worktree still contained the assignment commit `52b046b` at the 11:43 PM Pacific checkpoint. Codex verified and staged build 26 from its separate Portfolio, brokerage, issuer-source and release lane.

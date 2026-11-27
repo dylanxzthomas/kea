@@ -291,6 +291,8 @@ flowchart TD
     ImportedHistory --> PortfolioHomeChart
     LinkedAccounts --> LinkedFilingGlance["What changed · newest material filing for the selected accounts"]
     LinkedFilingGlance --> HoldingsDigest
+    LinkedFilingGlance --> RetainedHoldingFilings["Last verified exact SEC listing read · current private session"]
+    RetainedHoldingFilings --> HoldingsDigest
     LinkedAccounts --> HeldFilingEnrollment["Follow portfolio filings · exact holding coverage and explicit selection"]
     Updates --> HeldFilingEnrollment
     HeldFilingEnrollment --> ExactHoldingWatch["Private exact listing watch · SEC checks while the service runs"]

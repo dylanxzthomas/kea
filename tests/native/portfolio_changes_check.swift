@@ -2,7 +2,7 @@
 // up to three disclosures with one per issuer, verified changes first, exact wider listings, quiet and
 // disconnected states, and the exact navigation target. Test values and bundled receipts only. No network.
 @main struct PortfolioChangesCheck {
-    static func main() throws {
+    @MainActor static func main() async throws {
         var passed = 0
         func check(_ condition: Bool, _ name: String) { precondition(condition, "FAIL: \(name)"); passed += 1 }
         let now = ISO8601DateFormatter().date(from: "2026-11-01T12:00:00Z")!
@@ -84,8 +84,9 @@
             expectedIssuers: [nvdaOtherVenue.id: nvidia.cik], directory: directory).isEmpty, "the venue must match the verified listing too")
 
         func select(_ scope: PortfolioChangesScope, watch: OwnerFilingWatch? = receipt, listed: [HeldSECFilingReceipt.Entry] = [],
-                    listingWatch: SECListingWatchReceipt? = nil, latestMaterialFirst: Bool = false) -> [PortfolioChange] {
-            PortfolioChanges.select(watch: watch, directory: directory, scope: scope, listed: listed, listingWatch: listingWatch,
+                    listingWatch: SECListingWatchReceipt? = nil, retained: [HeldSECFilingReceipt.Entry] = [],
+                    latestMaterialFirst: Bool = false) -> [PortfolioChange] {
+            PortfolioChanges.select(watch: watch, directory: directory, scope: scope, listed: listed, listingWatch: listingWatch, retained: retained,
                                     session: session, readAt: now, latestMaterialFirst: latestMaterialFirst)
         }
         func symbols(_ changes: [PortfolioChange]) -> [String] {
@@ -130,7 +131,8 @@
         let pltr = SECListing(symbol: "PLTR", name: "Palantir Technologies Inc.", cik: "0001321655", exchange: "Nasdaq")
         func entry(_ listing: SECListing?, requested: String = "PLTR", exchange: String = "Nasdaq", status: String = "available",
                    filed: String = "2026-10-28", accession: String = "0001321655-26-000088", form: String = "8-K",
-                   document: String = "release.htm", noticeKind: String? = "earnings_release") throws -> HeldSECFilingReceipt.Entry {
+                   document: String = "release.htm", noticeKind: String? = "earnings_release",
+                   stamp: String = "2026-11-01T09:00:00Z") throws -> HeldSECFilingReceipt.Entry {
             var filings: [[String: Any]] = []
             if status == "available", let listing {
                 filings = [["form": form, "accession": accession, "filed_at": filed,
@@ -139,7 +141,7 @@
             }
             let object: [String: Any] = ["requested_symbol": requested, "exchange": exchange, "status": status,
                                          "listing": listing.map { ["symbol": $0.symbol, "name": $0.name, "cik": $0.cik, "exchange": $0.exchange] } ?? NSNull(),
-                                         "filings_retrieved_at": status == "available" ? "2026-11-01T09:00:00Z" : NSNull(), "filings": filings]
+                                         "filings_retrieved_at": status == "available" ? stamp : NSNull(), "filings": filings]
             return try ResearchJSON.decoder.decode(HeldSECFilingReceipt.Entry.self, from: JSONSerialization.data(withJSONObject: object))
         }
         let listedChanges = select(firstOnly, listed: [try entry(pltr)])
@@ -267,6 +269,20 @@
               "a holding without an expected issuer can use only a current exact check")
         check(select(manual, watch: nil, listingWatch: fresh).isEmpty,
               "the automatic monitor never supplies another issuer's results for the same ticker")
+        check(select(listedOnly, watch: nil, listed: [absent], retained: [quarter]).first?.day == quarterFiling.filedAt,
+              "an earlier direct result survives an unavailable lookup")
+        let saved = PortfolioChanges.resolvedListings(listedOnly, listed: [], listingWatch: nil, retained: [quarter], now: now)
+        check(saved.count == 1 && saved.first?.checkedThrough == nil, "earlier direct data does not advance coverage")
+        let offsetRead = try entry(pltr, stamp: "2026-11-01T02:30:00-07:00")
+        let newerRead = PortfolioChanges.resolvedListings(listedOnly, listed: [absent], listingWatch: prior,
+                                                           retained: [offsetRead], now: now)
+        check(newerRead.first?.entry.filingsRetrievedAt == offsetRead.filingsRetrievedAt,
+              "prior reads are ordered by the actual observation time across time zones")
+        check(select(unknown, watch: nil, retained: [quarter]).isEmpty
+              && select(secondOnly, watch: nil, retained: [quarter]).isEmpty,
+              "earlier direct results require the exact known issuer and holding")
+        check(select(listedOnly, watch: nil, listed: [unconfirmed], retained: [quarter]).isEmpty,
+              "a current rejection supersedes an earlier direct result")
         let brkA = SECListing(symbol: "BRK-A", name: "BERKSHIRE HATHAWAY INC", cik: "0001067983", exchange: "NYSE")
         let brkB = SECListing(symbol: "BRK-B", name: "BERKSHIRE HATHAWAY INC", cik: "0001067983", exchange: "NYSE")
         let berkshire = PortfolioChangesScope(companies: [], listings: [HeldSECListing(symbol: "BRK-A", exchange: "NYSE"), HeldSECListing(symbol: "BRK-B", exchange: "NYSE")], expectedIssuers: [:])
@@ -343,6 +359,49 @@
             check(filing.item.publishedAt == "2026-10-30T20:30:00Z" && filing.session == session, "keeps the filing date and session")
         } else { check(false, "the first change opens a filing route") }
 
-        print("Portfolio changes: \(passed) checks passed (filtered accounts, same-issuer classes, verified-first order, exact wider listings, limit, quiet, disconnected and navigation target).")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var next = available
+        var pauseRead = false
+        var releaseRead: CheckedContinuation<Void, Never>?
+        let store = OwnerResearchStore(files: ResearchFileStore(directory: root), now: { now }, factory: { _, _ in
+            OwnerResearchLoaders(companies: { directory },
+                                 drafts: { _ in throw OwnerResearchError.offline },
+                                 draft: { _, _ in throw OwnerResearchError.offline },
+                                 heldSECFilings: { _ in
+                                     let answer = next
+                                     if pauseRead { await withCheckedContinuation { releaseRead = $0 } }
+                                     return .init(schemaVersion: "sec-holdings-filings-v1", results: [answer])
+                                 })
+        })
+        try store.connect(address: "http://127.0.0.1:8788", sessionToken: String(repeating: "a", count: 64))
+        for _ in 0..<200 where !store.isConnected { try await Task.sleep(for: .milliseconds(5)) }
+        let holdings = listedOnly.listings
+        func retainedRead() -> [HeldSECFilingReceipt.Entry] {
+            store.retainedHeldSECFilings(for: holdings, expectedIssuers: listedOnly.expectedIssuers)
+        }
+        _ = try await store.readHeldSECFilings(holdings)
+        check(retainedRead().first?.filings == available.filings, "store retains a verified same-session result")
+        check(store.retainedHeldSECFilings(for: holdings, expectedIssuers: [:]).isEmpty, "store requires an expected issuer")
+        next = absent
+        _ = try await store.readHeldSECFilings(holdings)
+        check(retainedRead().count == 1, "an unavailable receipt keeps the previous direct filings")
+        next = available
+        pauseRead = true
+        let earlierRead = Task { try await store.readHeldSECFilings(holdings) }
+        for _ in 0..<200 where releaseRead == nil { try await Task.sleep(for: .milliseconds(5)) }
+        check(releaseRead != nil, "previous request is still in flight")
+        pauseRead = false
+        next = unconfirmed
+        _ = try await store.readHeldSECFilings(holdings)
+        releaseRead?.resume()
+        _ = try await earlierRead.value
+        check(retainedRead().isEmpty, "a late result cannot revive a rejected identity")
+        next = available
+        _ = try await store.readHeldSECFilings(holdings)
+        store.disconnect()
+        check(retainedRead().isEmpty, "changing connections clears direct filings")
+
+        print("Portfolio changes: \(passed) checks passed (account scope, exact SEC sources, coverage, outage fallback, identity rejection and session isolation).")
     }
 }

@@ -427,6 +427,13 @@ import Foundation
         let enriched = listedMetadata.addingListedEarnings(retained, for: [exact, exact], now: latest)
         precondition(enriched.entries.count == 1 && enriched.entries[0].figures == release.figures
                      && enriched.entries[0].source == release.source)
+        let briefAndFigures = notices.addingListedEarnings(retained, for: [exact], now: latest).entries
+        precondition(briefAndFigures.count == 1 && briefAndFigures[0].filing?.id == item.id
+                     && briefAndFigures[0].earningsReceipt?.id == item.id && briefAndFigures[0].source == release.source)
+        let unrelated = InvestorDigest.Entry(id: release.id, day: release.day, company: zscaler,
+                                            title: "Another document", detail: nil, priority: 1, filing: nil, source: zscaler.edgarURL)
+        let unchanged = InvestorDigest(entries: [unrelated]).addingListedEarnings(retained, for: [exact], now: latest).entries
+        precondition(unchanged.count == 1 && unchanged[0].source == unrelated.source && unchanged[0].figures == nil)
         let spoken = DigestBriefingScript.make(groups: enriched.groups(on: release.day),
                                                day: release.day, scope: "portfolio", isSample: false, locale: locale)
         precondition(spoken?.segments.contains { $0.source == release.source && $0.text.contains("GAAP diluted EPS") } == true)

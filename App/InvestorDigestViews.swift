@@ -467,7 +467,12 @@ struct InvestorDigest {
                 }
             }
         }
-        return Self(entries: entries.filter { results[$0.id] == nil } + results.values.sorted { $0.id < $1.id })
+        let matched = entries.map { existing -> Entry in
+            guard let candidate = results.removeValue(forKey: existing.id),
+                  let original = candidate.earningsReceipt.flatMap({ URL(string: $0.sourceUrl) }) else { return existing }
+            return Self.enriching(existing, with: candidate, original: original)
+        }
+        return Self(entries: matched + results.values.sorted { $0.id < $1.id })
     }
 
     func addingTransaction(_ transaction: CorporateTransaction, issuers: Set<String>, locale: Locale = .current) -> Self {
@@ -1464,8 +1469,10 @@ struct InvestorDigestView: View {
     }
     private var resolvedHoldings: [PortfolioChanges.ResolvedListing] {
         guard let listedScope else { return [] }
+        let retained = owner.retainedHeldSECFilings(for: listedScope.holdings.listings,
+                                                   expectedIssuers: listedScope.holdings.expectedIssuers)
         return PortfolioChanges.resolvedListings(listedScope.holdings, listed: listed ?? [],
-                                                listingWatch: owner.currentListingWatch, now: .now)
+                                                listingWatch: owner.currentListingWatch, retained: retained, now: .now)
     }
 
     private var connectedListings: [HeldSECFilingReceipt.Entry]? {

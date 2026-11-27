@@ -2092,7 +2092,8 @@ enum PortfolioChanges {
     }
 
     static func resolvedListings(_ scope: PortfolioChangesScope, listed: [HeldSECFilingReceipt.Entry],
-                                 listingWatch: SECListingWatchReceipt?, now: Date) -> [ResolvedListing] {
+                                 listingWatch: SECListingWatchReceipt?, retained: [HeldSECFilingReceipt.Entry] = [],
+                                 now: Date) -> [ResolvedListing] {
         scope.listings.compactMap { holding in
             if let checked = listed.first(where: { $0.requested == holding }), checked.status != .unavailable {
                 guard checked.status == .available, let listing = checked.listing,
@@ -2100,11 +2101,26 @@ enum PortfolioChanges {
                 let date = checked.filingsRetrievedAt.flatMap { OwnerFilingCheckValidator.timestamp($0) }
                 return .init(entry: checked, checkedThrough: date)
             }
-            guard let followed = followedEntry(holding, scope: scope, watch: listingWatch, now: now) else { return nil }
-            let entry = HeldSECFilingReceipt.Entry(requestedSymbol: holding.symbol, exchange: holding.exchange,
-                                                   status: .available, listing: followed.listing,
-                                                   filingsRetrievedAt: followed.filingsRetrievedAt, filings: followed.filings)
-            return .init(entry: entry, checkedThrough: followedCheck(holding, scope: scope, watch: listingWatch, now: now))
+            let followed = followedEntry(holding, scope: scope, watch: listingWatch, now: now)
+            let followedRead = followed.map {
+                HeldSECFilingReceipt.Entry(requestedSymbol: holding.symbol, exchange: holding.exchange,
+                                           status: .available, listing: $0.listing,
+                                           filingsRetrievedAt: $0.filingsRetrievedAt, filings: $0.filings)
+            }
+            if let followedRead, let checked = followed?.recentVerifiedCheck(at: now) {
+                return .init(entry: followedRead, checkedThrough: checked)
+            }
+            let earlier = retained.first { entry in
+                entry.requested == holding && entry.status == .available &&
+                    entry.listing.map { $0.cik == scope.expectedIssuers[holding.id] } == true
+            }
+            let priorReads = [followedRead, earlier].compactMap { entry -> (entry: HeldSECFilingReceipt.Entry, checked: Date)? in
+                guard let entry,
+                      let checked = entry.filingsRetrievedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
+                      checked <= now else { return nil }
+                return (entry, checked)
+            }
+            return priorReads.max { $0.checked < $1.checked }.map { .init(entry: $0.entry, checkedThrough: nil) }
         }
     }
 
@@ -2149,6 +2165,7 @@ enum PortfolioChanges {
     /// The linked Portfolio preview can prioritize the newest material filing across holdings.
     static func select(watch: OwnerFilingWatch?, directory: [ResearchCompany], scope: PortfolioChangesScope,
                        listed: [HeldSECFilingReceipt.Entry], listingWatch: SECListingWatchReceipt? = nil,
+                       retained: [HeldSECFilingReceipt.Entry] = [],
                        archive: ListedEarningsArchiveReceipt? = nil, archiveListings: [SECListing] = [],
                        session: UUID, readAt: Date, latestMaterialFirst: Bool = false) -> [PortfolioChange] {
         let highlights = watch.map {
@@ -2163,7 +2180,7 @@ enum PortfolioChanges {
         }.map {
             PortfolioChange(source: .watch($0), issuer: $0.company.cik, day: String($0.item.publishedAt.prefix(10)))
         }
-        let sources = resolvedListings(scope, listed: listed, listingWatch: listingWatch, now: readAt).compactMap { source in
+        let sources = resolvedListings(scope, listed: listed, listingWatch: listingWatch, retained: retained, now: readAt).compactMap { source in
             source.entry.listing.map { (listing: $0, filings: source.entry.filings) }
         } + curatedFollowedEntries(scope, watch: listingWatch, now: readAt).map { ($0.listing, $0.filings) }
         let listingChanges = sources.compactMap { listing, filings -> PortfolioChange? in
@@ -2902,8 +2919,9 @@ struct PortfolioChangesSection: View {
         // A follow change or a newer watch read can arrive while other holdings are resolving.
         let latestWatch = owner.currentListingWatch
         let at = Date.now
+        let retained = owner.retainedHeldSECFilings(for: requested.scope.listings, expectedIssuers: requested.scope.expectedIssuers)
         let changes = PortfolioChanges.select(watch: watch, directory: owner.companies, scope: requested.scope,
-                                              listed: listed, listingWatch: latestWatch, archive: archive,
+                                              listed: listed, listingWatch: latestWatch, retained: retained, archive: archive,
                                               archiveListings: archiveListings, session: requested.session, readAt: at,
                                               latestMaterialFirst: linkedDigest != nil)
         let coverage = PortfolioChanges.checkedThrough(watch: watch, scope: requested.scope, listed: listed,
@@ -3358,8 +3376,9 @@ private struct HoldingUpdatesEntry: View {
         let watch = owner.currentListingWatch
         let now = Date.now
         let holdings = PortfolioChangesScope(companies: companies, listings: holding.map { [$0] } ?? [], expectedIssuers: issuers)
+        let retained = owner.retainedHeldSECFilings(for: holdings.listings, expectedIssuers: holdings.expectedIssuers)
         let followed = InvestorDigest.explicitlyFollowedFilings(watch, holdings: companies, now: now)
-            + PortfolioChanges.resolvedListings(holdings, listed: [], listingWatch: watch, now: now).map(\.entry)
+            + PortfolioChanges.resolvedListings(holdings, listed: [], listingWatch: watch, retained: retained, now: now).map(\.entry)
         let report = InvestorDigest.holdingFilingPreview(included: InvestorDigest.includedTimeline(companies: companies, listings: listings, now: now),
                                                          followed: followed, watch: watch, now: now)
         let scope = PortfolioDigestScope(name: company?.displayName ?? listing?.name ?? symbol,
