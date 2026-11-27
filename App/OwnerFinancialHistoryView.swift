@@ -293,6 +293,13 @@ struct OwnerFinancialHistorySection: View {
         return Request(session: owner.sessionID, company: company, depth: depth, attempt: attempt)
     }
 
+    private var quarterlyWatchSession: UUID? {
+        guard owner.isConnected, period == .quarterly, IssuerEarningsRelease.supports(company) else { return nil }
+        let showsResults = selection.statement == .income || (selection.statement == nil
+            && (selection.metric == nil || selection.metric == .revenue || selection.metric == .dilutedEPS))
+        return showsResults ? owner.sessionID : nil
+    }
+
     private var phase: Phase {
         guard let result, result.request == request else { return .loading }
         return result.phase
@@ -375,6 +382,9 @@ struct OwnerFinancialHistorySection: View {
         .sheet(isPresented: $showConnection) { NavigationStack { OwnerConnectionView() } }
         .fullScreenCover(item: $selectedFiling) { link in SafariView(url: link.url).ignoresSafeArea() }
         .task(id: request) { if let request { await load(request) } }
+        .task(id: quarterlyWatchSession) {
+            if quarterlyWatchSession != nil, owner.currentFilingWatch == nil { _ = try? await owner.readFilingWatch() }
+        }
     }
 
     /// The three statements side by side, like a statement family on a financials page; the
@@ -443,6 +453,7 @@ struct OwnerFinancialHistorySection: View {
             periodPicker
             switch statement {
             case .income:
+                latestQuarterlyEarnings(history)
                 statementSummary(history, inline: true)
                 ReportedMarginTrend(series: history.profitMargins(period: period, depth: depth), quarterly: period == .quarterly)
                 appleProfitability(history)
@@ -469,6 +480,7 @@ struct OwnerFinancialHistorySection: View {
                 metricControl
             }
             periodPicker
+            latestQuarterlyEarnings(history, metric: metric.id)
             // The chosen metric's figures sit directly under the controls that choose them.
             let original = history.filedCashFlowStatements?.first
             let showsOriginal = period == .annual && original?.documentUrl.map { url in
@@ -496,9 +508,11 @@ struct OwnerFinancialHistorySection: View {
             revenueMix(history)
         } else {
             if !isIncluded || supportsLongTerm(history) { historyDepthPicker }
-            if history.filedCashFlowStatements != nil || history.annualRevenueMix != nil || history.quarterlyRevenueMix != nil {
+            if history.filedCashFlowStatements != nil || history.annualRevenueMix != nil || history.quarterlyRevenueMix != nil
+                || IssuerEarningsRelease.supports(company) {
                 periodPicker
             }
+            latestQuarterlyEarnings(history, metric: currentID)
             if history.filedCashFlowStatements != nil {
                 cashFlowSections(history, depth: depth)
             }
@@ -515,6 +529,63 @@ struct OwnerFinancialHistorySection: View {
                 Text("Retrieved \(ownerClock(retrievedAt))").font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             .padding(.top, 5)
+        }
+    }
+
+    @ViewBuilder private func latestQuarterlyEarnings(_ history: OwnerFinancialHistory, metric: OwnerFinancialHistory.Metric.ID? = nil) -> some View {
+        if period == .quarterly, metric == nil || metric == .revenue || metric == .dilutedEPS,
+           IssuerEarningsRelease.supports(company) {
+            let now = Date.now
+            let archive = included
+            let releases = (archive?.earningsReleases ?? []) + IncludedListedEarnings.history(for: company, now: now)
+            let watch = owner.isConnected ? owner.currentFilingWatch : nil
+            if let latest = IssuerEarningsRelease.recent(for: company, history: history, watch: watch, now: now,
+                                                        listedArchive: releases, displayLimit: 1).first {
+                let end = latest.revenue.current.periodEnd
+                let series = history.allMetrics + (archive?.allMetrics ?? [])
+                let upToDate = Set(series.filter {
+                    $0.status == .available && ($0.quarterly.first?.periodEnd ?? "") >= end
+                }.map(\.id))
+                let figures = DigestReportedFigures.release(latest.revenue, eps: latest.eps, locale: locale,
+                                                            dilutedEPSLabel: "GAAP diluted EPS")
+                let lines = figures.lines.enumerated().compactMap { index, line in
+                    let id: OwnerFinancialHistory.Metric.ID = index == 0 ? .revenue : .dilutedEPS
+                    return (metric == nil || metric == id) && !upToDate.contains(id) ? line : nil
+                }
+                if !lines.isEmpty {
+                    VStack(alignment: .leading, spacing: 5) {
+                        SectionHeader(title: "Latest quarterly earnings", detail: figures.period)
+                        ForEach(lines, id: \.label) { line in
+                            (Text("\(line.label) ").foregroundStyle(Palette.muted) + Text(line.current).fontWeight(.semibold))
+                                .font(.kea(.subheadline)).monospacedDigit()
+                            if let change = line.change {
+                                Text(change).font(.kea(.footnote)).monospacedDigit().foregroundStyle(line.movement?.tint ?? Palette.muted)
+                            }
+                        }
+                        Text("From the SEC earnings exhibit. The chart and filed statements use their own reporting periods.")
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        FlowLayout(spacing: 12) {
+                            NavigationLink {
+                                EarningsDocumentReader(company: company, openingReleaseID: latest.id, embedded: true,
+                                                       retainedIssuerReleases: [latest.item])
+                            } label: {
+                                Label("Read release", systemImage: "doc.text")
+                                    .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Palette.focus)
+                            .accessibilityIdentifier("financials.earningsRelease.read")
+                            CompactSECFilingLink(title: "Original SEC exhibit", url: figures.source)
+                                .accessibilityIdentifier("financials.earningsRelease.source")
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14))
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("financials.earningsRelease")
+                }
+            }
         }
     }
 

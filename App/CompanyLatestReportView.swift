@@ -42,10 +42,10 @@ struct CompanyLatestReportSection: View {
             if let earnings, earnings.revenue.current.periodEnd > (report?.current.end ?? "") {
                 earningsRelease(earnings, included: useBundledRelease)
             } else if let report {
-                let sameQuarter = earnings.flatMap { candidate in
-                    report.quarterly && report.current.end == candidate.revenue.current.periodEnd ? (candidate, useBundledRelease) : nil
+                let sameEnd = earnings.flatMap { candidate in
+                    report.current.end == candidate.revenue.current.periodEnd ? (candidate, useBundledRelease) : nil
                 }
-                content(report, included: useBundledReport, earnings: sameQuarter)
+                content(report, included: useBundledReport, earnings: sameEnd)
             }
         }
         .task(id: current) {
@@ -191,17 +191,17 @@ struct CompanyLatestReportSection: View {
             let sameSource = report.prior?.filingURL == report.current.filingURL
             let title = sameSource ? "SEC \(report.form) · both periods" : "SEC \(report.form) · \(ResearchDate.display(report.filedAt))"
             CompactSECFilingLink(title: title, url: report.current.filingURL)
-            if let earnings { quarterLink(earnings.release, included: earnings.included) }
+            if let earnings { quarterLink(earnings.release, included: earnings.included, sameAsHeadline: report.quarterly) }
         }
         .modifier(ReportSurface(lead: lead))
     }
 
-    private func quarterLink(_ earnings: CompanyLatestReport.Earnings, included: Bool) -> some View {
+    private func quarterLink(_ earnings: CompanyLatestReport.Earnings, included: Bool, sameAsHeadline: Bool = true) -> some View {
         NavigationLink {
             EarningsDocumentReader(company: company, openingReleaseID: earnings.item.eventId, embedded: true,
                                    retainedIssuerReleases: included ? [] : [earnings.item])
         } label: {
-            Label("Read this quarter", systemImage: "doc.text")
+            Label(sameAsHeadline ? "Read this quarter" : "Read quarterly earnings", systemImage: "doc.text")
                 .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
         }
         .buttonStyle(SecondaryButtonStyle())

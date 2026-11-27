@@ -2614,9 +2614,11 @@ private struct SECPeerComparisonSection: View {
                 Text("\(selected.label) results").font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("sec.peer.periodLabel")
             }
-            reportedComparison(lhs, rhs, period: selected, peer: peer)
             if selected == .quarterly {
                 earningsReleases(peer: peer, anchor: lhs, peerSeries: rhs, peerReleases: retained?.releases ?? [])
+            }
+            reportedComparison(lhs, rhs, period: selected, peer: peer)
+            if selected == .quarterly {
                 if first.cik == "0002130357" || peer.cik == "0002130357" {
                     Text("Anthropic’s quarterly figures come from its unaudited SEC prospectus.")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
@@ -2662,6 +2664,7 @@ private struct SECPeerComparisonSection: View {
                 .padding(.top, 6)
             }
             .font(.kea(.subheadline, weight: .semibold))
+            .accessibilityIdentifier("sec.peer.latestQuarterlyResults")
         }
     }
 

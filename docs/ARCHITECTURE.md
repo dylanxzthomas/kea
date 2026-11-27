@@ -176,7 +176,7 @@ flowchart TD
     RevenueGrowth --> Evidence
     IncludedPeer --> PeerMargins["Gross, operating, net and free cash flow margins · same-filing inputs"]
     IncludedPeer --> PeerReportDates["Reported figures · aligned fiscal periods and each issuer’s latest filing"]
-    PeerReportDates --> PeerLatestQuarters["Latest quarterly results · exact issuer exhibit or filed statement for each stock"]
+    IncludedPeer --> PeerLatestQuarters["Latest quarterly results above the chart · exact exhibit or statement for each stock"]
     IncludedPeer --> PeerEarnings["Quarterly comparison · newer verified earnings releases"]
     ListedEarningsArchive --> PeerEarnings
     PeerEarnings --> ListedExhibits
@@ -409,6 +409,9 @@ flowchart TD
     Financials --> RevenueMix
     Financials --> IncludedSEC["Included SEC history · dated filing figures available without a connection"]
     Financials --> FinancialChart["Historical chart · selected reported amount, comparable change and original filing"]
+    Financials --> FinancialsQuarter["Quarterly financials · newer verified revenue and diluted EPS from an earnings exhibit"]
+    IncludedSEC --> FinancialsQuarter
+    FinancialsQuarter --> Evidence
     IncludedSEC --> FinancialChart
     FinancialChart --> Evidence
     IncludedSEC --> Evidence
@@ -609,7 +612,7 @@ flowchart TD
 | EarningsCalendarView | Upcoming and reported events grouped by day. The calendar scope panel searches the covered companies already loaded on the phone and selects an issuer, Following, or a named portfolio. Portfolio entry points keep their fixed scope. Read this quarter opens the selected release and returns to the same date | Filing monitor, `/owner/v1/listed-earnings`, included fiscal periods and `/owner/v1/reporting-calendar`. The archive read sends no holdings or follows. Calendar rows verify the accession, interval, units and original SEC filing. Named portfolios and search text stay on the phone. |
 | ReportingReminderStore and ReportingNotificationDelegate | Schedule or remove one reminder per verified future event, then open the event and its original issuer link even when the upcoming feed drops it | iOS local notification stores the original issuer notice. The app matches the notification to the exact symbol and event, reads earlier reminders, and uses a fresh verified schedule when available. |
 | FilingAlertDelivery and ReportingNotificationDelegate | Track eligible filing IDs across the monitored watchlist and individually followed listings. Deliver new qualifying filings after opt-in and show device scheduling history, from verified foreground reads or an iOS-granted refresh | Local preferences, a saved record per private origin and iOS notifications. The original listing notification retains its issuer, exchange, accession and SEC document |
-| Compare and Today | Company-specific validated annual, quarterly and supplemental receipts. The comparison prioritizes the selected company and surfaces AMD and Broadcom alongside NVIDIA | Shared native financial projections and source links. Comparisons scope retained figures to the active private connection and can export exact values as CSV |
+| Quarterly Financials, Compare and Today | Company-specific validated annual, quarterly and supplemental receipts. Quarterly Financials offers exhibit figures ahead of the selected filed series. Compare surfaces each issuer’s latest result and its source above the quarterly chart. | The Financials exhibit reads validated financial history, the included archive and the current session’s stored issuer-monitor receipt. Filed series, dates and CSV remain based on statements. Comparisons scope retained figures to the active private connection. |
 | Screener scope | Apply existing presets and saved criteria to all covered, followed or portfolio listings | Local preferences for the selected scope, exact private watchlist identities and local portfolio ticker membership. The screener filters existing comparison data |
 | ReportedStockScreenView | Rank recent company fundamentals and optionally choose a verified SEC industry. Keep the last verified results for the same screen during a retry. Open an individual result and its original filing | `/owner/v1/stock-screen` reads normalized SEC Company Facts from SQLite. `/owner/v1/screen-industries` reads the dated issuer classification index. The iPhone keeps up to six exact screen receipts in memory for the current connection and uses the dated bundle for uncovered searches. |
 | Saved comparisons | Reopen, rename and remove named sets of up to four listings with their Annual or Quarterly period | Local preferences store exact tickers, SEC issuer identities and the chosen period. Current private data fills the reopened comparison |
