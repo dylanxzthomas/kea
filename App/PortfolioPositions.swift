@@ -3469,6 +3469,7 @@ struct PortfolioHomeView: View {
     @EnvironmentObject private var router: AppRouter
     @SceneStorage("portfolio.homeSource") private var savedSource: String?
     @State private var importRequested = false
+    @State private var hidesLinkedSources = false
 
     private enum Source: String { case linked, manual }
 
@@ -3480,14 +3481,14 @@ struct PortfolioHomeView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            sourceSelector
+            if source != .linked || !hidesLinkedSources { sourceSelector }
             switch source {
             case .linked:
                 LinkedBrokerageAccounts(embedded: true, openCompany: openCompany,
                                         openManual: { savedSource = Source.manual.rawValue }, openManualImport: {
                                             importRequested = true
                                             savedSource = Source.manual.rawValue
-                                        })
+                                        }, portfolioCoverageChanged: { hidesLinkedSources = $0 })
                     .id(owner.sessionID)
             case .manual:
                 PortfolioPositionsView(embedded: true, importRequested: $importRequested, openCompany: openCompany,
@@ -5964,6 +5965,7 @@ private struct HoldingRowAmount {
 
         let amount: Decimal
         let amountText: String
+        let displayCurrencyAmount: String
         let percentText: String?
         let currency: String
         private let basis: Basis
@@ -5986,7 +5988,7 @@ private struct HoldingRowAmount {
             percentText.map { "\(currency) \(amountText) (\($0))" } ?? "\(currency) \(amountText)"
         }
         var styledText: Text {
-            ChangeTint.paired(amount: "\(currency) \(amountText)", percent: percentText, change: amount)
+            ChangeTint.paired(amount: displayCurrencyAmount, percent: percentText, change: amount)
         }
         var pill: KeaChangePill {
             KeaChangePill(change: amount, text: amountText, measure: .amount, percentText: percentText)
@@ -6021,7 +6023,11 @@ private struct HoldingRowAmount {
             let amountFormat = Decimal.FormatStyle.number.precision(.fractionLength(2)).sign(strategy: .always(includingZero: false)).locale(locale)
             let percentFormat = Decimal.FormatStyle.Percent.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale)
             let formattedAmount = amount.formatted(amountFormat)
-            return .init(amount: amount, amountText: formattedAmount, percentText: fraction?.formatted(percentFormat),
+            let currencyFormat = Decimal.FormatStyle.Currency.currency(code: currency).locale(locale)
+                .presentation(currency == "USD" ? .standard : .isoCode)
+                .precision(.fractionLength(2)).sign(strategy: .always(showZero: false))
+            return .init(amount: amount, amountText: formattedAmount, displayCurrencyAmount: amount.formatted(currencyFormat),
+                         percentText: fraction?.formatted(percentFormat),
                          currency: currency, basis: basis)
         }
     }
@@ -6324,6 +6330,7 @@ private struct LinkedBrokerageAccounts: View {
     var openManualImport: (() -> Void)? = nil
     /// An explicit local presentation of fictional accounts. Nothing is read, saved or sent while it's set.
     var sample: BrokerageSample? = nil
+    var portfolioCoverageChanged: ((Bool) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     /// Expanded Positions by stock rows; view state only, never saved.
     @State private var expandedStocks: Set<String> = []
@@ -6333,6 +6340,9 @@ private struct LinkedBrokerageAccounts: View {
     @State private var scope = "all"
     @State private var pass = 0
     @State private var detailedHolding: HoldingSelection?
+    @State private var showsHoldingDetails = false
+    /// Match the containing Portfolio stack's route type when SwiftUI restores it on dismissal.
+    @State private var holdingPath: [Route] = []
     /// Rereads the account snapshot after the SnapTrade portal closes, without bumping the quote refresh.
     @State private var snapshotPass = 0
     @State private var previousAccountRead: (request: AccountRead, at: Date)?
@@ -6477,9 +6487,6 @@ private struct LinkedBrokerageAccounts: View {
                 }
             }
         }
-        .sheet(item: $detailedHolding) { selection in
-            linkedHoldingDetails(selection)
-        }
         // The provider's own pages handle consent; Kea's bearer never goes to the browser. Closing it never
         // counts as success: the accounts are simply read again.
         .fullScreenCover(item: $portal, onDismiss: {
@@ -6496,10 +6503,16 @@ private struct LinkedBrokerageAccounts: View {
             reconnectingAccount = nil
             choosingBroker = false
             chosen = (nil, false)
+            showsHoldingDetails = false
             detailedHolding = nil
         }
         // Choose first; the portal opens only after the chooser has closed, so the two never overlap.
-        .toolbar(chooserSession == nil ? .automatic : .hidden, for: .navigationBar, .tabBar)
+        .toolbar(coversPortfolio ? .hidden : .automatic, for: .navigationBar, .tabBar)
+        .keaSidePanel(isPresented: $showsHoldingDetails, onDismiss: { detailedHolding = nil }) { close in
+            if let selection = detailedHolding {
+                linkedHoldingDetails(selection, close: close)
+            }
+        }
         .keaSidePanel(isPresented: $choosingBroker, onDismiss: {
             defer { chooserSession = nil; chosen = (nil, false) }
             guard chosen.picked, owner.isConnected, chooserSession == owner.sessionID, portalAttempt == nil else { return }
@@ -6513,7 +6526,11 @@ private struct LinkedBrokerageAccounts: View {
                 close()
             }
         }
-        .onDisappear { if portal == nil { portalAttempt = nil } }
+        .onChange(of: coversPortfolio, initial: true) { _, covered in portfolioCoverageChanged?(covered) }
+        .onDisappear {
+            portfolioCoverageChanged?(false)
+            if portal == nil { portalAttempt = nil }
+        }
         .privacySensitive()
         .task(id: accountRead) { await refreshAccounts() }
         .refreshable { if sample == nil { await refreshAccounts(force: true) } }
@@ -6536,6 +6553,8 @@ private struct LinkedBrokerageAccounts: View {
             await trackPrices { await readListedQuotes(for: request) }
         }
     }
+
+    private var coversPortfolio: Bool { chooserSession != nil || detailedHolding != nil }
 
     /// Explore fictional accounts before linking a brokerage; offered only from the live view's unlinked states.
     @ViewBuilder private var sampleEntry: some View {
@@ -7371,7 +7390,7 @@ private struct LinkedBrokerageAccounts: View {
                         BrokerageListingDestination(holding: .init(symbol: position.ticker, exchange: exchange))
                     } label: { summary }
                 } else {
-                    Button { detailedHolding = selection } label: { summary }
+                    Button { openHoldingDetails(selection) } label: { summary }
                 }
             }
             .buttonStyle(RowPressStyle())
@@ -7380,7 +7399,7 @@ private struct LinkedBrokerageAccounts: View {
             .accessibilityValue([shares, amount?.accessibilityValue].compactMap { $0 }.joined(separator: ", "))
             .accessibilityHint(canOpenResearch ? "Open research" : "Show position details")
             if canOpenResearch {
-                Button { detailedHolding = selection } label: {
+                Button { openHoldingDetails(selection) } label: {
                     Image(systemName: "ellipsis")
                         .font(.kea(.body, weight: .semibold))
                         .foregroundStyle(Palette.muted)
@@ -7416,8 +7435,14 @@ private struct LinkedBrokerageAccounts: View {
         return nil
     }
 
-    private func linkedHoldingDetails(_ selection: HoldingSelection) -> some View {
-        NavigationStack {
+    private func openHoldingDetails(_ selection: HoldingSelection) {
+        holdingPath = []
+        detailedHolding = selection
+        showsHoldingDetails = true
+    }
+
+    private func linkedHoldingDetails(_ selection: HoldingSelection, close: @escaping () -> Void) -> some View {
+        NavigationStack(path: $holdingPath) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if case .received(let session, let receipt) = state, session == owner.sessionID,
@@ -7426,7 +7451,8 @@ private struct LinkedBrokerageAccounts: View {
                         let allocation = sample == nil ? BrokerageHoldingsAllocation.make(account) : nil
                         let exposure = allocation?.position(position.id)
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(position.name).font(.display(.title2))
+                            Text(position.name).font(.display(.largeTitle))
+                                .accessibilityAddTraits(.isHeader)
                             Text("\(position.ticker) · \(account.name)")
                                 .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                             LabeledContent("Shares", value: position.quantity)
@@ -7441,7 +7467,8 @@ private struct LinkedBrokerageAccounts: View {
                         if !disconnected, let mark = mark(position) {
                             VStack(alignment: .leading, spacing: 8) {
                                 LabeledContent("Market value", value: markAmount(mark.value))
-                                LabeledContent("Last trade", value: "USD " + mark.price.formatted(.number.precision(.fractionLength(2...8))))
+                                LabeledContent("Last trade", value: mark.price.formatted(.currency(code: "USD").locale(locale)
+                                    .precision(.fractionLength(2...8))))
                                 if let percent = mark.dailyPercent {
                                     LabeledContent("Stock move since previous close") {
                                         Text((percent / 100).formatted(.percent.precision(.fractionLength(2))
@@ -7509,11 +7536,10 @@ private struct LinkedBrokerageAccounts: View {
             }
             .withRouteDestinations(in: .portfolio)
             .monospacedDigit()
-            .canvasBackground()
-            .navigationTitle("Position details").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { detailedHolding = nil } }
-            }
+            .overviewBackground()
+            .accessibilityIdentifier("brokerage.holding.panel")
+            .safeAreaInset(edge: .top, spacing: 0) { KeaPanelBar(title: "Position details", close: close) }
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 

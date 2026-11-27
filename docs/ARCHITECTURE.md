@@ -225,7 +225,7 @@ flowchart TD
     HoldingsFirst --> HeldPosition
     HoldingsFirst --> LinkedFilingGlance
     LinkedAccounts --> LinkedAllocation["Estimated allocation · positions sync time and separate currencies"]
-    LinkedAccounts --> HeldPosition["Position details · one exact account and holding"]
+    LinkedAccounts --> HeldPosition["Position details · Kea side panel for one exact account and holding"]
     HeldPosition --> HoldingValuation["Checked quote or dated brokerage estimate · cost-based change"]
     HeldPosition --> HeldResearch["Financials and Compare · verify ticker and venue if identity is missing"]
     HeldResearch --> Evidence

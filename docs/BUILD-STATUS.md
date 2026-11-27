@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Linked Position details now opens in Kea’s right-side panel. It keeps the selected account underneath, hides the Portfolio controls until closing finishes, and shows quoted dollar changes with the dollar sign. The simulator opened Allocation, Financials and Compare and returned to the same holding. It also closed and reopened the panel, opened Apple’s company page from the original holding after closing, and verified that cancelling the brokerage chooser restores Portfolio. The shared panel lifecycle and portfolio filing-follow checks passed. These checks used a fictional brokerage connection.
+
 Linked Portfolio and Position details now pair quoted dollar and percentage changes from the same reported cost. The stock’s daily percentage move keeps its own label and checked trade time. A dated brokerage value remains available when quotes are unavailable. A disconnected account’s dated value is marked last reported and excluded from priced totals and holdings allocation. The simulator passed four fictional connected scenarios, including a missing holdings timestamp and returning to Apple’s brokerage positions. Native checks covered long and short positions, dated estimates, account isolation and combined history. A separate live read confirmed Robinhood holdings, cash and position values on the existing private route. This change follows build 55.
 
 Combined iPhone build 55 compiled from `f10359a` and includes the updated financial colors. The arm64 package, build number, privacy manifest and bundled earnings archive were verified. The package is staged unsigned for physical testing.
