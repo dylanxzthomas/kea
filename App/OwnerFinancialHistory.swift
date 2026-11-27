@@ -1157,6 +1157,25 @@ struct OwnerFinancialHistory: Decodable {
         }
     }
 
+    func archiveForMissingStatement(_ statement: FinancialHistorySelection.Statement, period: FinancialHistorySelection.Period,
+                                    archive: Self?) -> Self? {
+        guard let archive, archive.symbol == symbol, archive.cik == cik,
+              !hasStatement(statement, period: period), archive.hasStatement(statement, period: period) else { return nil }
+        return archive
+    }
+
+    private func hasStatement(_ statement: FinancialHistorySelection.Statement, period: FinancialHistorySelection.Period) -> Bool {
+        switch statement {
+        case .income:
+            let income: Set<Metric.ID> = [.grossProfit, .operatingIncome, .netIncome, .dilutedEPS]
+            return statements(for: period).contains { report in report.rows.contains { income.contains($0.metric) } }
+        case .balance:
+            return (period == .annual ? balanceSheets?.annual : balanceSheets?.quarterly)?.isEmpty == false
+        case .cashFlow:
+            return !cashFlows(for: period, depth: .recent).isEmpty
+        }
+    }
+
     func validate(for company: ResearchCompany, now: Date = Date(), depth: FinancialHistoryDepth = .recent) throws {
         let acquired = retrievedAt.flatMap { OwnerFilingCheckValidator.timestamp($0) }
         guard schemaVersion == "financial-history-v1", symbol == company.symbol, cik == company.cik,

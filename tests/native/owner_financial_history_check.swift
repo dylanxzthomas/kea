@@ -526,6 +526,15 @@ import Foundation
         object["balance_sheets"] = ["annual": [balance], "quarterly": []]
         let history = try validated(object)
         precondition(history.balanceSheets?.annual.first?.values["parent_equity"] == "-10")
+        let revenueOnly = try validated(response())
+        precondition(revenueOnly.archiveForMissingStatement(.balance, period: .annual, archive: history)?
+            .balanceSheets?.annual.first?.asOf == "2025-12-31")
+        precondition(revenueOnly.archiveForMissingStatement(.balance, period: .quarterly, archive: history) == nil)
+        precondition(history.archiveForMissingStatement(.balance, period: .annual, archive: history) == nil)
+        object["symbol"] = "WRONG"
+        let wrongTicker = try ResearchJSON.decoder.decode(OwnerFinancialHistory.self, from: JSONSerialization.data(withJSONObject: object))
+        precondition(revenueOnly.archiveForMissingStatement(.balance, period: .annual, archive: wrongTicker) == nil)
+        object["symbol"] = history.symbol
         object["balance_sheets"] = ["annual": [], "quarterly": [balance]]
         try mustReject(object)
         balance["filing_url"] = "https://www.example.com/filing"
@@ -548,6 +557,10 @@ import Foundation
         precondition(history.cashFlowStatements?.annual.first?.amount(.financing) == Decimal(string: "-12.5"))
         precondition(history.cashFlowStatements?.annual.first?.freeCashFlow == nil)
         precondition(history.cashFlowStatements?.quarterly.first?.freeCashFlow == Decimal(string: "-13.75"))
+        let revenueOnly = try validated(response())
+        precondition(revenueOnly.archiveForMissingStatement(.cashFlow, period: .quarterly, archive: history)?
+            .cashFlows(for: .quarterly, depth: .recent).first?.freeCashFlow == Decimal(string: "-13.75"))
+        precondition(history.archiveForMissingStatement(.cashFlow, period: .quarterly, archive: history) == nil)
         object["cash_flow_statements"] = ["annual": [annual.merging(["annual_revenue": "300"]) { _, new in new }], "quarterly": [interim]]
         try mustReject(object)
         object["cash_flow_statements"] = ["annual": [annual], "quarterly": [interim, interim]]
@@ -584,6 +597,10 @@ import Foundation
         precondition(statements.count == 1 && statements.first?.revenue.periodEnd == "2025-12-31")
         precondition(statements.first?.rows.last?.metric == .grossProfit)
         precondition(statements.first?.rows.last?.amount == Decimal(string: "40.32"))
+        let revenueOnly = try validated(response())
+        precondition(revenueOnly.archiveForMissingStatement(.income, period: .annual, archive: updated)?
+            .statements(for: .annual).first?.revenue.periodEnd == "2025-12-31")
+        precondition(revenueOnly.archiveForMissingStatement(.income, period: .quarterly, archive: updated) == nil)
         object["supplemental_metrics"] = [gross, gross]
         try mustReject(object)
         object["supplemental_metrics"] = [gross.merging(["unit": "TWD/shares"]) { _, value in value }]

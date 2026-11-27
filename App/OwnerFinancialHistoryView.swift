@@ -361,6 +361,9 @@ struct OwnerFinancialHistorySection: View {
                     }
                     if let included, history.status == .unavailable || (recentOnly && depth == .extended && supportsLongTerm(included)) {
                         includedContent(included)
+                    } else if let statement = selection.statement,
+                              let archive = history.archiveForMissingStatement(statement, period: period, archive: included) {
+                        includedContent(archive)
                     } else {
                         content(history, depth: recentOnly ? .recent : depth)
                     }
@@ -482,9 +485,13 @@ struct OwnerFinancialHistorySection: View {
             if period == .annual, metric.id == .revenue, let unit = metric.unit, let basis = metric.accountingBasis {
                 ReportedRevenueGrowthView(windows: ReportedRevenueGrowth.windows(metric.annual), unit: unit, basis: basis)
             }
-            balanceSheet(history)
-            statementSummary(history)
-            cashFlowSections(history, depth: depth)
+            let archive = isIncluded ? nil : included
+            let balanceArchive = history.archiveForMissingStatement(.balance, period: period, archive: archive)
+            let incomeArchive = history.archiveForMissingStatement(.income, period: period, archive: archive)
+            let cashArchive = history.archiveForMissingStatement(.cashFlow, period: period, archive: archive)
+            balanceSheet(balanceArchive ?? history, archiveDate: balanceArchive?.retrievedAt)
+            statementSummary(incomeArchive ?? history, archiveDate: incomeArchive?.retrievedAt)
+            cashFlowSections(cashArchive ?? history, depth: depth, archiveDate: cashArchive?.retrievedAt)
             if period == .annual, let reports = history.issuerFreeCashFlow { issuerCashFlowSection(reports) }
             revenueMix(history)
         } else {
@@ -568,10 +575,11 @@ struct OwnerFinancialHistorySection: View {
         }
     }
 
-    @ViewBuilder private func balanceSheet(_ history: OwnerFinancialHistory, inline: Bool = false) -> some View {
+    @ViewBuilder private func balanceSheet(_ history: OwnerFinancialHistory, inline: Bool = false, archiveDate: String? = nil) -> some View {
         let reports = (period == .annual ? history.balanceSheets?.annual : history.balanceSheets?.quarterly) ?? []
         if let report = reports.first(where: { $0.asOf == balanceEnd }) ?? reports.first {
             statementPanel("Balance sheet", inline: inline) {
+                if let archiveDate { IncludedSECSourceLabel(retrievedAt: archiveDate) }
                 StatementTable(
                     statement: "Balance sheet",
                     periods: reports.map { .init(id: $0.asOf, start: nil, end: $0.asOf) },
@@ -590,10 +598,11 @@ struct OwnerFinancialHistorySection: View {
 
     @State private var statementEnd: String?
 
-    @ViewBuilder private func statementSummary(_ history: OwnerFinancialHistory, inline: Bool = false) -> some View {
+    @ViewBuilder private func statementSummary(_ history: OwnerFinancialHistory, inline: Bool = false, archiveDate: String? = nil) -> some View {
         let reports = history.statements(for: period)
         if let report = reports.first(where: { $0.revenue.periodEnd == statementEnd }) ?? reports.first {
             statementPanel("Financial statement summary", inline: inline) {
+                if let archiveDate { IncludedSECSourceLabel(retrievedAt: archiveDate) }
                 let incomeMetrics: Set<OwnerFinancialHistory.Metric.ID> = [.revenue, .grossProfit, .operatingIncome, .netIncome, .dilutedEPS]
                 StatementTable(
                     statement: "Income statement",
@@ -655,9 +664,11 @@ struct OwnerFinancialHistorySection: View {
     }
 
 
-    @ViewBuilder private func cashFlowSections(_ history: OwnerFinancialHistory, depth: FinancialHistoryDepth, inline: Bool = false) -> some View {
+    @ViewBuilder private func cashFlowSections(_ history: OwnerFinancialHistory, depth: FinancialHistoryDepth, inline: Bool = false,
+                                               archiveDate: String? = nil) -> some View {
         let reports = history.cashFlows(for: period, depth: depth)
         if let report = reports.first(where: { $0.periodEnd == cashFlowEnd }) ?? reports.first {
+            if let archiveDate { IncludedSECSourceLabel(retrievedAt: archiveDate) }
             statementPanel("Cash flow statement", inline: inline) {
                 var rows = OwnerFinancialHistory.CashFlowStatements.Report.Field.allCases.compactMap { field in
                     report.amount(field).map { StatementTable.Row(label: field.label, value: $0) }
