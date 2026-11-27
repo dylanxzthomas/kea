@@ -20,6 +20,7 @@ from pathlib import Path
 
 import conviction
 import documents
+import latest
 import news as news_step
 import providers
 import reader
@@ -30,6 +31,7 @@ from check import check_figures
 LAB = Path(__file__).resolve().parent
 MEMOS = LAB / "memos-v1"   # the first run; memos-v2 holds the cost-fix rerun, which did not help
 SETUP = "memo-v1"
+NEWS_SETUP = "memo-v1"   # a rerun that changes only the figures reuses the same news
 TODAY = "2026-11-26"
 COMPANIES = [("0001045810", "NVDA"), ("0001636222", "WING"), ("0001874178", "RIVN")]
 COST_LIMIT_USD = 0.75
@@ -45,7 +47,7 @@ INTRO = """THE COMPANY FILE HAS FOUR PARTS.
 
 "news" holds recent items found by web search, each with an id, its sources and a "corroboration" label set by code: "corroborated" means two or more different sites reported it, "single source" means one. "consensus" and "competitors" come from the same search.
 
-"figures_note", when present, says the figures are older than the latest results release. Then take the newest numbers from the release and the call, cite them by note id, and consider "normal_margin" as the earnings basis so the cases start from current earnings.
+The figures may carry a "figures_note". It says either that code has brought the trailing figures and the starting earnings up to date from the latest results release, in which case use them as they are and do not adjust your cases for stale earnings; or that a later quarter could not be brought in, in which case take that quarter's numbers from the release and the call, cite them by note id, and consider "normal_margin" as the earnings basis so the cases start from current earnings.
 
 How to cite. A number from "figures" goes in "figures_cited" as before. Anything from a document or from news is cited by its id (for example "RR-4", "EC-12", "N-3") in the "citations" list beside the claim; do not put those numbers in "figures_cited". A claim that rests only on single-source news must be listed in "single_source_claims". If you quote a document, use the note's quote exactly and list it in "quotes_used". Do not use company-specific facts from memory: if it is not in the file, it is a data gap.
 
@@ -97,7 +99,7 @@ def company_file(cik: str, ticker: str) -> tuple[dict, dict]:
     docs = documents.fetch_all(cik, ticker)
     read = reader.read_all(cik, docs, "haiku", SETUP)
     release = next((d for d in docs if d["kind"] == "results-release"), None)
-    found = news_step.gather(cik, evidence["company"]["short_name"], ticker, TODAY, release and release["filed"], SETUP)
+    found = news_step.gather(cik, evidence["company"]["short_name"], ticker, TODAY, release and release["filed"], NEWS_SETUP)
     file = {
         "figures": evidence,
         "documents": [{k: d.get(k) for k in ("doc_id", "kind", "period", "filed", "publisher")} for d in docs],
@@ -105,12 +107,17 @@ def company_file(cik: str, ticker: str) -> tuple[dict, dict]:
         "news": found["items"], "consensus": found["consensus"], "competitors": found["competitors"],
     }
     last_quarter = evidence["trailing_twelve_months"]["four_quarters_ending"]
-    # A release reports the quarter that ended shortly before it was filed. If the
-    # figures stop more than 75 days before the release, that quarter is missing from them.
+    # A release reports the quarter that ended shortly before it was filed. If the figures stop more
+    # than 75 days before the release, that quarter is missing from them: bring the trailing figures
+    # up to date from the release, checked by code, or say plainly that they are behind.
+    freshness = None
     if release and release["filed"] and (date.fromisoformat(release["filed"]) - date.fromisoformat(last_quarter)).days > 75:
-        file["figures_note"] = (f"The figures run to {last_quarter}. A results release filed {release['filed']} reports a later quarter "
-                                "that is not yet in the figures. Take that quarter's numbers from the release and the call.")
-    return file, {"docs": docs, "read": read, "news": found}
+        checked = latest.extract(cik, release, SETUP)
+        file["figures"], freshness = latest.bring_up_to_date(evidence, checked, release)
+        if not freshness["updated"]:
+            file["figures_note"] = (f"The figures run to {last_quarter}. A results release filed {release['filed']} reports a later quarter "
+                                    "that could not be brought into the figures. Take that quarter's numbers from the release and the call.")
+    return file, {"docs": docs, "read": read, "news": found, "freshness": freshness}
 
 
 def _ask(cik: str, shared: str, evidence: dict, role: str, task: str, effort: str) -> dict:
@@ -258,7 +265,7 @@ def run(cik: str, ticker: str) -> dict:
         "setup": SETUP, "cik": cik, "ticker": ticker, "company": evidence["company"]["short_name"], "written_on": TODAY,
         "share_price": evidence["share_price"], "rating": calc.get("rating"), "calculated": calc,
         "conviction": _conviction(final, evidence, len(result["2_figures"]["problems"]), (lead.get("calculated_by_code") or {}).get("rating")) if calc.get("rating") else None,
-        "checks": result, "cost_usd": cost_of(cik), "seconds": round(time.time() - started, 1),
+        "checks": result, "figures_freshness": parts["freshness"], "cost_usd": cost_of(cik), "seconds": round(time.time() - started, 1),
         "documents": [{**{k: d.get(k) for k in ("doc_id", "kind", "period", "filed", "approx_tokens")},
                        "notes_kept": len(r["notes"]), "quotes_dropped": r["quotes_not_found_and_dropped"]} for d, r in zip(parts["docs"], parts["read"])],
         "news_summary": {"items": len(file["news"]), "corroborated": sum(n["corroboration"] == "corroborated" for n in file["news"]),
@@ -339,6 +346,11 @@ def score() -> None:
 if __name__ == "__main__":
     if sys.argv[1:] == ["score"]:
         score()
+    elif sys.argv[1:2] == ["rerun"]:   # python memo.py rerun <setup> <folder> <ticker>...
+        SETUP, MEMOS = sys.argv[2], LAB / sys.argv[3]
+        for pair in [c for c in COMPANIES if c[1] in sys.argv[4:]]:
+            r = run(*pair)
+            print(pair[1], r["rating"], (r["conviction"] or {}).get("level"), {k: v["pass"] for k, v in r["checks"].items()}, r["cost_usd"]["total"], r["figures_freshness"])
     else:
         with ThreadPoolExecutor(3) as pool:
             list(pool.map(lambda pair: run(*pair), COMPANIES))
