@@ -199,6 +199,44 @@ struct BrokerageActivity: Decodable {
         }
     }
 
+    /// Dated, verified funding summaries held in memory for one private connection.
+    struct ReviewedFunding {
+        private struct Entry {
+            let interval: BalanceInterval
+            let currency: String
+            var outcomes: [String: BalanceFundingReview.Outcome]
+        }
+
+        private var entries: [Entry] = []
+
+        mutating func record(_ outcomes: [String: BalanceFundingReview.Outcome], interval: BalanceInterval, currency: String) {
+            guard !outcomes.isEmpty else { return }
+            let index = entries.firstIndex { $0.interval == interval && $0.currency == currency }
+            var entry = index.map { entries.remove(at: $0) } ?? Entry(interval: interval, currency: currency, outcomes: [:])
+            for (account, outcome) in outcomes {
+                if case .reported(let funding) = outcome, funding.syncedThrough >= interval.through {
+                    entry.outcomes[account] = outcome
+                } else {
+                    entry.outcomes[account] = nil
+                }
+            }
+            if !entry.outcomes.isEmpty { entries.append(entry) }
+            entries = Array(entries.suffix(8))
+        }
+
+        func funding(accounts: [String], interval: BalanceInterval, currency: String) -> BalanceFundingReview? {
+            guard let entry = entries.first(where: { $0.interval == interval && $0.currency == currency }) else { return nil }
+            return BalanceFundingReview.combined(accounts: accounts, outcomes: entry.outcomes)
+        }
+
+        mutating func retainAccounts(_ accounts: Set<String>) {
+            for index in entries.indices {
+                entries[index].outcomes = entries[index].outcomes.filter { accounts.contains($0.key) }
+            }
+            entries.removeAll { $0.outcomes.isEmpty }
+        }
+    }
+
     struct Pagination: Decodable {
         let offset: Int
         let previousWindowEnd: String?

@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Portfolio shows the reviewed net deposits and withdrawals under the same chart when a reader returns from Activity. If comparable balance dates and complete transaction coverage allow it, the chart also shows balance change after funding. The simulator verified one account, combined accounts, an incomplete sync, retry, and return to the same range. Both chart dates, currency and account membership are required to reuse a review. The native combined history checks and 21 backend brokerage checks passed. This follows build 62.
+
 Combined iPhone build 62 compiled from `0582f42`. It includes the last-reported holdings scope, signed amount and percentage hues, dated briefing controls and exact statement comparisons in the transcript. The app identity, build number, arm64 executable, privacy manifest and bundled earnings archive passed verification. The paired iPhone was unavailable. The unsigned package is staged at `.cache/kea-device-build-62-ready/derived/Build/Products/Release-iphoneos/Kea.app`.
 
 Portfolio updates and Watchlist digest can add verified year-over-year figures and an attributed management excerpt to a periodic filing notice. The selected day uses included and monitored evidence first, then checks up to two more exact filings through the existing private read route. The simulator opened a fictional holding’s SEC comparison from its dated transcript and returned to the same day. Native checks accepted only the matching original document and verified the spoken per-share comparison.

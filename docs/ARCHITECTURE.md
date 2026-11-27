@@ -307,6 +307,9 @@ flowchart TD
     BalanceActivity --> AccountActivity
     BalanceActivity --> LinkedFundingReview["Automatic interval funding review · deposits and withdrawals from confirmed complete pages"]
     BalanceActivity --> CombinedFundingReview["All accounts funding · chart currency, shared dates and verified account coverage"]
+    LinkedFundingReview --> ReviewedFunding["Verified funding summaries · memory only, per account, dates and currency"]
+    CombinedFundingReview --> ReviewedFunding
+    ReviewedFunding --> PortfolioHomeChart
     CombinedFundingReview --> LinkedActivityPeriods
     LinkedFundingReview --> LinkedActivityPeriods
     ImportedHistory --> PortfolioHomeChart

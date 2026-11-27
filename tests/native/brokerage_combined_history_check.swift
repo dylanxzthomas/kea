@@ -124,6 +124,21 @@ import Combine
         precondition(Review.combined(accounts: [a.id, c.id, d.id], outcomes: partialReviews) == nil)
         precondition(Review.combined(accounts: [a.id, c.id], outcomes: [a.id: .reported(funding), c.id: .reported(withTransfer)])?
             .changeLessFunding(opening: 1500, closing: 1750, isSnapshot: false) == nil)
+
+        var retained = Activity.ReviewedFunding()
+        retained.record([a.id: .reported(funding)], interval: interval, currency: "USD")
+        precondition(retained.funding(accounts: [a.id, b.id], interval: interval, currency: "USD") == nil)
+        retained.record([b.id: reviews[b.id]!], interval: interval, currency: "USD")
+        precondition(retained.funding(accounts: [b.id, a.id], interval: interval, currency: "USD") == total)
+        precondition(retained.funding(accounts: [a.id], interval: interval, currency: "USD") == funding)
+        precondition(retained.funding(accounts: [a.id, b.id], interval: interval, currency: "CAD") == nil)
+        let another = Activity.BalanceInterval(after: "2026-07-01", through: interval.through)!
+        precondition(retained.funding(accounts: [a.id], interval: another, currency: "USD") == nil)
+        retained.record([b.id: .unavailable(.syncIncomplete)], interval: interval, currency: "USD")
+        precondition(retained.funding(accounts: [a.id, b.id], interval: interval, currency: "USD") == nil)
+        precondition(retained.funding(accounts: [a.id], interval: interval, currency: "USD") == funding)
+        retained.retainAccounts([b.id])
+        precondition(retained.funding(accounts: [a.id], interval: interval, currency: "USD") == nil)
     }
 
     @MainActor static func main() async throws {
@@ -429,6 +444,13 @@ import Combine
         precondition(delivered.count == 1 && delivered[0].session == store.sessionID
                      && delivered[0].retrievedAt == receiptClock.formatted(.iso8601) && delivered[0].accountCount == 2,
                      "one validated snapshot from a coalesced read reaches listeners in the same session")
+        let fundingSession = store.sessionID
+        let interval = BrokerageActivity.BalanceInterval(after: "2026-11-25", through: "2026-11-26")!
+        let review = BrokerageActivity.BalanceFundingReview(deposits: 50, withdrawals: -10, hasOtherMovements: false,
+                                                            syncedThrough: interval.through)
+        store.recordBrokerageFunding([a.id: .reported(review)], interval: interval, currency: "USD", session: fundingSession)
+        precondition(store.brokerageFunding(accounts: [a.id], interval: interval, currency: "USD") == review)
+        precondition(store.brokerageFunding(accounts: [a.id, b.id], interval: interval, currency: "USD") == nil)
         let savedBalances = try optIns.read(opted)
         let unrecorded = try optIns.read(ignored)
         precondition(savedBalances?.snapshots.map(\.amount) == ["150", "172"] && unrecorded == nil)
@@ -453,6 +475,8 @@ import Combine
         _ = try await store.readBrokeragePortfolio()
         precondition(delivered.count == 2 && delivered.last?.accountCount == 0,
                      "a confirmed unavailable connection clears the account scope")
+        store.recordBrokerageFunding([a.id: .reported(review)], interval: interval, currency: "USD", session: fundingSession)
+        precondition(store.brokerageFunding(accounts: [a.id], interval: interval, currency: "USD") == nil)
 
         let fresh = try await Combined.read([a, b]) { try await store.readBrokerageHistory(account: $0) }
         precondition(Combined.combine([a, b], outcomes: fresh, now: now)?.title(Combined.combine([a, b], outcomes: fresh, now: now)!.groups[0]) == "Total value")
@@ -473,6 +497,11 @@ import Combine
         do { _ = try await latePortfolio.value; preconditionFailure("a portfolio read crossed a disconnect") } catch is CancellationError {}
         let afterDisconnect = try optIns.read(opted)
         precondition(afterDisconnect == beforeDisconnect && delivered.count == 2)
+        try store.connect(address: connectedOrigin, sessionToken: String(repeating: "e", count: 64))
+        for _ in 0..<200 where !store.isConnected { try await Task.sleep(for: .milliseconds(5)) }
+        precondition(store.isConnected && store.sessionID != fundingSession)
+        store.recordBrokerageFunding([a.id: .reported(review)], interval: interval, currency: "USD", session: fundingSession)
+        precondition(store.brokerageFunding(accounts: [a.id], interval: interval, currency: "USD") == nil)
 
         print("Combined brokerage history: funding across windows and pages, currency and coverage, opt-in refresh, validation, deletion and disconnect isolation passed.")
     }

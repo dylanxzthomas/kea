@@ -207,6 +207,7 @@ struct BrokerageActivityView: View {
         }
         guard !Task.isCancelled, owner.isConnected, owner.sessionID == context.session, fundingAttempt == attempt else { return }
         fundingOutcome = outcome
+        owner.recordBrokerageFunding([accountID: outcome], interval: context.interval, currency: context.currency, session: context.session)
     }
 
     @ViewBuilder private func fundingReview(_ context: BalanceContext) -> some View {
@@ -619,7 +620,7 @@ private struct BrokerageFundingAmounts: View {
     }
 }
 
-private struct BrokerageFundingLine: View {
+struct BrokerageFundingLine: View {
     @Environment(\.locale) private var locale
     let label: String
     let amount: Decimal
@@ -737,5 +738,6 @@ struct CombinedBrokerageFundingView: View {
               !Task.isCancelled, active, current == attempt else { return }
         outcomes.merge(checked) { _, new in new }
         completedAttempt = current
+        owner.recordBrokerageFunding(checked, interval: context.interval, currency: context.currency, session: context.session)
     }
 }

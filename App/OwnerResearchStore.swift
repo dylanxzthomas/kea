@@ -252,6 +252,8 @@ final class OwnerResearchStore: ObservableObject {
     private var heldFilingRequests: [String: UUID] = [:]
     private var brokeragePortfolioRead: Task<BrokeragePortfolioReceipt?, Error>?
     private var lastBrokerageRead: Date?
+    private var brokerageFundingAccounts: Set<String>?
+    @Published private var reviewedBrokerageFunding = BrokerageActivity.ReviewedFunding()
     private var lastForegroundFilingAlertRead: (enablement: UUID, at: Date)?
     static let filingAlertRefreshInterval: TimeInterval = 120
     static let brokerageRefreshInterval: TimeInterval = 120
@@ -399,6 +401,8 @@ final class OwnerResearchStore: ObservableObject {
         heldFilingRequests.removeAll()
         brokeragePortfolioRead?.cancel(); brokeragePortfolioRead = nil
         lastBrokerageRead = nil
+        brokerageFundingAccounts = nil
+        reviewedBrokerageFunding = .init()
         lastForegroundFilingAlertRead = nil
         currentFilingWatch = nil
         listings = [:]; listErrors = [:]; loadingSymbols = []
@@ -1143,6 +1147,11 @@ final class OwnerResearchStore: ObservableObject {
                 let checked = self.now()
                 try receipt?.validate(now: checked)
                 if let receipt, receipt.status != .unavailable {
+                    let accounts = Set(receipt.accounts.map(\.id))
+                    if self.brokerageFundingAccounts != accounts {
+                        self.brokerageFundingAccounts = accounts
+                        self.reviewedBrokerageFunding.retainAccounts(accounts)
+                    }
                     if receipt.status == .available, let origin = self.returnOrigin,
                        self.recordedBrokerageBalances.record(receipt.accounts, origin: origin, now: checked) {
                         NotificationCenter.default.post(name: RecordedBrokerageBalances.recordingsChanged, object: nil)
@@ -1257,6 +1266,19 @@ final class OwnerResearchStore: ObservableObject {
         guard isConnected, session == sessionID else { throw CancellationError() }
         try receipt?.validate(account: account, now: now(), window: window)
         return receipt
+    }
+
+    func recordBrokerageFunding(_ outcomes: [String: BrokerageActivity.BalanceFundingReview.Outcome],
+                                interval: BrokerageActivity.BalanceInterval, currency: String, session: UUID) {
+        guard isConnected, session == sessionID, !outcomes.isEmpty else { return }
+        let eligible = brokerageFundingAccounts.map { accounts in outcomes.filter { accounts.contains($0.key) } } ?? outcomes
+        if !eligible.isEmpty { reviewedBrokerageFunding.record(eligible, interval: interval, currency: currency) }
+    }
+
+    func brokerageFunding(accounts: [String], interval: BrokerageActivity.BalanceInterval,
+                          currency: String) -> BrokerageActivity.BalanceFundingReview? {
+        guard isConnected else { return nil }
+        return reviewedBrokerageFunding.funding(accounts: accounts, interval: interval, currency: currency)
     }
 
     func readIssuerHeadlines(for company: ResearchCompany? = nil, issuers: Set<String>? = nil) async throws -> IssuerHeadlineReceipt? {

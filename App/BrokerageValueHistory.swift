@@ -1313,6 +1313,7 @@ struct CombinedBrokerageHistoryView: View {
                             .font(.kea(.caption)).foregroundStyle(Palette.muted)
                             .accessibilityIdentifier(showsCurrent ? "brokerage.history.readingDate" : liveBalanceIdentifier(group.currency))
                     }
+                    chartFunding(baseline: visible.first, selected: selected, group: group, source: source)
                 }
             }
             if inline {
@@ -1329,6 +1330,27 @@ struct CombinedBrokerageHistoryView: View {
         } else {
             Text("These accounts reported no dates in common, so no combined value can be shown.")
                 .foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private func chartFunding(baseline: ValueHistorySample?, selected: ValueHistorySample,
+                                           group: CombinedBrokerageHistory.Group, source: Source) -> some View {
+        if sampleRead == nil, let baseline, let interval = BrokerageActivity.BalanceInterval(after: baseline.date, through: selected.date),
+           let review = owner.brokerageFunding(accounts: group.accounts.map(\.id), interval: interval, currency: group.currency) {
+            let isSnapshot = source == .recorded || group.includesBrokerageSnapshot(on: selected.date)
+            let change = review.changeLessFunding(opening: baseline.amount, closing: selected.amount, isSnapshot: isSnapshot)
+            VStack(alignment: .leading, spacing: 4) {
+                if let change {
+                    BrokerageFundingLine(label: "Balance change after funding", amount: change, currency: group.currency)
+                }
+                BrokerageFundingLine(label: "Net deposits and withdrawals", amount: review.netDepositsAndWithdrawals, currency: group.currency)
+                let sync = "Activity synced through \(ResearchDate.display(review.syncedThrough))"
+                Text(change == nil ? sync : "Includes market moves, dividends and fees. \(sync).")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.top, 4)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("brokerage.history.reviewedFunding")
         }
     }
 
