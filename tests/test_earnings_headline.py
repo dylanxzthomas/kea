@@ -445,6 +445,31 @@ class EarningsHeadlineTests(unittest.TestCase):
         self.assertIsNone(read(original.replace("6,722,238", "6,722,239")))
         self.assertIsNone(read(original.replace(">1.81<", ">1.98<")).diluted_eps)
 
+        costs = values("Cost of goods sold", "3,243,498", "2,930,961", "2,581,684", "11,507,382", "9,456,532")
+        restructuring = values("Restructuring charges, net - cost of goods sold", "—", "—", "5,000", "—", "25,000")
+        total_costs = values("Total cost of goods sold", "3,243,498", "2,930,961", "2,581,684", "11,507,382", "9,456,532")
+        older = original.replace(
+            costs, values("Cost of goods sold", "3,243,498", "2,930,961", "2,576,684", "11,507,382", "9,431,532")
+            + restructuring + total_costs,
+        )
+        historical = read(older)
+        self.assertEqual((historical.current.amount, historical.prior.amount), (report.current.amount, report.prior.amount))
+        self.assertEqual(historical.diluted_eps, report.diluted_eps)
+        self.assertIsNone(read(older.replace("25,000", "24,999")))
+        self.assertIsNone(read(older.replace(restructuring, "")))
+
+        eps_heading = row("Net income per share:")
+        share_heading = row("Number of shares used in per share calculations:")
+        pre_split = (
+            row("Pre-split:") + eps_heading
+            + values("Diluted", "18.13", "14.52", "13.47", "57.61", "41.53", dollars=True)
+            + share_heading + values("Diluted", "125,603", "125,732", "127,693", "126,110", "129,014")
+        )
+        transition = older.replace(eps_heading, pre_split + row("Post-split:") + eps_heading)
+        self.assertEqual(read(transition).diluted_eps, report.diluted_eps)
+        self.assertIsNone(read(transition.replace(row("Post-split:"), "")))
+        self.assertIsNone(read(transition.replace(">1.81<", ">1.98<")).diluted_eps)
+
     def test_hpe_edgar_release_uses_gaap_diluted_numerator_and_year_ago_column(self):
         source = _source("0001645590", published_at="2026-11-20")
         issuer = "HEWLETT PACKARD ENTERPRISE COMPANY AND SUBSIDIARIES"

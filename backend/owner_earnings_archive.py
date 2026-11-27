@@ -27,9 +27,10 @@ from .source_documents import MAX_INDEX_BYTES, FilingIdentity, _stamp, bind_exhi
 
 _SYMBOLS_BY_CIK = {**{COMPANY_BY_SYMBOL[symbol]["cik"]: symbol for symbol in EARNINGS_ARCHIVE_SYMBOLS},
                    **{cik: symbol for symbol, (cik, _) in LISTED_EARNINGS_ISSUERS.items()}}
-_SCHEMA = "sec-earnings-archive-v1"
-_MAX_REPORTS = 4
-_MAX_ARCHIVE_BYTES = 32 * 1024
+RECENT_RELEASE_LIMIT = 4
+RESEARCH_RELEASE_LIMIT = 16
+_LEGACY_SCHEMA = "sec-earnings-archive-v1"
+_HISTORY_SCHEMA = "sec-earnings-history-v2"
 _MILLIONS = re.compile(r"(?:0|[1-9][0-9]{0,13})(?:\.[0-9]{1,4})?\Z", re.ASCII)
 
 
@@ -108,15 +109,19 @@ def _valid_item(item, cik, now):
             and (guidance is None or verified_broadcom_guidance(item["symbol"], item["published_at"], revenue, guidance, now) is not None))
 
 
-def _read(directory, name, cik, now):
+def _read(directory, cik, now, *, extended=False):
+    schema = _HISTORY_SCHEMA if extended else _LEGACY_SCHEMA
+    limit = RESEARCH_RELEASE_LIMIT if extended else RECENT_RELEASE_LIMIT
+    byte_limit = limit * 8 * 1024
+    name = _receipt_name(cik, extended)
     try:
         descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
         with os.fdopen(descriptor, "rb") as stream:
             info = os.fstat(stream.fileno())
             if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
-                    or stat.S_IMODE(info.st_mode) != 0o400 or not 0 < info.st_size <= _MAX_ARCHIVE_BYTES):
+                    or stat.S_IMODE(info.st_mode) != 0o400 or not 0 < info.st_size <= byte_limit):
                 return []
-            data = stream.read(_MAX_ARCHIVE_BYTES + 1)
+            data = stream.read(byte_limit + 1)
             if len(data) != info.st_size:
                 return []
         envelope = json.loads(data, object_pairs_hook=_pairs)
@@ -125,20 +130,36 @@ def _read(directory, name, cik, now):
         if not _valid_hash(digest) or not hmac.compare_digest(digest, sha256(_json(value)).hexdigest()):
             return []
         items = value["items"]
-        if (value["schema"] != _SCHEMA or value["cik"] != cik or not isinstance(items, list)
-                or len(items) > _MAX_REPORTS or not all(_valid_item(item, cik, now) for item in items)
+        if (value["schema"] != schema or value["cik"] != cik or not isinstance(items, list)
+                or len(items) > limit or not all(_valid_item(item, cik, now) for item in items)
                 or any(_period(left) <= _period(right) for left, right in zip(items, items[1:]))
                 or len({item["event_id"] for item in items}) != len(items)):
             return []
         return items
+    except FileNotFoundError:
+        return None
     except (OSError, ValueError, AttributeError, KeyError, TypeError, RecursionError):
         return []
 
 
-def _write(directory, name, cik, items):
-    record = {"schema": _SCHEMA, "cik": cik, "items": items}
+def _receipt_name(cik, extended):
+    prefix = "earnings-history" if extended else "earnings"
+    return f"{prefix}-{cik}.receipt"
+
+
+def _read_current(directory, cik, now):
+    history = _read(directory, cik, now, extended=True)
+    if history is not None:
+        return history, True
+    return _read(directory, cik, now) or [], False
+
+
+def _write(directory, cik, items, *, extended):
+    schema = _HISTORY_SCHEMA if extended else _LEGACY_SCHEMA
+    limit = RESEARCH_RELEASE_LIMIT if extended else RECENT_RELEASE_LIMIT
+    record = {"schema": schema, "cik": cik, "items": items}
     data = _json({"receipt": record, "sha256": sha256(_json(record)).hexdigest()})
-    if len(data) > _MAX_ARCHIVE_BYTES:
+    if len(items) > limit or len(data) > limit * 8 * 1024:
         raise ValueError("The earnings archive exceeds its bounded size.")
     temporary = ".earnings-" + secrets.token_hex(12)
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
@@ -148,7 +169,7 @@ def _write(directory, name, cik, items):
             stream.flush()
             os.fchmod(stream.fileno(), 0o400)
             os.fsync(stream.fileno())
-        os.replace(temporary, name, src_dir_fd=directory, dst_dir_fd=directory)
+        os.replace(temporary, _receipt_name(cik, extended), src_dir_fd=directory, dst_dir_fd=directory)
         os.fsync(directory)
     finally:
         try:
@@ -187,11 +208,17 @@ class OwnerEarningsArchive:
         self.now = now
 
     def releases(self, cik):
+        """The stable, four-quarter view consumed by the app and filing watch."""
+        return self.history(cik)[:RECENT_RELEASE_LIMIT]
+
+    def history(self, cik):
+        """Verified retained releases in descending fiscal-period order."""
         if cik not in _SYMBOLS_BY_CIK:
             return []
         try:
             with _private_directory(self.directory) as directory:
-                return _read(directory, f"earnings-{cik}.receipt", cik, _stamp(self.now()))
+                rows, _ = _read_current(directory, cik, _stamp(self.now()))
+                return rows
         except (OSError, ValueError):
             return []
 
@@ -204,20 +231,19 @@ class OwnerEarningsArchive:
         now = _stamp(self.now())
         if not _valid_item(item, cik, now):
             raise ValueError("The source did not establish valid as-reported quarterly figures.")
-        name = f"earnings-{cik}.receipt"
         with _private_directory(self.directory) as directory:
             fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            current = _read(directory, name, cik, now)
+            current, extended = _read_current(directory, cik, now)
             by_period = {_period(record): record for record in current}
             if any(record["event_id"] == item["event_id"] and period != _period(item) for period, record in by_period.items()):
-                return current
+                return current[:RECENT_RELEASE_LIMIT]
             existing = by_period.get(_period(item))
             if existing is not None:
                 earlier = _stamp(existing["published_at"], allow_date=True)
                 later = _stamp(item["published_at"], allow_date=True)
                 if earlier >= later:
                     if existing["event_id"] != item["event_id"]:
-                        return current
+                        return current[:RECENT_RELEASE_LIMIT]
                     additions = {}
                     if (existing["reported_revenue"] == item["reported_revenue"]
                             and "reported_eps" not in existing and "reported_eps" in item):
@@ -244,13 +270,14 @@ class OwnerEarningsArchive:
                             item["symbol"], item["published_at"], old_revenue, item.get("reported_guidance"), now)):
                         additions["reported_guidance"] = guidance
                     if not additions:
-                        return current
+                        return current[:RECENT_RELEASE_LIMIT]
                     item = {**existing, **additions}
             by_period[_period(item)] = item
-            updated = [by_period[key] for key in sorted(by_period, reverse=True)[:_MAX_REPORTS]]
+            updated = [by_period[key] for key in sorted(by_period, reverse=True)[:RESEARCH_RELEASE_LIMIT]]
             if updated != current:
-                _write(directory, name, cik, updated)
-            return updated
+                # Keep the old four-quarter receipt intact on first expansion.
+                _write(directory, cik, updated, extended=extended or len(updated) > RECENT_RELEASE_LIMIT)
+            return updated[:RECENT_RELEASE_LIMIT]
 
     def prewarm(self, symbol, sec, documents):
         """Try one newest published results filing per issuer, without opening a research job."""

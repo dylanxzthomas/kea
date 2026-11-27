@@ -1345,7 +1345,7 @@ def _dell_headline(visible):
     return _DELL_PERIOD, current, prior, "USD", _confirmed_eps(ends, diluted, net, counts, "USD", current_index=0)
 
 
-def _printed_statement_amounts(rows, label, count, *, dollars=False, pattern=_AMOUNT, signed=False):
+def _printed_statement_amounts(rows, label, count, *, dollars=False, pattern=_AMOUNT, signed=False, dash_is_zero=False):
     matches = [row[1:] for row in rows if row[0] == label]
     if len(matches) != 1:
         raise _UnprovedHeadline("The original statement must contain one matching line.")
@@ -1357,6 +1357,9 @@ def _printed_statement_amounts(rows, label, count, *, dollars=False, pattern=_AM
         raise _UnprovedHeadline("The reported values must match the original statement columns.")
     parsed = []
     for value in values:
+        if dash_is_zero and value == "—":
+            parsed.append(Decimal(0))
+            continue
         negative = signed and value.startswith("(") and value.endswith(")")
         digits = value[1:-1] if negative else value
         if not pattern.fullmatch(digits):
@@ -1418,7 +1421,7 @@ def _lam_research_headline(visible):
     try:
         original = rows[start:rows.index((_LAM_COMPANY,), start)]
         group = original.index(next(row for row in original if row[0] == _LAM_PERIOD))
-        sections = {title: original.index((title,)) for title in ("Net income per share:", "Number of shares used in per share calculations:")}
+        eps_start = original.index(("Net income per share:",))
     except (StopIteration, ValueError):
         raise _UnprovedHeadline("The original Lam Research quarter and share figures are required.") from None
     heading = original[group]
@@ -1427,8 +1430,7 @@ def _lam_research_headline(visible):
         raise _UnprovedHeadline("Lam Research must name the original quarterly columns.")
     count = 3 if len(heading) == 1 else 5
     first_revenue = next((i for i, row in enumerate(original) if row[0] == "Revenue"), -1)
-    eps_start, shares_start = sections["Net income per share:"], sections["Number of shares used in per share calculations:"]
-    if not group < first_revenue < eps_start < shares_start:
+    if not group < first_revenue < eps_start:
         raise _UnprovedHeadline("The original Lam Research statements have shifted.")
     printed = " ".join(cell for row in original[group + 1:first_revenue] for cell in row)
     printed = re.sub(r"\s*\((?:unaudited|1)\)", "", printed)
@@ -1445,13 +1447,33 @@ def _lam_research_headline(visible):
     operations = original[first_revenue:eps_start]
     revenue = _printed_statement_amounts(operations, "Revenue", count, dollars=True)
     cost = _printed_statement_amounts(operations, "Cost of goods sold", count)
+    restructuring_label = "Restructuring charges, net - cost of goods sold"
+    total_cost_label = "Total cost of goods sold"
+    if any(row[0] in (restructuring_label, total_cost_label) for row in operations):
+        restructuring = _printed_statement_amounts(operations, restructuring_label, count, signed=True, dash_is_zero=True)
+        total_cost = _printed_statement_amounts(operations, total_cost_label, count)
+        if any(base + adjustment != total for base, adjustment, total in zip(cost, restructuring, total_cost, strict=True)):
+            raise _UnprovedHeadline("Lam Research's reported restructuring must reconcile to total cost of goods sold.")
+        cost = total_cost
     gross = _printed_statement_amounts(operations, "Gross margin", count)
     if any(total <= 0 or total - expense != profit for total, expense, profit in zip(revenue, cost, gross, strict=True)):
         raise _UnprovedHeadline("Lam Research's original consolidated gross margin does not reconcile.")
     current, prior = _quarter_pair(ends, tuple(revenue[index] / 1_000 for index in indices), current_index=0)
     net = _printed_statement_amounts(operations, "Net income", count, dollars=True)
-    eps = _printed_statement_amounts(original[eps_start:shares_start], "Diluted", count, dollars=True, pattern=_PER_SHARE_AMOUNT)
-    diluted = _printed_statement_amounts(original[shares_start:], "Diluted", count)
+    per_share = original[eps_start:]
+    pre_split, post_split = ("Pre-split:",), ("Post-split:",)
+    if pre_split in original or post_split in original:
+        if (original.count(pre_split) != 1 or original.count(post_split) != 1
+                or not original.index(pre_split) < eps_start < original.index(post_split)):
+            raise _UnprovedHeadline("The original Lam Research per-share table must identify both share bases.")
+        per_share = original[original.index(post_split) + 1:]
+    eps_heading, shares_heading = ("Net income per share:",), ("Number of shares used in per share calculations:",)
+    if (not per_share or per_share[0] != eps_heading or per_share.count(eps_heading) != 1
+            or per_share.count(shares_heading) != 1):
+        raise _UnprovedHeadline("The original Lam Research earnings and share counts must use one identified basis.")
+    shares_start = per_share.index(shares_heading)
+    eps = _printed_statement_amounts(per_share[:shares_start], "Diluted", count, dollars=True, pattern=_PER_SHARE_AMOUNT)
+    diluted = _printed_statement_amounts(per_share[shares_start:], "Diluted", count)
     verified_eps = _confirmed_eps(ends, tuple(eps[i] for i in indices), tuple(net[i] for i in indices),
                                   tuple(diluted[i] for i in indices), "USD", current_index=0)
     return _LAM_PERIOD, current, prior, "USD", verified_eps

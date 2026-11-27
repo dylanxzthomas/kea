@@ -168,7 +168,13 @@ class FilingEvidenceTest(unittest.TestCase):
             "event_id": f"sec:{CIK}:{TAIL}", "published_at": "2026-10-28",
             "reported_revenue": {"current": {"period_end": "2026-09-30"}, "exhibit_url": filing_url(CIK, TAIL, "earnings.htm")},
         }
-        archive.releases.return_value = [notice]
+        older = {
+            "event_id": f"sec:{CIK}:{TAIL[:-1]}5", "published_at": "2026-07-28",
+            "reported_revenue": {"current": {"period_end": "2026-06-30"},
+                                 "exhibit_url": filing_url(CIK, TAIL[:-1] + "5", "earnings.htm")},
+            "reported_eps": {"source_sha256": "a" * 64},
+        }
+        archive.history.return_value = [notice, older]
         sec = SECClient(cache_dir=self.archive.database.parent,
                         fetcher=Mock(side_effect=AssertionError("A retained evidence read must not fetch a company source.")))
         listings = OwnerSECListings(sec, history_archive=self.archive, earnings_archive=archive, now=lambda: NOW)
@@ -186,8 +192,18 @@ class FilingEvidenceTest(unittest.TestCase):
         self.assertEqual(packet["latest_archived_earnings"]["source_url"], notice["reported_revenue"]["exhibit_url"])
         self.assertEqual(packet["latest_archived_earnings"]["reported_revenue"], notice["reported_revenue"])
         self.assertEqual(packet["insider_history"]["status"], "unavailable")
-        archive.releases.return_value = []
-        self.assertEqual(request(owner, route)[1]["status"], "available")
+        series = packet["archived_earnings_history"]
+        self.assertEqual([item["period_end"] for item in series], ["2026-09-30", "2026-06-30"])
+        self.assertEqual(series[0], packet["latest_archived_earnings"])
+        self.assertEqual(series[1]["reported_eps"], older["reported_eps"])
+        self.assertEqual(series[1]["source_url"], older["reported_revenue"]["exhibit_url"])
+        self.assertNotIn("reported_eps", series[0])
+        archive.history.assert_called_once_with(CIK)
+        archive.history.return_value = []
+        available = request(owner, route)[1]
+        self.assertEqual(available["status"], "available")
+        self.assertIsNone(available["latest_archived_earnings"])
+        self.assertEqual(available["archived_earnings_history"], [])
         sec.fetcher.assert_not_called()
 
     def test_exact_tsm_and_anthropic_issuer_filings_keep_their_original_scope(self):

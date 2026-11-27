@@ -5,11 +5,12 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from backend.earnings_headline import extract_earnings_headline
+from backend.earnings_headline import LISTED_EARNINGS_ISSUERS, extract_earnings_headline
+from backend.export_listed_earnings import refresh_listed_earnings
 from backend.financial_history import OwnerFinancialHistory
 from backend.owner_api import OwnerResearchService
 from backend.owner_earnings_archive import OwnerEarningsArchive
-from backend.research_api import SECClient
+from backend.research_api import SECClient, filing_url
 from tests.test_earnings_headline import (
     _ACQUIRED, _ALPHABET, _AMD, _BROADCOM, _DISTRIBUTION, _NVIDIA, _OUTLOOK,
     _alphabet_statement, _nvidia_statement, _peer_statement, _response, _source,
@@ -80,29 +81,72 @@ class OwnerEarningsArchiveTests(unittest.TestCase):
         self.assertEqual(old, new)
         self.assertEqual(request(service, target, headers=[auth, "Kea-Microsoft-Earnings: 1", "Kea-Microsoft-Earnings: 1"])[:2], (200, old))
 
-    def test_store_survives_restart_retains_distinct_last_four_and_preserves_clock(self):
+    def test_research_history_expands_without_changing_recent_releases_or_legacy_receipt(self):
         root = self.directory()
         archive = OwnerEarningsArchive(root, now=lambda: NOW)
         original = report()
         archive.retain_verified(original)
         later = replace(original, retrieved_at=NOW)
         self.assertEqual(archive.retain_verified(later)[0]["reported_revenue"]["retrieved_at"], _ACQUIRED)
-        for number in range(2, 6):
+        for number in range(2, 5):
+            archive.retain_verified(report(number=number, end=date(2026, 10, 25)-timedelta(days=(number-1)*91)))
+        legacy = root / f"earnings-{_NVIDIA}.receipt"
+        legacy_bytes = legacy.read_bytes()
+        self.assertEqual(archive.history(_NVIDIA), archive.releases(_NVIDIA))
+        for number in range(5, 19):
             archive.retain_verified(report(number=number, end=date(2026, 10, 25)-timedelta(days=(number-1)*91)))
         restored = OwnerEarningsArchive(root, now=lambda: NOW)
         rows = restored.releases(_NVIDIA)
-        self.assertEqual(len(rows), 4)
+        history = restored.history(_NVIDIA)
+        self.assertEqual(len(history), 16)
+        self.assertEqual(history[-1]["event_id"].rsplit("-", 1)[-1], "000016")
+        self.assertEqual(rows, history[:4])
         self.assertEqual(rows[0]["event_id"], original.source.filing.filing_id)
-        self.assertEqual(rows[-1]["event_id"].rsplit('-', 1)[-1], "000004")
+        self.assertEqual(rows[-1]["event_id"].rsplit("-", 1)[-1], "000004")
+        self.assertEqual(legacy.read_bytes(), legacy_bytes)
         moved = replace(original, current=replace(original.current, period_end=original.current.period_end-timedelta(days=1)),
                         prior=replace(original.prior, period_end=original.prior.period_end-timedelta(days=1)))
         self.assertEqual(restored.retain_verified(moved), rows)
-        self.assertEqual(restored.releases(_ALPHABET), [])
-        damaged = root / f"earnings-{_NVIDIA}.receipt"
+        self.assertEqual(restored.history(_NVIDIA), history)
+        self.assertEqual(restored.history(_ALPHABET), [])
+        damaged = root / f"earnings-history-{_NVIDIA}.receipt"
         damaged.chmod(0o600)
         damaged.write_bytes(damaged.read_bytes().replace(b'"reported_revenue"', b'"bad"'))
         damaged.chmod(0o400)
         self.assertEqual(restored.releases(_NVIDIA), [])
+        self.assertEqual(restored.history(_NVIDIA), [])
+
+    def test_deeper_check_is_explicit_and_skips_retained_exhibits(self):
+        cik, venue = LISTED_EARNINGS_ISSUERS["LRCX"]
+        result_rows = []
+        for number in range(1, 10):
+            accession = f"{cik}-26-{number:06}"
+            result_rows.append({
+                "accession": accession, "filed_at": f"2026-10-{28-number:02}", "form": "8-K",
+                "notice_kind": "earnings_release",
+                "document_url": filing_url(cik, accession, f"primary-{number}.htm"),
+            })
+        archive = Mock(spec=OwnerEarningsArchive)
+        archive.history.return_value = [{"event_id": f"sec:{cik}:{result_rows[0]['accession']}"}]
+        sec = Mock()
+        sec.monotonic.return_value = 1
+        documents = Mock()
+        documents.throttle = sec.throttle
+        with (patch("backend.export_listed_earnings.OwnerSECListings") as listings,
+              patch("backend.export_listed_earnings._filed_records", return_value=result_rows),
+              patch("backend.export_listed_earnings._acquire", return_value=None) as acquire):
+            refresh_listed_earnings(archive, sec, documents, "LRCX")
+            self.assertEqual([call.args[0].accession for call in acquire.call_args_list],
+                             [row["accession"] for row in result_rows[1:4]])
+            listings.return_value.confirmed_listing.assert_called_once_with("LRCX", cik, venue)
+            acquire.reset_mock()
+            refresh_listed_earnings(archive, sec, documents, "LRCX", history_depth=8)
+            self.assertEqual([call.args[0].accession for call in acquire.call_args_list],
+                             [row["accession"] for row in result_rows[1:8]])
+            acquire.reset_mock()
+            with self.assertRaises(ValueError):
+                refresh_listed_earnings(archive, sec, documents, "LRCX", history_depth=17)
+            acquire.assert_not_called()
 
     def test_outlook_can_enrich_the_same_capture_without_replacing_earnings_figures(self):
         archive = OwnerEarningsArchive(self.directory(), now=lambda: NOW)

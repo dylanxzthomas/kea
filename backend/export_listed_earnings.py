@@ -8,14 +8,16 @@ from pathlib import Path
 from .documents import DocumentClient, DocumentError
 from .earnings_headline import LISTED_EARNINGS_ISSUERS
 from .owner_annual_report import _private_directory
-from .owner_earnings_archive import OwnerEarningsArchive, _acquire
+from .owner_earnings_archive import RECENT_RELEASE_LIMIT, RESEARCH_RELEASE_LIMIT, OwnerEarningsArchive, _acquire
 from .owner_listings import OwnerSECListings, _filed_records
 from .research_api import MAX_LISTING_SUBMISSIONS_BYTES, ResearchError, SECClient
 from .source_documents import FilingIdentity
 
 
-def refresh_listed_earnings(archive, sec, documents, symbol):
+def refresh_listed_earnings(archive, sec, documents, symbol, *, history_depth=RECENT_RELEASE_LIMIT):
     cik, exchange = LISTED_EARNINGS_ISSUERS[symbol]
+    if not 1 <= history_depth <= RESEARCH_RELEASE_LIMIT:
+        raise ValueError("Choose a bounded number of earnings exhibits.")
     if documents.throttle is not sec.throttle:
         raise ValueError("SEC submissions and exhibit reads must share their request limit.")
     listing = OwnerSECListings(sec).confirmed_listing(symbol, cik, exchange)
@@ -23,8 +25,8 @@ def refresh_listed_earnings(archive, sec, documents, symbol):
                                         maximum_bytes=MAX_LISTING_SUBMISSIONS_BYTES, allow_cached=False)
     rows = [row for row in _filed_records(listing, snapshot)
             if row["form"] == "8-K" and row.get("notice_kind") == "earnings_release"]
-    retained_ids = {item["event_id"] for item in archive.releases(cik)}
-    for row in rows[:4]:
+    retained_ids = {item["event_id"] for item in archive.history(cik)}
+    for row in rows[:history_depth]:
         filename = row["document_url"].rsplit("/", 1)[-1]
         filing = FilingIdentity(cik, row["accession"], row["form"], filename, row["filed_at"])
         if filing.filing_id in retained_ids or filing.document_url(filename) != row["document_url"]:
@@ -44,6 +46,9 @@ def main():
     parser.add_argument("--archive", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--refresh", action="store_true", help="Check the original SEC filings first.")
+    parser.add_argument("--history-depth", default=RECENT_RELEASE_LIMIT, type=int,
+                        choices=range(1, RESEARCH_RELEASE_LIMIT + 1), metavar="1–16",
+                        help="Maximum original releases to check per issuer when refreshing.")
     args = parser.parse_args()
     if any(args.output.resolve().is_relative_to(path.resolve()) for path in (args.sec_cache, args.archive)):
         parser.error("Choose an export path outside the source archives.")
@@ -63,7 +68,7 @@ def main():
     for symbol, (cik, exchange) in LISTED_EARNINGS_ISSUERS.items():
         if args.refresh:
             try:
-                refresh_listed_earnings(archive, sec, documents, symbol)
+                refresh_listed_earnings(archive, sec, documents, symbol, history_depth=args.history_depth)
             except (OSError, ResearchError, ValueError):
                 pass
         reports = archive.releases(cik)

@@ -418,14 +418,16 @@ class OwnerSECListings:
         listing = self.confirmed_listing(symbol, cik, exchange)
         now = self._now()
         financials = filing_evidence(self._history_archive, cik, now=now, retained_snapshot=retained_snapshot)
-        releases = [] if self._earnings_archive is None else self._earnings_archive.releases(cik)
-        latest = max(releases, default=None, key=lambda item: (item["reported_revenue"]["current"]["period_end"], item["published_at"]))
-        earnings = None
-        if latest:
-            revenue = latest["reported_revenue"]
-            earnings = {"period_end": revenue["current"]["period_end"], "published_at": latest["published_at"],
-                        "source_url": revenue["exhibit_url"], "event_id": latest["event_id"], "reported_revenue": revenue}
-            earnings.update({field: latest[field] for field in ("reported_eps", "reported_operating_income") if field in latest})
+        releases = [] if self._earnings_archive is None else self._earnings_archive.history(cik)
+        series = []
+        for item in releases:
+            revenue = item["reported_revenue"]
+            series.append({
+                "period_end": revenue["current"]["period_end"], "published_at": item["published_at"],
+                "source_url": revenue["exhibit_url"], "event_id": item["event_id"], "reported_revenue": revenue,
+                **{field: item[field] for field in ("reported_eps", "reported_operating_income") if field in item},
+            })
+        earnings = series[0] if series else None
         status = "unavailable"
         if financials:
             status = ("newer_archived_earnings" if earnings and earnings["period_end"] > financials["latest_report"]["period_end"]
@@ -433,7 +435,7 @@ class OwnerSECListings:
         insider = self._insider.read(listing)
         return {"schema_version": "sec-listing-analyst-evidence-v1", "listing": listing, "as_of": now,
                 "status": status, "financials": financials, "latest_archived_earnings": earnings,
-                "insider_history": insider}
+                "archived_earnings_history": series, "insider_history": insider}
 
     def _reported_financial_fields(self, listing, deadline, *, compared_accession=None, extended=False, as_reported=False,
                                    refresh_missing_comparison=False):
