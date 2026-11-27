@@ -276,9 +276,9 @@ The user's standard: would this be acceptable work from an analyst at a major fu
 | Public documents only | Paid alternative data: card spending, web traffic, hiring, shipping | Yes |
 | No record | The frozen track record, scored monthly | Time and a price feed |
 
-### Test: scorecard, stated difference and repeatability
+### Test: scorecard, stated difference and repeatability (superseded, never run)
 
-Written and committed before the run. Setup name `memo-pro`, memos in `analyst-lab/memos-v5/`, each company written twice (`a` and `b`) from the same stored evidence.
+Written and committed before the run. Replaced by the driver-first design below. Setup name `memo-pro`, memos in `analyst-lab/memos-v5/`, each company written twice (`a` and `b`) from the same stored evidence.
 
 **What changes.** The figures gain two blocks calculated by code: `management_scorecard` (guidance against outcome, and guidance raised or cut, from the last twelve results releases) and, after the cases are stated, `stated_difference` (the memo's value a year out against analysts' average price target, and the implied return against the required return). Reading, news and documents are reused from the wider-evidence run.
 
@@ -290,6 +290,48 @@ Written and committed before the run. Setup name `memo-pro`, memos in `analyst-l
 4. Repeatability: for each company the two runs' implied returns differ by less than the 1.12-point calibration spread, with the same rank label and the same conviction.
 
 **Decision.** Conditions 1 to 3 decide whether the scorecard is adopted. Condition 4 is reported either way: if it fails for any company, the publishing rule becomes the average of several runs, which is then the next piece of work. One fix and one rerun at most.
+
+## The driver-first analyst, November 26, 2026
+
+Written and committed before the build is run. This supersedes the scorecard test above, which was specified but never run; its parts are folded in here.
+
+**Why.** The user's point: evidence is only worth gathering to the extent it helps an investment decision, what helps differs by company, and the analyst must have the judgement to work out which is which. The pipeline so far gives every company the same documents, the same searches and the same template, and judgement enters only at the end. Nearly tripling that fixed evidence changed no call. The gap is in the thinking, not the inputs.
+
+**Where Kea stands.** The most rigorous analyst there is on public information, for every company, with every claim checkable and its record published. It does not claim private information. Paid data is limited to a licensed price, fundamentals and estimates feed, and earnings call transcripts. Alternative data is used only where a company's own drivers call for it and it is public.
+
+### The design
+
+| Step | What happens | Who does it |
+|---|---|---|
+| 1. Doctrine | A written statement of how the analyst reasons: prices move on changes in expectations; what one quarter can and cannot show; what matters by kind of business; base rates; the usual traps | Written once, in `analyst-lab/doctrine.md`, given to every role |
+| 2. Driver map | From the figures and the documents already read, name the three to five variables that determine this company's value, how each reaches earnings, the reported number that measures each, and what today's price assumes about it | Analyst (Sonnet), once per company |
+| 3. History test | For each driver's measure, pull its reported value from the last twelve results releases, each with a quote that code verifies. Code then reports whether moves in the driver went with moves in revenue growth and margin in the same and the next quarter | Reader (Haiku) extracts; code verifies and calculates |
+| 4. Research by driver | For each driver, find its best current reading and where it is heading, from whatever source fits that business: a filing line, a competitor's number, a public record, public alternative data. Five searches per driver; the source rule applies as before | Analyst (Sonnet) with search |
+| 5. Blind spots | One pass asking what a specialist in this industry would check that is missing, and what has killed similar companies. It may add a driver or a risk, with sources | Analyst (Sonnet) with search |
+| 6. Cases from drivers | Each of the three cases states a setting for every driver. Each change condition names the driver it watches | Lead, forensic, skeptic, chair, as before |
+| 7. Calculation and checks | Unchanged, plus: every driver has a sourced current reading or is declared unknowable; every case sets every driver; every change condition names a driver | Code |
+
+The general news sweep, the wider document set, the calculation, conviction, refresh rules and track record all stay.
+
+**A limit stated now.** Twelve quarters is a small sample. The history test can show that a driver is consistent with the record or that it is not; it cannot prove a driver. Testing drivers against the share price needs years of daily prices, which waits for the licensed feed.
+
+### The test
+
+**Companies.** Six: Nvidia, Wingstop, Rivian, Alphabet, Apple and Lam Research. Lam Research is new to the harness; its figures were built from the same SEC cache and a privately sourced close of $185.01 on November 25, 2026. Setup `memo-drivers`, memos in `analyst-lab/memos-v5/`. Each company's four roles are run twice (`a` and `b`) from the same driver map and evidence.
+
+**Conditions.**
+
+1. Quotes, figures, sources and structure, including the three new driver checks, pass on all twelve memos.
+2. For at least four of the six companies, at least two drivers have a verified series of eight or more quarters, and the code's history result is reported for each.
+3. Every driver in every memo has a sourced current reading, or is declared unknowable with a reason.
+4. Repeatability: for each company the two runs' implied returns differ by less than the 1.12-point calibration spread, with the same conviction.
+5. A blind judge on a different model family, shown the earlier memo and the new one for Nvidia, Wingstop and Rivian in random order, prefers the new one as better supporting its call for at least two of the three.
+
+**Reported, not pass or fail:** how many drivers the history test found consistent with the record; how many research sources per company were not in the general sweep; where the blind-spot pass added something; whether any call changed and why; cost per company.
+
+**Decision.** Adopted if conditions 1, 2, 3 and 5 pass. Condition 4 is reported either way: if it fails for any company, the publishing rule becomes the average of several runs. One fix and one rerun at most.
+
+**Budget.** Estimated at $20 to $25 of the $41 left. If spend reaches $145, the run stops and reports what it has.
 
 ## Data sources
 
