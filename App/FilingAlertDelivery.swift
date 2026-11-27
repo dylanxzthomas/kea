@@ -121,6 +121,17 @@ enum FilingAlert {
         var filing: SECListingDetailReceipt.Filing {
             .init(form: form, accession: accession, filedAt: filedAt, documentUrl: documentURL)
         }
+
+        func monthlyRevenue(in watch: OwnerFilingWatch?, now: Date) -> OwnerFilingWatch.VerifiedMonthlyRevenue? {
+            guard valid, isTSMMonthlyDocument, let watch, watch.status == .active,
+                  watch.issuers.contains(where: { $0.cik == listing.cik && $0.symbols.contains(listing.symbol) }),
+                  let source else { return nil }
+            let current = FilingAlert.monthlyEvidence(in: watch, now: now).compactMap { $0.verifiedMonthlyRevenue(now: now) }
+            let exact = (current + watch.tsmMonthlyRevenueSeries(now: now)).filter { $0.eventID == eventID && $0.filing == source }
+            guard let result = exact.first, exact.allSatisfy({ $0 == result }) else { return nil }
+            return result
+        }
+
         var userInfo: [String: String] {
             ["kea.route": FilingAlert.listedRoute, "symbol": listing.symbol, "name": listing.name, "cik": listing.cik,
              "exchange": listing.exchange, "eventId": eventID, "form": form, "filedAt": filedAt, "documentURL": documentURL]
@@ -662,20 +673,53 @@ struct FilingNotificationsView: View {
 
 struct ListedFilingNotificationPage: View {
     let report: FilingAlert.ListedReport
+    @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
+    @Environment(\.locale) private var locale
+    @State private var monthlyRead: (session: UUID, receipt: OwnerFilingWatch)?
+    @State private var readingSession: UUID?
+    @ScaledMetric(relativeTo: .largeTitle) private var figureSize: CGFloat = 44
+
+    private var evidenceSession: UUID? {
+        owner.isConnected && report.valid && (report.form == "6-K" || report.form == "8-K" || readsStatement)
+            ? owner.sessionID : nil
+    }
+
+    private var readsStatement: Bool { SECListingStatementReceipt.comparisonPeriod(report.form) != nil }
+
+    private var watched: SECListingWatchReceipt.Entry? { owner.currentListingWatch?.entry(for: report.listing) }
 
     var body: some View {
         if report.valid, let source = report.source {
+            let now = Date.now
+            let figures = verifiedFigures(source: source, now: now)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     SectionHeader(title: report.listing.name, detail: "\(report.listing.symbol) · \(report.listing.exchange)")
-                    Text("Form \(report.form) · Filed \(ResearchDate.display(report.filedAt))").font(.kea(.subheadline))
+                    Text("Form \(report.form) · Filed \(ResearchDate.display(report.filedAt))")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    if let figures {
+                        reportedFigures(figures)
+                        if figures.isEarningsExhibit {
+                            CompactSECFilingLink(title: "Read earnings exhibit", url: figures.source)
+                        }
+                    } else if readingSession != nil && readingSession == evidenceSession {
+                        ProgressView("Checking for reported figures").font(.kea(.footnote))
+                    } else if report.form == "6-K" {
+                        Text("Verified figures for this month are unavailable here. The original report is available below.")
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    }
                     CompactSECFilingLink(title: "Open original SEC filing", url: source)
                         .accessibilityIdentifier("listedFilingAlert.original")
-                    if SECListingStatementReceipt.comparisonPeriod(report.form) != nil {
+                    if let note = watched?.verifiedManagementNotes(for: report.filing, now: now).first {
+                        FilingManagementExcerpt(note: note)
+                    }
+                    if readsStatement {
                         NavigationLink {
                             SECListingStatementView(listing: report.listing, filing: report.filing)
-                        } label: { Text("Read what changed") }
+                        } label: {
+                            Text("Read what changed").font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+                        }
                     }
                     Button("Open company") { router.push(.secListing(report.listing), in: .updates) }
                         .buttonStyle(SecondaryButtonStyle())
@@ -683,8 +727,80 @@ struct ListedFilingNotificationPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
             }
             .canvasBackground().navigationTitle("Filing update").navigationBarTitleDisplayMode(.inline)
+            .task(id: evidenceSession) {
+                guard let session = evidenceSession else { return }
+                await refreshEvidence(session: session)
+            }
         } else {
             RouteUnavailableView(title: "Filing unavailable", message: "Open Followed stock filings in Updates to find the company’s latest reports.")
+        }
+    }
+
+    private func verifiedFigures(source: URL, now: Date) -> DigestReportedFigures? {
+        if report.form == "6-K" {
+            let read = monthlyRead?.session == evidenceSession ? monthlyRead?.receipt : nil
+            let active = owner.isConnected ? owner.currentFilingWatch : nil
+            return report.monthlyRevenue(in: active ?? read, now: now).map { .monthly($0, locale: locale) }
+        }
+        if let statement = watched?.verifiedStatementPreview(for: report.filing, now: now) {
+            return .statement(statement, source: source, locale: locale)
+        }
+        if let release = watched?.verifiedEarningsRelease(for: report.filing, now: now),
+           let figures = EarningsCalendarResult.from(release, now: now), let revenue = figures.revenue {
+            return .release(revenue, eps: figures.eps, locale: locale, dilutedEPSLabel: "GAAP diluted EPS")
+        }
+        return nil
+    }
+
+    @MainActor private func refreshEvidence(session: UUID) async {
+        readingSession = session
+        defer { if readingSession == session { readingSession = nil } }
+        if report.form == "6-K" {
+            guard let receipt = try? await owner.readFilingWatch(), !Task.isCancelled, evidenceSession == session else { return }
+            monthlyRead = (session, receipt)
+        } else {
+            _ = try? await owner.readListingWatch()
+        }
+    }
+
+    private func reportedFigures(_ figures: DigestReportedFigures) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(figures.lines.enumerated()), id: \.offset) { index, line in
+                if index > 0 { Hairline() }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(line.label).font(.kea(.subheadline, weight: .semibold))
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            amount(line, leading: index == 0)
+                            movement(line).fixedSize(horizontal: true, vertical: false)
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            amount(line, leading: index == 0)
+                            movement(line)
+                        }
+                    }
+                    if let prior = line.prior {
+                        Text("\(prior) a year earlier").font(.kea(.footnote)).foregroundStyle(Palette.muted).monospacedDigit()
+                    }
+                }
+            }
+            Text(figures.period).font(.kea(.caption)).foregroundStyle(Palette.muted)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading).keaFluidField()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("listedFilingAlert.reportedFigures")
+    }
+
+    private func amount(_ line: DigestReportedFigures.Line, leading: Bool) -> some View {
+        Text(line.current).font(leading ? .display(size: figureSize, weight: .light) : .kea(.headline))
+            .monospacedDigit()
+    }
+
+    @ViewBuilder private func movement(_ line: DigestReportedFigures.Line) -> some View {
+        if let change = line.change {
+            Text(change).font(.kea(.footnote, weight: .semibold)).monospacedDigit()
+                .foregroundStyle(line.movement?.tint ?? Palette.muted)
         }
     }
 }

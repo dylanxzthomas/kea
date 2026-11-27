@@ -513,6 +513,38 @@ import Foundation
         let exactNotice = FilingAlert.notice(for: resolved.deliver[0])
         check(FilingAlert.listedReport(from: exactNotice.userInfo)?.source?.absoluteString == matched.documentUrl,
               "a portfolio-only follow opens the exact checked TSMC report")
+        let monthlyReport = FilingAlert.listedReport(from: exactNotice.userInfo)!
+        let monthlyWatch = receipt([monthly, unclassified], symbols: tsmIssuer)
+        let verified = monthlyReport.monthlyRevenue(in: monthlyWatch, now: now)
+        check(verified?.currentTWD == 12_345_000 && verified?.priorTWD == 10_000_000 && verified?.change == Decimal(string: "0.2345"),
+              "the notification reader keeps the exact month and reported comparison")
+        check(monthlyReport.monthlyRevenue(in: nil, now: now) == nil, "the link alone cannot prove figures")
+        check(monthlyReport.monthlyRevenue(in: receipt([unclassified], symbols: tsmIssuer), now: now) == nil,
+              "other accessions never fill in a monthly figure")
+        let otherDocument = FilingAlert.ListedReport(listing: listing, accession: matched.accession, form: matched.form,
+            filedAt: "2026-11-21", documentURL: matched.documentUrl.replacingOccurrences(of: "20261122.htm", with: "20261121.htm"))
+        check(otherDocument.valid && otherDocument.monthlyRevenue(in: monthlyWatch, now: now) == nil,
+              "another document inside the same accession never supplies a figure")
+        let historyOnly: [String: Any] = [
+            "schema_version": "owner-filing-watch-v1", "last_checked_at": "2026-11-23T11:55:00Z", "status": "active",
+            "issuers": [["cik": tsm, "symbols": ["TSM"], "state": "quiet", "checked_at": "2026-11-23T11:55:00Z"]],
+            "items": [], "tsm_monthly_revenue_history": [monthly]
+        ]
+        func archived(_ payload: [String: Any]) -> OwnerFilingWatch {
+            let decoded = try! ResearchJSON.decoder.decode(OwnerFilingWatch.self, from: JSONSerialization.data(withJSONObject: payload))
+            try! decoded.validate(companies: directory, now: now)
+            return decoded
+        }
+        check(monthlyReport.monthlyRevenue(in: archived(historyOnly), now: now) == verified,
+              "the reader restores exact figures from the retained monthly history after the feed rolls over")
+        var conflicting = monthly
+        var wrongAmount = conflicting["reported_monthly_revenue"] as! [String: Any]
+        wrongAmount["current"] = ["period_end": "2026-10-31", "amount_thousands": "12346"]
+        conflicting["reported_monthly_revenue"] = wrongAmount
+        var ambiguous = historyOnly
+        ambiguous["items"] = [conflicting]
+        check(monthlyReport.monthlyRevenue(in: archived(ambiguous), now: now) == nil,
+              "conflicting copies of the same release do not supply a figure")
         var notified = resolved.baseline
         notified.entries[0].state = .sent
         check(FilingAlert.planListed(checked, origin: subscribed.origin, baseline: notified, now: now,
