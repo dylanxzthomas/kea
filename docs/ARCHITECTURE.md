@@ -524,6 +524,8 @@ flowchart TD
     FilingAlert --> FilingUpdate
     FilingAlert --> ListedFilingNotice["Exact followed listing and SEC accession · original filing"]
     ListedFilingNotice --> ReportedChanges
+    ListedFilingNotice --> Desk
+    ListedFilingNotice --> Evidence
     UpdatesNow --> Digest["Watchlist digest · followed companies, filing changes and issuer headlines by day"]
     Digest --> DigestCompany
     Digest --> DigestSourceMerge

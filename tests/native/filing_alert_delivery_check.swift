@@ -545,6 +545,30 @@ import Foundation
         ambiguous["items"] = [conflicting]
         check(monthlyReport.monthlyRevenue(in: archived(ambiguous), now: now) == nil,
               "conflicting copies of the same release do not supply a figure")
+
+        let statement = FilingAlert.ListedReport(listing: .init(symbol: "AAPL", name: "Apple", cik: apple, exchange: "Nasdaq"),
+            accession: "\(apple)-26-000073", form: "10-Q", filedAt: "2026-11-21",
+            documentURL: "https://www.sec.gov/Archives/edgar/data/320193/000032019326000073/filing.htm")
+        var ready = item("AAPL", apple, 73, published: "2026-11-22T02:10:00Z")
+        let version = "research:" + String(repeating: "a", count: 64)
+        ready["status"] = "ready"
+        ready["version_id"] = version
+        check(statement.readyBrief(in: receipt([ready]), now: now)?.versionId == version,
+              "an Eastern filing date matches a timestamp after UTC midnight")
+        check(statement.readyBrief(in: receipt([ready], status: "check_failed"), now: now)?.versionId == version,
+              "a later monitor failure does not remove the retained ready brief for that filing")
+        check(statement.readyBrief(in: receipt([item("AAPL", apple, 73)]), now: now) == nil,
+              "metadata without a ready version cannot open a brief")
+        var anotherFiling = item("AAPL", apple, 74, published: "2026-11-22T02:10:00Z")
+        anotherFiling["status"] = "ready"
+        anotherFiling["version_id"] = version
+        check(statement.readyBrief(in: receipt([anotherFiling]), now: now) == nil, "another accession cannot open a brief")
+        for (field, wrong) in [("source_url", statement.documentURL.replacingOccurrences(of: "filing.htm", with: "other.htm")),
+                               ("form", "10-K"), ("published_at", "2026-11-22")] {
+            var mismatch = ready
+            mismatch[field] = wrong
+            check(statement.readyBrief(in: receipt([mismatch]), now: now) == nil, "a different filing \(field) cannot open a brief")
+        }
         var notified = resolved.baseline
         notified.entries[0].state = .sent
         check(FilingAlert.planListed(checked, origin: subscribed.origin, baseline: notified, now: now,

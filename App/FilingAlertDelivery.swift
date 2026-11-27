@@ -132,6 +132,17 @@ enum FilingAlert {
             return result
         }
 
+        func readyBrief(in watch: OwnerFilingWatch?, now: Date) -> OwnerFilingWatch.Item? {
+            guard valid, let watch, let item = watch.filingUpdate(symbol: listing.symbol, eventID: eventID, now: now),
+                  item.status == .ready, item.form == form, item.sourceUrl == documentURL,
+                  let version = item.versionId, OwnerResearchValidator.versionID(version),
+                  let published = OwnerFilingCheckValidator.timestamp(item.publishedAt, dateAllowed: true), published <= now else { return nil }
+            let easternDay = Date.ISO8601FormatStyle(timeZone: TimeZone(identifier: "America/New_York") ?? .gmt)
+                .year().month().day().dateSeparator(.dash)
+            let day = item.publishedAt.count == 10 ? item.publishedAt : published.formatted(easternDay)
+            return day == filedAt ? item : nil
+        }
+
         var userInfo: [String: String] {
             ["kea.route": FilingAlert.listedRoute, "symbol": listing.symbol, "name": listing.name, "cik": listing.cik,
              "exchange": listing.exchange, "eventId": eventID, "form": form, "filedAt": filedAt, "documentURL": documentURL]
@@ -676,8 +687,9 @@ struct ListedFilingNotificationPage: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @Environment(\.locale) private var locale
-    @State private var monthlyRead: (session: UUID, receipt: OwnerFilingWatch)?
+    @State private var issuerRead: (session: UUID, receipt: OwnerFilingWatch)?
     @State private var readingSession: UUID?
+    @State private var workspace: OwnerWorkspaceStart?
     @ScaledMetric(relativeTo: .largeTitle) private var figureSize: CGFloat = 44
 
     private var evidenceSession: UUID? {
@@ -688,6 +700,15 @@ struct ListedFilingNotificationPage: View {
     private var readsStatement: Bool { SECListingStatementReceipt.comparisonPeriod(report.form) != nil }
 
     private var watched: SECListingWatchReceipt.Entry? { owner.currentListingWatch?.entry(for: report.listing) }
+
+    private var issuerRegistered: Bool {
+        owner.isConnected && owner.companies.contains { $0.symbol == report.listing.symbol && $0.cik == report.listing.cik }
+    }
+
+    private var issuerWatch: OwnerFilingWatch? {
+        guard issuerRegistered else { return nil }
+        return owner.currentFilingWatch ?? (issuerRead?.session == evidenceSession ? issuerRead?.receipt : nil)
+    }
 
     var body: some View {
         if report.valid, let source = report.source {
@@ -714,6 +735,9 @@ struct ListedFilingNotificationPage: View {
                     if let note = watched?.verifiedManagementNotes(for: report.filing, now: now).first {
                         FilingManagementExcerpt(note: note)
                     }
+                    if let item = report.readyBrief(in: issuerWatch, now: now), let version = item.versionId {
+                        openBrief(item, version: version)
+                    }
                     if readsStatement {
                         NavigationLink {
                             SECListingStatementView(listing: report.listing, filing: report.filing)
@@ -731,6 +755,8 @@ struct ListedFilingNotificationPage: View {
                 guard let session = evidenceSession else { return }
                 await refreshEvidence(session: session)
             }
+            .fullScreenCover(item: $workspace) { OwnerWorkspaceView(start: $0) }
+            .onChange(of: owner.sessionID) { _, _ in workspace = nil }
         } else {
             RouteUnavailableView(title: "Filing unavailable", message: "Open Followed stock filings in Updates to find the company’s latest reports.")
         }
@@ -738,9 +764,7 @@ struct ListedFilingNotificationPage: View {
 
     private func verifiedFigures(source: URL, now: Date) -> DigestReportedFigures? {
         if report.form == "6-K" {
-            let read = monthlyRead?.session == evidenceSession ? monthlyRead?.receipt : nil
-            let active = owner.isConnected ? owner.currentFilingWatch : nil
-            return report.monthlyRevenue(in: active ?? read, now: now).map { .monthly($0, locale: locale) }
+            return report.monthlyRevenue(in: issuerWatch, now: now).map { .monthly($0, locale: locale) }
         }
         if let statement = watched?.verifiedStatementPreview(for: report.filing, now: now) {
             return .statement(statement, source: source, locale: locale)
@@ -755,12 +779,27 @@ struct ListedFilingNotificationPage: View {
     @MainActor private func refreshEvidence(session: UUID) async {
         readingSession = session
         defer { if readingSession == session { readingSession = nil } }
-        if report.form == "6-K" {
-            guard let receipt = try? await owner.readFilingWatch(), !Task.isCancelled, evidenceSession == session else { return }
-            monthlyRead = (session, receipt)
-        } else {
-            _ = try? await owner.readListingWatch()
+        async let issuer: Void = refreshIssuerWatch(session: session)
+        if report.form != "6-K" { _ = try? await owner.readListingWatch() }
+        await issuer
+    }
+
+    @MainActor private func refreshIssuerWatch(session: UUID) async {
+        guard issuerRegistered, let receipt = try? await owner.readFilingWatch(),
+              !Task.isCancelled, evidenceSession == session else { return }
+        issuerRead = (session, receipt)
+    }
+
+    private func openBrief(_ item: OwnerFilingWatch.Item, version: String) -> some View {
+        let session = owner.sessionID
+        return Button("Read Kea brief") {
+            guard owner.sessionID == session, report.readyBrief(in: issuerWatch, now: .now)?.versionId == version else { return }
+            let saved = owner.availableSavedDraft(version)
+            let preferSaved = saved.map { item.matches($0, issuer: owner.ownerCompany(item.symbol)) } ?? false
+            workspace = .init(route: .draft(symbol: item.symbol, versionID: version, preferSaved: preferSaved), filingEventID: report.eventID)
         }
+        .buttonStyle(SecondaryButtonStyle())
+        .accessibilityIdentifier("listedFilingAlert.brief")
     }
 
     private func reportedFigures(_ figures: DigestReportedFigures) -> some View {

@@ -153,9 +153,11 @@ struct OwnerDraftRouteIdentity {
     let symbol: String
     let versionID: String
     let cik: String?
+    var eventID: String? = nil
 
     func matches(_ draft: OwnerDraft) -> Bool {
         draft.versionId == versionID && draft.company.symbol == symbol && (cik == nil || draft.company.cik == cik)
+            && (eventID == nil || draft.eventId == eventID)
     }
 
     @MainActor func savedSnapshot(in owner: OwnerResearchStore) -> OwnerSavedSnapshot? {
@@ -178,6 +180,7 @@ struct OwnerDraftRouteView: View {
     let symbol: String
     let versionID: String
     let preferSaved: Bool
+    var expectedEventID: String? = nil
     @Binding var showConnection: Bool
     /// Keeps the open draft steady while the store's single detail slot moves on. Bound to the
     /// exact session that supplied it: a disconnect or reconnect is a different session, and
@@ -189,7 +192,7 @@ struct OwnerDraftRouteView: View {
 
     private var identity: OwnerDraftRouteIdentity {
         let cik = owner.companies.first { $0.symbol == symbol }?.cik ?? ResearchCompany.initial.first { $0.symbol == symbol }?.cik
-        return OwnerDraftRouteIdentity(symbol: symbol, versionID: versionID, cik: cik)
+        return OwnerDraftRouteIdentity(symbol: symbol, versionID: versionID, cik: cik, eventID: expectedEventID)
     }
 
     private var savedHere: OwnerSavedSnapshot? { identity.savedSnapshot(in: owner) }
@@ -252,7 +255,8 @@ struct OwnerDraftRouteView: View {
                             message: "\(message) Nothing was substituted.", retry: true)
             } else if foregroundIsHere, owner.detailPhase == .loaded, let draft = owner.selectedDraft, !identity.matches(draft) {
                 unavailable(title: "Couldn't open this research brief",
-                            message: "The response didn't match this company and version.", retry: true)
+                            message: expectedEventID == nil ? "The response didn't match this company and version."
+                                : "The response didn't match this filing and version.", retry: true)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Opening the research brief…").font(.kea(.footnote)).foregroundStyle(Palette.muted).accessibilityAddTraits(.updatesFrequently)

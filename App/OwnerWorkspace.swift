@@ -31,6 +31,7 @@ enum OwnerRoute: Hashable, Codable, Identifiable {
 /// Where the workspace opens. `nil` route opens the desk.
 struct OwnerWorkspaceStart: Identifiable, Hashable {
     var route: OwnerRoute?
+    var filingEventID: String? = nil
     var id: String { route?.id ?? "desk" }
     static let desk = OwnerWorkspaceStart(route: nil)
 
@@ -95,8 +96,10 @@ struct OwnerWorkspaceView: View {
     /// It stays in memory only and the owner clears it synchronously on disconnect.
     private var filings: OwnerFilingCheckStore { owner.filingChecks }
     @Namespace private var hero
+    private let start: OwnerWorkspaceStart
 
     init(start: OwnerWorkspaceStart = .desk) {
+        self.start = start
         _path = State(initialValue: start.navigationPath)
     }
 
@@ -110,7 +113,9 @@ struct OwnerWorkspaceView: View {
                             .id(symbol)
                             .toolbar { ToolbarItem(placement: .principal) { companySwitcher(for: symbol) } }
                     case .draft(let symbol, let versionID, let preferSaved):
-                        OwnerDraftRouteView(symbol: symbol, versionID: versionID, preferSaved: preferSaved, showConnection: $showConnection)
+                        OwnerDraftRouteView(symbol: symbol, versionID: versionID, preferSaved: preferSaved,
+                                            expectedEventID: route == start.route ? start.filingEventID : nil,
+                                            showConnection: $showConnection)
                             .ownerHeroDestination(versionID, in: hero)
                     }
                 }

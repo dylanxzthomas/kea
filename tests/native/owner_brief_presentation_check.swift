@@ -171,6 +171,13 @@
         check(store.availableDraft(exactSave?.draft) == classA && exactSave?.anchor == "facts", "Exact offline saved wrapper and reading position remain available")
         check(classCRoute.savedSnapshot(in: store) == nil && wrongIssuer.savedSnapshot(in: store) == nil,
               "A saved issuer version cannot satisfy another symbol or a different known issuer")
+        let correctFiling = OwnerDraftRouteIdentity(symbol: "GOOGL", versionID: classA.versionId, cik: classA.company.cik,
+                                                  eventID: classA.eventId)
+        let differentFiling = OwnerDraftRouteIdentity(symbol: "GOOGL", versionID: classA.versionId, cik: classA.company.cik,
+                                                    eventID: "sec:0001652044:0001652044-26-999990")
+        check(correctFiling.savedSnapshot(in: store)?.anchor == "facts", "A filing route can reuse its own saved version")
+        check(differentFiling.savedSnapshot(in: store) == nil && !differentFiling.matches(classA),
+              "A filing route rejects both saved and loaded wrappers for another event, even when the version matches")
         classCRoute.loadIfNeeded(in: store, hasReadableDraft: false)
         check(store.detailPhase == .idle && requests.isEmpty, "A foreign local save is unavailable offline and starts no transport")
 
