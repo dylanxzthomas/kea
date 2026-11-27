@@ -116,12 +116,13 @@ The three memos were run once, then rerun once after the single permitted fix. M
 | 3. Sources: every id real, single-source claims declared | Pass, 3 of 3 | Pass, 3 of 3 |
 | 4. Every part of the memo present | Pass, 3 of 3 | Fail on Wingstop (four reasons given, three allowed) |
 | 5. Cost of $0.75 or less, live | **Fail: $0.90, $0.77, $0.99** | **Fail on two: $0.83, $0.67, $0.81** |
-| 6. The user would act on them | Awaiting the user | |
+| 6. The user would act on them | Yes: approved for wiring on November 26 | |
 
 - **Ratings repeated.** Both runs gave Nvidia Strong Buy with high conviction, Wingstop Avoid with medium, Rivian Strong Avoid with low.
 - **The cheapest model reads accurately.** Haiku produced 31 to 115 notes per document and code dropped at most 3 per document for a quote it could not find. Reading cost 3 to 5 cents a company.
 - **The cost estimate was wrong.** It assumed a 25,000-token company file and 6,000 tokens of output per role. Measured: a 46,000 to 60,000-token file, and 13,000 to 30,000 tokens written by the lead and the chair each.
 - **The cost fix did not work and is not adopted.** Moving news to the cheapest model cut that step from 20 cents to 6, but its reply was cut off on Wingstop and all of that company's news was lost, and it corroborated far fewer items on Nvidia (6 of 22 against 16 of 29). Trimming the chair's reply saved nothing.
+- **Wiring has started.** The quote, source and memo checks are in `backend/analyst/sources.py` with tests, and `tasks/GPT-ANALYST-01-WIRING.md` carries the pipeline to the GPT lane. The app views are next in the Claude lane.
 - **Under the stop rule nothing further is tuned.** The first-run configuration stands: Haiku reads, Sonnet gathers news and writes.
 
 **Measured cost of the configuration that stands:** $0.77 to $0.99 a refresh live. With batch pricing on reading and the four roles, about $0.48 to $0.60.

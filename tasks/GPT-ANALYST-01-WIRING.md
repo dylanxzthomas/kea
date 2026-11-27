@@ -1,6 +1,6 @@
-# GPT-ANALYST-01: wire the analyst calculation layer into the backend
+# GPT-ANALYST-01: wire the analyst into the backend
 
-**Status:** prepared November 26, 2026 by the Claude lane. Not started. A prepared task is not an active run.
+**Status:** prepared November 26, 2026 by the Claude lane and extended the same day with the researched memo, which the user approved for wiring after reading three test memos. Not started. A prepared task is not an active run.
 
 ## Background
 
@@ -19,10 +19,11 @@ On branch `claude/analyst-redesign` ([dylanxzthomas/kea#2](https://github.com/dy
   - `ratings.py`: `evaluate(scenarios, share_price=..., required_return=..., reported_earnings_per_share=..., revenue_per_share=...)` returns returns for 1, 3, 5 and 10 years, investor-target checks and price levels. Raises `CaseError` with a reason.
   - `conviction.py`: `relative_labels` (the label from rank), `conviction` (high, medium or low from fixed checks), `spearman`, `fragile`.
   - `figures.py`: `check_figures(cited, evidence, tables)`.
-- `tests/test_analyst_calculation.py`, `test_analyst_conviction.py`, `test_analyst_evidence.py` — 57 offline tests. The full offline suite (316 tests on `main`) passes with `python3 -m unittest discover -s tests -p 'test_*.py'`.
+  - `sources.py`: `verify_notes` (keeps a note only if its quote is in the document word for word), `label_sources` (drops any source the search did not return and labels the rest corroborated or single source), and `check_memo` (quotes, figures, citations and structure of a finished memo).
+- `tests/test_analyst_calculation.py`, `test_analyst_conviction.py`, `test_analyst_evidence.py`, `test_analyst_sources.py` — 75 offline tests. The full offline suite (334 tests) passes with `python3 -m unittest discover -s tests -p 'test_*.py'`.
 - `analyst-lab/` — the test harness the design came from. Reference only. `docs/TEAM.md` forbids runtime links to it.
 
-The backend port was checked against the lab on all sixty test companies: required return, earnings multiple, market value and revenue per share match exactly.
+The backend port was checked against the lab on all sixty test companies: required return, earnings multiple, market value and revenue per share match exactly. `sources.check_memo` gives the same verdicts as the lab on the three test memos.
 
 **One deliberate difference.** The lab's evidence files still carry two blocks from earlier versions (`growth_the_price_requires` and `scenario_inputs`, which mention a 9% market return). The backend `evidence.py` leaves them out, because the multiple model replaced them. The analysts in the hold-out test saw those blocks, so the first backend run should be scored against the hold-out conditions in the proposal before it is relied on.
 
@@ -34,6 +35,34 @@ The backend port was checked against the lab on all sixty test companies: requir
 4. **Storage.** Store each analysis with its cases, the calculated block, the figure check and a hash of the evidence. Freeze a track-record entry on every run (`analyst-lab/track.py` shows the shape).
 5. **Contract.** Add an additive field for the app. A proposed shape is below. The Claude lane will build the views: company analysis, holding-period selector, target-return filter and price levels.
 6. **Rank.** The label needs every company rated in the same pass, because it comes from rank. Store the gap (expected minus required return) per company and label the set together.
+
+## The researched memo
+
+The figures-only analyst ranked companies much as a cheapness sort does. The approved design gives the four roles the company's own documents and recent news, and publishes a memo. The lab files to copy from are `analyst-lab/documents.py`, `reader.py`, `news.py` and `memo.py`. Three finished examples, with every intermediate output, are in `analyst-lab/memos-v1/`.
+
+**Pipeline, as a backend job per company:**
+
+1. **Fetch.** The latest 10-K, 10-Q, results release (8-K item 2.02, all exhibits) and earnings call, stored by accession number. `backend/documents.py` already fetches filing text; the release exhibits and the transcript are new.
+2. **Read once.** Claude Haiku 5.5 reads each document in parts of at most about 60,000 tokens into notes with quotes. Pass the notes through `sources.verify_notes`. Store notes by accession number and never reread a document.
+3. **News.** One Claude Sonnet 5.5 call with the web search tool capped at five searches. Collect the URLs the tool returns and pass every cited source through `sources.label_sources`.
+4. **Company file.** Figures, verified notes and labelled news in one JSON block. It is the cached system prefix shared by the four roles.
+5. **Roles.** Lead, then forensic checker and opposing analyst in parallel, then chair. Prompts and the memo shape are in `analyst-lab/memo.py`.
+6. **Check.** `ratings.evaluate` on the chair's cases, then `sources.check_memo`. A memo that fails is not published.
+7. **Store and freeze** as in item 4 above.
+
+**Triggers.** A new 10-K or 10-Q, a results release, or a share price more than 10% from the price at the last memo. No daily search. When only the price moves, recalculate with `ratings.evaluate` from the stored cases; no model call.
+
+**Cost, measured on three companies at list prices:** $0.77 to $0.99 a refresh live: reading 3 to 5 cents, news about 20 cents, roles 55 to 73 cents. Run reading and the roles through the batch service (three rounds for the roles) for about half on those parts, roughly $0.48 to $0.60 in all. Keep the company file byte-identical across the four roles so the cache is read, not rewritten.
+
+**Tried and not adopted:** news on Haiku (its reply was cut off and one company lost all its news) and a shortened chair reply (no saving).
+
+**Known gaps to carry into the build:**
+
+- When a results release is newer than the structured figures, the rating arithmetic starts from older earnings. The lab adds a `figures_note` telling the analyst to use the release; refreshing the figures first would be better.
+- The lab's reader prompt allows up to 60 notes per part, which made company files of 46,000 to 60,000 tokens.
+- The test used Alpha Vantage's free transcript endpoint. Showing transcript quotes to users needs a feed with display rights.
+
+**Memo fields for the contract**, in addition to the shape below: `what_the_price_assumes`; `reasons` (up to three, each with citations); `risks`; `change_conditions` (each with a measure, a threshold and a date); `competitors`; `versus_consensus`; each case's `build`; and a `sources` map from citation id to the document quote or the news item with its URLs and corroboration label. See `final.memo` and `sources` in `analyst-lab/memos-v1/NVDA.json`.
 
 ## Proposed shape of one analysis
 
@@ -125,8 +154,10 @@ From the hold-out record, trimmed. Field names are a proposal, not a contract.
 - Prices and past multiples in the lab came from one public web page for a private test. The product needs a licensed feed before any of this is shown to a user.
 - The words Buy and Avoid, the buy-below prices and the target-return filter need a securities lawyer's view first.
 - The label shown to a user is the rank label. The absolute rating moves with the market calibration; store it under 10, 15 and 20 years, as the lab does, and do not show it as the headline.
-- The design is frozen. A change needs a failed pass condition from the hold-out test, not a hunch.
+- The design is frozen. A change needs a failed pass condition, not a hunch.
+- No quote is published that `verify_notes` or `check_memo` cannot find, and a claim resting on single-source news alone is labelled as such.
+- SEC requests carry the operator's `SEC_USER_AGENT` and go only to sec.gov. Nothing personal goes to a model provider.
 
 ## Done means
 
-An analysis for any covered issuer can be produced by a backend job, stored, checked and served through an additive contract field, with the offline suite passing. Record actual execution and tests honestly.
+A researched memo for any covered issuer can be produced by a backend job, stored, checked and served through an additive contract field, with the offline suite passing. Record actual execution and tests honestly.
