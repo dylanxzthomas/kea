@@ -955,6 +955,20 @@ struct OwnerFinancialHistory: Decodable {
             let values: [String: String]
             var id: String { accession }
 
+            var liabilitiesAsPercentOfAssets: Decimal? {
+                let locale = Locale(identifier: "en_US_POSIX")
+                guard let rawAssets = values[Field.assets.rawValue], let assets = Decimal(string: rawAssets, locale: locale),
+                      let rawLiabilities = values[Field.liabilities.rawValue], let liabilities = Decimal(string: rawLiabilities, locale: locale)
+                else { return nil }
+                return Self.liabilitiesAsPercentOfAssets(liabilities: liabilities, assets: assets)
+            }
+
+            static func liabilitiesAsPercentOfAssets(liabilities: Decimal, assets: Decimal) -> Decimal? {
+                guard !assets.isNaN, !liabilities.isNaN, assets > 0, liabilities >= 0 else { return nil }
+                let percent = liabilities / assets * 100
+                return percent.isNaN ? nil : percent
+            }
+
             enum Field: String, CaseIterable {
                 case cash, assets, liabilities, equity, parentEquity = "parent_equity"
                 var label: String {

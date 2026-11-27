@@ -604,15 +604,16 @@ enum SECPeerComparison {
 
     static let metricOrder = (OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS]).map(\.rawValue) + profitMargins.map(\.0)
     private static let balanceFields: [OwnerFinancialHistory.BalanceSheets.Balance.Field] = [.cash, .assets, .liabilities, .equity, .parentEquity]
+    private static let liabilitiesToAssetsID = "balance_liabilities_to_assets"
     static let peerMetricOrder = (OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS, .capitalExpenditure]).map(\.rawValue)
-        + ["free_cash_flow"] + marginMetrics.map(\.id) + balanceFields.map { balanceMetricID($0) }
+        + ["free_cash_flow"] + marginMetrics.map(\.id) + balanceFields.map { balanceMetricID($0) } + [liabilitiesToAssetsID]
 
     private static func balanceMetricID(_ field: OwnerFinancialHistory.BalanceSheets.Balance.Field) -> String {
         "balance_" + field.rawValue
     }
 
     static func isBalanceMetric(_ id: String) -> Bool {
-        balanceFields.contains { balanceMetricID($0) == id }
+        id == liabilitiesToAssetsID || balanceFields.contains { balanceMetricID($0) == id }
     }
 
     static func balanceMetrics(_ reports: [OwnerFinancialHistory.BalanceSheets.Balance],
@@ -623,16 +624,25 @@ enum SECPeerComparison {
         guard let latest = valid.max(by: { $0.asOf < $1.asOf }) else { return [] }
         let matching = valid.filter { $0.unit == latest.unit && $0.accountingBasis == latest.accountingBasis }
         let dateCounts = Dictionary(grouping: matching, by: \.asOf).mapValues(\.count)
-        return balanceFields.compactMap { field in
+        func metric(_ id: String, _ label: String, unit: String,
+                    value: (OwnerFinancialHistory.BalanceSheets.Balance) -> String?) -> SECListingDetailReceipt.Metric? {
             let points = matching.compactMap { report -> OwnerFinancialHistory.Point? in
-                guard dateCounts[report.asOf] == 1, let amount = report.values[field.rawValue] else { return nil }
+                guard dateCounts[report.asOf] == 1, let amount = value(report) else { return nil }
                 return .init(value: amount, periodStart: report.asOf, periodEnd: report.asOf, form: report.form,
                              filedAt: report.filedAt, accession: report.accession, filingUrl: report.filingUrl)
             }.filter { $0.decimal != nil }.sorted { $0.periodEnd > $1.periodEnd }
             guard !points.isEmpty else { return nil }
-            return .init(id: balanceMetricID(field), label: field.label, unit: latest.unit,
-                         accountingBasis: latest.accountingBasis, points: points)
+            return .init(id: id, label: label, unit: unit, accountingBasis: latest.accountingBasis, points: points)
         }
+        var metrics = balanceFields.compactMap { field in
+            metric(balanceMetricID(field), field.label, unit: latest.unit) { $0.values[field.rawValue] }
+        }
+        if let ratio = metric(liabilitiesToAssetsID, "Liabilities / assets", unit: "%", value: {
+            ComparisonCSVValue.number($0.liabilitiesAsPercentOfAssets)
+        }) {
+            metrics.append(ratio)
+        }
+        return metrics
     }
 
     static func addingCashStatements(to metrics: [SECListingDetailReceipt.Metric],
@@ -693,6 +703,7 @@ enum SECPeerComparison {
         case "net_margin": "Net income divided by revenue in the same filing."
         case "free_cash_flow": "Operating cash flow less capital expenditure in the same filing."
         case freeCashMarginID: "Operating cash flow less capital expenditure, divided by revenue from the same filing and period."
+        case liabilitiesToAssetsID: "Total liabilities divided by total assets from the same balance sheet. Each ratio uses its company’s reported currency."
         default: nil
         }
     }
@@ -845,9 +856,13 @@ enum SECPeerComparison {
         case .differentLength: return "A direct comparison needs two full \(cadence)s of similar length."
         case .differentBasis: return "Different accounting bases (\(first.accountingBasis) vs \(second.accountingBasis)), so they aren't compared."
         case .differentRevenue: return "Each company reports a different measure of revenue."
-        case .differentUnit: return "Different units, so they aren't compared."
-        case .onlyFirst: return "\(secondListing.symbol) has no \(cadence) near this one in the checked SEC facts."
-        case .onlySecond: return "\(firstListing.symbol) has no \(cadence) near this one in the checked SEC facts."
+        case .differentUnit: return "Reported in \(first.unit) and \(second.unit). Each amount uses its original unit."
+        case .onlyFirst:
+            return isBalanceMetric(first.id) ? "\(secondListing.symbol) has no balance-sheet figure near this date."
+                : "\(secondListing.symbol) has no \(cadence) near this one in the checked SEC facts."
+        case .onlySecond:
+            return isBalanceMetric(second.id) ? "\(firstListing.symbol) has no balance-sheet figure near this date."
+                : "\(firstListing.symbol) has no \(cadence) near this one in the checked SEC facts."
         }
     }
 }
@@ -3049,7 +3064,8 @@ private struct SECPeerComparisonSection: View {
             .accessibilityElement(children: .contain)
         } else {
             let cadence = period == .annual ? "year" : "quarter"
-            Text("\(listing.symbol) · no fiscal \(cadence) near this one").font(.kea(.caption)).foregroundStyle(Palette.muted)
+            let missing = SECPeerComparison.isBalanceMetric(metric.id) ? "No balance-sheet figure near this date" : "No fiscal \(cadence) near this one"
+            Text("\(listing.symbol) · \(missing)").font(.kea(.caption)).foregroundStyle(Palette.muted)
         }
     }
 

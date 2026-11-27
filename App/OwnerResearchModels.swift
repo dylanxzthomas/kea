@@ -531,9 +531,10 @@ struct ReportedStockScreenReceipt: Decodable {
                       let income = reportedOperatingIncome, let priorIncome = priorOperatingIncome else { return false }
                 calculated = (income / amount - priorIncome / prior) * 100
             case .liabilitiesToAssets:
-                guard noPrior, noCash, operatingIncome == nil, let assets = totalAssets, assets > 0,
-                      let liabilities = totalLiabilities, liabilities >= 0 else { return false }
-                calculated = liabilities / assets * 100
+                guard noPrior, noCash, operatingIncome == nil, let assets = totalAssets, let liabilities = totalLiabilities,
+                      let percent = OwnerFinancialHistory.BalanceSheets.Balance.liabilitiesAsPercentOfAssets(liabilities: liabilities, assets: assets)
+                else { return false }
+                calculated = percent
             case .cashFlowMargin:
                 guard period == .annual, noPrior, operatingIncome == nil, capitalExpenditure == nil, freeCashFlow == nil,
                       let cash = reportedOperatingCashFlow else { return false }

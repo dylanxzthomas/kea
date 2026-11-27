@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Compare financials now includes **Liabilities / assets**. Each percentage uses total liabilities and total assets from the same balance sheet. The percentage-point difference requires aligned as-of dates and the same accounting basis, and original currencies remain visible on the reported amount views. The simulator used the included ASML and Astera Labs filings, selected an earlier year, opened both original SEC documents, and returned to the same ratio and company search. Native peer and screener checks passed. This follows build 58.
+
 Combined iPhone build 58 compiled from `d31040d` with exact filing figures, the matching existing Kea brief, and sample-mode isolation. The app sources, build number, arm64 package, privacy manifest and bundled earnings archive passed verification. The paired iPhone was unavailable. The unsigned package is staged at `.cache/kea-device-build-58-ready/derived/Build/Products/Release-iphoneos/Kea.app`.
 
 Exact portfolio filing alerts can now open an existing Kea brief for the same filing. The simulator opened the matching quarterly brief and returned to the same alert, blocked a response for a different event under the same version ID, and kept the public SEC link available in fictional sample mode. The TSMC monthly figures still opened and returned to the notification list. The 121 alert cases and 83 brief-route and presentation cases passed. These checks used fictional receipts and no paid model calls.

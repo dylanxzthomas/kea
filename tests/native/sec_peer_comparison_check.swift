@@ -113,6 +113,53 @@
             .init(listing: analog.listing, metric: analogAssets, current: assetPair.first),
         ])!
         precondition(assetCSV.contains("\"US GAAP\",\"\",\"2026-08-01\"") && assetCSV.contains(analogBalances[0].filingUrl))
+        let ratioID = "balance_liabilities_to_assets"
+        let asml = histories["0000937966:ASML:Nasdaq"]!
+        let asmlAnnual = asml.validatedBalanceSheets(now: reportPairCheckDate).annual
+        let asteraAnnual = astera.validatedBalanceSheets(now: reportPairCheckDate).annual
+        let asmlRatio = SECPeerComparison.balanceMetrics(asmlAnnual, listing: asml.listing).first { $0.id == ratioID }!
+        let asteraRatio = SECPeerComparison.balanceMetrics(asteraAnnual, listing: astera.listing).first { $0.id == ratioID }!
+        precondition(asmlAnnual.first?.unit == "EUR" && asteraAnnual.first?.unit == "USD")
+        precondition(SECPeerComparison.sharedMetrics([asmlRatio], [asteraRatio]) == [ratioID])
+        let ratios = SECPeerComparison.rows(first: asmlRatio, second: asteraRatio, firstListing: asml.listing,
+                                           secondListing: astera.listing)
+        let alignedRatios = SECPeerComparison.latestAlignedRow(in: ratios, period: .annual, asOf: true)!
+        precondition(alignedRatios.first?.periodEnd == "2025-12-31" && alignedRatios.second?.periodEnd == "2025-12-31")
+        precondition(alignedRatios.first?.filingUrl == asmlAnnual[0].filingUrl && alignedRatios.second?.filingUrl == asteraAnnual[0].filingUrl)
+        let expectedRatio = alignedRatios.first!.decimal!
+        let peerRatio = alignedRatios.second!.decimal!
+        precondition(expectedRatio > Decimal(string: "61.21")! && expectedRatio < Decimal(string: "61.22")!)
+        precondition(peerRatio > Decimal(string: "10.97")! && peerRatio < Decimal(string: "10.98")!)
+        precondition(alignedRatios.status == .comparable(difference: expectedRatio - peerRatio, higher: asml.listing))
+        let ratioCSV = SECPeerComparison.csv(period: .annual, mode: "Reported", figures: [
+            .init(listing: asml.listing, metric: asmlRatio, current: alignedRatios.first),
+            .init(listing: astera.listing, metric: asteraRatio, current: alignedRatios.second),
+        ])!
+        precondition(ratioCSV.contains("\"Liabilities / assets\",\"Annual\",\"Reported\",\"%\",\"US GAAP\",\"\",\"2025-12-31\""))
+        precondition(ratioCSV.contains(asmlAnnual[0].filingUrl) && ratioCSV.contains(asteraAnnual[0].filingUrl))
+        let lam = histories["0000707549:LRCX:Nasdaq"]!
+        let lamRatios = SECPeerComparison.balanceMetrics(lam.validatedBalanceSheets(now: reportPairCheckDate).annual, listing: lam.listing)
+        let lamRatio = lamRatios.first { $0.id == ratioID }!
+        precondition(SECPeerComparison.latestReportedRow(first: asmlRatio, second: lamRatio, firstListing: asml.listing,
+                                                         secondListing: lam.listing, period: .annual)?.status == .differentClose)
+        let spotify = histories["0001639920:SPOT:NYSE"]!
+        let spotifyRatio = SECPeerComparison.balanceMetrics(spotify.validatedBalanceSheets(now: reportPairCheckDate).annual,
+                                                             listing: spotify.listing).first { $0.id == ratioID }!
+        precondition(SECPeerComparison.latestReportedRow(first: asmlRatio, second: spotifyRatio, firstListing: asml.listing,
+                                                         secondListing: spotify.listing, period: .annual)?.status == .differentBasis)
+        let archivedBalance = asmlAnnual[0]
+        func single(_ values: [String: String]) -> OwnerFinancialHistory.BalanceSheets.Balance {
+            .init(asOf: archivedBalance.asOf, form: archivedBalance.form, filedAt: archivedBalance.filedAt,
+                  accession: archivedBalance.accession, filingUrl: archivedBalance.filingUrl, unit: archivedBalance.unit,
+                  accountingBasis: archivedBalance.accountingBasis, values: values)
+        }
+        for unavailable in [[single(["assets": "100"])], [single(["liabilities": "75"])],
+                            [single(["assets": "0", "liabilities": "75"])], [single(["assets": "100", "liabilities": "-1"])],
+                            [archivedBalance, archivedBalance]] {
+            precondition(!SECPeerComparison.balanceMetrics(unavailable, listing: asml.listing).contains { $0.id == ratioID })
+        }
+        precondition(single(["assets": "100", "liabilities": "120"]).liabilitiesAsPercentOfAssets == 120)
+        precondition(single(["assets": "100", "liabilities": "0"]).liabilitiesAsPercentOfAssets == 0)
         let analogRevenue = analog.validatedQuarterlyMetrics(now: reportPairCheckDate).first { $0.id == "revenue" }!
         let workdayRevenue = workday.validatedQuarterlyMetrics(now: reportPairCheckDate).first { $0.id == "revenue" }!
         let firstQuarter = point("125", "2026-07-01", "2026-09-30", issuer: "1652044",
