@@ -604,8 +604,8 @@ def _quarter_headers(groups, periods, *, apple):
         if (month, day) not in {(3, 31), (6, 30), (9, 30), (12, 31)}:
             raise _UnprovedHeadline("Alphabet's quarter-end is outside the supported layout.")
         suffix = f"{month_day[1]} {day},"
-        expected = "Year Ended " if month == 12 else "Year To Date "
-        if totals is not None and totals != expected + suffix:
+        prefixes = ("Year Ended ",) if month == 12 else ("Year To Date ", "Year to Date ")
+        if totals is not None and totals not in {prefix + suffix for prefix in prefixes}:
             raise _UnprovedHeadline("Alphabet's cumulative group conflicts with its quarter header.")
         ends = tuple(date(int(year), month, day) for year in labels[:2])
     return label, ends, count

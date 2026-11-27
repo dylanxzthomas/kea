@@ -912,7 +912,7 @@ class EarningsHeadlineTests(unittest.TestCase):
             with self.subTest(variant=index):
                 self.assertIsNone(extract_earnings_headline(source, _response(source, variant), retrieved_at=_ACQUIRED))
 
-    def test_older_apple_and_nvidia_exhibit_layouts_preserve_source_units_and_dates(self):
+    def test_older_issuer_exhibit_layouts_preserve_source_units_and_dates(self):
         apple = _source(_APPLE)
         units = "(In millions, except number of shares which are reflected in thousands and per share amounts)"
         self.assertIsNotNone(extract_earnings_headline(apple, _response(apple, _apple_statement(units)), retrieved_at=_ACQUIRED))
@@ -923,6 +923,11 @@ class EarningsHeadlineTests(unittest.TestCase):
         self.assertIsNotNone(extract_earnings_headline(nvidia, _response(nvidia, statement), retrieved_at=_ACQUIRED))
         mismatched = statement.replace("October 25, 2026", "October 24, 2026", 1)
         self.assertIsNone(extract_earnings_headline(nvidia, _response(nvidia, mismatched), retrieved_at=_ACQUIRED))
+        alphabet = _source(_ALPHABET)
+        statement = _alphabet_statement().replace("Year To Date", "Year to Date")
+        self.assertIsNotNone(extract_earnings_headline(alphabet, _response(alphabet, statement), retrieved_at=_ACQUIRED))
+        mismatched = statement.replace("Year to Date September 30", "Year to Date June 30")
+        self.assertIsNone(extract_earnings_headline(alphabet, _response(alphabet, mismatched), retrieved_at=_ACQUIRED))
 
     @unittest.skipUnless(_PUBLIC_CAPTURES, "Supply retained public SEC exhibits to replay all eight real cases.")
     def test_retained_public_sec_exhibits(self):
