@@ -66,8 +66,8 @@ struct CompanyLatestReportSection: View {
         let amount = format(figure.current.amountMillions)
         let context = "\(owner.sessionID)|\(company.symbol)|earnings-revenue|\(figure.current.periodEnd)|\(figure.sourceSHA256)"
         let units = figure.currency.map { "\($0) millions" } ?? "Reported millions"
-        let change = figure.changePercent.formatted(.percent.scale(1).precision(.fractionLength(1))
-            .sign(strategy: .always(includingZero: false)).locale(locale))
+        let movement = revenueMovement(amount: (figure.current.amountMillions - figure.prior.amountMillions) * 1_000_000,
+                                       currency: figure.currency, percent: figure.changePercent)
         return VStack(alignment: .leading, spacing: 7) {
             if included { IncludedSECSourceLabel() }
             Text("Earnings release revenue").font(.kea(.headline)).accessibilityAddTraits(.isHeader)
@@ -75,8 +75,9 @@ struct CompanyLatestReportSection: View {
                 .font(figureFont).lineLimit(2).minimumScaleFactor(0.6).accessibilityLabel(Text("\(amount), \(units)"))
             Text("Quarter ended \(ResearchDate.display(figure.current.periodEnd)) · \(units)")
                 .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-            Text("\(change) year over year").font(.kea(.footnote, weight: .medium))
-                .foregroundStyle(ChangeTint.forPercent(figure.changePercent))
+            movement.text.font(.kea(.footnote, weight: .medium))
+                .monospacedDigit().accessibilityLabel(movement.spoken)
+                .accessibilityIdentifier("company.earnings.revenueChange")
             if let margin = figure.grossMargin {
                 let current = margin.current.formatted(.percent.precision(.fractionLength(1)).locale(locale))
                 let previous = margin.prior.formatted(.percent.precision(.fractionLength(1)).locale(locale))
@@ -127,8 +128,9 @@ struct CompanyLatestReportSection: View {
                          earnings: (release: CompanyLatestReport.Earnings, included: Bool)?) -> some View {
         let amount = format(report.current.amount)
         let context = "\(owner.sessionID)|\(company.symbol)|reported-revenue|\(report.current.start)|\(report.current.end)|\(report.currency)|\(report.basis)|\(report.current.filingURL)"
-        let changeText = report.change.map {
-            "\($0.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))) year over year"
+        let movement = report.change.map {
+            revenueMovement(amount: report.prior.map { report.current.amount - $0.amount },
+                            currency: report.currency, percent: $0 * 100)
         }
         let periodLabel = report.quarterly ? "Fiscal quarter" : "Fiscal year"
         let basis = "\(report.currency) · \(report.basis)" + (report.isUnaudited ? " · Unaudited" : "")
@@ -144,10 +146,8 @@ struct CompanyLatestReportSection: View {
                             .font(figureFont).lineLimit(2).minimumScaleFactor(0.6).accessibilityLabel(Text("\(amount) \(report.currency)"))
                         dateRange(report.current, label: periodLabel)
                         Text(basis).font(.kea(.caption)).foregroundStyle(Palette.muted)
-                        if let changeText, let change = report.change {
-                            Text(changeText)
-                                .font(.kea(.footnote, weight: .medium))
-                                .foregroundStyle(ChangeTint.forFraction(change))
+                        if let movement {
+                            movement.text.font(.kea(.footnote, weight: .medium)).monospacedDigit()
                         }
                     }
                     .fixedSize(horizontal: false, vertical: true)
@@ -162,7 +162,7 @@ struct CompanyLatestReportSection: View {
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
             .accessibilityLabel(Text("Reported revenue, \(amount) \(report.currency)"))
-            .accessibilityValue(Text(["\(periodLabel) ended \(ResearchDate.display(report.current.end))", changeText,
+            .accessibilityValue(Text(["\(periodLabel) ended \(ResearchDate.display(report.current.end))", movement?.spoken,
                                       report.isUnaudited ? "Unaudited" : nil].compactMap { $0 }.joined(separator: ". ")))
             .accessibilityHint("Opens Financials for \(company.symbol)")
             .accessibilityIdentifier("company.reported-revenue.financials")
@@ -194,6 +194,14 @@ struct CompanyLatestReportSection: View {
             if let earnings { quarterLink(earnings.release, included: earnings.included, sameAsHeadline: report.quarterly) }
         }
         .modifier(ReportSurface(lead: lead))
+    }
+
+    private func revenueMovement(amount: Decimal?, currency: String?, percent: Decimal) -> (text: Text, spoken: String) {
+        let move = amount.flatMap { DigestReportedFigures.signedAmount($0, currency: currency, locale: locale) }
+        let rate = DigestReportedFigures.percentText(percent, locale: locale)
+        let text = ChangeTint.paired(amount: move?.text, percent: rate, amountChange: move?.value, percentChange: percent)
+        let spoken = move.map { "\($0.text) (\(rate))" } ?? rate
+        return (text + Text(" year over year").foregroundStyle(Palette.muted), spoken + " year over year")
     }
 
     private func quarterLink(_ earnings: CompanyLatestReport.Earnings, included: Bool, sameAsHeadline: Bool = true) -> some View {
