@@ -231,6 +231,7 @@ final class OwnerResearchStore: ObservableObject {
     /// Receives validated monitor reads for the active private session.
     var didReadFilingWatch: ((OwnerFilingWatch, UUID) -> Void)?
     var didReadListingWatch: ((SECListingWatchReceipt, UUID, Int) -> Void)?
+    private(set) var currentFilingWatch: OwnerFilingWatch?
     var didReadMarketQuote: ((MarketSnapshot, SECListing?, UUID) -> Void)?
 
     private let files: ResearchFileStore
@@ -399,6 +400,7 @@ final class OwnerResearchStore: ObservableObject {
         brokeragePortfolioRead?.cancel(); brokeragePortfolioRead = nil
         lastBrokerageRead = nil
         lastForegroundFilingAlertRead = nil
+        currentFilingWatch = nil
         listings = [:]; listErrors = [:]; loadingSymbols = []
         selectedDraft = nil; requestedDraftID = nil; requestedDraftSymbol = nil; detailPhase = .idle
         deskExpiries = []
@@ -695,7 +697,10 @@ final class OwnerResearchStore: ObservableObject {
         try Task.checkCancellation()
         guard isConnected, sessionID == capturedSession else { throw CancellationError() }
         try response?.validate(companies: registry, now: now())
-        if let response { didReadFilingWatch?(response, capturedSession) }
+        if let response {
+            currentFilingWatch = response
+            didReadFilingWatch?(response, capturedSession)
+        }
         return response
     }
 

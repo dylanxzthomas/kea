@@ -103,7 +103,7 @@ struct KeaApp: App {
             let (current, wider) = await (monitored, listed)
             guard !Task.isCancelled, isCurrent() else { return }
             if let current { await filingAlerts.observe(current, scope: scope, isCurrent: isCurrent) }
-            if let wider { await filingAlerts.observeListed(wider, scope: scope, isCurrent: isCurrent) }
+            if let wider { await filingAlerts.observeListed(wider, scope: scope, monthlyWatch: current, isCurrent: isCurrent) }
         } onCancel: {
             Task { @MainActor in check.cancelled = true }
         }
@@ -141,17 +141,32 @@ struct KeaApp: App {
                     guard let ownerStore, let store, ownerStore.sessionID == session else { return false }
                     return Self.alertScope(owner: ownerStore, reader: store) == scope
                 }
+                // The original monthly exhibit may finish verification after the exact listing check.
+                guard let ownerStore, let store, ownerStore.sessionID == session, let listed = ownerStore.listingWatchState,
+                      listed.session == session, listed.receipt.results.contains(where: { FilingAlert.isTSMCListing($0.listing) }),
+                      !FilingAlert.monthlyEvidence(in: receipt, now: .now).isEmpty else { return }
+                await Self.observeListedAlerts(listed.receipt, monthlyWatch: receipt, scope: scope, owner: ownerStore,
+                                               reader: store, session: session, revision: listed.revision)
             }
         }
         ownerStore.didReadListingWatch = { [weak ownerStore, weak store] receipt, session, revision in
             guard let ownerStore, let store, let scope = Self.alertScope(owner: ownerStore, reader: store) else { return }
             Task { @MainActor [weak ownerStore, weak store] in
-                await FilingAlertStore.shared.observeListed(receipt, scope: scope) {
-                    guard let ownerStore, let store, ownerStore.sessionID == session,
-                          ownerStore.listingWatchState?.revision == revision else { return false }
-                    return Self.alertScope(owner: ownerStore, reader: store)?.origin == scope.origin
-                }
+                guard let ownerStore, let store else { return }
+                await Self.observeListedAlerts(receipt, monthlyWatch: ownerStore.currentFilingWatch, scope: scope,
+                                               owner: ownerStore, reader: store, session: session, revision: revision)
             }
+        }
+    }
+
+    @MainActor private static func observeListedAlerts(_ receipt: SECListingWatchReceipt, monthlyWatch: OwnerFilingWatch?,
+                                                      scope: FilingAlert.Scope, owner: OwnerResearchStore,
+                                                      reader: ResearchStore, session: UUID, revision: Int) async {
+        await FilingAlertStore.shared.observeListed(receipt, scope: scope, monthlyWatch: monthlyWatch) {
+            guard owner.sessionID == session, owner.listingWatchState?.revision == revision,
+                  owner.currentListingWatch?.results.map({ "\($0.id)|\($0.followedAt)" })
+                    == receipt.results.map({ "\($0.id)|\($0.followedAt)" }) else { return false }
+            return alertScope(owner: owner, reader: reader)?.origin == scope.origin
         }
     }
 

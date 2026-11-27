@@ -489,6 +489,7 @@ flowchart TD
     Updates --> UpdatesUpcoming["Upcoming · followed stocks, confirmed dates and last releases"]
     UpdatesNow --> Events["Automatic SEC filing changes"]
     Events --> OnDeviceFilingAlerts["Opt-in notification checks across all foreground tabs · retained monitor receipts"]
+    OnDeviceFilingAlerts --> TSMRevenueNotice["Monthly TSMC alert · exact NYSE subscription and verified 6-K receipt"]
     UpdatesNow --> FollowedStockReader["Followed stock filings · refresh pending first checks while visible"]
     FollowedStockReader --> Events
     UpdatesNow --> PriceAlerts

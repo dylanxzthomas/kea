@@ -52,6 +52,10 @@ enum FilingAlert {
         }
     }
 
+    static func isTSMCListing(_ listing: SECListing) -> Bool {
+        listing.symbol == "TSM" && listing.cik == "0001046179" && listing.exchange == "NYSE"
+    }
+
     /// Original periodic reports, designated 8-K notices and verified TSMC monthly revenue.
     static func kind(of item: OwnerFilingWatch.Item, now: Date) -> Kind? {
         switch item.form {
@@ -106,8 +110,12 @@ enum FilingAlert {
 
         var eventID: String { "sec:\(listing.cik):\(accession)" }
         var source: URL? { listing.originalURL(documentURL, accession: accession) }
+        private var isTSMMonthlyDocument: Bool {
+            form == "6-K" && FilingAlert.isTSMCListing(listing)
+                && source?.lastPathComponent == "tsm-revenue\(filedAt.replacingOccurrences(of: "-", with: "")).htm"
+        }
         var valid: Bool {
-            ["8-K", "10-Q", "10-K", "20-F", "40-F"].contains(form)
+            (["8-K", "10-Q", "10-K", "20-F", "40-F"].contains(form) || isTSMMonthlyDocument)
                 && filedAt.count == 10 && OwnerFilingCheckValidator.timestamp(filedAt, dateAllowed: true) != nil && source != nil
         }
         var filing: SECListingDetailReceipt.Filing {
@@ -199,6 +207,8 @@ enum FilingAlert {
         var processedAt: Date?
         /// The last recorded check for an exact listing and its current follow time.
         var listedChecks: [String: String]? = nil
+        /// The device time at which an exact TSMC subscription first recorded a quiet baseline.
+        var listedMonthlyBaselines: [String: Date]? = nil
 
         var queued: [Entry] { entries.filter { $0.state == .queued } }
         var sentCount: Int { entries.filter { $0.state == .sent }.count }
@@ -236,6 +246,8 @@ enum FilingAlert {
 
         for item in receipt.items {
             guard let issuer = issuer(of: item.eventId), scope.issuers.contains(issuer) else { continue }
+            let kind = kind(of: item, now: now)
+            if item.form == "6-K", kind == nil { continue }
             if let index = next.entries.firstIndex(where: { $0.eventID == item.eventId }) {
                 // A delivery that didn't complete is retried with the same identifier while still fresh.
                 if next.entries[index].state == .queued && next.entries[index].listedReport == nil {
@@ -244,7 +256,6 @@ enum FilingAlert {
                 }
                 continue
             }
-            let kind = kind(of: item, now: now)
             let announce = deliver && baselined.contains(issuer) && wanted(kind) && fresh(item.publishedAt, now: now)
             let entry = Baseline.Entry(eventID: item.eventId, issuer: issuer, symbol: item.symbol, form: item.form,
                                        publishedAt: item.publishedAt, kind: kind, state: announce ? .queued : .seen)
@@ -271,12 +282,31 @@ enum FilingAlert {
         return (next, due)
     }
 
+    private static func publishedAfter(_ item: OwnerFilingWatch.Item, baseline: Date) -> Bool {
+        if item.publishedAt.count == 10 {
+            let format = Date.ISO8601FormatStyle(timeZone: TimeZone(identifier: "America/New_York") ?? .gmt)
+                .year().month().day().dateSeparator(.dash)
+            return item.publishedAt > baseline.formatted(format)
+        }
+        guard let published = OwnerFilingCheckValidator.timestamp(item.publishedAt) else { return false }
+        return published > baseline
+    }
+
+    static func monthlyEvidence(in watch: OwnerFilingWatch?, now: Date) -> [OwnerFilingWatch.Item] {
+        guard let watch, watch.status == .active,
+              watch.issuers.contains(where: { $0.cik == "0001046179" && $0.symbols.contains("TSM") && $0.checkedAt != nil }) else { return [] }
+        let items = watch.items + (watch.retainedMonthlyItem(now: now).map { [$0] } ?? [])
+        return items.filter { $0.verifiedMonthlyRevenue(now: now) != nil }
+    }
+
     static func planListed(_ receipt: SECListingWatchReceipt, origin: String, baseline previous: Baseline?, now: Date,
-                           deliver: Bool = true, topics: Set<Kind> = Topics.defaults) -> (baseline: Baseline, deliver: [Baseline.Entry]) {
+                           deliver: Bool = true, topics: Set<Kind> = Topics.defaults,
+                           monthlyEvidence: [OwnerFilingWatch.Item] = []) -> (baseline: Baseline, deliver: [Baseline.Entry]) {
         var next = previous?.origin == origin && previous?.version == 1 ? previous! : Baseline(origin: origin)
         func key(_ entry: SECListingWatchReceipt.Entry) -> String { "\(entry.id)|\(entry.followedAt)" }
         let tracked = Set(receipt.results.map(key))
         var checks = (next.listedChecks ?? [:]).filter { tracked.contains($0.key) }
+        var monthlyBaselines = (next.listedMonthlyBaselines ?? [:]).filter { tracked.contains($0.key) }
         var active = Set<String>()
         var visible = Set<String>()
         var seen = Set(next.entries.map(\.eventID))
@@ -289,11 +319,31 @@ enum FilingAlert {
             let earlier = checks[subscription].flatMap { OwnerFilingCheckValidator.timestamp($0) }
             guard earlier.map({ $0 <= checked }) ?? true else { continue }
             active.insert(subscription)
+            let monthlyBaseline = monthlyBaselines[subscription]
+            if isTSMCListing(entry.listing), monthlyBaseline == nil { monthlyBaselines[subscription] = now }
             for filing in entry.filings {
                 let report = ListedReport(listing: entry.listing, accession: filing.accession, form: filing.form,
                                           filedAt: filing.filedAt, documentURL: filing.documentUrl)
                 guard report.valid else { continue }
                 visible.insert(report.eventID)
+                if filing.form == "6-K" {
+                    // A matching retained receipt can arrive after the exact watch's last check.
+                    let proof = monthlyEvidence.first {
+                        $0.eventId == report.eventID && $0.sourceUrl == report.documentURL && $0.verifiedMonthlyRevenue(now: now) != nil
+                    }
+                    let topicEnabled = deliver && topics.contains(.monthlyRevenue)
+                    if monthlyBaseline != nil && topicEnabled && proof == nil { continue }
+                    guard seen.insert(report.eventID).inserted else { continue }
+                    let announce = topicEnabled && proof.map {
+                        guard let monthlyBaseline else { return false }
+                        return publishedAfter($0, baseline: monthlyBaseline) && fresh($0.publishedAt, now: now)
+                    } == true
+                    next.entries.append(.init(eventID: report.eventID, issuer: entry.listing.cik, symbol: entry.listing.symbol,
+                                              form: filing.form, publishedAt: proof?.publishedAt ?? filing.filedAt,
+                                              kind: proof == nil ? nil : .monthlyRevenue, state: announce ? .queued : .seen,
+                                              listedReport: report, listedSubscription: subscription))
+                    continue
+                }
                 guard earlier.map({ $0 < checked }) ?? true, seen.insert(report.eventID).inserted else { continue }
                 let kind: Kind? = switch filing.form {
                     case "8-K": currentReportKind(filing.noticeKind)
@@ -320,6 +370,7 @@ enum FilingAlert {
             }
         }
         next.listedChecks = checks
+        next.listedMonthlyBaselines = monthlyBaselines.isEmpty ? nil : monthlyBaselines
         next.processedAt = now
         trim(&next, preserving: visible)
         return (next, due)
@@ -352,15 +403,16 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
 
     private enum Read {
         case curated(OwnerFilingWatch)
-        case listings(SECListingWatchReceipt)
+        case listings(SECListingWatchReceipt, monthlyWatch: OwnerFilingWatch?)
 
         func plan(scope: FilingAlert.Scope, previous: FilingAlert.Baseline?, now: Date, deliver: Bool,
                   topics: Set<FilingAlert.Kind>) -> (baseline: FilingAlert.Baseline, deliver: [FilingAlert.Baseline.Entry]) {
             switch self {
             case .curated(let receipt):
                 FilingAlert.plan(receipt, scope: scope, baseline: previous, now: now, deliver: deliver, topics: topics)
-            case .listings(let receipt):
-                FilingAlert.planListed(receipt, origin: scope.origin, baseline: previous, now: now, deliver: deliver, topics: topics)
+            case .listings(let receipt, let monthlyWatch):
+                FilingAlert.planListed(receipt, origin: scope.origin, baseline: previous, now: now, deliver: deliver, topics: topics,
+                                       monthlyEvidence: FilingAlert.monthlyEvidence(in: monthlyWatch, now: now))
             }
         }
     }
@@ -446,9 +498,10 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
         await enqueue(.curated(receipt), scope: scope, isCurrent: isCurrent)
     }
 
-    func observeListed(_ receipt: SECListingWatchReceipt, scope: FilingAlert.Scope?, isCurrent: @escaping () -> Bool = { true }) async {
+    func observeListed(_ receipt: SECListingWatchReceipt, scope: FilingAlert.Scope?, monthlyWatch: OwnerFilingWatch? = nil,
+                       isCurrent: @escaping () -> Bool = { true }) async {
         guard !receipt.results.isEmpty || baseline?.listedChecks?.isEmpty == false else { return }
-        await enqueue(.listings(receipt), scope: scope, isCurrent: isCurrent)
+        await enqueue(.listings(receipt, monthlyWatch: monthlyWatch), scope: scope, isCurrent: isCurrent)
     }
 
     private func enqueue(_ read: Read, scope: FilingAlert.Scope?, isCurrent: @escaping () -> Bool) async {

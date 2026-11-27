@@ -483,5 +483,49 @@ import Foundation
         check(center.added.count == 2 && center.added.last?.title == "TSM · Monthly revenue report (6-K)", "the monthly topic delivers only a verified monthly filing")
         check(center.added.last.flatMap { FilingAlert.route(from: $0.userInfo) }?.eventID == monthly["event_id"] as? String,
               "the monthly notification opens the exact 6-K")
+
+        let listing = SECListing(symbol: "TSM", name: company("TSM").name, cik: tsm, exchange: "NYSE")
+        let matched = SECListingDetailReceipt.Filing(form: "6-K", accession: "0001046179-26-000051", filedAt: "2026-11-22",
+                                                    documentUrl: monthly["source_url"] as! String)
+        let other = SECListingDetailReceipt.Filing(form: "6-K", accession: "0001046179-26-000052", filedAt: "2026-11-22",
+            documentUrl: "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000052/other.htm")
+        func exact(_ filings: [SECListingDetailReceipt.Filing], checked: String, followed: String = "2026-11-20T11:00:00Z") -> SECListingWatchReceipt {
+            .init(schemaVersion: "sec-listing-watch-v1", results: [
+                .init(listing: listing, followedAt: followed, filingsRetrievedAt: checked, status: .watching, filings: filings),
+            ])
+        }
+        let firstTime = now.addingTimeInterval(-2 * 86_400)
+        let initial = exact([], checked: "2026-11-21T10:00:00Z")
+        let checked = exact([matched, other], checked: "2026-11-23T10:00:00Z")
+        try! initial.validate(now: firstTime)
+        try! checked.validate(now: now)
+        let subscribed = scope([])
+        let baseline = FilingAlert.planListed(initial, origin: subscribed.origin, baseline: nil, now: firstTime).baseline
+        let evidence = FilingAlert.monthlyEvidence(in: receipt([monthly, unclassified], symbols: tsmIssuer), now: now)
+        check(evidence.count == 1, "the exact alert can use only a verified issuer-monitor report")
+        let waiting = FilingAlert.planListed(checked, origin: subscribed.origin, baseline: baseline, now: now)
+        check(waiting.deliver.isEmpty && waiting.baseline.entries.isEmpty, "a 6-K label alone cannot qualify a monthly alert")
+        let resolved = FilingAlert.planListed(checked, origin: subscribed.origin, baseline: waiting.baseline,
+                                              now: now, monthlyEvidence: evidence)
+        check(resolved.deliver.count == 1 && resolved.deliver[0].kind == .monthlyRevenue
+              && resolved.deliver[0].eventID == monthly["event_id"] as? String,
+              "verified monthly evidence can arrive after an unchanged exact-listing check")
+        let exactNotice = FilingAlert.notice(for: resolved.deliver[0])
+        check(FilingAlert.listedReport(from: exactNotice.userInfo)?.source?.absoluteString == matched.documentUrl,
+              "a portfolio-only follow opens the exact checked TSMC report")
+        var notified = resolved.baseline
+        notified.entries[0].state = .sent
+        check(FilingAlert.planListed(checked, origin: subscribed.origin, baseline: notified, now: now,
+                                     monthlyEvidence: evidence).deliver.isEmpty, "the same accession across watches stays deduplicated")
+        let initiallyVisible = FilingAlert.planListed(checked, origin: subscribed.origin, baseline: nil, now: now).baseline
+        check(FilingAlert.planListed(checked, origin: subscribed.origin, baseline: initiallyVisible, now: now,
+                                    monthlyEvidence: evidence).deliver.isEmpty, "late evidence never announces the first exact snapshot")
+        let disabledBaseline = FilingAlert.planListed(checked, origin: subscribed.origin, baseline: baseline, now: now,
+                                                       topics: [.annualReport]).baseline
+        check(FilingAlert.planListed(checked, origin: subscribed.origin, baseline: disabledBaseline, now: now,
+                                     monthlyEvidence: evidence).deliver.isEmpty, "files first observed with the monthly topic off stay quiet")
+        let refollow = exact([matched], checked: "2026-11-23T11:40:00Z", followed: "2026-11-23T11:30:00Z")
+        check(FilingAlert.planListed(refollow, origin: subscribed.origin, baseline: baseline, now: now,
+                                     monthlyEvidence: evidence).deliver.isEmpty, "a later subscription gets its own quiet baseline")
     }
 }

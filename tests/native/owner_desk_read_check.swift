@@ -110,7 +110,8 @@ import Foundation
         try await waitFor { reader.monitor.count == 1 }
         reader.monitor[0].resume(returning: currentWatch)
         _ = try await accepted.value
-        check(observedSessions == [owner.sessionID], "Only a validated monitor receipt triggers the observer")
+        check(observedSessions == [owner.sessionID] && owner.currentFilingWatch == currentWatch,
+              "A validated monitor receipt triggers the observer and supplies current-session evidence")
         let invalid = Task { try await owner.readFilingWatch() }
         try await waitFor { reader.monitor.count == 2 }
         reader.monitor[1].resume(returning: try receipt(schema: "unrecognized"))
@@ -122,7 +123,8 @@ import Foundation
         reader.monitor[2].resume(returning: currentWatch)
         do { _ = try await interrupted.value; preconditionFailure("Old session monitor accepted") }
         catch is CancellationError { checks += 1 }
-        check(observedSessions.count == 1, "Invalid and disconnected receipts never reach the observer")
+        check(observedSessions.count == 1 && owner.currentFilingWatch == nil,
+              "Invalid and disconnected receipts never reach the observer or leave evidence in the new session")
 
         // The app-wide alert poll uses both retained watches and keeps the cadence across foreground reentry.
         var clock = Date(), issuerReads = 0, listedReads = 0, failIssuerRead = false
