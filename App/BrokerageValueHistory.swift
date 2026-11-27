@@ -298,11 +298,16 @@ struct PortfolioValueDifference {
 struct RecordedBrokerageBalances {
     struct Scope: Hashable {
         fileprivate let fileName: String
+        fileprivate let originFingerprint: String
 
         init?(origin: String?, account: String) {
             guard let origin, BrokerageValueHistory.validAccount(account) else { return nil }
-            let digest = SHA256.hash(data: Data((origin + "\n" + account).utf8))
-            fileName = digest.map { String(format: "%02x", $0) }.joined() + ".json"
+            fileName = Self.fingerprint(origin + "\n" + account) + ".json"
+            originFingerprint = Self.fingerprint(origin)
+        }
+
+        fileprivate static func fingerprint(_ value: String) -> String {
+            SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
         }
     }
 
@@ -321,6 +326,7 @@ struct RecordedBrokerageBalances {
 
     struct History: Codable, Equatable {
         fileprivate(set) var snapshots: [Snapshot] = []
+        fileprivate var originFingerprint: String?
 
         func visible(now: Date) -> [Snapshot] {
             snapshots.filter { RecordedBrokerageBalances.retained($0, now: now) }
@@ -338,6 +344,18 @@ struct RecordedBrokerageBalances {
     }
 
     var hasRecordings: Bool { (try? managedFiles().isEmpty) == false }
+
+    /// Older records gain service-scoped refresh eligibility on their next matching account read.
+    func hasRecordings(for origin: String) -> Bool {
+        guard let files = try? managedFiles() else { return false }
+        let fingerprint = Scope.fingerprint(origin)
+        struct Origin: Decodable { let originFingerprint: String? }
+        return files.contains { file in
+            guard let data = try? Data(contentsOf: file),
+                  let history = try? ResearchFileStore.decoder.decode(Origin.self, from: data) else { return false }
+            return history.originFingerprint == fingerprint
+        }
+    }
 
     func eraseAll() throws {
         let files = try managedFiles()
@@ -357,8 +375,10 @@ struct RecordedBrokerageBalances {
         }
     }
 
-    static var onDevice: Self {
-        .init(directory: ResearchFileStore.privateOwner.directory.appendingPathComponent("LinkedBalanceHistory", isDirectory: true))
+    static var onDevice: Self { recordings(in: .privateOwner) }
+
+    static func recordings(in files: ResearchFileStore) -> Self {
+        .init(directory: files.directory.appendingPathComponent("LinkedBalanceHistory", isDirectory: true))
     }
 
     static var statementsOnDevice: Self {
@@ -419,7 +439,8 @@ struct RecordedBrokerageBalances {
         let url = directory.appendingPathComponent(scope.fileName)
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         let history = try ResearchFileStore.decoder.decode(History.self, from: Data(contentsOf: url))
-        guard history.snapshots.count <= 366, history.snapshots.allSatisfy(\.isValid),
+        guard history.originFingerprint == nil || history.originFingerprint == scope.originFingerprint,
+              history.snapshots.count <= 366, history.snapshots.allSatisfy(\.isValid),
               zip(history.snapshots, history.snapshots.dropFirst()).allSatisfy({ $0.day < $1.day }) else {
             throw OwnerResearchError.invalidResponse
         }
@@ -465,17 +486,34 @@ struct RecordedBrokerageBalances {
 
     func enable(_ scope: Scope, value: BrokeragePortfolioReceipt.ReportedNetValue?, now: Date) throws -> History {
         if let history = try record(scope, value: value, now: now) { return history }
-        let history = adding(value, to: History(), now: now)
+        let history = adding(value, to: History(originFingerprint: scope.originFingerprint), now: now)
         try save(history, scope: scope)
         return history
     }
 
     /// A balance read never creates a file unless the reader enabled recording for this exact account.
     @discardableResult func record(_ scope: Scope, value: BrokeragePortfolioReceipt.ReportedNetValue?, now: Date) throws -> History? {
+        try recordChange(scope, value: value, now: now)?.history
+    }
+
+    func record(_ accounts: [BrokeragePortfolioReceipt.Account], origin: String, now: Date) -> Bool {
+        var changed = false
+        for account in accounts {
+            guard account.connectionStatus != .disconnected && account.connectionStatus != .needsReconnect,
+                  let scope = Scope(origin: origin, account: account.id),
+                  let update = try? recordChange(scope, value: account.reportedNetValue, now: now) else { continue }
+            changed = changed || update.changed
+        }
+        return changed
+    }
+
+    private func recordChange(_ scope: Scope, value: BrokeragePortfolioReceipt.ReportedNetValue?, now: Date) throws
+        -> (history: History, changed: Bool)? {
         guard let previous = try read(scope) else { return nil }
-        let next = adding(value, to: previous, now: now)
+        var next = adding(value, to: previous, now: now)
+        next.originFingerprint = scope.originFingerprint
         if next != previous { try save(next, scope: scope) }
-        return next
+        return (next, next != previous)
     }
 
     func erase(_ scope: Scope) throws {
@@ -496,7 +534,7 @@ struct RecordedBrokerageBalances {
                 }
             }
         }
-        return .init(snapshots: rows)
+        return .init(snapshots: rows, originFingerprint: history.originFingerprint)
     }
 
     private static func retained(_ snapshot: Snapshot, now: Date) -> Bool {
@@ -1209,7 +1247,7 @@ private struct RecordedBrokerageBalancesView: View {
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
             } else if loaded, showSetup, canRecord, !failed {
-                Text("Record a balance when you open linked Portfolio and SnapTrade reports a newer balance date. The chart starts with the first recording.")
+                Text("Save dated SnapTrade balances for this account when you use Kea while connected. The chart starts after two reported dates.")
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 Button("Record on this iPhone") { changeRecording(enabled: true) }
                     .buttonStyle(SecondaryButtonStyle())
@@ -1239,8 +1277,8 @@ private struct RecordedBrokerageBalancesView: View {
         .task(id: Read(refreshed: refreshed, asOf: balance?.asOf, amount: balance?.amount,
                        currency: balance?.currency, canRecord: canRecord)) { load() }
         .onReceive(NotificationCenter.default.publisher(for: RecordedBrokerageBalances.recordingsChanged)) { _ in
-            confirmingRemoval = false
             load()
+            if history == nil && !failed { confirmingRemoval = false }
         }
     }
 

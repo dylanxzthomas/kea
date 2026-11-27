@@ -44,6 +44,10 @@ struct KeaApp: App {
                     async let listed = try? ownerStore.readListingWatch()
                     _ = await (monitored, listed)
                 }
+                .task(id: recordedBalanceReadSession) {
+                    guard recordedBalanceReadSession != nil else { return }
+                    await ownerStore.refreshRecordedBrokerageBalances()
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { store.flush() }
@@ -110,6 +114,11 @@ struct KeaApp: App {
     private var filingAlertReadSession: UUID? {
         guard filingAlerts.enabled, scenePhase == .active, ownerStore.isConnected,
               store.onboardingComplete, store.mode != .demo else { return nil }
+        return ownerStore.sessionID
+    }
+
+    private var recordedBalanceReadSession: UUID? {
+        guard scenePhase == .active, ownerStore.isConnected, store.onboardingComplete, store.mode != .demo else { return nil }
         return ownerStore.sessionID
     }
 

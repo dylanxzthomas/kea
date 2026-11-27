@@ -110,8 +110,15 @@ import Foundation
         precondition(whenOff == nil && !FileManager.default.fileExists(atPath: journalDirectory.path))
         let enabled = try journal.enable(scope, value: balance("150", at: "2026-11-25T20:00:00Z"), now: today)
         precondition(enabled.snapshots.map(\.day) == ["2026-11-25"])
+        precondition(journal.hasRecordings(for: "https://test.invalid") && !journal.hasRecordings(for: "https://other.invalid"))
+        let recordURL = try FileManager.default.contentsOfDirectory(at: journalDirectory, includingPropertiesForKeys: nil).first!
+        var legacy = try JSONSerialization.jsonObject(with: Data(contentsOf: recordURL)) as! [String: Any]
+        legacy.removeValue(forKey: "originFingerprint")
+        try JSONSerialization.data(withJSONObject: legacy).write(to: recordURL, options: .atomic)
+        precondition(!journal.hasRecordings(for: "https://test.invalid"))
         let sameDay = try journal.record(scope, value: balance("152", at: "2026-11-25T21:00:00Z"), now: today)!
         precondition(sameDay.snapshots.map(\.amount) == ["152"])
+        precondition(journal.hasRecordings(for: "https://test.invalid"))
         let earlierSameDay = try journal.record(scope, value: balance("12", at: "2026-11-25T17:00:00Z"), now: today)!
         precondition(earlierSameDay == sameDay)
         let nextDay = try journal.record(scope, value: balance("160", at: "2026-11-26T02:00:00Z"), now: today)!
@@ -259,24 +266,93 @@ import Foundation
         var delay: Duration = .zero
         let files = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: files) }
-        let store = OwnerResearchStore(files: ResearchFileStore(directory: files), now: { now }, factory: { _, _ in
+        let fileStore = ResearchFileStore(directory: files)
+        let optIns = RecordedBrokerageBalances.recordings(in: fileStore)
+        let connectedOrigin = "http://127.0.0.1:8788"
+        let opted = RecordedBrokerageBalances.Scope(origin: connectedOrigin, account: a.id)!
+        let ignored = RecordedBrokerageBalances.Scope(origin: connectedOrigin, account: b.id)!
+        var receiptClock = today
+        var portfolioReads = 0
+        var holdPortfolioRead: CheckedContinuation<Void, Never>?
+        var portfolioDelay = false
+        var malformedPortfolio = false
+        var includedBalance = balance("172", at: "2026-11-26T10:00:00Z")
+        let store = OwnerResearchStore(files: fileStore, now: { receiptClock }, factory: { _, _ in
             OwnerResearchLoaders(companies: { ResearchCompany.initial }, drafts: { _ in throw OwnerResearchError.offline },
                                  draft: { _, _ in throw OwnerResearchError.offline },
+                                 brokeragePortfolio: {
+                                     portfolioReads += 1
+                                     if portfolioDelay { await withCheckedContinuation { holdPortfolioRead = $0 } }
+                                     let account = BrokeragePortfolioReceipt.Account(id: a.id, name: a.name,
+                                         positionsAsOf: nil, cashAsOf: nil, positions: nil, cash: nil,
+                                         unsupportedPositions: 0, reportedNetValue: includedBalance)
+                                     let other = BrokeragePortfolioReceipt.Account(id: b.id, name: b.name,
+                                         positionsAsOf: nil, cashAsOf: nil, positions: nil, cash: nil,
+                                         unsupportedPositions: 0, reportedNetValue: includedBalance)
+                                     return .init(schemaVersion: "brokerage-portfolio-v1", status: .available, source: "SnapTrade",
+                                                  retrievedAt: receiptClock.formatted(.iso8601),
+                                                  accounts: malformedPortfolio ? [account, account] : [account, other])
+                                 },
                                  brokerageHistory: { account in
                                      try await Task.sleep(for: delay)
                                      return try history(Combined.Account(id: account, name: ""), points: [("2026-11-01", "1")])
                                  })
         })
-        try store.connect(address: "http://127.0.0.1:8788", sessionToken: String(repeating: "e", count: 64))
+        try store.connect(address: connectedOrigin, sessionToken: String(repeating: "e", count: 64))
         for _ in 0..<200 where !store.isConnected { try await Task.sleep(for: .milliseconds(5)) }
+        await store.refreshRecordedBrokerageBalances()
+        precondition(portfolioReads == 0)
+        _ = try optIns.enable(anotherOrigin, value: nil, now: receiptClock)
+        await store.refreshRecordedBrokerageBalances()
+        precondition(portfolioReads == 0, "recording at another origin cannot trigger a read")
+        _ = try optIns.enable(opted, value: balance("150", at: "2026-11-25T20:00:00Z"), now: receiptClock)
+        portfolioDelay = true
+        let foreground = Task { await store.refreshRecordedBrokerageBalances() }
+        for _ in 0..<200 where holdPortfolioRead == nil { try await Task.sleep(for: .milliseconds(5)) }
+        precondition(holdPortfolioRead != nil)
+        let explicitRead = Task { try await store.readBrokeragePortfolio() }
+        try await Task.sleep(for: .milliseconds(15))
+        holdPortfolioRead?.resume()
+        holdPortfolioRead = nil
+        await foreground.value
+        _ = try await explicitRead.value
+        precondition(portfolioReads == 1, "the active screen shares the foreground request")
+        let savedBalances = try optIns.read(opted)
+        let unrecorded = try optIns.read(ignored)
+        precondition(savedBalances?.snapshots.map(\.amount) == ["150", "172"] && unrecorded == nil)
+        await store.refreshRecordedBrokerageBalances()
+        precondition(portfolioReads == 1, "foreground retries are throttled")
+        portfolioDelay = false
+        receiptClock += 3_600
+        malformedPortfolio = true
+        includedBalance = balance("999", at: "2026-11-26T11:00:00Z")
+        await store.refreshRecordedBrokerageBalances()
+        let afterMalformed = try optIns.read(opted)
+        precondition(portfolioReads == 2 && afterMalformed == savedBalances)
+        try optIns.erase(opted)
+        receiptClock += 3_600
+        await store.refreshRecordedBrokerageBalances()
+        precondition(portfolioReads == 2, "stopping the last recording for an origin stops its automatic reads")
+
         let fresh = try await Combined.read([a, b]) { try await store.readBrokerageHistory(account: $0) }
         precondition(Combined.combine([a, b], outcomes: fresh, now: now)?.title(Combined.combine([a, b], outcomes: fresh, now: now)!.groups[0]) == "Total value")
+        let beforeDisconnect = try optIns.enable(opted, value: balance("172", at: "2026-11-26T10:00:00Z"), now: receiptClock)
+        portfolioDelay = true
+        malformedPortfolio = false
+        let latePortfolio = Task { try await store.readBrokeragePortfolio() }
+        for _ in 0..<200 where holdPortfolioRead == nil { try await Task.sleep(for: .milliseconds(5)) }
+        precondition(holdPortfolioRead != nil)
         delay = .milliseconds(150)
         let stale = Task { try await Combined.read([a, b]) { try await store.readBrokerageHistory(account: $0) } }
         try await Task.sleep(for: .milliseconds(30))
         store.disconnect()
+        holdPortfolioRead?.resume()
+        holdPortfolioRead = nil
         do { _ = try await stale.value; preconditionFailure("a stale response crossed a disconnect") } catch is CancellationError {}
+        do { _ = try await latePortfolio.value; preconditionFailure("a portfolio read crossed a disconnect") } catch is CancellationError {}
+        let afterDisconnect = try optIns.read(opted)
+        precondition(afterDisconnect == beforeDisconnect)
 
-        print("Combined brokerage history: USD overlap on shared dates only (negatives kept), separate CAD, unavailable/failed/unknown-currency omissions named, covered-accounts labels, total only at full coverage, repeat identity, no shared day, crossed and future receipts, no provider and older servers, bounded exact cancellable reads and session scope passed.")
+        print("Combined brokerage history: shared dates, currency and coverage checks, older receipts, opt-in migration, foreground refresh with shared in-flight reads, validation, deletion and disconnect isolation passed.")
     }
 }

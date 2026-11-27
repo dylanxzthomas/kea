@@ -268,6 +268,8 @@ flowchart TD
     LinkedAccounts --> SearchSEC
     LinkedAccounts --> ValueHistory["Account value · optional dated estimates from SnapTrade"]
     ValueHistory --> RecordedHistory["Recorded on this iPhone · opt in per account"]
+    LinkedAccounts --> RecordedRead["Validated brokerage read · foreground check for the active service and reuse of existing account reads"]
+    RecordedRead --> RecordedHistory
     RecordedHistory --> RecordedTotals["All accounts · same-currency balances on shared report dates"]
     ValueHistory --> StatementHistory["Statement balances · review dated totals and save to one linked account on the iPhone"]
     StatementHistory --> StatementSnapshot["Optional latest brokerage point · same accounts, currency and newer report date"]

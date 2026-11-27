@@ -247,6 +247,11 @@ final class OwnerResearchStore: ObservableObject {
     private var financialHistoryReads: [FinancialHistoryCacheKey: Task<OwnerFinancialHistory, Error>] = [:]
     private var listingDetailCache: [String: (receipt: SECListingDetailReceipt, expiresAt: Date)] = [:]
     private var listingDetailReads: [String: Task<SECListingDetailReceipt?, Error>] = [:]
+    private var brokeragePortfolioRead: Task<BrokeragePortfolioReceipt?, Error>?
+    private var lastBrokerageRead: Date?
+    private var recordedBrokerageBalances: RecordedBrokerageBalances {
+        .recordings(in: files)
+    }
     private var directoryTask: Task<Void, Never>?
     private var listTasks: [String: Task<Void, Never>] = [:]
     private var listIDs: [String: UUID] = [:]
@@ -380,6 +385,8 @@ final class OwnerResearchStore: ObservableObject {
         listingDetailCache.removeAll()
         listingDetailReads.values.forEach { $0.cancel() }
         listingDetailReads.removeAll()
+        brokeragePortfolioRead?.cancel(); brokeragePortfolioRead = nil
+        lastBrokerageRead = nil
         listings = [:]; listErrors = [:]; loadingSymbols = []
         selectedDraft = nil; requestedDraftID = nil; requestedDraftSymbol = nil; detailPhase = .idle
         deskExpiries = []
@@ -1054,16 +1061,44 @@ final class OwnerResearchStore: ObservableObject {
         return result
     }
 
-    /// Reading requires the currently connected private desk; the store never caches account data.
+    /// Share overlapping reads within one private session. Completed holdings remain only in their callers.
     func readBrokeragePortfolio() async throws -> BrokeragePortfolioReceipt? {
         try Task.checkCancellation()
         guard isConnected, let loader = loaders?.brokeragePortfolio else { return nil }
         let session = sessionID
-        let receipt = try await loader()
+        let task: Task<BrokeragePortfolioReceipt?, Error>
+        if let brokeragePortfolioRead {
+            task = brokeragePortfolioRead
+        } else {
+            lastBrokerageRead = now()
+            task = Task { [weak self] in
+                guard let self else { throw CancellationError() }
+                defer { if session == self.sessionID { self.brokeragePortfolioRead = nil } }
+                let receipt = try await loader()
+                try Task.checkCancellation()
+                guard self.isConnected, session == self.sessionID else { throw CancellationError() }
+                let checked = self.now()
+                try receipt?.validate(now: checked)
+                if let receipt, receipt.status == .available, let origin = self.returnOrigin,
+                   self.recordedBrokerageBalances.record(receipt.accounts, origin: origin, now: checked) {
+                    NotificationCenter.default.post(name: RecordedBrokerageBalances.recordingsChanged, object: nil)
+                }
+                return receipt
+            }
+            brokeragePortfolioRead = task
+        }
+        let receipt = try await task.value
         try Task.checkCancellation()
         guard isConnected, session == sessionID else { throw CancellationError() }
-        try receipt?.validate(now: now())
         return receipt
+    }
+
+    /// The app calls this on a live foreground transition. It never starts a connection.
+    func refreshRecordedBrokerageBalances() async {
+        guard !Task.isCancelled, isConnected, let origin = returnOrigin,
+              lastBrokerageRead.map({ now().timeIntervalSince($0) >= 30 * 60 }) ?? true,
+              recordedBrokerageBalances.hasRecordings(for: origin) else { return }
+        _ = try? await readBrokeragePortfolio()
     }
 
     /// The session with a Connect request in flight, so a second tap can't open a second portal.
