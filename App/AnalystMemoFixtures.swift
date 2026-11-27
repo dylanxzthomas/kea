@@ -1301,7 +1301,7 @@ enum AnalystMemoFixtures {
  "ranked_among": 60,
  "conviction": "medium",
  "conviction_failed_checks": [
-  "same label under every market calibration"
+  "the view is the same under every market calibration"
  ],
  "implied_annual_return": 0.067,
  "required_return": 0.0678,
