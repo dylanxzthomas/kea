@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Linked Portfolio keeps the last verified combined chart when freshly available histories for the same accounts and currency have no shared dates. Kea shows the saved chart’s cutoff and links to each account’s history. The iPhone simulator opened the individual chart, returned to the same combined reading and restored the shared series after refresh. The native combined-history check also passed. This change follows build 76.
+
 Company Overview now pairs the reported-currency and percentage revenue changes when the filing confirms both figures. The main Portfolio simulator screen showed the two hues for gains and losses using fictional brokerage balances. The simulator also verified the paired figures in Apple’s included Company Overview. The native palette, company report and digest checks passed. This change follows build 76.
 
 Combined iPhone build 76 compiled from `db2b609`. It includes distinct dollar and percentage change hues, earnings comparisons that preserve the opened quarter, and direct filing checks for held stocks outside current monitor coverage. Verification matched all 138 frozen source, project and script files and 44 unsigned bundle files, including the financial archive, Geist fonts, privacy manifest and launch assets. The iPhoneOS 17 arm64 package at `.cache/kea-device-build-76-ready/signed/Kea.app` passed strict development signature verification and retained the original app entitlements. The renewed profile covers the paired iPhone through December 4 at 1:23 PM Pacific. The phone was unavailable when checked after signing, so physical installation remains pending.

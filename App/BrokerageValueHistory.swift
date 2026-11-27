@@ -106,12 +106,18 @@ struct CombinedBrokerageHistory: Equatable {
 
     /// One currency's accounts and the dates all of them reported. `points` is empty when they share no date.
     struct Group: Equatable, Identifiable {
+        enum Retention: Equatable {
+            case missingAccount
+            case noSharedDates
+        }
+
         let currency: String
         let accounts: [Account]
         let points: [Point]
         let earliestRetrievedAt: String
         let latestRetrievedAt: String
-        var isRetained = false
+        var retention: Retention? = nil
+        var isRetained: Bool { retention != nil }
         var id: String { currency }
 
         func includesBrokerageSnapshot(on date: String) -> Bool {
@@ -141,7 +147,7 @@ struct CombinedBrokerageHistory: Equatable {
             guard amounts.count == accounts.count, !total.isNaN else { return self }
             let latest = Point(date: first.day, day: day, amount: total, isBrokerageSnapshot: true)
             return .init(currency: currency, accounts: accounts, points: points + [latest],
-                         earliestRetrievedAt: earliestRetrievedAt, latestRetrievedAt: latestRetrievedAt, isRetained: isRetained)
+                         earliestRetrievedAt: earliestRetrievedAt, latestRetrievedAt: latestRetrievedAt, retention: retention)
         }
     }
 
@@ -180,23 +186,30 @@ struct CombinedBrokerageHistory: Equatable {
 
     static let knownCurrencies = Set(Locale.commonISOCurrencyCodes)
 
-    /// Keep a prior currency series whole when the new read only lost members to a transient failure.
-    /// A newly covered account, a new currency, or an authoritative omission changes membership.
+    /// Keep a prior currency series whole during a failed read or when the same covered accounts
+    /// report dates that no longer overlap. Changed membership and authoritative omissions replace it.
     func retainingUnavailableGroups(from previous: Self) -> Self {
         guard Set(accounts.map(\.id)) == Set(previous.accounts.map(\.id)) else { return self }
         let failed = Set(omitted.filter { $0.reason == .failed || $0.reason == .unavailable }.map(\.account.id))
-        guard !failed.isEmpty else { return self }
         let currentByCurrency = Dictionary(uniqueKeysWithValues: groups.map { ($0.currency, $0) })
         let accountByID = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
         let retained = previous.groups.compactMap { group -> Group? in
             let members = Set(group.accounts.map(\.id))
-            let currentMembers = Set(currentByCurrency[group.currency]?.accounts.map(\.id) ?? [])
-            guard !group.points.isEmpty, !members.isDisjoint(with: failed),
-                  members.subtracting(failed) == currentMembers else { return nil }
+            let current = currentByCurrency[group.currency]
+            let currentMembers = Set(current?.accounts.map(\.id) ?? [])
+            guard !group.points.isEmpty else { return nil }
+            let retention: Group.Retention
+            if members == currentMembers, current?.points.isEmpty == true {
+                retention = .noSharedDates
+            } else if !members.isDisjoint(with: failed), members.subtracting(failed) == currentMembers {
+                retention = .missingAccount
+            } else {
+                return nil
+            }
             let currentAccounts = group.accounts.compactMap { accountByID[$0.id] }
             return .init(currency: group.currency, accounts: currentAccounts, points: group.points,
                          earliestRetrievedAt: group.earliestRetrievedAt, latestRetrievedAt: group.latestRetrievedAt,
-                         isRetained: true)
+                         retention: retention)
         }
         guard !retained.isEmpty else { return self }
         let retainedCurrencies = Set(retained.map(\.currency))
@@ -1259,9 +1272,12 @@ struct CombinedBrokerageHistoryView: View {
                 }.pickerStyle(.segmented)
             }
             if let current, !group.points.isEmpty, !matchesEndpoint { balanceHeadline(current) }
-            if group.isRetained, let last = group.points.last {
+            if let reason = group.retention, let last = group.points.last {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Last available history through \(ResearchDate.display(last.date)) UTC. The refresh couldn’t confirm every account in this chart.")
+                    let date = ResearchDate.display(last.date)
+                    Text(reason == .noSharedDates
+                         ? "The latest histories share no reporting date. Showing the previous combined chart through \(date) UTC."
+                         : "Last available history through \(date) UTC. The refresh couldn’t confirm every account in this chart.")
                         .foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("portfolio.history.lastRead")
                     if result?.request == request {
@@ -1271,6 +1287,7 @@ struct CombinedBrokerageHistoryView: View {
                     } else {
                         ProgressView("Refreshing account history").frame(minHeight: 44)
                     }
+                    if reason == .noSharedDates { individualHistories(group, source: source) }
                 }.font(.kea(.footnote))
             }
             if canShowLatest {
@@ -1395,7 +1412,31 @@ struct CombinedBrokerageHistoryView: View {
         } else {
             Text("These accounts reported no dates in common, so no combined value can be shown.")
                 .foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("portfolio.history.noSharedDates")
+            individualHistories(group, source: source)
         }
+    }
+
+    private func individualHistories(_ group: CombinedBrokerageHistory.Group, source: Source) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(group.accounts) { account in
+                NavigationLink {
+                    individualHistory(account, currency: group.currency, source: source)
+                } label: {
+                    Label("\(account.name) history", systemImage: "chart.line.uptrend.xyaxis")
+                        .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44, alignment: .leading)
+                }
+                .buttonStyle(RowPressStyle())
+                .accessibilityIdentifier("portfolio.history.individual.\(account.id)")
+            }
+        }
+    }
+
+    private func individualHistory(_ account: CombinedBrokerageHistory.Account, currency: String, source: Source) -> Self {
+        var view = Self(accounts: [account], sampleRead: sampleRead, presentation: .account,
+                        portfolioRefresh: portfolioRefresh, recordedAccounts: recordedAccounts.filter { $0.id == account.id })
+        view._selection = State(initialValue: .init(range: selection.range, currency: currency, source: source))
+        return view
     }
 
     @ViewBuilder private func chartFunding(baseline: ValueHistorySample?, selected: ValueHistorySample,

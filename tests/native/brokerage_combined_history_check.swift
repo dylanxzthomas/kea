@@ -200,6 +200,15 @@ import Combine
         precondition(!retained.groups[1].isRetained && amounts(retained.groups[1]) == ["2026-11-03": 820, "2026-11-04": 830])
         precondition(retained.omitted.map(\.account) == [d, e, f])
         precondition(mixed.retainingUnavailableGroups(from: retained) == mixed, "successful checks replace older points and clear retained status")
+        var staggered = partialHistory
+        staggered[a.id] = .receipt(try history(a, points: [("2026-11-05", "1003")]))
+        let latest = Combined.combine(retained.accounts, outcomes: staggered, now: now)!
+        precondition(latest.groups[0].points.isEmpty, "a first read has no invented combined dates")
+        let previousShared = latest.retainingUnavailableGroups(from: retained)
+        precondition(previousShared.groups[0].retention == .noSharedDates && previousShared.groups[0].points == usd.points)
+        precondition(!previousShared.groups[0].endsAtReportedBalance(lastUSD, day: "2026-11-03", accountIDs: [a.id, b.id]))
+        precondition(amounts(previousShared.groups[1]) == ["2026-11-03": 820, "2026-11-04": 830])
+        precondition(mixed.retainingUnavailableGroups(from: previousShared) == mixed)
         for terminal in ["empty", "account_unavailable", "not_configured"] {
             var replaced = partialHistory
             replaced[a.id] = .receipt(try history(a, status: terminal))

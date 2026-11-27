@@ -232,7 +232,8 @@ flowchart TD
     LinkedAccounts --> PortfolioReconnect["Private session · reconnect at the remembered address or choose a session file"]
     LinkedAccounts --> LinkedActivityPeriods["Brokerage activity · exact account, bounded 90-day request and 100-row pages"]
     LinkedAccounts --> CombinedBalances["Same-currency combined balances · exact shared UTC report date"]
-    CombinedBalances --> RetainedCurrencyHistory["Temporary refresh failure · retain each affected currency chart intact in the same account scope"]
+    CombinedBalances --> RetainedCurrencyHistory["Temporary refresh failure or no shared dates · retain the chart in the same account and currency scope"]
+    RetainedCurrencyHistory --> IndividualCurrencyHistory["No shared dates · open each contributing account’s history"]
     RetainedBrokerageSession --> RetainedCurrencyHistory
     CombinedBalances --> BalanceHeadline["One balance headline when accounts, currency, date and exact amount match the chart endpoint"]
     RetainedCurrencyHistory --> DatedBalanceChart["Latest reported balance above history with its own dated cutoff"]
