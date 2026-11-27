@@ -4,126 +4,58 @@
  "written_on": "2026-11-26",
  "share_price": 148.82,
  "price_date": "2026-11-25",
- "rating": "Avoid",
+ "label": "Hold",
+ "rank": 29,
+ "ranked_among": 60,
  "conviction": "medium",
  "conviction_failed_checks": [
   "same label under every market calibration"
  ],
+ "implied_annual_return": 0.067,
  "required_return": 0.0678,
- "headline_holding_years": 3,
+ "buy_below": 101.46,
+ "priced_about_right_at": 146.27,
+ "avoid_above": 233.8,
+ "target_prices": [
+  {
+   "target": 0.06,
+   "price": 172.91
+  },
+  {
+   "target": 0.08,
+   "price": 115.95
+  },
+  {
+   "target": 0.1,
+   "price": 83.91
+  },
+  {
+   "target": 0.12,
+   "price": 63.94
+  },
+  {
+   "target": 0.15,
+   "price": 45.55
+  }
+ ],
  "holding_periods": [
   {
    "years": 1,
-   "expected_annual_return": 0.0495,
-   "rating": "Hold",
-   "targets": [
-    {
-     "target": 0.06,
-     "clears": false
-    },
-    {
-     "target": 0.08,
-     "clears": false
-    },
-    {
-     "target": 0.1,
-     "clears": false
-    },
-    {
-     "target": 0.12,
-     "clears": false
-    },
-    {
-     "target": 0.15,
-     "clears": false
-    }
-   ]
+   "expected_annual_return": 0.0495
   },
   {
    "years": 3,
-   "expected_annual_return": 0.0391,
-   "rating": "Avoid",
-   "targets": [
-    {
-     "target": 0.06,
-     "clears": false
-    },
-    {
-     "target": 0.08,
-     "clears": false
-    },
-    {
-     "target": 0.1,
-     "clears": false
-    },
-    {
-     "target": 0.12,
-     "clears": false
-    },
-    {
-     "target": 0.15,
-     "clears": false
-    }
-   ]
+   "expected_annual_return": 0.0391
   },
   {
    "years": 5,
-   "expected_annual_return": 0.0467,
-   "rating": "Avoid",
-   "targets": [
-    {
-     "target": 0.06,
-     "clears": false
-    },
-    {
-     "target": 0.08,
-     "clears": false
-    },
-    {
-     "target": 0.1,
-     "clears": false
-    },
-    {
-     "target": 0.12,
-     "clears": false
-    },
-    {
-     "target": 0.15,
-     "clears": false
-    }
-   ]
+   "expected_annual_return": 0.0467
   },
   {
    "years": 10,
-   "expected_annual_return": 0.0542,
-   "rating": "Hold",
-   "targets": [
-    {
-     "target": 0.06,
-     "clears": false
-    },
-    {
-     "target": 0.08,
-     "clears": false
-    },
-    {
-     "target": 0.1,
-     "clears": false
-    },
-    {
-     "target": 0.12,
-     "clears": false
-    },
-    {
-     "target": 0.15,
-     "clears": false
-    }
-   ]
+   "expected_annual_return": 0.0542
   }
  ],
- "buy_below": 130.08,
- "priced_about_right_at": 137.36,
- "avoid_above": 145.2,
  "earnings_basis": "reported",
  "earnings_per_share_used": 4.29,
  "what_the_price_assumes": "At $148.82 the market is paying about 35 times last year's earnings, which assumes roughly 10% yearly earnings growth for 13 or more years. That needs the restaurant count to keep growing while sales per restaurant are falling.",
@@ -233,7 +165,7 @@
    "earnings_growth": 0.04,
    "return_on_new_investment": 0.12,
    "advantage_years": 5.0,
-   "annual_return": -0.1768,
+   "implied_return": 0.0334,
    "revenue": "Net unit growth slows to about 6% to 8%. Same-store sales are about -3% to 0%. Revenue grows about 4% to 6% a year.",
    "margin": "Operating margin slips from about 27.7% (TTM operating income 202.6M on revenue 730.1M) to about 25% on SG&A deleverage, higher D&A and corporate-store costs.",
    "share_count": "Buybacks continue at about 1.5% a year, partly funded by higher interest costs.",
@@ -252,7 +184,7 @@
    "earnings_growth": 0.1,
    "return_on_new_investment": 0.35,
    "advantage_years": 12.0,
-   "annual_return": 0.038,
+   "implied_return": 0.0636,
    "revenue": "Net units up about 11% a year, same-store sales around 0% to 2% after 2026, revenue growth about 8% to 9% a year.",
    "margin": "Operating margin about flat at 27% to 28%. Technology D&A and higher interest are offset by SG&A discipline and lower wing costs.",
    "share_count": "Net share count falls about 2% a year, with buybacks of about $100M a year against $288.4M authorisation, funded from operating cash flow.",
@@ -273,7 +205,7 @@
    "earnings_growth": 0.14,
    "return_on_new_investment": 0.35,
    "advantage_years": 15.0,
-   "annual_return": 0.257,
+   "implied_return": 0.0915,
    "revenue": "Net units up 12% to 14% a year and same-store sales up 3% to 4% by 2028, giving revenue growth of about 12% to 13%.",
    "margin": "Operating margin rises 1 to 2 points on fixed-cost leverage and lower wing costs, then holds.",
    "share_count": "Buybacks reduce the share count by about 2% a year.",

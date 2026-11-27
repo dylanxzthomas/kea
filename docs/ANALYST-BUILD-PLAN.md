@@ -171,7 +171,7 @@ The rating compared a three-year expected return with the required return. The r
 | Wingstop, $148.82 | Avoid, +4% a year | 6.7% | 6.8% | $146 | Hold |
 | Rivian, $11.71 | Strong Avoid, -14% a year | 7.5% | 10.3% | $6.74 | Strong Avoid |
 
-The holding-period returns stay as a secondary view, labelled as assuming the price reaches the cases' value within the period. The memo screen and the test memos still show the old headline and need updating.
+The holding-period returns stay as a secondary view, labelled as assuming the price reaches the cases' value within the period. The memo screen and the contract examples in `analyst-lab/memos-v1/contract/` now lead with the rank label and the implied return.
 
 ## Data sources
 

@@ -4,126 +4,58 @@
  "written_on": "2026-11-26",
  "share_price": 11.71,
  "price_date": "2026-11-25",
- "rating": "Strong Avoid",
+ "label": "Strong Avoid",
+ "rank": 56,
+ "ranked_among": 60,
  "conviction": "low",
  "conviction_failed_checks": [
   "growth is funded by the business's own returns"
  ],
+ "implied_annual_return": 0.0746,
  "required_return": 0.1028,
- "headline_holding_years": 3,
+ "buy_below": 4.79,
+ "priced_about_right_at": 6.74,
+ "avoid_above": 9.85,
+ "target_prices": [
+  {
+   "target": 0.06,
+   "price": 16.44
+  },
+  {
+   "target": 0.08,
+   "price": 10.44
+  },
+  {
+   "target": 0.1,
+   "price": 7.08
+  },
+  {
+   "target": 0.12,
+   "price": 5.02
+  },
+  {
+   "target": 0.15,
+   "price": 3.16
+  }
+ ],
  "holding_periods": [
   {
    "years": 1,
-   "expected_annual_return": -0.3658,
-   "rating": "Strong Avoid",
-   "targets": [
-    {
-     "target": 0.06,
-     "clears": false
-    },
-    {
-     "target": 0.08,
-     "clears": false
-    },
-    {
-     "target": 0.1,
-     "clears": false
-    },
-    {
-     "target": 0.12,
-     "clears": false
-    },
-    {
-     "target": 0.15,
-     "clears": false
-    }
-   ]
+   "expected_annual_return": -0.3658
   },
   {
    "years": 3,
-   "expected_annual_return": -0.1427,
-   "rating": "Strong Avoid",
-   "targets": [
-    {
-     "target": 0.06,
-     "clears": false
-    },
-    {
-     "target": 0.08,
-     "clears": false
-    },
-    {
-     "target": 0.1,
-     "clears": false
-    },
-    {
-     "target": 0.12,
-     "clears": false
-    },
-    {
-     "target": 0.15,
-     "clears": false
-    }
-   ]
+   "expected_annual_return": -0.1427
   },
   {
    "years": 5,
-   "expected_annual_return": -0.059,
-   "rating": "Strong Avoid",
-   "targets": [
-    {
-     "target": 0.06,
-     "clears": false
-    },
-    {
-     "target": 0.08,
-     "clears": false
-    },
-    {
-     "target": 0.1,
-     "clears": false
-    },
-    {
-     "target": 0.12,
-     "clears": false
-    },
-    {
-     "target": 0.15,
-     "clears": false
-    }
-   ]
+   "expected_annual_return": -0.059
   },
   {
    "years": 10,
-   "expected_annual_return": 0.0097,
-   "rating": "Strong Avoid",
-   "targets": [
-    {
-     "target": 0.06,
-     "clears": false
-    },
-    {
-     "target": 0.08,
-     "clears": false
-    },
-    {
-     "target": 0.1,
-     "clears": false
-    },
-    {
-     "target": 0.12,
-     "clears": false
-    },
-    {
-     "target": 0.15,
-     "clears": false
-    }
-   ]
+   "expected_annual_return": 0.0097
   }
  ],
- "buy_below": 5.2,
- "priced_about_right_at": 5.49,
- "avoid_above": 5.8,
  "earnings_basis": "normal_margin",
  "earnings_per_share_used": 0.2689,
  "what_the_price_assumes": "At $11.71 the market is betting that Rivian turns from a cash-burning loss-maker into a profitable maker of several hundred thousand vehicles plus software. It also assumes earnings per share keep compounding at a very high rate for a decade despite constant share issuance. On a normal 6% margin the stock is already about 43 times earnings.",
@@ -221,7 +153,7 @@
    "earnings_growth": 0.08,
    "return_on_new_investment": 0.08,
    "advantage_years": 5.0,
-   "annual_return": -0.3324,
+   "implied_return": 0.03,
    "revenue": "Revenue grows low double digits for a couple of years on R2 and Amazon vans, then stalls as the JV contribution fades from 2028. Deliveries stay well short of the 215,000 Normal capacity. Prices are pressured by mix and competitors (QR-5, QR-49).",
    "margin": "Net margin reaches only the low single digits at best. Automotive gross margin stays near zero and AI and autonomy R&D grows faster in 2027 (EC-22).",
    "share_count": "Dilution of about 8-10% a year funds Georgia and the cash burn, since less of the burn is covered by partners.",
@@ -240,7 +172,7 @@
    "earnings_growth": 0.15,
    "return_on_new_investment": 0.15,
    "advantage_years": 8.0,
-   "annual_return": -0.227,
+   "implied_return": 0.0499,
    "revenue": "Revenue roughly doubles over about five years: R2 volume, steady Amazon vans, and software and services growth from Autonomy+ and a continuing JV (AR-7, EC-13, RR-26). The Georgia plant (first line 2028, AR-9) extends capacity later.",
    "margin": "Net margin reaches the 6% normal level as fixed-cost absorption improves (EC-37) and R2 unit costs fall (RR-10), with R&D still rising.",
    "share_count": "Share count rises about 5-7% a year as capital is raised and RSUs vest, slowing as free cash flow approaches break-even.",
@@ -261,7 +193,7 @@
    "earnings_growth": 0.33,
    "return_on_new_investment": 0.25,
    "advantage_years": 10.0,
-   "annual_return": 0.2368,
+   "implied_return": 0.1213,
    "revenue": "Revenue grows 30% or more a year for several years: R2 and the lower-priced variant (N-18), a ramp of the Georgia plant (AR-9, RR-41), non-Amazon commercial van customers (EC-28), and software licensing beyond VW (N-12, single source).",
    "margin": "Net margin rises well beyond 6% on software mix and scale.",
    "share_count": "Dilution slows quickly as the DOE loan, VW and Uber capital fund the build-out (RR-29, QR-15).",

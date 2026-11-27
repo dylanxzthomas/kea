@@ -13,7 +13,13 @@ import sys
 from pathlib import Path
 
 LAB = Path(__file__).resolve().parent
+sys.path.insert(0, str(LAB.parent))
+
+from backend.analyst import conviction, ratings, value_model  # noqa: E402
+
 SOURCE = LAB / "memos-v1"
+# Nvidia's memo was rerun with trailing figures brought up to date; the other two were current.
+MEMO_FILES = [LAB / "memos-v3" / "NVDA.json", LAB / "memos-v1" / "RIVN.json", LAB / "memos-v1" / "WING.json"]
 KIND = {"annual-report": "Annual report", "quarterly-report": "Quarterly report",
         "results-release": "Results release", "earnings-call": "Earnings call"}
 
@@ -29,8 +35,21 @@ def _ids(node) -> list[str]:
     return out
 
 
-def contract(record: dict) -> dict:
+def ranking() -> dict:
+    """Rank label and position for every company in the sensitivity check, by implied return minus required return."""
+    rows = {r["name"]: r["implied_gap"] for r in json.loads((LAB / "sensitivity-result.json").read_text())["rows"]}
+    labels = conviction.relative_labels(rows)
+    order = sorted(rows, key=lambda name: -rows[name])
+    return {name: {"label": labels[name], "rank": order.index(name) + 1, "ranked_among": len(order)} for name in rows}
+
+
+def contract(record: dict, ranks: dict) -> dict:
     final, calc, memo = record["final"], record["calculated"], record["final"]["memo"]
+    stated_cases = [{k: c[k] for k in ("name", "weight", "earnings_growth", "return_on_new_investment", "advantage_years")} for c in calc["cases"]]
+    fresh = ratings.evaluate({"earnings_basis": "reported", "cases": stated_cases}, share_price=record["share_price"]["usd"],
+                             required_return=calc["required_return"], reported_earnings_per_share=calc["earnings_per_share_used"], revenue_per_share=None)
+    offers, place = fresh["price_that_offers"], ranks[record["company"]]
+    multiple = record["share_price"]["usd"] / calc["earnings_per_share_used"]
     docs = {d["doc_id"]: d for d in record["documents"]}
     stated = {c["name"]: c for c in final["scenarios"]["cases"]}
     cited = list(dict.fromkeys(_ids(memo) + _ids(final["scenarios"])))
@@ -44,16 +63,17 @@ def contract(record: dict) -> dict:
         elif cid in record["sources"]["news"]:
             item = record["sources"]["news"][cid]
             sources.append({"id": cid, "kind": "news", "claim": item["claim"], "corroboration": item["corroboration"], "urls": item["urls"]})
-    levels = calc["price_levels_for_a_three_year_hold"]
     return {
         "ticker": record["ticker"], "company": record["company"], "written_on": record["written_on"],
         "share_price": record["share_price"]["usd"], "price_date": record["share_price"]["close_date"],
-        "rating": calc["rating"], "conviction": record["conviction"]["level"], "conviction_failed_checks": record["conviction"]["failed"],
-        "required_return": calc["required_return"], "headline_holding_years": calc["rating_horizon_years"],
-        "holding_periods": [{"years": int(key.split("_")[0]), "expected_annual_return": value["expected_annual_return"], "rating": value["rating"],
-                             "targets": [{"target": int(k[:-3]) / 100, "clears": v} for k, v in value["clears_investor_hurdle"].items()]}
+        "label": place["label"], "rank": place["rank"], "ranked_among": place["ranked_among"],
+        "conviction": record["conviction"]["level"], "conviction_failed_checks": record["conviction"]["failed"],
+        "implied_annual_return": fresh["implied_annual_return"], "required_return": calc["required_return"],
+        "buy_below": offers["required_return_plus_two_points"], "priced_about_right_at": offers["required_return"],
+        "avoid_above": offers["required_return_minus_two_points"],
+        "target_prices": [{"target": target, "price": price} for target, price in sorted(offers["investor_targets"].items())],
+        "holding_periods": [{"years": int(key.split("_")[0]), "expected_annual_return": value["expected_annual_return"]}
                             for key, value in calc["by_holding_period"].items()],
-        "buy_below": levels["buy_below"], "priced_about_right_at": levels["priced_about_right_at"], "avoid_above": levels["avoid_above"],
         "earnings_basis": calc["earnings_basis"], "earnings_per_share_used": calc["earnings_per_share_used"],
         "what_the_price_assumes": memo["what_the_price_assumes"],
         "reasons": [{"text": r["reason"], "citations": r.get("citations") or []} for r in memo["reasons"]],
@@ -62,7 +82,7 @@ def contract(record: dict) -> dict:
                                "reported_in": c.get("where_it_will_be_reported")} for c in memo["change_conditions"]],
         "cases": [{"name": c["name"], "weight": c["weight"], "earnings_growth": c["earnings_growth"],
                    "return_on_new_investment": c["return_on_new_investment"], "advantage_years": c["advantage_years"],
-                   "annual_return": c["annual_return"],
+                   "implied_return": value_model.implied_return(multiple, [(1, c["earnings_growth"], c["return_on_new_investment"], c["advantage_years"])]),
                    "revenue": stated[c["name"]]["build"].get("revenue"), "margin": stated[c["name"]]["build"].get("margin"),
                    "share_count": stated[c["name"]]["build"].get("share_count"),
                    "arithmetic": stated[c["name"]]["build"].get("how_this_gives_the_earnings_growth"),
@@ -81,12 +101,14 @@ def contract(record: dict) -> dict:
 def main() -> None:
     out = SOURCE / "contract"
     out.mkdir(exist_ok=True)
-    memos = []
-    for path in sorted(SOURCE.glob("*.json")):
-        shaped = contract(json.loads(path.read_text()))
+    memos, ranks = [], ranking()
+    for path in MEMO_FILES:
+        shaped = contract(json.loads(path.read_text()), ranks)
         (out / path.name).write_text(json.dumps(shaped, indent=1))
         memos.append(shaped)
-        print(path.stem, len(json.dumps(shaped)), "characters,", len(shaped["sources"]), "sources")
+        print(path.stem, shaped["label"], f'{shaped["rank"]} of {shaped["ranked_among"]}', "implied", shaped["implied_annual_return"],
+              "buy below", shaped["buy_below"], "fair", shaped["priced_about_right_at"], "avoid above", shaped["avoid_above"],
+              [(c["name"], c["implied_return"]) for c in shaped["cases"]])
     if len(sys.argv) > 1:
         body = ",\n".join(f'        #"""\n{json.dumps(m, indent=1)}\n"""#' for m in memos)
         Path(sys.argv[1]).write_text(
