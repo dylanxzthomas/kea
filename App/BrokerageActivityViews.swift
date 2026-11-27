@@ -50,6 +50,8 @@ struct BrokerageActivityView: View {
     @State private var refreshFailed: Request?
     @State private var filter: ImportedBrokerageActivity.Filter = .all
     @State private var showsWholeAccount = false
+    @State private var fundingAttempt: UUID?
+    @State private var fundingOutcome: BrokerageActivity.BalanceFundingReview.Outcome?
 
     private var window: BrokerageActivity.Window { selectedWindow ?? balance?.interval.window ?? .latest }
 
@@ -69,6 +71,7 @@ struct BrokerageActivityView: View {
                 }
                 if request != nil, let balance {
                     balanceSummary(balance)
+                    fundingReview(balance)
                 }
                 if let scopedTicker {
                     Text("Reported activity for \(scopedTicker)").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
@@ -123,6 +126,9 @@ struct BrokerageActivityView: View {
             }
         }
         .task(id: request) { if let request { await load(request) } }
+        .task(id: fundingAttempt) {
+            if let attempt = fundingAttempt, let balance { await loadFunding(balance, attempt: attempt) }
+        }
         .refreshable { if let request { await load(request, keepEarlier: true) } }
         .onChange(of: owner.sessionID) { _, _ in
             selectedWindow = nil
@@ -130,6 +136,8 @@ struct BrokerageActivityView: View {
             showsWholeAccount = false
             result = nil
             refreshFailed = nil
+            fundingAttempt = nil
+            fundingOutcome = nil
         }
     }
 
@@ -155,6 +163,33 @@ struct BrokerageActivityView: View {
         }
         refreshFailed = nil
         result = (requested, phase)
+        if keepEarlier {
+            fundingAttempt = nil
+            fundingOutcome = nil
+        }
+    }
+
+    @MainActor private func loadFunding(_ context: BalanceContext, attempt: UUID) async {
+        let first: BrokerageActivity?
+        if let result, result.0.window == context.interval.window, case .loaded(let receipt) = result.1,
+           receipt.status == .available || receipt.status == .empty {
+            first = receipt
+        } else {
+            first = nil
+        }
+        let outcome: BrokerageActivity.BalanceFundingReview.Outcome
+        do {
+            outcome = try await BrokerageActivity.BalanceFundingReview.read(account: accountID, interval: context.interval,
+                                                                            currency: context.currency, first: first) { window in
+                try await owner.readBrokerageActivity(account: accountID, window: window)
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            outcome = .unavailable(.missingActivity)
+        }
+        guard !Task.isCancelled, owner.isConnected, owner.sessionID == context.session, fundingAttempt == attempt else { return }
+        fundingOutcome = outcome
     }
 
     private func balanceSummary(_ context: BalanceContext) -> some View {
@@ -188,6 +223,68 @@ struct BrokerageActivityView: View {
         .font(.kea(.footnote))
     }
 
+    @ViewBuilder private func fundingReview(_ context: BalanceContext) -> some View {
+        if let result, result.0.session == context.session, result.1.canKeepActivity {
+            VStack(alignment: .leading, spacing: 6) {
+                switch fundingOutcome {
+                case .reported(let funding):
+                    let net = funding.netDepositsAndWithdrawals
+                    fundingLine("Net deposits and withdrawals", amount: net, currency: context.currency)
+                    if let remaining = funding.changeLessFunding(opening: context.opening, closing: context.closing,
+                                                                 isSnapshot: context.closingIsBrokerageSnapshot) {
+                        fundingLine("Change less reported funding", amount: remaining, currency: context.currency)
+                        Text("Includes changes in market value, dividends, fees and other activity.")
+                            .foregroundStyle(Palette.muted)
+                    } else if funding.hasOtherMovements {
+                        Text("Transfers, adjustments or uncategorized activity may also have changed this balance.")
+                            .foregroundStyle(Palette.muted)
+                    }
+                    Text("Entire selected interval · Activity synced through \(ResearchDate.display(funding.syncedThrough))")
+                        .foregroundStyle(Palette.muted)
+                case .unavailable(let reason):
+                    Text(fundingMessage(reason)).foregroundStyle(Palette.muted)
+                    Button("Check funding again") { startFundingReview() }
+                        .buttonStyle(SecondaryButtonStyle())
+                case nil:
+                    if fundingAttempt != nil {
+                        ProgressView("Checking deposits and withdrawals").tint(Palette.focus)
+                    } else {
+                        Button("Check deposits and withdrawals") { startFundingReview() }
+                            .buttonStyle(SecondaryButtonStyle())
+                            .accessibilityIdentifier("brokerage.activity.reviewFunding")
+                    }
+                }
+            }
+            .font(.kea(.caption))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("brokerage.activity.intervalFunding")
+        }
+    }
+
+    private func startFundingReview() {
+        fundingOutcome = nil
+        fundingAttempt = UUID()
+    }
+
+    private func fundingLine(_ label: String, amount: Decimal, currency: String) -> some View {
+        LabeledContent(label) {
+            let style = Decimal.FormatStyle.Currency.currency(code: currency).locale(locale)
+                .presentation(currency == "USD" ? .standard : .isoCode)
+            let text = amount.formatted(amount == 0 ? style : style.sign(strategy: .always()))
+            Text(text).foregroundStyle(ChangeTint.forAmount(amount)).monospacedDigit()
+        }
+        .font(.kea(.subheadline, weight: .semibold))
+    }
+
+    private func fundingMessage(_ reason: BrokerageActivity.BalanceFundingReview.Unavailable) -> String {
+        switch reason {
+        case .missingActivity: "The complete transaction history couldn’t be read."
+        case .syncIncomplete: "The brokerage hasn’t confirmed a full activity sync through the closing date."
+        case .tooManyPages: "This interval has too many transaction pages to check at once. Choose a shorter range on the chart."
+        case .ambiguousFunding: "Some deposits or withdrawals have missing dates, conflicting amounts or another currency."
+        }
+    }
+
     @ViewBuilder private func activity(_ phase: Phase) -> some View {
         switch phase {
         case .loaded(let receipt):
@@ -213,7 +310,12 @@ struct BrokerageActivityView: View {
                         .font(.kea(.caption)).foregroundStyle(Palette.muted)
                         .accessibilityIdentifier("brokerage.activity.syncPending")
                 }
-                if let balance { reportedFunding(receipt.transactions, interval: balance.interval) }
+                if let balance {
+                    switch fundingOutcome {
+                    case .reported: EmptyView()
+                    case .unavailable, nil: reportedFunding(receipt.transactions, interval: balance.interval)
+                    }
+                }
                 let scoped = rowsInScope(receipt.transactions)
                 if scoped.isEmpty {
                     Text(emptyActivityMessage(receipt))

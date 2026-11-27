@@ -1316,12 +1316,12 @@ struct CombinedBrokerageHistoryView: View {
                 if selected != nil {
                     FlowLayout(spacing: 18) {
                         fullHistoryLink
-                        balanceActivity(baseline: visible.first, selected: selected, group: group)
+                        balanceActivity(baseline: visible.first, selected: selected, group: group, source: source)
                     }
                 }
             } else {
                 historyRanges
-                balanceActivity(baseline: visible.first, selected: selected, group: group)
+                balanceActivity(baseline: visible.first, selected: selected, group: group, source: source)
             }
         } else {
             Text("These accounts reported no dates in common, so no combined value can be shown.")
@@ -1330,11 +1330,12 @@ struct CombinedBrokerageHistoryView: View {
     }
 
     @ViewBuilder private func balanceActivity(baseline: ValueHistorySample?, selected: ValueHistorySample?,
-                                              group: CombinedBrokerageHistory.Group) -> some View {
+                                              group: CombinedBrokerageHistory.Group, source: Source) -> some View {
         if let selected, sampleRead == nil, accounts.count == 1, let account = recordedAccounts.first,
            group.accounts.first?.id == account.id {
             BalanceActivityLink(account: account, baseline: baseline, selected: selected, currency: group.currency,
-                                closingIsBrokerageSnapshot: group.includesBrokerageSnapshot(on: selected.date), compact: inline)
+                                closingIsBrokerageSnapshot: source == .recorded || group.includesBrokerageSnapshot(on: selected.date),
+                                compact: inline)
         }
     }
 

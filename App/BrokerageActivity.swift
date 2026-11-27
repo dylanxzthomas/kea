@@ -61,6 +61,98 @@ struct BrokerageActivity: Decodable {
         }
     }
 
+    struct BalanceFundingReview: Equatable {
+        enum Unavailable: Equatable {
+            case missingActivity, syncIncomplete, tooManyPages, ambiguousFunding
+        }
+
+        enum Outcome: Equatable {
+            case reported(BalanceFundingReview)
+            case unavailable(Unavailable)
+        }
+
+        let netDepositsAndWithdrawals: Decimal
+        let hasOtherMovements: Bool
+        let syncedThrough: String
+
+        func changeLessFunding(opening: Decimal, closing: Decimal, isSnapshot: Bool) -> Decimal? {
+            guard !hasOtherMovements, !isSnapshot else { return nil }
+            let remainder = closing - opening - netDepositsAndWithdrawals
+            return remainder.isNaN ? nil : remainder
+        }
+
+        /// Read the chart's exact interval, including any older dates and extra transaction pages.
+        /// The caller supplies the same-session validated account reader.
+        static func read(account: String, interval: BalanceInterval, currency: String,
+                         first: BrokerageActivity?,
+                         load: (Window) async throws -> BrokerageActivity?) async throws -> Outcome {
+            var window = interval.window
+            var visited = Set<String>()
+            var net: Decimal = 0
+            var hasOtherMovements = false
+            var oldestSync: String?
+            var lastDateOnPage: String?
+            var pageStart: String?
+            // Up to five 90-day windows for the longest chart, with room for transaction paging.
+            for _ in 0..<12 {
+                try Task.checkCancellation()
+                let activity: BrokerageActivity?
+                if window == interval.window, let first { activity = first }
+                else { activity = try await load(window) }
+                guard let activity, activity.accountId == account, [.available, .empty].contains(activity.status),
+                      let start = activity.startDate, let end = activity.endDate, end == window.through,
+                      let pagination = activity.pagination, pagination.offset == window.offset,
+                      window.offset == 0 || (pageStart == start && !activity.transactions.isEmpty) else {
+                    return .unavailable(.missingActivity)
+                }
+                guard activity.synchronization?.initialSyncCompleted == true,
+                      let synced = activity.synchronization?.syncedThrough, synced >= interval.through else {
+                    return .unavailable(.syncIncomplete)
+                }
+                if let lastDateOnPage, let firstDate = activity.transactions.first?.date, firstDate > lastDateOnPage {
+                    return .unavailable(.missingActivity)
+                }
+                oldestSync = min(synced, oldestSync ?? synced)
+                for row in activity.transactions {
+                    guard visited.insert(row.id).inserted else { return .unavailable(.missingActivity) }
+                    guard row.date == nil || interval.contains(row.date) else { continue }
+                    switch row.kind {
+                    case .deposit, .withdrawal:
+                        guard row.date != nil, let amount = row.amountValue, row.currency == currency,
+                              (row.kind == .deposit ? amount >= 0 : amount <= 0) else {
+                            return .unavailable(.ambiguousFunding)
+                        }
+                        net += amount
+                    case .transfer, .adjustment, .other:
+                        hasOtherMovements = true
+                    default:
+                        break
+                    }
+                }
+                if activity.hasMore {
+                    guard let next = Window(through: end, offset: window.offset + Window.pageSize) else {
+                        return .unavailable(.missingActivity)
+                    }
+                    window = next
+                    pageStart = start
+                    lastDateOnPage = activity.transactions.last?.date
+                } else if start > interval.firstIncludedDay, let previousEnd = pagination.previousWindowEnd {
+                    guard let earlier = interval.earlierWindow(ending: previousEnd) else {
+                        return .unavailable(.missingActivity)
+                    }
+                    window = earlier
+                    lastDateOnPage = nil
+                    pageStart = nil
+                } else {
+                    guard let oldestSync, !net.isNaN else { return .unavailable(.ambiguousFunding) }
+                    return .reported(.init(netDepositsAndWithdrawals: net, hasOtherMovements: hasOtherMovements,
+                                           syncedThrough: oldestSync))
+                }
+            }
+            return .unavailable(.tooManyPages)
+        }
+    }
+
     struct Pagination: Decodable {
         let offset: Int
         let previousWindowEnd: String?

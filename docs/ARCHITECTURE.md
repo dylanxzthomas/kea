@@ -301,6 +301,8 @@ flowchart TD
     PortfolioHomeChart --> BalanceActivity["Activity between balances · exact account, chart values and reported funding"]
     StatementHistory --> BalanceActivity
     BalanceActivity --> AccountActivity
+    BalanceActivity --> LinkedFundingReview["Funding review · confirmed sync and complete pages for one account"]
+    LinkedFundingReview --> LinkedActivityPeriods
     ImportedHistory --> PortfolioHomeChart
     LinkedAccounts --> LinkedFilingGlance["What changed · newest material filing for the selected accounts"]
     LinkedFilingGlance --> HoldingsDigest

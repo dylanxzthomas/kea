@@ -31,7 +31,68 @@ import Combine
         Dictionary(uniqueKeysWithValues: group.points.map { ($0.date, $0.amount) })
     }
 
+    static func testBalanceFunding() async throws {
+        typealias Activity = BrokerageActivity
+        typealias Review = Activity.BalanceFundingReview
+        let interval = Activity.BalanceInterval(after: "2026-06-30", through: "2026-11-25")!
+        let earlier = Activity.Window(through: "2026-08-27")!
+        let nextPage = Activity.Window(through: interval.through, offset: Activity.Window.pageSize)!
+        func row(_ number: Int, _ date: String?, _ kind: Activity.Transaction.Kind, _ amount: String?, currency: String = "USD") -> Activity.Transaction {
+            .init(id: String(format: "%064x", number), date: date, kind: kind, ticker: nil,
+                  isOption: false, currency: amount == nil ? nil : currency, amount: amount, units: nil)
+        }
+        func page(_ window: Activity.Window, _ rows: [Activity.Transaction], more: Bool = false,
+                  synced: String? = "2026-11-25", initial: Bool = true, account: String = a.id) -> Activity {
+            let recent = window.through == interval.through
+            return .init(schemaVersion: "brokerage-activity-v1", accountId: account, status: rows.isEmpty ? .empty : .available,
+                         source: "SnapTrade", retrievedAt: "2026-11-26T12:00:00Z",
+                         startDate: recent ? "2026-08-28" : "2026-05-30", endDate: window.through,
+                         hasMore: more, transactions: rows,
+                         synchronization: .init(syncedThrough: synced, initialSyncCompleted: initial),
+                         pagination: .init(offset: window.offset, previousWindowEnd: recent ? "2026-08-27" : "2026-05-29"))
+        }
+        let firstRows = [row(1, "2026-11-25", .deposit, "180")]
+            + (2...100).map { row($0, "2026-10-20", .dividend, "1") }
+        let first = page(interval.window, firstRows, more: true)
+        let second = page(nextPage, [row(101, "2026-10-01", .withdrawal, "-12")])
+        let prior = page(earlier, [row(102, "2026-07-01", .withdrawal, "-7"), row(103, interval.after, .deposit, "5000")])
+        var requests: [Activity.Window] = []
+        let result = try await Review.read(account: a.id, interval: interval, currency: "USD", first: first) { window in
+            requests.append(window)
+            return [nextPage: second, earlier: prior][window]
+        }
+        guard case .reported(let funding) = result else { preconditionFailure("Expected full funding.") }
+        precondition(requests == [nextPage, earlier] && funding.netDepositsAndWithdrawals == 161)
+        precondition(funding.changeLessFunding(opening: 1000, closing: 1200, isSnapshot: false) == 39)
+        precondition(funding.changeLessFunding(opening: 1000, closing: 1200, isSnapshot: true) == nil)
+
+        var lookupCount = 0
+        let transfer = page(interval.window, [row(110, "2026-11-25", .transfer, nil)])
+        let transferOutcome = try await Review.read(account: a.id, interval: interval, currency: "USD", first: transfer) { _ in
+            lookupCount += 1
+            return page(earlier, [])
+        }
+        guard case .reported(let withTransfer) = transferOutcome else { preconditionFailure("Expected transfer disclosure.") }
+        precondition(lookupCount == 1 && withTransfer.hasOtherMovements && withTransfer.netDepositsAndWithdrawals == 0)
+        precondition(withTransfer.changeLessFunding(opening: 1000, closing: 1200, isSnapshot: false) == nil)
+
+        for (following, expected): (Activity?, Review.Unavailable) in [
+            (nil, .missingActivity),
+            (page(nextPage, [firstRows.last!]), .missingActivity),
+            (page(nextPage, [row(110, "2026-11-25", .dividend, "1")]), .missingActivity),
+            (page(nextPage, [row(110, "2026-10-01", .deposit, "1")], account: b.id), .missingActivity),
+            (page(nextPage, [row(110, "2026-10-01", .deposit, "1")], synced: "2026-11-24"), .syncIncomplete),
+            (page(nextPage, [row(110, nil, .deposit, "1")]), .ambiguousFunding),
+            (page(nextPage, [row(110, "2026-10-01", .deposit, "1", currency: "CAD")]), .ambiguousFunding),
+            (page(nextPage, [row(110, "2026-10-01", .withdrawal, "1")]), .ambiguousFunding),
+        ] {
+            let failed = try await Review.read(account: a.id, interval: interval, currency: "USD", first: first) { _ in following }
+            precondition(failed == .unavailable(expected), "Unverified pages must not produce a full total.")
+        }
+    }
+
     @MainActor static func main() async throws {
+        try await testBalanceFunding()
         // MARK: Two overlapping USD accounts, a separate CAD account, an unavailable, a failed and an unknown-currency account.
         let outcomes: [String: Combined.Outcome] = [
             a.id: .receipt(try history(a, points: [("2026-11-01", "1000"), ("2026-11-02", "1010.50"), ("2026-11-03", "990"), ("2026-11-04", "1005")])),
@@ -378,6 +439,6 @@ import Combine
         let afterDisconnect = try optIns.read(opted)
         precondition(afterDisconnect == beforeDisconnect && delivered.count == 2)
 
-        print("Combined brokerage history: shared dates, currency and coverage checks, older receipts, opt-in migration, foreground refresh with shared in-flight reads, validation, deletion and disconnect isolation passed.")
+        print("Combined brokerage history: funding across windows and pages, currency and coverage, opt-in refresh, validation, deletion and disconnect isolation passed.")
     }
 }
