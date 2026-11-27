@@ -49,6 +49,11 @@ import Foundation
         let apple = row(summary, "AAPL")
         precondition(apple?.netShares == 7 && apple?.accountCount == 2 && apple?.lots.count == 2, "one AAPL row across two accounts, signed net 12 − 5")
         precondition(apple?.marketValue == 1400, "12 × 200 + (−5 × 200), every lot priced")
+        let appleLots = apple!.lots.sorted { $0.shares > $1.shares }
+        precondition(appleLots[0].position.costChange(at: appleLots[0].mark!.value)?.fraction == 19,
+                     "the quote-based percentage uses the same cost baseline as the dollar gain")
+        precondition(appleLots[1].position.costChange(at: appleLots[1].mark!.value)?.fraction == -19,
+                     "the short loss uses the magnitude of the cost basis")
         precondition(row(summary, "GOOG")?.netShares == 3 && row(summary, "GOOGL")?.netShares == 4, "share classes stay distinct")
         let nvidia = row(summary, "NVDA")
         precondition(nvidia?.netShares == 22 && nvidia?.pricedLots == 0 && nvidia?.marketValue == nil, "no guessed price")
@@ -83,7 +88,7 @@ import Foundation
             id: holdings.id, name: holdings.name, positionsAsOf: holdings.positionsAsOf, cashAsOf: nil,
             positions: holdings.positions, cash: nil, unsupportedPositions: 1
         )
-        let allocation = BrokerageHoldingsAllocation.make(account)!
+        let allocation = BrokerageHoldingsAllocation.make(account, now: BrokerageSample.now)!
         precondition(allocation.included == 4 && allocation.reported == 6 && allocation.groups.map(\.currency) == ["CAD", "USD"])
         let usd = allocation.groups[1]
         precondition(usd.long == 300 && usd.short == 100 && usd.holdings.map(\.position.ticker) == ["AAPL", "GOOG"])
@@ -94,7 +99,7 @@ import Foundation
         precondition(allocation.position(allocation.groups[0].holdings[0].id)?.group.currency == "CAD")
         precondition(allocation.position(account.positions!.first { $0.ticker == "TSM" }!.id) == nil)
         let empty = try accounts([[reported("MSFT", quantity: "1", value: "0"), position("TSM", "1")]])[0]
-        precondition(BrokerageHoldingsAllocation.make(empty) == nil, "show a chart only for nonzero valued holdings")
+        precondition(BrokerageHoldingsAllocation.make(empty, now: BrokerageSample.now) == nil, "show a chart only for nonzero valued holdings")
 
         let brokerLots = try accounts([
             [reported("AAPL", quantity: "2", value: "300"), reported("GOOG", quantity: "-2", value: "-100"),
@@ -124,6 +129,18 @@ import Foundation
         disabled.connectionStatus = .needsReconnect
         let partialSnapshot = LinkedBrokerageEstimates.make([brokerLots[0], disabled], now: BrokerageSample.now)!
         precondition(partialSnapshot.groups[1].unrealized == nil && partialSnapshot.groups[1].included == 2)
+        let disabledPosition = disabled.positions![0]
+        precondition(BrokerageHoldingEstimate.dated(disabledPosition, account: disabled, now: BrokerageSample.now)?.amount == -40)
+        precondition(BrokerageHoldingEstimate.read(disabledPosition, account: disabled, now: BrokerageSample.now) == nil)
+        precondition(BrokerageHoldingsAllocation.make(disabled, now: BrokerageSample.now) == nil)
+        let partiallyConnected = PositionsByStock.make(accounts: [brokerLots[0], disabled], directory: directory,
+                                                        now: BrokerageSample.now, mark: mark)
+        precondition(row(partiallyConnected, "AAPL")?.netShares == 1 && row(partiallyConnected, "AAPL")?.marketValue == nil,
+                     "last reported shares stay visible but exclude a disconnected lot from the priced total")
+        let undated = BrokeragePortfolioReceipt.Account(id: disabled.id, name: disabled.name, positionsAsOf: nil,
+            cashAsOf: nil, positions: disabled.positions, cash: nil, unsupportedPositions: 0)
+        precondition(BrokerageHoldingEstimate.dated(disabledPosition, account: undated, now: BrokerageSample.now) == nil)
+        precondition(BrokerageHoldingsAllocation.make(undated, now: BrokerageSample.now) == nil)
         let future = OwnerFilingCheckValidator.timestamp("2026-11-20T19:45:00Z")!
         precondition(LinkedBrokerageEstimates.make(brokerLots, now: future) == nil)
 

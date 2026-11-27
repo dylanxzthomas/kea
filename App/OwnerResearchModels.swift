@@ -1602,7 +1602,12 @@ struct BrokeragePortfolioReceipt: Decodable {
 
         /// Unrealized change on this position at the brokerage's holdings snapshot.
         var brokerageCostChange: (amount: Decimal, fraction: Decimal)? {
-            guard let value = brokerageValue, let basis = signedCostBasis, basis != 0 else { return nil }
+            brokerageValue.flatMap(costChange(at:))
+        }
+
+        /// Short-position gains divide by the magnitude of the cost basis.
+        func costChange(at value: Decimal) -> (amount: Decimal, fraction: Decimal)? {
+            guard let basis = signedCostBasis, basis != 0 else { return nil }
             let change = value - basis
             let fraction = change / abs(basis)
             guard !change.isNaN, !fraction.isNaN else { return nil }

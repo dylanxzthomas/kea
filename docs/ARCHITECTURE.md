@@ -226,6 +226,7 @@ flowchart TD
     HoldingsFirst --> LinkedFilingGlance
     LinkedAccounts --> LinkedAllocation["Estimated allocation · positions sync time and separate currencies"]
     LinkedAccounts --> HeldPosition["Position details · one exact account and holding"]
+    HeldPosition --> HoldingValuation["Checked quote or dated brokerage estimate · cost-based change"]
     HeldPosition --> HeldResearch["Financials and Compare · verify ticker and venue if identity is missing"]
     HeldResearch --> Evidence
     LinkedAccounts --> HeldPair["Compare holdings · selected account scope"]
@@ -598,6 +599,7 @@ flowchart TD
 | MarketNewsDesk and IssuerDisclosureNews | Publisher headlines, filing events, exact Kea briefs, alert rules and unread state | Private filing monitor, configured issuer feeds, and local rules and read history. Alphabet listings share one original headline identity. Anthropic and TSMC announcements open at the issuer. Sample state is separate. [Issuer sources](ISSUER-NEWS.md) |
 | CompanyMarketSection | Quote and dated chart points, by symbol and range | Optional server-side market adapter |
 | Portfolio quotes and watchlist market moves | Batch price snapshots, independently timed daily moves and signed valuations for linked holdings | Authenticated `/owner/v1/quotes` and optional server-side Alpaca IEX snapshots. Today reads only while active |
+| Linked holding valuation | Pair dollar and percentage changes against the same signed cost basis. Show the stock’s day move separately. Keep brokerage estimates and allocation tied to a dated holdings sync | Read-only SnapTrade receipt and optional independently timed USD quote. A disconnected account retains a dated estimate in position details and stays out of priced totals and allocation |
 | PriceAlertsView | Pausable USD targets with single-company or bulk checks, quote and check times, and direct company research | Local rules and authenticated directory or exact-listing batches. A batch verifies issuer and venue before applying a quote. Results are shared across the app for the current connection and age out of the Updates match count. Samples remain separate. |
 | OwnerQuestionStore and research jobs | Ask about a retained brief, retrieve a cited response | Private assistant API, durable worker and spending ledger |
 | SavedView and SavedResearchSearch | Search device-local public, sample and available private saves, then open the exact stored version | Local reading stores. The existing private access policy controls whether a saved title can be searched or a version opened |

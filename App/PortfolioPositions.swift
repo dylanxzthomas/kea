@@ -1227,8 +1227,18 @@ struct BrokerageHoldingEstimate {
 
     static func read(_ position: BrokeragePortfolioReceipt.Position, account: BrokeragePortfolioReceipt.Account,
                      now: Date) -> Self? {
-        guard account.connectionStatus != .needsReconnect, account.connectionStatus != .disconnected,
-              position.currency != nil, let amount = position.brokerageValue, !amount.isNaN,
+        guard !needsReconnect(account) else { return nil }
+        return dated(position, account: account, now: now)
+    }
+
+    static func needsReconnect(_ account: BrokeragePortfolioReceipt.Account) -> Bool {
+        account.connectionStatus == .needsReconnect || account.connectionStatus == .disconnected
+    }
+
+    /// A disconnected account can still display its dated provider value as last reported.
+    static func dated(_ position: BrokeragePortfolioReceipt.Position, account: BrokeragePortfolioReceipt.Account,
+                      now: Date = .now) -> Self? {
+        guard position.currency != nil, let amount = position.brokerageValue, !amount.isNaN,
               let synced = account.positionsAsOf.flatMap({ OwnerFilingCheckValidator.timestamp($0) }), synced <= now else { return nil }
         return .init(amount: amount, synced: synced)
     }
@@ -1345,7 +1355,7 @@ struct PositionsByStock {
                 }
                 kinds[key, default: []].insert("\(position.kind.rawValue)|\(position.currency ?? "")")
                 groups[key]?.lots.append(Lot(accountID: account.id, accountName: account.name, position: position,
-                                             shares: shares, mark: mark(position),
+                                             shares: shares, mark: BrokerageHoldingEstimate.needsReconnect(account) ? nil : mark(position),
                                              brokerage: BrokerageHoldingEstimate.read(position, account: account, now: now)))
             }
         }
@@ -1659,11 +1669,11 @@ struct BrokerageHoldingsAllocation {
         return nil
     }
 
-    static func make(_ account: BrokeragePortfolioReceipt.Account) -> Self? {
+    static func make(_ account: BrokeragePortfolioReceipt.Account, now: Date = .now) -> Self? {
         guard let positions = account.positions else { return nil }
         let estimates = positions.compactMap { position -> (position: BrokeragePortfolioReceipt.Position, currency: String, value: Decimal)? in
-            guard let currency = position.currency, let value = position.brokerageValue, !value.isNaN else { return nil }
-            return (position, currency, value)
+            guard let currency = position.currency, let value = BrokerageHoldingEstimate.read(position, account: account, now: now) else { return nil }
+            return (position, currency, value.amount)
         }
         let currencies = Dictionary(grouping: estimates, by: \.currency)
         let groups = currencies.keys.sorted().compactMap { currency -> Group? in
@@ -1796,12 +1806,14 @@ private struct CompanyPositionsSheet: View {
                             VStack(alignment: .leading, spacing: 7) {
                                 position(lot.accountName, shares: lot.shares, cost: cost, currency: lot.position.currency,
                                          date: account?.positionsAsOf)
-                                if let value = lot.position.brokerageValue, let currency = lot.position.currency {
-                                    LabeledContent("Estimated brokerage value", value: value.formatted(.currency(code: currency).presentation(.isoCode).locale(locale)))
+                                if let account, let snapshot = BrokerageHoldingEstimate.dated(lot.position, account: account),
+                                   let currency = lot.position.currency {
+                                    let label = BrokerageHoldingEstimate.needsReconnect(account) ? "Last reported brokerage value" : "Estimated brokerage value"
+                                    LabeledContent(label, value: snapshot.amount.formatted(.currency(code: currency).presentation(.isoCode).locale(locale)))
                                         .monospacedDigit()
-                                }
-                                if let change = HoldingRowAmount.Change.brokerage(lot.position, locale: locale) {
-                                    LabeledContent(change.label) { change.styledText.monospacedDigit() }
+                                    if let change = HoldingRowAmount.Change.brokerage(lot.position, locale: locale) {
+                                        LabeledContent(change.label) { change.styledText.monospacedDigit() }
+                                    }
                                 }
                                 if let account {
                                     if let allocation = BrokerageHoldingsAllocation.make(account), let match = allocation.position(lot.position.id) {
@@ -5998,6 +6010,12 @@ private struct HoldingRowAmount {
                              currency: currency, basis: .brokerageSnapshot, locale: locale)
         }
 
+        static func quoted(_ position: BrokeragePortfolioReceipt.Position, mark: LinkedPositionMark, locale: Locale) -> Self? {
+            guard let amount = mark.change, !amount.isNaN else { return nil }
+            return formatted(amount: amount, fraction: position.costChange(at: mark.value)?.fraction,
+                             currency: "USD", basis: .quote, locale: locale)
+        }
+
         private static func formatted(amount: Decimal, fraction: Decimal?, currency: String,
                                       basis: Basis, locale: Locale) -> Self {
             let amountFormat = Decimal.FormatStyle.number.precision(.fractionLength(2)).sign(strategy: .always(includingZero: false)).locale(locale)
@@ -6715,7 +6733,8 @@ private struct LinkedBrokerageAccounts: View {
             }
             if sample == nil && !accountRefreshFailed { syncCoverage(selected) }
             let stockPositions = PositionsByStock.make(accounts: selected, directory: sample == nil ? owner.companies : ResearchCompany.initial, mark: mark)
-            let allocated = sample == nil && selected.count == 1 ? selected.first.flatMap(BrokerageHoldingsAllocation.make) : nil
+            let allocated = sample == nil && selected.count == 1
+                ? selected.first.flatMap { BrokerageHoldingsAllocation.make($0) } : nil
             if scope == "all" && receipt.accounts.count > 1 {
                 positionsByStock(stockPositions)
             } else if let account = selected.first {
@@ -6907,10 +6926,12 @@ private struct LinkedBrokerageAccounts: View {
 
     @ViewBuilder private func marketSummary(_ accounts: [BrokeragePortfolioReceipt.Account]) -> some View {
         let holdings = accounts.flatMap { $0.positions ?? [] }
+        let connectedHoldings = accounts.filter { !BrokerageHoldingEstimate.needsReconnect($0) }.flatMap { $0.positions ?? [] }
         let unsupported = accounts.map(\.unsupportedPositions).reduce(0, +)
+        let excluded = holdings.count - connectedHoldings.count + unsupported
         let unreadableAccounts = accounts.filter { $0.positions == nil }.count
         if !holdings.isEmpty || unsupported > 0 {
-            if let summary = LinkedAccountPricing.summary(positions: holdings, unsupported: unsupported, mark: mark) {
+            if let summary = LinkedAccountPricing.summary(positions: connectedHoldings, unsupported: excluded, mark: mark) {
                 if !summary.total.isNaN {
                     if accounts.contains(where: { $0.reportedNetValue != nil }) {
                         LabeledContent("Value of priced holdings", value: markAmount(summary.total)).monospacedDigit()
@@ -6927,7 +6948,7 @@ private struct LinkedBrokerageAccounts: View {
                     }
                         .accessibilityHint("Based on average cost for priced positions")
                 }
-                let rows = holdings.compactMap { position -> PortfolioPriceChanges.Holding? in
+                let rows = connectedHoldings.compactMap { position -> PortfolioPriceChanges.Holding? in
                     guard let shares = Decimal(string: position.quantity, locale: Locale(identifier: "en_US_POSIX")),
                           let exchange = secExchange(for: position) else { return nil }
                     let identity = HeldSECListing(symbol: position.ticker, exchange: exchange).id
@@ -6941,7 +6962,9 @@ private struct LinkedBrokerageAccounts: View {
                 if let estimates = LinkedBrokerageEstimates.make(accounts) {
                     brokerageEstimates(estimates)
                 }
-                Text("Live market quotes unavailable").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                if !connectedHoldings.isEmpty {
+                    Text("Live market quotes unavailable").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                }
             }
         }
     }
@@ -7333,7 +7356,7 @@ private struct LinkedBrokerageAccounts: View {
         let fund = sample == nil ? FundResearch.heldListing(for: position).flatMap(FundResearch.matches) : nil
         let canOpenResearch = fund != nil || exchange != nil || (openCompany != nil && company != nil)
         let shares = "\(position.quantity) \(position.quantity == "1" ? "share" : "shares")"
-        let amount = linkedAmount(position, selection: selection)
+        let amount = linkedAmount(position, account: account, selection: selection)
         let summary = HoldingRowLabel(ticker: position.ticker, subtitle: shares, amount: amount)
         return HStack(spacing: 4) {
             Group {
@@ -7370,14 +7393,18 @@ private struct LinkedBrokerageAccounts: View {
         }
     }
 
-    private func linkedAmount(_ position: BrokeragePortfolioReceipt.Position, selection: HoldingSelection) -> HoldingRowAmount? {
+    private func linkedAmount(_ position: BrokeragePortfolioReceipt.Position, account: BrokeragePortfolioReceipt.Account,
+                              selection: HoldingSelection) -> HoldingRowAmount? {
         let context = "linked|\(owner.sessionID)|\(selection.id)"
-        if let mark = mark(position) {
+        let disconnected = BrokerageHoldingEstimate.needsReconnect(account)
+        if !disconnected, let mark = mark(position) {
             return .init(basis: "Market value", text: markAmount(mark.value), value: mark.value,
-                         context: "\(context)|USD|\(mark.feed)")
+                         context: "\(context)|USD|\(mark.feed)",
+                         change: HoldingRowAmount.Change.quoted(position, mark: mark, locale: locale))
         }
-        if let amount = position.brokerageValue, let currency = position.currency {
-            return .init(basis: "Est. brokerage value", text: markAmount(amount, currency: currency), value: amount,
+        if let snapshot = BrokerageHoldingEstimate.dated(position, account: account), let currency = position.currency {
+            return .init(basis: disconnected ? "Last brokerage value" : "Est. brokerage value",
+                         text: markAmount(snapshot.amount, currency: currency), value: snapshot.amount,
                          context: "\(context)|\(currency)|brokerage-snapshot",
                          change: HoldingRowAmount.Change.brokerage(position, locale: locale))
         }
@@ -7410,30 +7437,29 @@ private struct LinkedBrokerageAccounts: View {
                             }
                         }
                         Hairline()
-                        if let mark = mark(position) {
+                        let disconnected = BrokerageHoldingEstimate.needsReconnect(account)
+                        if !disconnected, let mark = mark(position) {
                             VStack(alignment: .leading, spacing: 8) {
                                 LabeledContent("Market value", value: markAmount(mark.value))
                                 LabeledContent("Last trade", value: "USD " + mark.price.formatted(.number.precision(.fractionLength(2...8))))
                                 if let percent = mark.dailyPercent {
-                                    LabeledContent("Since previous close") {
+                                    LabeledContent("Stock move since previous close") {
                                         Text((percent / 100).formatted(.percent.precision(.fractionLength(2))
                                             .sign(strategy: .always(includingZero: false)).locale(locale)))
                                             .foregroundStyle(ChangeTint.forPercent(percent)).monospacedDigit()
                                     }
                                 }
-                                if let change = mark.change, !change.isNaN {
-                                    LabeledContent("Unrealized change") {
-                                        let currency = change.formatted(.currency(code: "USD").locale(locale))
-                                        Text((change > 0 ? "+" : "") + currency)
-                                            .foregroundStyle(ChangeTint.forAmount(change)).monospacedDigit()
-                                    }
+                                if let change = HoldingRowAmount.Change.quoted(position, mark: mark, locale: locale) {
+                                    LabeledContent(change.label) { change.styledText.monospacedDigit() }
                                 }
                                 Text("\(mark.feed) · \(mark.trade.formatted(.dateTime.month().day().year().hour().minute().timeZone()))")
                                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                                if exposure == nil { holdingsSync(account) }
                             }
-                        } else if let amount = position.brokerageValue, let currency = position.currency {
+                        } else if let snapshot = BrokerageHoldingEstimate.dated(position, account: account), let currency = position.currency {
                             VStack(alignment: .leading, spacing: 8) {
-                                LabeledContent("Estimated brokerage value", value: markAmount(amount, currency: currency))
+                                LabeledContent(disconnected ? "Last reported brokerage value" : "Estimated brokerage value",
+                                               value: markAmount(snapshot.amount, currency: currency))
                                 if let change = HoldingRowAmount.Change.brokerage(position, locale: locale) {
                                     LabeledContent(change.label) {
                                         change.styledText.monospacedDigit()
