@@ -11,6 +11,7 @@ struct UpdatesView: View {
     @AppStorage(StoredPriceAlerts.liveStorageKey) private var priceRules = Data()
     @State private var workspace: OwnerWorkspaceStart?
     @State private var listingReadFailed = false
+    @State private var linkedFilingAccount: String?
     /// Now or Upcoming, kept for this window so returning to Updates reopens the same view.
     /// App storage, so Today's "Upcoming reports" shortcut can open this tab on Upcoming.
     @AppStorage(UpdatesSection.storageKey) private var sectionRaw = UpdatesSection.now.rawValue
@@ -99,6 +100,7 @@ struct UpdatesView: View {
         .onChange(of: owner.sessionID) { _, _ in
             if case .draft? = workspace?.route { workspace = nil }
             listingReadFailed = false
+            linkedFilingAccount = nil
         }
     }
 
@@ -119,8 +121,10 @@ struct UpdatesView: View {
             VStack(alignment: .leading, spacing: 24) {
                 filingsSection
                 VStack(alignment: .leading, spacing: 0) {
-                    updateTool("Watchlist digest", detail: "What changed by day and company", route: .investorDigest)
-                    Hairline()
+                    if !owner.isConnected || FilingScope(rawValue: filingScopeRaw) != .holdings {
+                        updateTool("Watchlist digest", detail: "What changed by day and company", route: .investorDigest)
+                        Hairline()
+                    }
                     MarketNewsEntry()
                     Hairline()
                     priceAlertEntry
@@ -238,7 +242,7 @@ struct UpdatesView: View {
                         .accessibilityIdentifier("updates.filingScope")
                     }
                     if FilingScope(rawValue: filingScopeRaw) == .holdings {
-                        LinkedHoldingsFilingUpdates(visible: listingReadSession != nil)
+                        LinkedHoldingsFilingUpdates(visible: listingReadSession != nil, selectedAccount: $linkedFilingAccount)
                             .id(owner.sessionID)
                     } else {
                         CorporateTransactionEntry(issuers: transactionScope)
@@ -383,6 +387,7 @@ struct UpdatesView: View {
 /// The linked-portfolio feed is read only when explicitly selected in Updates.
 private struct LinkedHoldingsFilingUpdates: View {
     let visible: Bool
+    @Binding var selectedAccount: String?
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @State private var retention = LinkedHoldingsFilingScope()
@@ -398,21 +403,34 @@ private struct LinkedHoldingsFilingUpdates: View {
     }
 
     var body: some View {
+        let account = retention.choices.first { $0.id == selectedAccount }
+        let snapshot = account?.filings ?? previous
         VStack(alignment: .leading, spacing: 12) {
+            if retention.choices.count > 1 {
+                Picker("Brokerage account", selection: $selectedAccount) {
+                    Text("All linked accounts").tag(String?.none)
+                    ForEach(retention.choices) { option in
+                        Text(option.name).tag(Optional(option.id))
+                    }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("updates.linkedAccountScope")
+            }
             if failed {
-                NoticeView(text: previous == nil ? "Couldn’t read linked holdings."
+                NoticeView(text: snapshot == nil ? "Couldn’t read linked holdings."
                                                   : "Couldn’t refresh linked holdings. Updates still use the last account read.",
                            symbol: "exclamationmark.triangle", tone: .caution)
-            } else if let previous, previous.retained > 0 {
-                NoticeView(text: previous.retained == 1 ? "Showing filings for the last reported holdings in one account."
-                                                        : "Showing filings for the last reported holdings in \(previous.retained) accounts.",
+            } else if let snapshot, snapshot.retained > 0 {
+                NoticeView(text: snapshot.retained == 1 ? "Showing filings for the last reported holdings in one account."
+                                                        : "Showing filings for the last reported holdings in \(snapshot.retained) accounts.",
                            symbol: "clock", tone: .caution)
             }
-            if failed || (previous?.unreadable ?? 0) > 0 {
+            if failed || (snapshot?.unreadable ?? 0) > 0 {
                 Button("Retry holdings") { retries += 1 }.buttonStyle(SecondaryButtonStyle())
             }
-            if let previous {
-                holdings(previous)
+            if let snapshot {
+                holdings(snapshot, accountName: account?.name)
+                    .id(account?.id)
             } else if !failed {
                 ProgressView("Reading linked holdings").font(.kea(.footnote))
             }
@@ -426,7 +444,7 @@ private struct LinkedHoldingsFilingUpdates: View {
         }
     }
 
-    @ViewBuilder private func holdings(_ snapshot: LinkedHoldingsFilingScope.Snapshot) -> some View {
+    @ViewBuilder private func holdings(_ snapshot: LinkedHoldingsFilingScope.Snapshot, accountName: String?) -> some View {
         if snapshot.accountCount == 0 {
             Text("Link a brokerage in Portfolio to see its holdings here.")
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
@@ -436,17 +454,26 @@ private struct LinkedHoldingsFilingUpdates: View {
             }.buttonStyle(SecondaryButtonStyle())
         } else if snapshot.scope.isEmpty {
             Text(snapshot.unreadable > 0 ? "No linked stock holdings could be verified."
-                                        : "Linked accounts have no supported stock holdings.")
+                                        : accountName.map { "\($0) has no supported stock holdings." } ?? "Linked accounts have no supported stock holdings.")
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
         } else {
-            Text(snapshot.accountCount == 1 ? "Filings for stocks in your linked account"
-                                            : "Filings for stocks across \(snapshot.accountCount) linked accounts")
+            let detail = accountName.map { "Filings for stocks in \($0)" }
+                ?? (snapshot.accountCount == 1 ? "Filings for stocks in your linked account"
+                    : "Filings for stocks across \(snapshot.accountCount) linked accounts")
+            Text(detail)
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-            if !failed {
-                PortfolioFilingFollowEntry(scope: snapshot.current, holdings: snapshot.holdingCount, portfolioName: "All linked accounts")
+            let name = accountName ?? "All linked accounts"
+            let follow = failed ? nil : PortfolioFilingFollowEntry(scope: snapshot.current, holdings: snapshot.holdingCount,
+                                                                  portfolioName: name)
+            let digest = snapshot.current.isEmpty ? nil : PortfolioDigestScope(
+                name: name, symbols: Set(snapshot.current.companies.map(\.symbol)), isSample: false,
+                extraListings: snapshot.current.listings, expectedListedIssuers: snapshot.current.expectedIssuers,
+                selectionID: "updates-holdings:\(selectedAccount ?? "all")")
+            if digest == nil, let follow {
+                follow
             }
             PortfolioChangesSection(scope: snapshot.scope, unreadableAccounts: snapshot.unreadable,
-                                    lastReadAccounts: snapshot.retained, origin: .updates)
+                                    lastReadAccounts: snapshot.retained, origin: .updates, linkedDigest: digest, followEntry: follow)
         }
     }
 
@@ -472,6 +499,9 @@ private struct LinkedHoldingsFilingUpdates: View {
 
     private func accept(_ receipt: BrokeragePortfolioReceipt) {
         previous = retention.update(receipt.accounts, directory: owner.companies)
+        if let selectedAccount, !retention.choices.contains(where: { $0.id == selectedAccount }) {
+            self.selectedAccount = nil
+        }
         readAt = .now
         failed = false
     }

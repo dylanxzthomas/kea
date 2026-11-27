@@ -2023,25 +2023,36 @@ struct LinkedHoldingsFilingScope {
         let holdingCount: Int
     }
 
+    struct Account: Identifiable {
+        let id: String
+        let name: String
+        let filings: Snapshot
+    }
+
     private var previous: [String: PortfolioChangesScope] = [:]
+    private(set) var choices: [Account] = []
 
     static func canReadHoldings(_ account: BrokeragePortfolioReceipt.Account) -> Bool {
         account.connectionStatus != .disconnected && account.connectionStatus != .needsReconnect && account.positions != nil
     }
 
     mutating func update(_ accounts: [BrokeragePortfolioReceipt.Account], directory: [ResearchCompany]) -> Snapshot {
-        let active = accounts.filter { $0.connectionStatus != .disconnected && $0.connectionStatus != .needsReconnect }
-        let readable = active.filter(Self.canReadHoldings)
-        let unavailable = active.filter { $0.positions == nil }.compactMap { account in
-            previous[account.id].map { (id: account.id, scope: $0) }
+        var retained: [String: PortfolioChangesScope] = [:]
+        for account in accounts where account.connectionStatus != .disconnected && account.connectionStatus != .needsReconnect {
+            let scope = Self.canReadHoldings(account) ? PortfolioChangesScope.linked([account], directory: directory) : previous[account.id]
+            if let scope, !scope.isEmpty { retained[account.id] = scope }
         }
-        previous = Dictionary(uniqueKeysWithValues: unavailable.map { ($0.id, $0.scope) })
-        for account in readable {
-            let scope = PortfolioChangesScope.linked([account], directory: directory)
-            if !scope.isEmpty { previous[account.id] = scope }
+        previous = retained
+        choices = accounts.map { account in
+            Account(id: account.id, name: account.name, filings: snapshot([account], directory: directory))
         }
+        return snapshot(accounts, directory: directory)
+    }
+
+    private func snapshot(_ accounts: [BrokeragePortfolioReceipt.Account], directory: [ResearchCompany]) -> Snapshot {
+        let readable = accounts.filter(Self.canReadHoldings)
+        let carried = accounts.filter { $0.positions == nil }.compactMap { previous[$0.id] }
         let current = PortfolioChangesScope.linked(readable, directory: directory)
-        let carried = unavailable.map(\.scope)
         let companies = Set(current.companies + carried.flatMap(\.companies))
         var listings: [String: HeldSECListing] = [:]
         var issuers = current.expectedIssuers
@@ -2646,6 +2657,7 @@ struct PortfolioChangesSection: View {
 
     private var key: Key { .init(session: owner.sessionID, scope: scope) }
     private var visible: Bool { router.tab == origin && router.currentRoute(in: origin) == nil && scenePhase == .active }
+    private var latestMaterialFirst: Bool { origin == .portfolio && linkedDigest != nil }
     private var includedListings: [SECListing] {
         scope.listings.compactMap { holding in
             guard let cik = scope.expectedIssuers[holding.id] else { return nil }
@@ -2684,14 +2696,18 @@ struct PortfolioChangesSection: View {
         let included = recentIncludedFilings()
         let current = owner.isConnected ? result.flatMap { $0.key == key ? $0 : nil } : nil
         let checked = current?.changes ?? []
-        let slots = if linkedDigest != nil {
+        let slots = if latestMaterialFirst {
             PortfolioChanges.latestSlots(checked: checked, included: included.map { ($0.company.cik, $0.day, $0.figures != nil) })
         } else {
             PortfolioChanges.previewSlots(checked: checked, includedIssuers: included.map(\.company.cik))
         }
         VStack(alignment: .leading, spacing: 8) {
             if let linkedDigest, !scope.isEmpty {
-                linkedHeader(linkedDigest)
+                if origin == .updates {
+                    digestLink(linkedDigest)
+                } else {
+                    linkedHeader(linkedDigest)
+                }
                 if let followEntry {
                     followEntry
                     Hairline()
@@ -2737,7 +2753,7 @@ struct PortfolioChangesSection: View {
                 }
             }
             RecentIssuerNews(symbols: newsSymbols, detail: "From issuers in this portfolio", issuers: transactionIssuers,
-                             excludingTransactions: Set(transactions.map(\.id)), collapsedByDefault: linkedDigest != nil)
+                             excludingTransactions: Set(transactions.map(\.id)), collapsedByDefault: latestMaterialFirst)
                 .accessibilityIdentifier("portfolio.includedHeadlines")
         }
         .accessibilityElement(children: .contain)
@@ -2757,7 +2773,7 @@ struct PortfolioChangesSection: View {
             IncludedReportedScreens.comparisonListing(symbol: company.symbol, cik: company.cik)
         }
         let entries = InvestorDigest.recentIncluded(companies: scope.companies, listings: includedListings + knownListings, now: now)
-        if linkedDigest != nil { return entries.filter { $0.figures != nil || $0.priority <= 2 } }
+        if latestMaterialFirst { return entries.filter { $0.figures != nil || $0.priority <= 2 } }
         return PortfolioChanges.includedPreview(entries.map { ($0.company.cik, $0.figures != nil, $0.priority) })
             .map { entries[$0] }
     }
@@ -2796,7 +2812,7 @@ struct PortfolioChangesSection: View {
                 case .included(let index): (included[index].id, slot)
                 }
             }
-            if linkedDigest != nil, !others.isEmpty {
+            if latestMaterialFirst, !others.isEmpty {
                 DisclosureGroup("More filing updates (\(others.count))", isExpanded: $showOtherFilings) {
                     ForEach(others, id: \.0) { preview($0.1, checked: checked, included: included, featured: false) }
                 }
@@ -3002,7 +3018,7 @@ struct PortfolioChangesSection: View {
         if newScope, !remaining.isEmpty || !archiveListings.isEmpty {
             let changes = PortfolioChanges.select(watch: watch, directory: owner.companies, scope: requested.scope,
                                                   listed: [], listingWatch: listingWatch, session: requested.session, readAt: .now,
-                                                  latestMaterialFirst: linkedDigest != nil)
+                                                  latestMaterialFirst: latestMaterialFirst)
             if !changes.isEmpty { result = (requested, changes, nil, true) }
         }
         var listed: [HeldSECFilingReceipt.Entry] = []
@@ -3022,7 +3038,7 @@ struct PortfolioChangesSection: View {
         let changes = PortfolioChanges.select(watch: watch, directory: owner.companies, scope: requested.scope,
                                               listed: listed, listingWatch: latestWatch, retained: retained, archive: archive,
                                               archiveListings: archiveListings, session: requested.session, readAt: at,
-                                              latestMaterialFirst: linkedDigest != nil)
+                                              latestMaterialFirst: latestMaterialFirst)
         let coverage = PortfolioChanges.checkedThrough(watch: watch, scope: requested.scope, listed: listed,
                                                        listingWatch: latestWatch, now: at)
         result = (requested, changes, coverage, false)

@@ -86,9 +86,16 @@
         let partial = retained.update([failedFirst, linked[1]], directory: directory)
         check(partial.scope == all && partial.current == secondOnly && partial.retained == 1 && partial.unreadable == 1,
               "the old issuer scope stays visible but follow proposals use just checked positions")
+        let retainedAccount = retained.choices.first { $0.id == linked[0].id }?.filings
+        let currentAccount = retained.choices.first { $0.id == linked[1].id }?.filings
+        check(retainedAccount?.scope == firstOnly && retainedAccount?.current.isEmpty == true && retainedAccount?.retained == 1,
+              "an individual partial account retains its own stories without offering stale follow proposals")
+        check(currentAccount?.scope == secondOnly && currentAccount?.current == secondOnly && currentAccount?.unreadable == 0,
+              "a healthy selection excludes filings and sync warnings from the partial account")
         check(retained.update([failedFirst, linked[1]], directory: directory).scope == all, "a repeated partial result preserves the same issuers")
         let removed = retained.update([linked[1]], directory: directory)
         check(removed.scope == secondOnly && removed.accountCount == 1, "removing an account drops its previous issuers")
+        check(retained.choices.map(\.id) == [linked[1].id], "a removed account is no longer selectable")
         check(retained.update([failedFirst, linked[1]], directory: directory).retained == 0, "a returning account cannot inherit the removed cache")
         _ = retained.update(linked, directory: directory)
         let disabled = reread(linked[0], positions: linked[0].positions, connection: .needsReconnect)
@@ -328,7 +335,7 @@
         let lam = SECListing(symbol: "LRCX", name: "Lam Research", cik: "0000707549", exchange: "Nasdaq")
         let lamHistoryBytes = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/Listed-earnings-history.json"))
         let historic = IncludedListedEarnings.decode(lamHistoryBytes)[lam.id] ?? []
-        let checkedAt = ResearchDate.parse("2026-11-27T09:40:00Z")!
+        let checkedAt = ResearchDate.parse("2026-11-27T16:00:00Z")!
         let verifiedHistory = IncludedListedEarnings.verifiedHistory(historic, for: lam, now: checkedAt)
         let historicalQuarter = verifiedHistory.first {
             $0.verifiedRevenue(now: checkedAt)?.current.periodEnd == "2024-09-29"
@@ -356,6 +363,24 @@
                   && IncludedListedEarnings.verified(Array(items.prefix(4)), for: listing, now: checkedAt).isEmpty,
                   "curated \(symbol) history cannot impersonate another market or enter the wider recent feed")
         }
+        let alphabetClassC = SECListing(symbol: "GOOG", name: "Alphabet Class C", cik: "0001652044", exchange: "Nasdaq")
+        let alphabetClassA = SECListing(symbol: "GOOGL", name: "Alphabet Class A", cik: "0001652044", exchange: "Nasdaq")
+        let unrelatedClassA = SECListing(symbol: "GOOGL", name: "Other issuer", cik: "0001045810", exchange: "Nasdaq")
+        let wrongAlphabetVenue = SECListing(symbol: "GOOGL", name: "Alphabet Class A", cik: "0001652044", exchange: "NYSE")
+        let alphabetItems = archives[alphabetClassC.id] ?? []
+        let classC = IncludedListedEarnings.verifiedHistory(alphabetItems, for: alphabetClassC, now: checkedAt)
+        let classA = IncludedListedEarnings.verifiedHistory(alphabetItems, for: alphabetClassA, now: checkedAt)
+        check(classC.count == 15 && classC.map(\.eventId) == classA.map(\.eventId)
+              && classC.last?.verifiedRevenue(now: checkedAt)?.current.periodEnd == "2023-03-31",
+              "both exact Alphabet share classes show the same verified issuer history")
+        check(classC.filter { $0.verifiedDilutedEPS(now: checkedAt) != nil }.count == 15
+              && classC.last?.verifiedDilutedEPS(now: checkedAt)?.current.amount == Decimal(string: "1.17")
+              && classA.allSatisfy { $0.symbol == "GOOG" },
+              "the shared archive keeps its original ticker and shows only verified diluted EPS")
+        check(IncludedListedEarnings.verifiedHistory(alphabetItems, for: unrelatedClassA, now: checkedAt).isEmpty
+              && IncludedListedEarnings.verifiedHistory(alphabetItems, for: wrongAlphabetVenue, now: checkedAt).isEmpty
+              && IncludedListedEarnings.verified(Array(alphabetItems.prefix(4)), for: alphabetClassA, now: checkedAt).isEmpty,
+              "the archive cannot cross an issuer, listing venue or feed boundary")
         let knownDELL = HeldSECListing(symbol: dell.symbol, exchange: dell.exchange)
         let wrongDELL = HeldSECListing(symbol: dell.symbol, exchange: "Nasdaq")
         let data = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/Listed-earnings.json"))
