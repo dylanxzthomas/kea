@@ -1207,7 +1207,7 @@ struct FollowedListingFilingsView: View {
                     }
                 } else if let release = entry.verifiedEarningsRelease(for: filing, now: .now),
                           let figures = EarningsCalendarResult.from(release, now: .now) {
-                    Text(figures.summary(locale: locale, dilutedEPSLabel: "GAAP diluted EPS"))
+                    figures.summaryParts(locale: locale, dilutedEPSLabel: "GAAP diluted EPS").styledSummary()
                         .font(.kea(.footnote, weight: .semibold)).monospacedDigit().foregroundStyle(Palette.ink)
                         .accessibilityIdentifier("updates.exhibit.figures.\(filing.accession)")
                 }
@@ -1539,16 +1539,17 @@ struct UpdatesUpcomingSection: View {
                         Text("Included SEC figures").font(.mono(.caption2, weight: .medium)).foregroundStyle(Palette.muted)
                     }
                     if let month = event.monthlyReport {
-                        Text(monthlyRevenueSummary(month)).font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
+                        monthlyRevenueSummary(month).font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                             .monospacedDigit()
                         Text("Month ended \(ResearchDate.display(month.currentEnd))")
                             .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     } else if let result = event.result {
-                        Text(result.summary(locale: locale, dilutedEPSLabel: event.dilutedEPSLabel))
+                        result.summaryParts(locale: locale, dilutedEPSLabel: event.dilutedEPSLabel).styledSummary()
                             .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                             .monospacedDigit()
                     } else if let figures = event.filedFigures {
-                        Text(figures.summary(locale: locale)).font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
+                        figures.summaryParts(locale: locale).styledSummary(separatedBy: " · ")
+                            .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
                             .monospacedDigit()
                         if let end = event.periodEnd {
                             Text("\(event.fiscalPeriod ?? "Period") ended \(ResearchDate.display(end))")
@@ -1609,14 +1610,14 @@ struct UpdatesUpcomingSection: View {
         .accessibilityIdentifier("updates.reported.quarter.\(id)")
     }
 
-    private func monthlyRevenueSummary(_ report: OwnerFilingWatch.VerifiedMonthlyRevenue) -> String {
+    private func monthlyRevenueSummary(_ report: OwnerFilingWatch.VerifiedMonthlyRevenue) -> Text {
         let figure = WatchlistRevenue(period: .month, end: report.currentEnd, amount: report.currentTWD,
                                       currency: "TWD", change: report.change, source: report.filing)
-        let revenue = "Revenue \(figure.displayAmount(locale: locale))"
+        let revenue = Text("Revenue \(figure.displayAmount(locale: locale))")
         guard let change = report.change else { return revenue }
         let percent = change.formatted(.percent.precision(.fractionLength(1))
             .sign(strategy: .always(includingZero: false)).locale(locale))
-        return "\(revenue), \(percent) year over year"
+        return revenue + Text(", ") + Text(percent).foregroundStyle(ChangeTint.forFraction(change)) + Text(" year over year")
     }
 
     private var calendarLink: some View {

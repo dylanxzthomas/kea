@@ -755,19 +755,24 @@ struct EarningsCalendarEvent: Identifiable {
         let dilutedEPS: Decimal?
         let basis: String
 
-        func summary(locale: Locale) -> String {
+        func summaryParts(locale: Locale) -> [EarningsSummaryPart] {
             let amount = EarningsCalendarResult.revenueText(revenue / 1_000_000, currency: currency, locale: locale)
-            return (["\(label) \(amount)"] + details(locale: locale)).joined(separator: " · ")
+            return [.init("\(label) \(amount)")] + detailParts(locale: locale)
         }
 
-        func details(locale: Locale) -> [String] {
-            var items: [String] = []
+        func summary(locale: Locale) -> String {
+            summaryParts(locale: locale).map(\.text).joined(separator: " · ")
+        }
+
+        func detailParts(locale: Locale) -> [EarningsSummaryPart] {
+            var items: [EarningsSummaryPart] = []
             if let changePercent {
-                items.append("\(EarningsCalendarResult.percentText(changePercent, locale: locale)) YoY")
+                items.append(.init(EarningsCalendarResult.percentText(changePercent, locale: locale),
+                                   percent: changePercent, suffix: " YoY"))
             }
             if let dilutedEPS {
                 let amount = dilutedEPS.formatted(.number.precision(.fractionLength(2...4)).locale(locale))
-                items.append("\(basis) diluted EPS \(amount) \(currency)")
+                items.append(.init("\(basis) diluted EPS \(amount) \(currency)"))
             }
             return items
         }
@@ -827,6 +832,20 @@ struct EarningsCalendarEvent: Identifiable {
 }
 
 /// A release's verified result: reported revenue and/or diluted EPS read from one SEC earnings exhibit.
+struct EarningsSummaryPart: Hashable {
+    let figure: String
+    let percent: Decimal?
+    let suffix: String
+
+    init(_ figure: String, percent: Decimal? = nil, suffix: String = "") {
+        self.figure = figure
+        self.percent = percent
+        self.suffix = suffix
+    }
+
+    var text: String { figure + suffix }
+}
+
 /// Revenue and EPS are paired only when they share that exhibit, currency and both quarter ends; any
 /// year-over-year figure compares only those two same-exhibit quarters. No estimate, surprise or price.
 struct EarningsCalendarResult: Equatable {
@@ -901,19 +920,40 @@ struct EarningsCalendarResult: Equatable {
     }
 
     /// The terse row line, e.g. "Revenue USD 57.01B, +62.5% YoY · Diluted EPS USD 1.30".
-    func summary(locale: Locale, dilutedEPSLabel: String = "Diluted EPS") -> String {
-        var parts: [String] = []
+    func summaryParts(locale: Locale, dilutedEPSLabel: String = "Diluted EPS") -> [EarningsSummaryPart] {
+        var parts: [EarningsSummaryPart] = []
         if let revenue {
-            parts.append("Revenue \(Self.revenueText(revenue.current.amountMillions, currency: revenue.currency, locale: locale)), "
-                         + "\(Self.percentText(revenue.changePercent, locale: locale)) YoY")
+            parts.append(.init("Revenue \(Self.revenueText(revenue.current.amountMillions, currency: revenue.currency, locale: locale)), "))
+            parts.append(.init(Self.percentText(revenue.changePercent, locale: locale), percent: revenue.changePercent, suffix: " YoY"))
         }
-        if let eps { parts.append("\(dilutedEPSLabel) \(Self.epsText(eps.current.amount, currency: eps.currency, locale: locale))") }
-        return parts.joined(separator: " · ")
+        if let eps {
+            let separator = parts.isEmpty ? "" : " · "
+            parts.append(.init("\(separator)\(dilutedEPSLabel) \(Self.epsText(eps.current.amount, currency: eps.currency, locale: locale))"))
+        }
+        return parts
+    }
+
+    func summary(locale: Locale, dilutedEPSLabel: String = "Diluted EPS") -> String {
+        summaryParts(locale: locale, dilutedEPSLabel: dilutedEPSLabel).map(\.text).joined()
     }
 }
 
 #if canImport(UIKit)
 import SwiftUI
+
+extension EarningsSummaryPart {
+    var styled: Text {
+        guard let percent else { return Text(text) }
+        return Text(figure).foregroundStyle(ChangeTint.forPercent(percent)) + Text(suffix)
+    }
+}
+
+extension Array where Element == EarningsSummaryPart {
+    func styledSummary(separatedBy separator: String = "") -> Text {
+        guard let first else { return Text("") }
+        return dropFirst().reduce(first.styled) { $0 + Text(separator) + $1.styled }
+    }
+}
 
 struct EarningsCalendarView: View {
     /// Holdings of the selected linked accounts, in memory only. When set, it replaces the company filter.
@@ -1651,11 +1691,11 @@ struct EarningsCalendarView: View {
                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
             if let result = event.result {
-                Text(result.summary(locale: locale, dilutedEPSLabel: event.dilutedEPSLabel))
+                result.summaryParts(locale: locale, dilutedEPSLabel: event.dilutedEPSLabel).styledSummary()
                     .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink).monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
             } else if let figures = event.filedFigures {
-                Text(figures.summary(locale: locale))
+                figures.summaryParts(locale: locale).styledSummary(separatedBy: " · ")
                     .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink).monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
             } else if event.resultWithheld {

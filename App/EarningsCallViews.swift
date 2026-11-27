@@ -1371,9 +1371,9 @@ struct EarningsDocumentReader: View {
                 FinancialNumberText(text: IssuerEarningsRelease.usd(figures.revenue / 1_000_000, locale: locale),
                                     value: figures.revenue, contextID: result.id)
                     .font(.display(size: figureSize, weight: .light)).minimumScaleFactor(0.65).lineLimit(1).foregroundStyle(Palette.ink)
-                let detail = figures.details(locale: locale)
+                let detail = figures.detailParts(locale: locale)
                 if !detail.isEmpty {
-                    Text(detail.joined(separator: " · ")).font(.kea(.footnote)).foregroundStyle(Palette.ink)
+                    detail.styledSummary(separatedBy: " · ").font(.kea(.footnote)).foregroundStyle(Palette.ink)
                 }
                 Text("Quarter ended \(ResearchDate.display(end)) · Filed \(ResearchDate.display(figures.filedAt))")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)

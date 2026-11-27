@@ -65,6 +65,9 @@ import Foundation
         precondition(revenue.changePercent == (Decimal(57006) - 35082) / 35082 * 100)
         precondition(result.epsChange == Decimal(string: "0.52"))
         precondition(result.summary(locale: locale) == "Revenue USD 57.01B, +62.5% YoY · Diluted EPS USD 1.30")
+        let summary = result.summaryParts(locale: locale)
+        precondition(summary.compactMap(\.percent) == [revenue.changePercent])
+        precondition(summary.first(where: { $0.percent != nil })?.figure == "+62.5%")
         // Exact exhibit opening, separate from the filing's own document.
         precondition(result.exhibit.absoluteString == folder(nvda.cik, accession) + "q3fy27pr.htm")
         precondition(event.source?.absoluteString == folder(nvda.cik, accession) + "nvda-8k.htm" && event.source != result.exhibit)
@@ -86,6 +89,7 @@ import Foundation
         let epsOnly = EarningsCalendarResult.pair(revenue: nil, eps: verifiedEPS)
         precondition(epsOnly?.revenue == nil && epsOnly?.eps == verifiedEPS && epsOnly?.periodEnd == "2026-10-26")
         precondition(epsOnly?.summary(locale: locale) == "Diluted EPS USD 1.30" && epsOnly?.exhibit == exhibit)
+        precondition(epsOnly?.summaryParts(locale: locale).compactMap(\.percent).isEmpty == true)
         let elsewhere = OwnerFilingWatch.VerifiedEPS(current: verifiedEPS.current, prior: verifiedEPS.prior, currency: "USD", exhibit: otherExhibit)
         precondition(EarningsCalendarResult.pair(revenue: revenue, eps: elsewhere)?.eps == nil
                      && EarningsCalendarResult.pair(revenue: revenue, eps: elsewhere)?.epsWithheld == true)

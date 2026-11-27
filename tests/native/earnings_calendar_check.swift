@@ -504,6 +504,8 @@ import Foundation
         precondition(netRevenue?.filedFigures?.label == "Net revenue" && netRevenue?.filedFigures?.revenue == 1_385_099_000)
         let loss = EarningsCalendarEvent.latestFiledResult(iren, now: now) { growth(iren, $0) }
         precondition(loss?.filedFigures?.changePercent == -5 && loss?.filedFigures?.dilutedEPS == Decimal(string: "-0.66"))
+        let lossDetails = loss?.filedFigures?.detailParts(locale: Locale(identifier: "en_US"))
+        precondition(lossDetails?.compactMap(\.percent) == [-5] && lossDetails?.first?.figure == "-5.0%")
         let available = [result, netRevenue!, loss!]
         let calendar = Calendar.current
         let days = EarningsCalendarEvent.reportDays(available, calendar: calendar)

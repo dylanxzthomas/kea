@@ -73,10 +73,22 @@ private struct ChartScrubSurface: UIViewRepresentable {
 /// an icon, a title and what it opens. It shows no figure of its own.
 struct KeaGlanceCard: View {
     let title: String
-    let detail: String
+    let detail: Text
     let symbol: String
-    var width: CGFloat = 150
+    let width: CGFloat
     let action: () -> Void
+
+    init(title: String, detail: String, symbol: String, width: CGFloat = 150, action: @escaping () -> Void) {
+        self.init(title: title, detail: Text(detail), symbol: symbol, width: width, action: action)
+    }
+
+    init(title: String, detail: Text, symbol: String, width: CGFloat = 150, action: @escaping () -> Void) {
+        self.title = title
+        self.detail = detail
+        self.symbol = symbol
+        self.width = width
+        self.action = action
+    }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -87,7 +99,7 @@ struct KeaGlanceCard: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
-                    Text(detail).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    detail.font(.kea(.caption)).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

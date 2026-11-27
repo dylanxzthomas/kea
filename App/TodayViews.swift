@@ -777,7 +777,8 @@ private struct TodayGlanceStrip: View {
         KeaGlanceRail {
             if let topGrowth, let change = topGrowth.change {
                 let percent = change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
-                KeaGlanceCard(title: "Top growth", detail: "\(topGrowth.symbol) \(percent) revenue YoY", symbol: "chart.line.uptrend.xyaxis") {
+                let detail = Text("\(topGrowth.symbol) ") + Text(percent).foregroundStyle(ChangeTint.forFraction(change)) + Text(" revenue YoY")
+                KeaGlanceCard(title: "Top growth", detail: detail, symbol: "chart.line.uptrend.xyaxis") {
                     router.push(.company(topGrowth.symbol))
                 }
                 .accessibilityLabel("Top growth among followed companies: \(topGrowth.name), \(percent) revenue year over year")
@@ -1126,6 +1127,9 @@ struct TodayFilingCard: View {
         let context: String
         let caption: String
         let spoken: String
+        var changePercent: Decimal? = nil
+
+        var tint: Color { changePercent.map(ChangeTint.forPercent) ?? Palette.ink }
     }
 
     private var item: OwnerFilingWatch.Item { filing.item }
@@ -1147,14 +1151,14 @@ struct TodayFilingCard: View {
             return Reported(text: percent, value: revenue.changePercent,
                             context: "\(item.eventId)|release-revenue|\(revenue.sourceSHA256)|\(revenue.current.periodEnd)|\(revenue.prior.periodEnd)|\(revenue.currency ?? "reported")",
                             caption: "revenue year over year · \(period)",
-                            spoken: "Reported revenue \(percent) year over year, \(period)")
+                            spoken: "Reported revenue \(percent) year over year, \(period)", changePercent: revenue.changePercent)
         case .month(let report)?:
             let period = "month ended \(ResearchDate.display(report.currentEnd))"
             if let change = report.change {
                 let percent = change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
                 return Reported(text: percent, value: change, context: "\(report.eventID)|month-change|TWD|\(report.currentEnd)|\(report.priorEnd)",
                                 caption: "revenue year over year · \(period)",
-                                spoken: "Reported revenue \(percent) year over year, \(period)")
+                                spoken: "Reported revenue \(percent) year over year, \(period)", changePercent: change * 100)
             }
             let billions = (report.currentTWD / 1_000_000_000).formatted(.number.precision(.fractionLength(2)).locale(locale))
             return Reported(text: "NT$\(billions)B", value: report.currentTWD, context: "\(report.eventID)|month|TWD",
@@ -1208,7 +1212,7 @@ struct TodayFilingCard: View {
                 if let reported {
                     VStack(alignment: .leading, spacing: 2) {
                         FinancialNumberText(text: reported.text, value: reported.value, contextID: reported.context)
-                            .font(.display(size: heroSize, weight: .light)).foregroundStyle(Palette.ink)
+                            .font(.display(size: heroSize, weight: .light)).foregroundStyle(reported.tint)
                             .lineLimit(1).minimumScaleFactor(0.5)
                         Text(reported.caption).font(.kea(.footnote)).foregroundStyle(Palette.muted)
                             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
@@ -1304,7 +1308,7 @@ struct TodayFilingCard: View {
         // First display is the final exact string; only a same-filing, same-period change animates.
         FinancialNumberText(text: reported.text, value: reported.value, contextID: reported.context)
             .font(featured ? .display(.title2, weight: .regular) : .kea(.subheadline, weight: .semibold))
-            .foregroundStyle(Palette.ink)
+            .foregroundStyle(reported.tint)
         Text(reported.caption).font(.kea(.caption)).foregroundStyle(Palette.muted)
             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
     }

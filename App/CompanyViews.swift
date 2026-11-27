@@ -1362,8 +1362,8 @@ private struct IncludedSECListingReader: View {
                                     value: figures.revenue, contextID: event.id)
                     .font(.display(size: figureSize, weight: .light)).lineLimit(1).minimumScaleFactor(0.65)
                     .accessibilityLabel("\(figures.currency) \(figures.revenue.formatted(.number.locale(locale)))")
-                ForEach(figures.details(locale: locale), id: \.self) { detail in
-                    Text(detail).font(.kea(.footnote)).monospacedDigit()
+                ForEach(figures.detailParts(locale: locale), id: \.self) { detail in
+                    detail.styled.font(.kea(.footnote)).monospacedDigit()
                 }
                 Text("Quarter ended \(ResearchDate.display(periodEnd)) · \(figures.basis)")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
@@ -2316,6 +2316,7 @@ private struct SECPeerComparisonSection: View {
     @State private var selectedEnd: Date?
     @State private var revenueRateSelection: RevenueRateSelection?
     @State private var showsLatestReports = false
+    @State private var showsQuarterlyResults = false
     @State private var showsEarlierPeriods = false
     @State private var searchAttempt = 0
     @State private var peerAttempt = 0
@@ -2435,33 +2436,18 @@ private struct SECPeerComparisonSection: View {
         selectedEnd = nil
         revenueRateSelection = nil
         showsLatestReports = false
+        showsQuarterlyResults = false
         showsEarlierPeriods = false
         peerSearchFocused = false
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "Compare with another stock", detail: "Reported SEC figures on each company’s fiscal dates.")
-            if !connectsToDirectory {
-                Text("Included SEC figures").font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
-            }
             if let peer {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("\(first.symbol) vs \(peer.symbol)").font(.kea(.headline))
-                    Text(peer.exchange).font(.kea(.caption)).foregroundStyle(Palette.muted)
-                    Spacer()
-                    Button("Change peer") { setPeer(nil) }.font(.kea(.subheadline, weight: .semibold))
-                }
-                if first.cik == "0002130357" || peer.cik == "0002130357" {
-                    Text("Anthropic’s quarterly figures come from its unaudited SEC prospectus.")
-                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                }
-                if period == .quarterly && (first.cik == "0001046179" || peer.cik == "0001046179") {
-                    Text("TSMC reports in TWD. Its earnings per share are per diluted ordinary share.")
-                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                }
+                peerHeading(peer)
                 comparison(peer)
             } else {
+                SectionHeader(title: "Compare with another stock", detail: "Reported SEC figures on each company’s fiscal dates.")
                 TextField("Peer ticker or company name", text: $query)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .focused($peerSearchFocused).submitLabel(.done)
@@ -2493,6 +2479,26 @@ private struct SECPeerComparisonSection: View {
             industry = nil
             guard let receipt = try? await owner.readIndustryPeers(first), !Task.isCancelled, owner.sessionID == session else { return }
             industry = (session, receipt)
+        }
+    }
+
+    private func peerHeading(_ peer: SECListing) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 10))
+        return layout {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(first.symbol) vs \(peer.symbol)").font(.display(.title2, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                if !connected {
+                    Text("Included SEC figures").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Change peer") { setPeer(nil) }
+                .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
+                .frame(minHeight: 44).contentShape(Rectangle())
+                .buttonStyle(.plain)
         }
     }
 
@@ -2576,21 +2582,38 @@ private struct SECPeerComparisonSection: View {
         let phase = peerRequest.flatMap { peerRead?.request == $0 ? peerRead?.phase : .checking }
         if let selected, let lhs = anchor[selected], let rhs = figures[selected] {
             if available.count > 1 {
-                Picker("Comparison period", selection: Binding(get: { selected }, set: {
-                    period = $0; selectedEnd = nil; revenueRateSelection = nil; showsLatestReports = false; showsEarlierPeriods = false
-                })) {
-                    ForEach(available) { choice in Text(choice.label).tag(choice) }
+                FlowLayout(spacing: 6) {
+                    ForEach(available) { choice in
+                        FilterChip(title: choice.label, isSelected: selected == choice) {
+                            guard selected != choice else { return }
+                            period = choice
+                            selectedEnd = nil
+                            revenueRateSelection = nil
+                            showsLatestReports = false
+                            showsQuarterlyResults = false
+                            showsEarlierPeriods = false
+                        }
+                    }
                 }
-                .pickerStyle(.segmented)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Comparison period")
                 .accessibilityIdentifier("sec.peer.period")
             } else {
                 Text("\(selected.label) results").font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("sec.peer.periodLabel")
             }
+            reportedComparison(lhs, rhs, period: selected, peer: peer)
             if selected == .quarterly {
                 earningsReleases(peer: peer, anchor: lhs, peerSeries: rhs, peerReleases: retained?.releases ?? [])
+                if first.cik == "0002130357" || peer.cik == "0002130357" {
+                    Text("Anthropic’s quarterly figures come from its unaudited SEC prospectus.")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                }
+                if first.cik == "0001046179" || peer.cik == "0001046179" {
+                    Text("TSMC reports in TWD. Its earnings per share are per diluted ordinary share.")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                }
             }
-            reportedComparison(lhs, rhs, period: selected, peer: peer)
         }
         switch phase {
         case .checking where selected == nil:
@@ -2616,13 +2639,17 @@ private struct SECPeerComparisonSection: View {
         let firstRelease = earningsRelease(first, after: firstStatement?.point.periodEnd, retained: anchorReleases, now: now)
         let peerRelease = earningsRelease(peer, after: peerStatement?.point.periodEnd, retained: peerReleases, now: now)
         if firstRelease != nil || peerRelease != nil {
-            VStack(alignment: .leading, spacing: 8) {
-                SectionHeader(title: "Latest quarterly results", detail: "Each company’s own fiscal quarter. The chart below uses filed statements.")
-                quarterRow(first, release: firstRelease, statement: firstStatement)
-                Hairline()
-                quarterRow(peer, release: peerRelease, statement: peerStatement)
-                Hairline()
+            DisclosureGroup("Latest quarterly results", isExpanded: $showsQuarterlyResults) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Each company’s latest results follow its own fiscal calendar.")
+                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    quarterRow(first, release: firstRelease, statement: firstStatement)
+                    Hairline()
+                    quarterRow(peer, release: peerRelease, statement: peerStatement)
+                }
+                .padding(.top, 6)
             }
+            .font(.kea(.subheadline, weight: .semibold))
         }
     }
 
@@ -2709,22 +2736,13 @@ private struct SECPeerComparisonSection: View {
                     ForEach(shared, id: \.self) { key in Text(firstMetrics.first { $0.id == key }?.displayLabel ?? key).tag(key) }
                 }
                 .pickerStyle(.menu).tint(Palette.accent).accessibilityIdentifier("sec.peer.metric")
+            } else {
+                Text(lhs.displayLabel).font(.kea(.subheadline, weight: .semibold))
+                    .accessibilityIdentifier("sec.peer.metricName")
             }
             let histories: PairHistory = (firstSeries, peerSeries)
             let included = [(first, lhs, firstSeries), (peer, rhs, peerSeries)].compactMap { listing, metric, series in
                 metric.points.contains { series.usesIncluded(id, ending: $0.periodEnd) } ? listing.symbol : nil
-            }
-            if connectsToDirectory, !included.isEmpty {
-                Text("Includes archived SEC figures for \(included.joined(separator: " and "))")
-                    .font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
-                    .accessibilityIdentifier("sec.peer.includedFigures")
-            }
-            if let calculation = SECPeerComparison.marginFormula(id) {
-                Text(calculation).font(.kea(.caption)).foregroundStyle(Palette.muted)
-                    .accessibilityIdentifier("sec.peer.marginFormula")
-            }
-            if [first.id, peer.id].contains(SECListingSeries.klaListingID), id == OwnerFinancialHistory.Metric.ID.dilutedEPS.rawValue {
-                Text(SECListingSeries.klaPerShareBasis).font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
             let rows = SECPeerComparison.rows(first: lhs, second: rhs, firstListing: first, secondListing: peer, period: period)
             let commonDefinition = lhs.isNetRevenue == rhs.isNetRevenue
@@ -2739,10 +2757,13 @@ private struct SECPeerComparisonSection: View {
             let defaultScale: ChartScale = !canPlotAmounts && growth.count > 1 ? .growth : .reported
             let scale = chartScale.flatMap { modes.contains($0) ? $0 : nil } ?? defaultScale
             if modes.count > 1 {
-                Picker("Revenue chart", selection: Binding(get: { scale }, set: { chartScale = $0 })) {
-                    ForEach(modes, id: \.self) { choice in Text(choice.rawValue).tag(choice) }
+                FlowLayout(spacing: 6) {
+                    ForEach(modes, id: \.self) { choice in
+                        FilterChip(title: choice.rawValue, isSelected: scale == choice) { chartScale = choice }
+                    }
                 }
-                .pickerStyle(.segmented)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Revenue chart")
                 .accessibilityIdentifier("sec.peer.chartScale")
             }
             if scale == .yearOverYear {
@@ -2754,8 +2775,20 @@ private struct SECPeerComparisonSection: View {
                 }
                 growthChart(growth, lhs, rhs, peer: peer, period: period, histories: histories)
             } else {
-                reportedPeriods(rows, firstMetric: lhs, peerMetric: rhs, peer: peer, period: period, histories: histories)
-                if canPlotAmounts { chart(lhs, rhs, peer: peer) }
+                reportedPeriods(rows, firstMetric: lhs, peerMetric: rhs, peer: peer, period: period,
+                                histories: histories, showsChart: canPlotAmounts)
+            }
+            if let calculation = SECPeerComparison.marginFormula(id) {
+                Text(calculation).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("sec.peer.marginFormula")
+            }
+            if [first.id, peer.id].contains(SECListingSeries.klaListingID), id == OwnerFinancialHistory.Metric.ID.dilutedEPS.rawValue {
+                Text(SECListingSeries.klaPerShareBasis).font(.kea(.caption)).foregroundStyle(Palette.muted)
+            }
+            if connectsToDirectory, !included.isEmpty {
+                Text("Includes archived SEC figures for \(included.joined(separator: " and "))")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("sec.peer.includedFigures")
             }
             if rows.count > 1 {
                 DisclosureGroup("All reported periods", isExpanded: $showsEarlierPeriods) {
@@ -2772,7 +2805,7 @@ private struct SECPeerComparisonSection: View {
 
     @ViewBuilder private func reportedPeriods(_ rows: [SECPeerComparison.Row], firstMetric: SECListingDetailReceipt.Metric,
                                               peerMetric: SECListingDetailReceipt.Metric, peer: SECListing,
-                                              period: ReportedScreenPeriod, histories: PairHistory) -> some View {
+                                              period: ReportedScreenPeriod, histories: PairHistory, showsChart: Bool) -> some View {
         let asOf = SECPeerComparison.isBalanceMetric(firstMetric.id)
         let aligned = SECPeerComparison.latestAlignedRow(in: rows, period: period, asOf: asOf)
         let latest = SECPeerComparison.latestReportedRow(first: firstMetric, second: peerMetric,
@@ -2797,6 +2830,7 @@ private struct SECPeerComparisonSection: View {
                 .accessibilityIdentifier(firstMetric.unit == "%" ? "sec.peer.marginPeriod" : "sec.peer.reportedPeriod")
             }
             pair(active, firstMetric, peerMetric, peer: peer, period: period, histories: histories)
+            if showsChart { chart(firstMetric, peerMetric, peer: peer) }
             exportButton(period: period, mode: .reported, figures: [
                 .init(listing: first, metric: firstMetric, current: active.first),
                 .init(listing: peer, metric: peerMetric, current: active.second),
@@ -3575,7 +3609,8 @@ private struct SECListingReader: View {
                let figures = latest.filedFigures, let end = latest.periodEnd, let url = latest.source {
                 VStack(alignment: .leading, spacing: 5) {
                     SectionHeader(title: "Included SEC figures", detail: "Period ended \(ResearchDate.display(end))")
-                    Text(figures.summary(locale: locale)).font(.kea(.footnote, weight: .semibold)).monospacedDigit()
+                    figures.summaryParts(locale: locale).styledSummary(separatedBy: " · ")
+                        .font(.kea(.footnote, weight: .semibold)).monospacedDigit()
                         .fixedSize(horizontal: false, vertical: true)
                     CompactSECFilingLink(title: "Original SEC report", url: url)
                 }
@@ -3595,7 +3630,7 @@ private struct SECListingReader: View {
            let figures = EarningsCalendarResult.from(report, now: now) {
             VStack(alignment: .leading, spacing: 5) {
                 SectionHeader(title: "Reported earnings", detail: "Filed \(ResearchDate.display(report.publishedAt))")
-                Text(figures.summary(locale: locale, dilutedEPSLabel: "GAAP diluted EPS"))
+                figures.summaryParts(locale: locale, dilutedEPSLabel: "GAAP diluted EPS").styledSummary()
                     .font(.kea(.footnote, weight: .semibold)).monospacedDigit().foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("sec.listing.reportedEarnings.figures")
