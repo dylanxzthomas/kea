@@ -124,11 +124,9 @@ struct CombinedBrokerageHistory: Equatable {
             let balances = accounts.compactMap { member -> RecordedBrokerageBalances.Snapshot? in
                 guard let matches = byID[member.id], matches.count == 1, let account = matches.first,
                       account.connectionStatus != .disconnected, account.connectionStatus != .needsReconnect,
-                      let value = account.reportedNetValue, value.currency == currency,
-                      let stamped = value.asOf.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
-                      stamped <= now.addingTimeInterval(60) else { return nil }
-                let snapshot = RecordedBrokerageBalances.Snapshot(asOf: stamped, currency: currency, amount: value.amount)
-                return snapshot.isValid && snapshot.day > last.date ? snapshot : nil
+                      let snapshot = RecordedBrokerageBalances.reportedSnapshot(account.reportedNetValue, now: now),
+                      snapshot.currency == currency, snapshot.day > last.date else { return nil }
+                return snapshot
             }
             guard balances.count == accounts.count, let first = balances.first, let day = first.point.day,
                   day <= now, balances.allSatisfy({ $0.day == first.day }) else { return self }
@@ -523,18 +521,21 @@ struct RecordedBrokerageBalances {
 
     private func adding(_ value: BrokeragePortfolioReceipt.ReportedNetValue?, to history: History, now: Date) -> History {
         var rows = history.visible(now: now)
-        if let value, let asOf = value.asOf.flatMap({ OwnerFilingCheckValidator.timestamp($0) }) {
-            let candidate = Snapshot(asOf: asOf, currency: value.currency, amount: value.amount)
-            if candidate.isValid, Self.retained(candidate, now: now), rows.last.map({ $0.day <= candidate.day }) ?? true {
-                if let index = rows.firstIndex(where: { $0.day == candidate.day }) {
-                    if candidate.asOf >= rows[index].asOf { rows[index] = candidate }
-                } else {
-                    rows.append(candidate)
-                    rows.sort { $0.day < $1.day }
-                }
+        if let candidate = Self.reportedSnapshot(value, now: now), rows.last.map({ $0.day <= candidate.day }) ?? true {
+            if let index = rows.firstIndex(where: { $0.day == candidate.day }) {
+                if candidate.asOf >= rows[index].asOf { rows[index] = candidate }
+            } else {
+                rows.append(candidate)
+                rows.sort { $0.day < $1.day }
             }
         }
         return .init(snapshots: rows, originFingerprint: history.originFingerprint)
+    }
+
+    static func reportedSnapshot(_ value: BrokeragePortfolioReceipt.ReportedNetValue?, now: Date) -> Snapshot? {
+        guard let value, let asOf = value.asOf.flatMap({ OwnerFilingCheckValidator.timestamp($0) }) else { return nil }
+        let snapshot = Snapshot(asOf: asOf, currency: value.currency, amount: value.amount)
+        return snapshot.isValid && retained(snapshot, now: now) ? snapshot : nil
     }
 
     private static func retained(_ snapshot: Snapshot, now: Date) -> Bool {
@@ -745,6 +746,7 @@ struct CombinedBrokerageHistoryView: View {
     let presentation: Presentation
     let portfolioRefresh: Int
     let recordedAccounts: [BrokeragePortfolioReceipt.Account]
+    let selectAccount: ((String) -> Void)?
 
     @Environment(\.locale) private var locale
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -762,12 +764,14 @@ struct CombinedBrokerageHistoryView: View {
     }
 
     init(accounts: [CombinedBrokerageHistory.Account], sampleRead: ((String) async throws -> BrokerageValueHistory?)? = nil,
-         presentation: Presentation = .total, portfolioRefresh: Int = 0, recordedAccounts: [BrokeragePortfolioReceipt.Account] = []) {
+         presentation: Presentation = .total, portfolioRefresh: Int = 0,
+         recordedAccounts: [BrokeragePortfolioReceipt.Account] = [], selectAccount: ((String) -> Void)? = nil) {
         self.accounts = accounts
         self.sampleRead = sampleRead
         self.presentation = presentation
         self.portfolioRefresh = portfolioRefresh
         self.recordedAccounts = recordedAccounts
+        self.selectAccount = selectAccount
     }
 
     private var inline: Bool { presentation == .inline }
@@ -809,9 +813,9 @@ struct CombinedBrokerageHistoryView: View {
     }
 
     private struct LocalRequest: Equatable {
-        let request: Request
+        let session: UUID
         let origin: String
-        let balances: [BrokeragePortfolioReceipt.ReportedNetValue?]
+        let accounts: [CombinedBrokerageHistory.Account]
     }
 
     private struct LocalHistories {
@@ -839,7 +843,7 @@ struct CombinedBrokerageHistoryView: View {
     }
     private var localRequest: LocalRequest? {
         guard owner.isConnected, sampleRead == nil, !recordedAccounts.isEmpty, let origin = owner.returnOrigin else { return nil }
-        return .init(request: request, origin: origin, balances: recordedAccounts.map(\.reportedNetValue))
+        return .init(session: owner.sessionID, origin: origin, accounts: accounts)
     }
     private var currentLocalHistories: LocalHistories? {
         guard let localHistories, localHistories.request == localRequest else { return nil }
@@ -869,13 +873,13 @@ struct CombinedBrokerageHistoryView: View {
     private var selectedSource: Source? {
         let available = availableSources
         if let source = selection.source, available.contains(source) { return source }
-        return available.first { source in
-            history(for: source)?.groups.contains { group in
-                group.points.count > 1 || displayedBalances(group, source: source).points.count > 1
-            } == true
-        }
+        return available.first(where: hasChart)
             ?? available.first { history(for: $0)?.groups.contains { !$0.points.isEmpty } == true }
             ?? available.first
+    }
+
+    private func hasChart(_ source: Source) -> Bool {
+        history(for: source)?.groups.contains { displayedBalances($0, source: source).points.count > 1 } == true
     }
 
     private func displayedBalances(_ group: CombinedBrokerageHistory.Group, source: Source) -> CombinedBrokerageHistory.Group {
@@ -998,28 +1002,40 @@ struct CombinedBrokerageHistoryView: View {
                 } else {
                     providerContent
                 }
-                if selectedSource == nil, accounts.count > 1, let recorded = currentLocalHistories?.recorded, state != nil {
-                    Text("Select an account to enter statement balances or record future reported balances on this iPhone.")
-                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                    if !inline { coverage(recorded, group: nil) }
-                }
             }
-            if owner.isConnected, sampleRead == nil, recordedAccounts.count == 1, let recordedAccount = recordedAccounts.first,
-               let scope = RecordedBrokerageBalances.Scope(origin: owner.returnOrigin, account: recordedAccount.id) {
-                if state != nil, selectedSource == nil, recordedAccount.reportedNetValue?.asOf != nil,
-                   recordedAccount.connectionStatus != .disconnected, recordedAccount.connectionStatus != .needsReconnect {
-                    Text("Add an earlier statement balance to chart it alongside your latest dated brokerage balance.")
-                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                }
-                RecordedBrokerageBalancesView(scope: scope, balance: recordedAccount.reportedNetValue,
-                                              refreshed: portfolioRefresh + attempt,
-                                              showSetup: state != nil && state?.chartableHistory == nil,
-                                              canRecord: recordedAccount.connectionStatus != .disconnected
-                                                && recordedAccount.connectionStatus != .needsReconnect)
-                    .id(scope)
-                StatementBalancesLink(account: recordedAccount, scope: scope, session: owner.sessionID)
-            }
+            if owner.isConnected, sampleRead == nil { historySetup }
         }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var historySetup: some View {
+        let checkedHistory = result?.request.hasSameScope(as: request) == true
+        let needsHistory = checkedHistory && !availableSources.contains(where: hasChart)
+        if recordedAccounts.count == 1, let account = recordedAccounts.first,
+           let scope = RecordedBrokerageBalances.Scope(origin: owner.returnOrigin, account: account.id) {
+            let canRecord = account.connectionStatus != .disconnected && account.connectionStatus != .needsReconnect
+            let snapshot = inline && needsHistory && canRecord
+                ? RecordedBrokerageBalances.reportedSnapshot(account.reportedNetValue, now: .now) : nil
+            if let snapshot {
+                Text("Chart your latest balance with a statement balance from before \(ResearchDate.display(snapshot.day)).")
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            }
+            StatementBalancesLink(account: account, scope: scope, session: owner.sessionID, earlierThan: snapshot?.day)
+            RecordedBrokerageBalancesView(scope: scope, balance: account.reportedNetValue,
+                                          refreshed: portfolioRefresh + attempt,
+                                          showSetup: checkedHistory && state?.chartableHistory == nil, canRecord: canRecord)
+                .id(scope)
+        } else if needsHistory, recordedAccounts.count > 1 {
+            Text("Choose an account to add statement balances or record future balances on this iPhone.")
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            if let selectAccount {
+                Menu("Choose an account for history") {
+                    ForEach(recordedAccounts) { account in Button(account.name) { selectAccount(account.id) } }
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityIdentifier("brokerage.history.chooseAccount")
+            }
+            if !inline, let recorded = currentLocalHistories?.recorded { coverage(recorded, group: nil) }
+        }
     }
 
     @ViewBuilder private var providerContent: some View {
@@ -1315,12 +1331,13 @@ private struct StatementBalancesLink: View {
     let account: BrokeragePortfolioReceipt.Account
     let scope: RecordedBrokerageBalances.Scope
     let session: UUID
+    let earlierThan: String?
 
     var body: some View {
         NavigationLink {
-            StatementBalancesView(account: account, scope: scope, session: session)
+            StatementBalancesView(account: account, scope: scope, session: session, earlierThan: earlierThan)
         } label: {
-            Label("Statement balances", systemImage: "doc.text")
+            Label(earlierThan == nil ? "Statement balances" : "Add earlier balance", systemImage: "doc.text")
                 .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
         }
         .accessibilityIdentifier("brokerage.statements.open")
@@ -1333,12 +1350,13 @@ private struct StatementBalancesView: View {
     let account: BrokeragePortfolioReceipt.Account
     let scope: RecordedBrokerageBalances.Scope
     let session: UUID
+    let earlierThan: String?
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.locale) private var locale
     @State private var rows: [Snapshot] = []
     @State private var reviewed: [Snapshot] = []
     @State private var filePicker = false
-    @State private var editing = false
+    @State private var editing: Bool
     @State private var day = ""
     @State private var currency = ""
     @State private var amount = ""
@@ -1348,13 +1366,23 @@ private struct StatementBalancesView: View {
     @State private var issue: String?
     private let journal = RecordedBrokerageBalances.statementsOnDevice
 
+    init(account: BrokeragePortfolioReceipt.Account, scope: RecordedBrokerageBalances.Scope, session: UUID, earlierThan: String?) {
+        self.account = account
+        self.scope = scope
+        self.session = session
+        self.earlierThan = earlierThan
+        _editing = State(initialValue: earlierThan != nil)
+    }
+
     private var current: Bool { owner.isConnected && owner.sessionID == session }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if current {
-                    SectionHeader(title: account.name, detail: "Use the closing account value and date from your brokerage statement.")
+                    SectionHeader(title: account.name, detail: earlierThan.map {
+                        "Use a brokerage statement with a closing date before \(ResearchDate.display($0))."
+                    } ?? "Use the closing account value and date from your brokerage statement.")
                     series
                     if reviewed.isEmpty {
                         if editing { editor }

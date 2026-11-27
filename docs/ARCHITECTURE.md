@@ -272,6 +272,7 @@ flowchart TD
     RecordedRead --> RecordedHistory
     RecordedHistory --> RecordedTotals["All accounts · same-currency balances on shared report dates"]
     ValueHistory --> StatementHistory["Statement balances · review dated totals and save to one linked account on the iPhone"]
+    PortfolioHomeChart --> StatementHistory
     StatementHistory --> StatementSnapshot["Optional latest brokerage point · same accounts, currency and newer report date"]
     StatementSnapshot --> BalanceActivity
     RecordedHistory --> PortfolioHomeChart
