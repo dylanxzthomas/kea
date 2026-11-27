@@ -563,14 +563,17 @@ enum SECPeerComparison {
         return results
     }
 
-    private static let marginMetrics: [(String, ReportedMarginSeries.Kind)] = [
+    private static let profitMargins: [(String, ReportedMarginSeries.Kind)] = [
         ("gross_margin", .gross), ("operating_margin", .operating), ("net_margin", .net),
     ]
+    private static let freeCashMarginID = "free_cash_flow_margin"
+    private static let marginMetrics = profitMargins.map { (id: $0.0, operand: $0.1.metric.rawValue, label: $0.1.rawValue) }
+        + [(id: freeCashMarginID, operand: "free_cash_flow", label: "Free cash flow margin")]
 
-    static let metricOrder = (OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS]).map(\.rawValue) + marginMetrics.map(\.0)
+    static let metricOrder = (OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS]).map(\.rawValue) + profitMargins.map(\.0)
     private static let balanceFields: [OwnerFinancialHistory.BalanceSheets.Balance.Field] = [.cash, .assets, .liabilities, .equity, .parentEquity]
     static let peerMetricOrder = (OwnerFinancialHistory.Metric.ID.core + [.dilutedEPS, .capitalExpenditure]).map(\.rawValue)
-        + ["free_cash_flow"] + marginMetrics.map(\.0) + balanceFields.map { balanceMetricID($0) }
+        + ["free_cash_flow"] + marginMetrics.map(\.id) + balanceFields.map { balanceMetricID($0) }
 
     private static func balanceMetricID(_ field: OwnerFinancialHistory.BalanceSheets.Balance.Field) -> String {
         "balance_" + field.rawValue
@@ -632,21 +635,20 @@ enum SECPeerComparison {
 
     static func includingMargins(_ metrics: [SECListingDetailReceipt.Metric]) -> [SECListingDetailReceipt.Metric] {
         guard let revenue = metrics.first(where: { $0.id == "revenue" }) else { return metrics }
-        let ratios = marginMetrics.compactMap { id, kind -> SECListingDetailReceipt.Metric? in
+        let ratios = marginMetrics.compactMap { id, operandID, label -> SECListingDetailReceipt.Metric? in
             guard let operand = metrics.first(where: {
-                $0.id == kind.metric.rawValue && $0.unit == revenue.unit && $0.accountingBasis == revenue.accountingBasis
-            }),
-            let matched = ReportedMarginSeries(kind: kind, unit: revenue.unit, basis: revenue.accountingBasis,
-                                              revenues: revenue.points, amounts: operand.points) else { return nil }
-            let points = matched.points.map { point -> OwnerFinancialHistory.Point in
-                let source = point.revenue
+                $0.id == operandID && $0.unit == revenue.unit && $0.accountingBasis == revenue.accountingBasis
+            }) else { return nil }
+            let points = revenue.points.compactMap { source -> OwnerFinancialHistory.Point? in
+                guard let point = ReportedMarginSeries.match(revenue: source, amounts: operand.points) else { return nil }
                 return .init(value: NSDecimalNumber(decimal: point.rate * 100).stringValue,
                              periodStart: source.periodStart, periodEnd: source.periodEnd, form: source.form,
                              filedAt: source.filedAt, accession: source.accession, filingUrl: source.filingUrl,
                              sourceSha256: source.sourceSha256, sourceRetrievedAt: source.sourceRetrievedAt)
             }
-            let label = kind.rawValue + (revenue.isNetRevenue ? " on net revenue" : "")
-            return .init(id: id, label: label, unit: "%", accountingBasis: revenue.accountingBasis, points: points,
+            guard !points.isEmpty else { return nil }
+            return .init(id: id, label: label + (revenue.isNetRevenue ? " on net revenue" : ""),
+                         unit: "%", accountingBasis: revenue.accountingBasis, points: points,
                          revenueConcept: revenue.revenueConcept, revenueNetOfInterest: revenue.revenueNetOfInterest)
         }
         return metrics + ratios
@@ -658,6 +660,7 @@ enum SECPeerComparison {
         case "operating_margin": "Operating income divided by revenue in the same filing."
         case "net_margin": "Net income divided by revenue in the same filing."
         case "free_cash_flow": "Operating cash flow less capital expenditure in the same filing."
+        case freeCashMarginID: "Operating cash flow less capital expenditure, divided by revenue from the same filing and period."
         default: nil
         }
     }
@@ -733,8 +736,8 @@ enum SECPeerComparison {
     }
 
     static func usesIncluded(_ id: String, includedIDs: Set<String>) -> Bool {
-        if let margin = marginMetrics.first(where: { $0.0 == id }) {
-            return includedIDs.contains("revenue") || includedIDs.contains(margin.1.metric.rawValue)
+        if let margin = marginMetrics.first(where: { $0.id == id }) {
+            return includedIDs.contains("revenue") || includedIDs.contains(margin.operand)
         }
         return includedIDs.contains(id)
     }

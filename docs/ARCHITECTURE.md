@@ -171,7 +171,7 @@ flowchart TD
     IncludedPeer --> Evidence
     IncludedPeer --> RevenueGrowth["Matched-period revenue growth · original amounts and filings"]
     RevenueGrowth --> Evidence
-    IncludedPeer --> PeerMargins["Comparable gross, operating and net margins · same-filing inputs"]
+    IncludedPeer --> PeerMargins["Gross, operating, net and free cash flow margins · same-filing inputs"]
     IncludedPeer --> PeerReportDates["Reported figures · aligned fiscal periods and each issuer’s latest filing"]
     PeerMargins --> Evidence
     Directory --> ScreenDesk["Screen & compare · trailing-edge panel"]

@@ -59,6 +59,41 @@
         precondition(!standalonePoints.contains { ["2026-05-02", "2026-08-01"].contains($0.periodEnd) })
         precondition(SECPeerComparison.addingCashStatements(to: [], reports: analogCash.annual,
                                                             listing: workday.listing, period: .annual).isEmpty)
+        let cashMarginID = "free_cash_flow_margin"
+        func annualCashMargin(_ receipt: SECListingDetailReceipt) -> Metric? {
+            let cash = receipt.validatedCashFlows(now: reportPairCheckDate)
+            let figures = SECPeerComparison.addingCashStatements(to: receipt.annualMetrics, reports: cash.annual,
+                                                                 listing: receipt.listing, period: .annual)
+            return SECPeerComparison.includingMargins(figures).first { $0.id == cashMarginID }
+        }
+        let analogCashMargin = annualCashMargin(analog)!
+        let workdayCashMargin = annualCashMargin(workday)!
+        let cashMargins = SECPeerComparison.latestReportedRow(first: analogCashMargin, second: workdayCashMargin,
+            firstListing: analog.listing, secondListing: workday.listing, period: .annual)!
+        precondition(analogCashMargin.unit == "%" && analogCashMargin.displayLabel == "Free cash flow margin"
+                     && analogCashMargin.accountingBasis == "US GAAP")
+        precondition(cashMargins.first!.decimal! > Decimal(string: "35.92")! && cashMargins.first!.decimal! < Decimal(string: "35.93")!)
+        precondition(cashMargins.second!.decimal! > Decimal(string: "29.07")! && cashMargins.second!.decimal! < Decimal(string: "29.08")!)
+        precondition(cashMargins.first?.filingUrl == cashPoint?.filingUrl && cashMargins.status == .differentClose)
+        precondition(SECPeerComparison.sharedMetrics([analogCashMargin], [workdayCashMargin]) == [cashMarginID])
+        precondition(SECPeerComparison.marginFormula(cashMarginID)?.contains("same filing and period") == true)
+        precondition(SECPeerComparison.usesIncluded(cashMarginID, includedIDs: ["free_cash_flow"]))
+        precondition(!SECPeerComparison.usesIncluded(cashMarginID, includedIDs: ["net_income"]))
+        let cashMarginCSV = SECPeerComparison.csv(period: .annual, mode: "Reported", figures: [
+            .init(listing: analog.listing, metric: analogCashMargin, current: cashMargins.first),
+        ])!
+        precondition(cashMarginCSV.contains("\"Free cash flow margin\",\"Annual\",\"Reported\",\"%\"")
+                     && cashMarginCSV.contains(cashPoint!.filingUrl))
+        let cashBase = metric("revenue", [point("100", "2025-01-01", "2025-12-31")])
+        let negative = point("-20", "2025-01-01", "2025-12-31")
+        let negativeFlow = metric("free_cash_flow", [negative])
+        precondition(SECPeerComparison.includingMargins([cashBase, negativeFlow]).first { $0.id == cashMarginID }?.points.first?.decimal == -20)
+        let differentStart = metric("free_cash_flow", [point("20", "2025-07-01", "2025-12-31")])
+        let differentDocument = metric("free_cash_flow", [point("20", "2025-01-01", "2025-12-31", issuer: "2488")])
+        for badFlow in [differentStart, differentDocument, metric("free_cash_flow", unit: "TWD", [negative]),
+                        metric("free_cash_flow", basis: "IFRS", [negative]), metric("free_cash_flow", [negative, negative])] {
+            precondition(!SECPeerComparison.includingMargins([cashBase, badFlow]).contains { $0.id == cashMarginID })
+        }
         let analogBalances = analog.validatedBalanceSheets(now: reportPairCheckDate).interim
         let workdayBalances = workday.validatedBalanceSheets(now: reportPairCheckDate).interim
         let analogLines = SECPeerComparison.balanceMetrics(analogBalances, listing: analog.listing)
