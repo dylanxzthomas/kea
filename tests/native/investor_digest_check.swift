@@ -3,6 +3,7 @@ import Foundation
 @main struct InvestorDigestCheck {
     static func main() throws {
         let today = "2026-11-23"
+        try verifyQuarterStatement()
         precondition(InvestorDigest.publishedDay(today) == today)
         precondition(InvestorDigest.publishedDay("2026-11-23T01:00:00Z") == "2026-11-22")
         precondition(InvestorDigest.pickerDate(today).map(InvestorDigest.day) == today)
@@ -133,6 +134,37 @@ import Foundation
         try reportedFigureChecks()
         try checkTransaction()
         print("Digest checks passed for filing day, ranking, issuer selection, sample routes, date gaps, source identity, reported figures and the spoken briefing script.")
+    }
+
+    private static func verifyQuarterStatement() throws {
+        let now = ISO8601DateFormatter().date(from: "2026-11-27T05:00:00Z")!
+        let id = "0001327811:WDAY:Nasdaq"
+        let root = URL(fileURLWithPath: "App/IncludedFinancials", isDirectory: true)
+        let archive = IncludedListedFinancialHistory.decode(try Data(contentsOf: root.appendingPathComponent("Listed-histories.json")))[id]!
+        let releases = IncludedListedEarnings.decode(try Data(contentsOf: root.appendingPathComponent("Listed-earnings.json")))[id]!
+        let listing = archive.listing
+        let company = ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik)
+        let release = InvestorDigest.includedRelease(releases, company: company, periodFrom: nil, now: now)!
+        let statement = InvestorDigest.quarterStatement(for: release, listing: listing, archive: archive, watched: nil, now: now)!
+        precondition(statement.isIncluded && statement.filing.accession == "0001327811-26-000058")
+        precondition(statement.report.periodEnd == "2026-10-31" && statement.report.previousEnd == "2025-10-31")
+        precondition(statement.source != release.source && statement.source.absoluteString == statement.filing.documentUrl)
+        let older = InvestorDigest.includedRelease(Array(releases.dropFirst()), company: company, periodFrom: nil, now: now)!
+        precondition(InvestorDigest.quarterStatement(for: older, listing: listing, archive: archive, watched: nil, now: now)?
+            .filing.accession == "0001327811-26-000044", "each release maps to its own reported quarter")
+        let wrongVenue = SECListing(symbol: listing.symbol, name: listing.name, cik: listing.cik, exchange: "NYSE")
+        precondition(InvestorDigest.quarterStatement(for: release, listing: wrongVenue, archive: archive, watched: nil, now: now) == nil)
+        let unrelated = InvestorDigest.Entry(id: release.id, day: release.day, company: company, title: release.title,
+            detail: nil, priority: 0, filing: nil, source: statement.source, earningsReceipt: release.earningsReceipt)
+        precondition(InvestorDigest.quarterStatement(for: unrelated, listing: listing, archive: archive, watched: nil, now: now) == nil)
+        var linked = release
+        linked.quarterStatement = statement
+        let group = InvestorDigest.Group(company: company, entries: [linked])
+        let script = DigestBriefingScript.make(groups: [group], day: release.day, scope: "Workday", isSample: false,
+                                               locale: Locale(identifier: "en_US"))!
+        let segment = script.segments.first(where: { $0.id == release.id })!
+        precondition(segment.source == release.source && segment.quarterStatementSource == statement.source)
+        precondition(segment.text.contains("Form 10-Q") && segment.speech.contains("quarterly report was filed"))
     }
 
     private static func checkTransaction() throws {

@@ -173,6 +173,14 @@ struct InvestorDigest {
         var earningsReceipt: OwnerFilingWatch.Item? = nil
         var isIncludedReport = false
         var managementNote: SECListingStatementReceipt.ManagementContext.Note? = nil
+        var quarterStatement: QuarterStatement? = nil
+    }
+    struct QuarterStatement {
+        let listing: SECListing
+        let filing: SECListingDetailReceipt.Filing
+        let report: SECListingDetailReceipt.ReportedChanges.Report
+        let source: URL
+        let isIncluded: Bool
     }
     struct Group: Identifiable {
         let company: ResearchCompany
@@ -210,6 +218,52 @@ struct InvestorDigest {
     func focused(on issuer: String?) -> Self {
         guard let issuer else { return self }
         return .init(entries: entries.filter { $0.company.cik == issuer })
+    }
+
+    /// A release and a periodic report keep their own source and reporting dates. A separate link can
+    /// join them only when both current and prior-year quarter ends match the exact listing.
+    static func quarterStatement(for entry: Entry, listing: SECListing, archive: SECListingDetailReceipt?,
+                                 watched: SECListingWatchReceipt.Entry?, now: Date) -> QuarterStatement? {
+        guard listing.symbol == entry.company.symbol, listing.cik == entry.company.cik,
+              let release = entry.earningsReceipt, release.symbol == listing.symbol, release.eventId == entry.id,
+              let revenue = release.verifiedRevenue(now: now), revenue.exhibit == entry.figures?.source else { return nil }
+        let archived = archive.flatMap { $0.listing.id == listing.id ? $0 : nil }
+        let followed = watched.flatMap { $0.listing.id == listing.id ? $0 : nil }
+        func eligible(_ filing: SECListingDetailReceipt.Filing) -> Bool {
+            filing.form == "10-Q" && filing.filedAt >= entry.day && filing.filedAt <= day(now)
+        }
+        func companion(_ filing: SECListingDetailReceipt.Filing, report: SECListingDetailReceipt.ReportedChanges.Report?,
+                       included: Bool) -> QuarterStatement? {
+            guard let report, report.periodEnd == revenue.current.periodEnd, report.previousEnd == revenue.prior.periodEnd,
+                  let source = listing.originalURL(filing.documentUrl, accession: filing.accession), source != revenue.exhibit else { return nil }
+            return .init(listing: listing, filing: filing, report: report, source: source, isIncluded: included)
+        }
+        let archiveFilings = (archived?.filings ?? []).filter(eligible)
+        let archivedReports = archived?.archivedReportedChanges(for: archiveFilings, now: now) ?? [:]
+        let candidates = (followed?.filings ?? []).filter(eligible).compactMap { filing in
+            companion(filing, report: followed?.verifiedStatementPreview(for: filing, now: now), included: false)
+        } + archiveFilings.compactMap { filing in
+            companion(filing, report: archivedReports[filing.accession], included: true)
+        }
+        return candidates.max {
+            ($0.filing.filedAt, $0.filing.accession, $0.isIncluded ? 0 : 1)
+                < ($1.filing.filedAt, $1.filing.accession, $1.isIncluded ? 0 : 1)
+        }
+    }
+
+    func addingQuarterStatements(listings: [SECListing], watch: SECListingWatchReceipt?, now: Date) -> Self {
+        Self(entries: entries.map { entry in
+            guard entry.earningsReceipt != nil else { return entry }
+            let matches = listings.filter { $0.symbol == entry.company.symbol && $0.cik == entry.company.cik }
+            guard let listing = matches.first, matches.count == 1 else { return entry }
+            let archiveListing = IncludedReportedScreens.comparisonListing(symbol: listing.symbol, cik: listing.cik, exchange: listing.exchange) ?? listing
+            let archive = IncludedListedFinancialHistory.history(for: archiveListing)
+            guard let statement = Self.quarterStatement(for: entry, listing: listing, archive: archive,
+                                                         watched: watch?.entry(for: listing), now: now) else { return entry }
+            var related = entry
+            related.quarterStatement = statement
+            return related
+        })
     }
 
     static func companyChoices(_ companies: [ResearchCompany]) -> [ResearchCompany] {
@@ -757,6 +811,7 @@ struct DigestBriefingScript: Equatable {
         /// What the speech synthesizer says (figures written out for listening).
         let speech: String
         let source: URL?
+        var quarterStatementSource: URL? = nil
     }
 
     static let itemLimit = 8
@@ -819,7 +874,14 @@ struct DigestBriefingScript: Equatable {
                 text += " Management’s explanation \(note.quote)"
                 speech += " Management said, \(note.quote)"
             }
-            segments.append(Segment(id: entry.id, text: text, speech: speech, source: isSample ? nil : entry.source))
+            let statement = isSample ? nil : entry.quarterStatement
+            if let statement {
+                let date = DigestReportedFigures.day(statement.filing.filedAt, locale: locale)
+                text += " The Form 10-Q for this quarter was filed \(date)."
+                speech += " The quarterly report was filed \(date)."
+            }
+            segments.append(Segment(id: entry.id, text: text, speech: speech, source: isSample ? nil : entry.source,
+                                    quarterStatementSource: statement?.source))
         }
         if !moves.isEmpty {
             let heading = "Largest price moves since previous close."
@@ -1241,12 +1303,16 @@ private struct BriefingTranscript: View {
                 }
                 if let url = segment.source {
                     if segment.id.hasPrefix("sec:") || segment.id.hasPrefix("screen:") {
-                        CompactSECFilingLink(title: "Original SEC filing", url: url)
+                        let title = segment.quarterStatementSource == nil ? "Original SEC filing" : "Original SEC earnings exhibit"
+                        CompactSECFilingLink(title: title, url: url)
                     } else if segment.id.hasPrefix("upcoming:") {
                         SafariLinkButton(title: "Original issuer schedule", url: url, prominent: false)
                     } else {
                         Link("Read issuer update", destination: url).font(.kea(.footnote))
                     }
+                }
+                if let url = segment.quarterStatementSource {
+                    CompactSECFilingLink(title: "Original Form 10-Q for this quarter", url: url)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1642,7 +1708,12 @@ struct InvestorDigestView: View {
         let base = sourceDigest?.focused(on: focusedIssuer)
         guard !isSample else { return base }
         let selected = audience.filter { includesIssuer($0.cik) }
-        let withNews = (base ?? .init(entries: [])).addingIncludedNews(for: selected, now: .now)
+        var seenListings = Set<String>()
+        let curated = watched.compactMap { IncludedReportedScreens.comparisonListing(symbol: $0.symbol, cik: $0.cik) }
+        let listings = (scopedEarningsListings + curated).filter { seenListings.insert($0.id).inserted }
+        let now = Date.now
+        let withNews = (base ?? .init(entries: [])).addingQuarterStatements(listings: listings, watch: owner.currentListingWatch, now: now)
+            .addingIncludedNews(for: selected, now: now)
         var issuers = Set(selected.map(\.cik))
         if let portfolio { issuers.formUnion(portfolio.expectedListedIssuers.values) }
         else { issuers.formUnion(IncludedListingWatchlist.listings(from: includedListings).map(\.cik)) }
@@ -2182,6 +2253,18 @@ struct InvestorDigestView: View {
                 if let earnings = row.earningsReceipt { quarterLink(earnings, company: row.company) }
                 CompactSECFilingLink(title: "Original SEC earnings exhibit", url: url)
                     .accessibilityIdentifier("digest.earnings.exhibit.\(row.id)")
+                if let statement = row.quarterStatement {
+                    NavigationLink {
+                        SECListingStatementView(listing: statement.listing, filing: statement.filing,
+                                                includedComparison: statement.isIncluded ? statement.report : nil)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Read filed quarter · \(statement.filing.form)").font(.kea(.footnote, weight: .semibold))
+                            Text("Filed \(ResearchDate.display(statement.filing.filedAt))").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        }
+                    }
+                    .accessibilityIdentifier("digest.filedQuarter.\(row.id)")
+                }
             } else if let item = row.filing {
                 CompactSECFilingLink(title: "Original filing · \(item.form)", url: url)
             } else if row.id.hasPrefix("sec:") {

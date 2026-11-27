@@ -472,6 +472,8 @@ flowchart TD
     RetainedEarnings --> Evidence
     HeldFilingSelection --> RetainedStatement["Newest verified statement · comparable figures and attributed management excerpts"]
     RetainedStatement --> Evidence
+    HoldingsDigest --> QuarterCompanion["Earnings exhibit to related Form 10-Q · exact issuer, venue and matching fiscal ends"]
+    QuarterCompanion --> Evidence
     Updates --> UpdatesUpcoming["Upcoming · followed stocks, confirmed dates and last releases"]
     UpdatesNow --> Events["Automatic SEC filing changes"]
     UpdatesNow --> FollowedStockReader["Followed stock filings · refresh pending first checks while visible"]

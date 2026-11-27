@@ -12,6 +12,8 @@ Claude Fable 5.2 updated the development memo exports in `04fa17e` with implied 
 
 Claude Fable 5.2 then evaluated conviction labels against stored analyst outputs in `b2debe3`. Codex separately verified the individual holding's filing watch and the existing bulk follow workflow on iPhone simulator. The analyst prototype still uses its own branch and is outside the staged phone package.
 
+Claude’s analyst branch added memo refresh decisions and a dated, tamper-evident track record in `37f4f08`. Codex verified the 24 focused offline tests separately while implementing the earnings-to-filing link in the portfolio briefing. Historical return scoring still needs dated price and dividend inputs. The new analyst code stays on Claude’s branch pending integration review.
+
 ## November 25 work in progress
 
 The user sent Claude the separate signed-out listing Overview assignment in the evening. The worktree still contained the assignment commit `52b046b` at the 11:43 PM Pacific checkpoint. Codex verified and staged build 26 from its separate Portfolio, brokerage, issuer-source and release lane.
