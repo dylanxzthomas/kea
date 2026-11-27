@@ -2264,28 +2264,74 @@ enum PortfolioChanges {
         }
     }
 
-    /// Full scope coverage ends at the oldest successful source check for any held issuer.
+    /// The issuer monitor has a fixed roster. Only a uniquely identified directory listing can use
+    /// the exact-listed filing endpoint in its place, without following the stock or creating a brief.
+    static func addingUncoveredDirectoryListings(_ scope: PortfolioChangesScope, watch: OwnerFilingWatch?,
+                                                 listingWatch: SECListingWatchReceipt?, now: Date) -> PortfolioChangesScope {
+        let followed = curatedFollowedEntries(scope, watch: listingWatch, now: now)
+        var listings = scope.listings
+        var issuers = scope.expectedIssuers
+        var seen = Set(listings.map(\.id))
+        var covered = Set(issuers.values)
+        covered.formUnion(followed.filter { $0.recentVerifiedCheck(at: now) != nil }.map(\.listing.cik))
+        for company in scope.companies.sorted(by: { $0.symbol < $1.symbol }) {
+            guard !covered.contains(company.cik), watch?.recentIssuerCheck(company.cik, at: now) == nil,
+                  let holding = exactHolding(company), seen.insert(holding.id).inserted else { continue }
+            listings.append(holding)
+            issuers[holding.id] = company.cik
+            covered.insert(company.cik)
+        }
+        return .init(companies: scope.companies, listings: listings, expectedIssuers: issuers)
+    }
+
+    static func exactHolding(_ company: ResearchCompany) -> HeldSECListing? {
+        IncludedReportedScreens.comparisonListing(symbol: company.symbol, cik: company.cik).map {
+            .init(symbol: $0.symbol, exchange: $0.exchange)
+        }
+    }
+
+    struct FilingCoverage {
+        let checkedThrough: Date?
+        let missingSymbols: [String]
+    }
+
     static func checkedThrough(watch: OwnerFilingWatch?, scope: PortfolioChangesScope,
                                listed: [HeldSECFilingReceipt.Entry], listingWatch: SECListingWatchReceipt? = nil,
                                now: Date = .now) -> Date? {
-        var checks: [Date] = []
-        if !scope.companies.isEmpty {
-            let followed = curatedFollowedEntries(scope, watch: listingWatch, now: now)
-            for cik in Set(scope.companies.map(\.cik)) {
-                let archiveCheck = watch?.recentIssuerCheck(cik, at: now)
-                let exactChecks = followed.compactMap { entry -> Date? in
-                    guard entry.listing.cik == cik else { return nil }
-                    return entry.recentVerifiedCheck(at: now)
-                }
-                guard let latest = (exactChecks + [archiveCheck].compactMap { $0 }).max() else { return nil }
-                checks.append(latest)
-            }
+        filingCoverage(watch: watch, scope: scope, listed: listed, listingWatch: listingWatch, now: now).checkedThrough
+    }
+
+    /// Full scope coverage ends at the oldest successful source check for any held issuer.
+    static func filingCoverage(watch: OwnerFilingWatch?, scope: PortfolioChangesScope,
+                               listed: [HeldSECFilingReceipt.Entry], listingWatch: SECListingWatchReceipt? = nil,
+                               now: Date = .now) -> FilingCoverage {
+        let verified = resolvedListings(scope, listed: listed, listingWatch: listingWatch, now: now).compactMap { source
+            -> (entry: HeldSECFilingReceipt.Entry, date: Date)? in
+            guard let checked = source.checkedThrough, OwnerFilingWatch.isRecentCheck(checked, at: now) else { return nil }
+            return (source.entry, checked)
         }
-        let listedChecks = resolvedListings(scope, listed: listed, listingWatch: listingWatch, now: now).compactMap(\.checkedThrough)
-            .filter { OwnerFilingWatch.isRecentCheck($0, at: now) }
-        guard listedChecks.count == scope.listings.count else { return nil }
-        checks += listedChecks
-        return checks.min()
+        let byHolding = Dictionary(verified.map { ($0.entry.id, $0.date) }, uniquingKeysWith: max)
+        let byIssuer = Dictionary(verified.compactMap { entry, date -> (String, Date)? in
+            guard let cik = scope.expectedIssuers[entry.id], entry.listing?.cik == cik else { return nil }
+            return (cik, date)
+        }, uniquingKeysWith: max)
+        let followed = curatedFollowedEntries(scope, watch: listingWatch, now: now)
+        var checks: [Date] = []
+        var missing = Set<String>()
+        for company in scope.companies {
+            let exactChecks = followed.compactMap { entry -> Date? in
+                guard entry.listing.cik == company.cik else { return nil }
+                return entry.recentVerifiedCheck(at: now)
+            }
+            let sources = exactChecks + [watch?.recentIssuerCheck(company.cik, at: now), byIssuer[company.cik]].compactMap { $0 }
+            if let latest = sources.max() { checks.append(latest) }
+            else { missing.insert(company.symbol) }
+        }
+        for holding in scope.listings {
+            if let date = byHolding[holding.id] { checks.append(date) }
+            else { missing.insert(holding.symbol) }
+        }
+        return .init(checkedThrough: missing.isEmpty ? checks.min() : nil, missingSymbols: missing.sorted())
     }
 
     /// Up to three disclosures, at most one per issuer, so two share classes of one company count once.
@@ -2296,9 +2342,13 @@ enum PortfolioChanges {
                        retained: [HeldSECFilingReceipt.Entry] = [],
                        archive: ListedEarningsArchiveReceipt? = nil, archiveListings: [SECListing] = [],
                        session: UUID, readAt: Date, latestMaterialFirst: Bool = false) -> [PortfolioChange] {
+        let rejected = Set(listed.filter { $0.rejectsIssuer(scope.expectedIssuers[$0.id]) }.map(\.id))
+        let companies = scope.companies.filter { company in
+            exactHolding(company).map { !rejected.contains($0.id) } ?? true
+        }
         let highlights = watch.map {
-            TodayFiling.highlights(from: $0, companies: directory, followed: scope.companies, session: session, readAt: readAt,
-                                  limit: latestMaterialFirst ? scope.companies.count : limit, preferNewestMaterial: latestMaterialFirst)
+            TodayFiling.highlights(from: $0, companies: directory, followed: companies, session: session, readAt: readAt,
+                                  limit: latestMaterialFirst ? companies.count : limit, preferNewestMaterial: latestMaterialFirst)
         } ?? []
         let earliest = Calendar(identifier: .gregorian).date(byAdding: .day, value: -listingWindowDays, to: readAt) ?? readAt
         let watchChanges = highlights.compactMap { filing -> PortfolioChange? in
@@ -2311,7 +2361,9 @@ enum PortfolioChanges {
         }
         let sources = resolvedListings(scope, listed: listed, listingWatch: listingWatch, retained: retained, now: readAt).compactMap { source in
             source.entry.listing.map { (listing: $0, filings: source.entry.filings) }
-        } + curatedFollowedEntries(scope, watch: listingWatch, now: readAt).map { ($0.listing, $0.filings) }
+        } + curatedFollowedEntries(scope, watch: listingWatch, now: readAt).filter { entry in
+            !rejected.contains(HeldSECListing(symbol: entry.listing.symbol, exchange: entry.listing.exchange).id)
+        }.map { ($0.listing, $0.filings) }
         let listingChanges = sources.compactMap { listing, filings -> PortfolioChange? in
             let recent = filings.filter { filing in
                 guard let day = OwnerFilingCheckValidator.timestamp(filing.filedAt, dateAllowed: true),
@@ -2768,9 +2820,12 @@ struct PortfolioChangesSection: View {
     @EnvironmentObject private var router: AppRouter
     @Environment(\.scenePhase) private var scenePhase
     @State private var result: (key: Key, changes: [PortfolioChange], checkedThrough: Date?, checkingWider: Bool,
-                                showingEarlierMonitor: Bool, rejectedHoldings: Set<String>)?
+                                showingEarlierMonitor: Bool, rejectedHoldings: Set<String>, missingSymbols: [String])?
     @State private var policy = TodayFilingReadPolicy()
     @State private var showOtherFilings = false
+    @State private var refreshAttempt = 0
+    @State private var handledRefresh = 0
+    @State private var activeRead: UUID?
 
     private struct Key: Equatable, Hashable {
         let session: UUID
@@ -2780,15 +2835,16 @@ struct PortfolioChangesSection: View {
     private struct Trigger: Equatable, Hashable {
         let key: Key
         let visible: Bool
+        let attempt: Int
     }
 
     private var key: Key { .init(session: owner.sessionID, scope: scope) }
     private var visible: Bool { router.tab == origin && router.currentRoute(in: origin) == nil && scenePhase == .active }
     private var linkedFilingsNewestFirst: Bool { linkedDigest != nil || origin == .updates }
     private var collapsesOlderFilings: Bool { origin == .portfolio && linkedDigest != nil }
-    private var includedListings: [SECListing] {
-        scope.listings.compactMap { holding in
-            guard let cik = scope.expectedIssuers[holding.id] else { return nil }
+    private func includedListings(in holdings: PortfolioChangesScope) -> [SECListing] {
+        holdings.listings.compactMap { holding in
+            guard let cik = holdings.expectedIssuers[holding.id] else { return nil }
             return IncludedReportedScreens.exactListings(symbol: holding.symbol).first {
                 $0.exchange == holding.exchange && $0.cik == cik
             }
@@ -2796,9 +2852,17 @@ struct PortfolioChangesSection: View {
     }
 
     private var verifiedIncludedListings: [SECListing] {
-        guard owner.isConnected, let result, result.key == key else { return includedListings }
-        return includedListings.filter {
+        let listings = includedListings(in: scope)
+        guard owner.isConnected, let result, result.key == key else { return listings }
+        return listings.filter {
             !result.rejectedHoldings.contains(HeldSECListing(symbol: $0.symbol, exchange: $0.exchange).id)
+        }
+    }
+
+    private var verifiedCompanies: [ResearchCompany] {
+        guard owner.isConnected, let result, result.key == key, !result.rejectedHoldings.isEmpty else { return scope.companies }
+        return scope.companies.filter { company in
+            PortfolioChanges.exactHolding(company).map { !result.rejectedHoldings.contains($0.id) } ?? true
         }
     }
 
@@ -2812,11 +2876,11 @@ struct PortfolioChangesSection: View {
         } else {
             checkedListings = []
         }
-        return Set(scope.companies.map(\.symbol) + verifiedIncludedListings.map(\.symbol) + checkedListings)
+        return Set(verifiedCompanies.map(\.symbol) + verifiedIncludedListings.map(\.symbol) + checkedListings)
     }
 
     private var transactionIssuers: Set<String> {
-        var issuers = Set(scope.companies.map(\.cik) + verifiedIncludedListings.map(\.cik))
+        var issuers = Set(verifiedCompanies.map(\.cik) + verifiedIncludedListings.map(\.cik))
         if let result, result.key == key {
             issuers.formUnion(result.changes.compactMap { change in
                 if case .listing(let listing, _) = change.source { return listing.cik }
@@ -2875,18 +2939,8 @@ struct PortfolioChangesSection: View {
                     }
                     if result.checkingWider {
                         ProgressView("Checking other holdings").font(.kea(.caption))
-                    } else if result.showingEarlierMonitor {
-                        Text("The filing monitor couldn’t refresh. Showing earlier verified filings.")
-                            .font(.kea(.caption)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("portfolio.changes.earlierMonitor")
-                    } else if let checked = result.checkedThrough, unreadableAccounts == 0 {
-                        Text("SEC coverage checked through \(checked.formatted(date: .abbreviated, time: .shortened))")
-                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                            .accessibilityIdentifier("portfolio.changes.checkedThrough")
-                    } else if result.checkedThrough == nil && !slots.isEmpty {
-                        Text("Some filing checks are unavailable or out of date.")
-                            .font(.kea(.caption)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("portfolio.changes.incomplete")
+                    } else {
+                        coverageDetails(result.checkedThrough, missing: result.missingSymbols, earlierMonitor: result.showingEarlierMonitor)
                     }
                 } else {
                     previewRows(slots, checked: checked, included: included)
@@ -2899,21 +2953,48 @@ struct PortfolioChangesSection: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("portfolio.changes")
-        .task(id: Trigger(key: key, visible: visible && owner.isConnected)) {
+        .task(id: Trigger(key: key, visible: visible && owner.isConnected, attempt: refreshAttempt)) {
             let requested = key
+            guard visible, owner.isConnected, !scope.isEmpty else { return }
+            let explicit = refreshAttempt != handledRefresh
+            handledRefresh = refreshAttempt
+            await read(explicit: explicit)
             while !Task.isCancelled, requested == key, visible, owner.isConnected, !scope.isEmpty {
-                await read()
                 do { try await Task.sleep(for: .seconds(TodayFilingReadPolicy.spacing)) }
                 catch { return }
+                await read()
             }
         }
     }
 
+    @ViewBuilder private func coverageDetails(_ checked: Date?, missing: [String], earlierMonitor: Bool) -> some View {
+        if earlierMonitor {
+            Text("The filing monitor couldn’t refresh. Showing earlier verified filings.")
+                .font(.kea(.caption)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("portfolio.changes.earlierMonitor")
+        }
+        if let checked, unreadableAccounts == 0 {
+            Text("SEC coverage checked through \(checked.formatted(date: .abbreviated, time: .shortened))")
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                .accessibilityIdentifier("portfolio.changes.checkedThrough")
+        } else if !missing.isEmpty {
+            let names = missing.prefix(5).joined(separator: ", ") + (missing.count > 5 ? " and \(missing.count - 5) more" : "")
+            Text("Filing checks couldn’t be verified for \(names).")
+                .font(.kea(.caption)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("portfolio.changes.incomplete")
+        }
+        if !missing.isEmpty || earlierMonitor {
+            Button(activeRead == nil ? "Retry filing checks" : "Checking filings…") { refreshAttempt += 1 }
+                .buttonStyle(SecondaryButtonStyle()).disabled(activeRead != nil)
+                .accessibilityIdentifier("portfolio.changes.retry")
+        }
+    }
+
     private func recentIncludedFilings(now: Date = .now) -> [InvestorDigest.Entry] {
-        let knownListings = scope.companies.compactMap { company in
+        let knownListings = verifiedCompanies.compactMap { company in
             IncludedReportedScreens.comparisonListing(symbol: company.symbol, cik: company.cik)
         }
-        let entries = InvestorDigest.recentIncluded(companies: scope.companies, listings: verifiedIncludedListings + knownListings, now: now)
+        let entries = InvestorDigest.recentIncluded(companies: verifiedCompanies, listings: verifiedIncludedListings + knownListings, now: now)
         if linkedFilingsNewestFirst { return entries.filter { $0.figures != nil || $0.priority <= 2 } }
         return PortfolioChanges.includedPreview(entries.map { ($0.company.cik, $0.figures != nil, $0.priority) })
             .map { entries[$0] }
@@ -3182,15 +3263,16 @@ struct PortfolioChangesSection: View {
     }
 
     /// Only while the originating tab root is visible and connected; a new session or scope always reads once.
-    @MainActor private func read() async {
+    @MainActor private func read(explicit: Bool = false) async {
         let requested = key
-        guard visible, owner.isConnected, !scope.isEmpty else { return }
+        guard !Task.isCancelled, visible, owner.isConnected, !scope.isEmpty else { return }
         let newScope = result?.key != requested
         guard newScope || result?.checkingWider == true
-                || policy.shouldRead(visible: true, connected: true, session: requested.session, now: Date()) else { return }
+                || policy.shouldRead(visible: true, connected: true, session: requested.session, now: Date(), explicit: explicit) else { return }
+        let readID = UUID()
+        activeRead = readID
+        defer { if activeRead == readID { activeRead = nil } }
         policy.began(session: requested.session, at: Date())
-        let archiveListings = includedListings.filter(IncludedListedEarnings.supports)
-        async let archiveRead: ListedEarningsArchiveReceipt? = archiveListings.isEmpty ? nil : try? owner.readListedEarningsArchive()
         async let companyRead: OwnerFilingWatch? = requested.scope.companies.isEmpty ? nil : try? owner.readFilingWatch()
         if !owner.listingWatchUnsupported {
             _ = try? await owner.readListingWatch()
@@ -3199,17 +3281,21 @@ struct PortfolioChangesSection: View {
         let freshWatch = await companyRead
         guard !Task.isCancelled, owner.isConnected, requested == key else { return }
         let watch = freshWatch ?? owner.currentFilingWatch
-        let earlierRejections = owner.rejectedHeldSECFilings(for: requested.scope.listings, expectedIssuers: requested.scope.expectedIssuers)
-        let remaining = PortfolioChanges.holdingsNeedingLookup(requested.scope, listingWatch: listingWatch, now: .now,
+        let holdings = PortfolioChanges.addingUncoveredDirectoryListings(requested.scope, watch: freshWatch,
+                                                                       listingWatch: listingWatch, now: .now)
+        let archiveListings = includedListings(in: holdings).filter(IncludedListedEarnings.supports)
+        async let archiveRead: ListedEarningsArchiveReceipt? = archiveListings.isEmpty ? nil : try? owner.readListedEarningsArchive()
+        let earlierRejections = owner.rejectedHeldSECFilings(for: holdings.listings, expectedIssuers: holdings.expectedIssuers)
+        let remaining = PortfolioChanges.holdingsNeedingLookup(holdings, listingWatch: listingWatch, now: .now,
                                                               rechecking: Set(earlierRejections.map(\.id)))
         if newScope, !remaining.isEmpty || !archiveListings.isEmpty {
-            let changes = PortfolioChanges.select(watch: watch, directory: owner.companies, scope: requested.scope,
+            let changes = PortfolioChanges.select(watch: watch, directory: owner.companies, scope: holdings,
                                                   listed: earlierRejections, listingWatch: listingWatch,
                                                   archive: owner.currentListedEarningsArchive, archiveListings: archiveListings,
                                                   session: requested.session, readAt: .now,
                                                   latestMaterialFirst: linkedFilingsNewestFirst)
             if !changes.isEmpty || !earlierRejections.isEmpty {
-                result = (requested, changes, nil, true, false, Set(earlierRejections.map(\.id)))
+                result = (requested, changes, nil, true, false, Set(earlierRejections.map(\.id)), [])
             }
         }
         var listed: [HeldSECFilingReceipt.Entry] = []
@@ -3226,21 +3312,21 @@ struct PortfolioChangesSection: View {
         let latestWatch = owner.currentListingWatch
         let archive = freshArchive ?? owner.currentListedEarningsArchive
         let at = Date.now
-        let retained = owner.retainedHeldSECFilings(for: requested.scope.listings, expectedIssuers: requested.scope.expectedIssuers)
-        let rejected = owner.rejectedHeldSECFilings(for: requested.scope.listings, expectedIssuers: requested.scope.expectedIssuers)
+        let retained = owner.retainedHeldSECFilings(for: holdings.listings, expectedIssuers: holdings.expectedIssuers)
+        let rejected = owner.rejectedHeldSECFilings(for: holdings.listings, expectedIssuers: holdings.expectedIssuers)
         let rejectedIDs = Set(rejected.map(\.id))
         let listingReads = rejected + listed.filter { !rejectedIDs.contains($0.id) }
-        let changes = PortfolioChanges.select(watch: freshWatch ?? owner.currentFilingWatch, directory: owner.companies, scope: requested.scope,
+        let changes = PortfolioChanges.select(watch: freshWatch ?? owner.currentFilingWatch, directory: owner.companies, scope: holdings,
                                               listed: listingReads, listingWatch: latestWatch, retained: retained, archive: archive,
                                               archiveListings: archiveListings, session: requested.session, readAt: at,
                                               latestMaterialFirst: linkedFilingsNewestFirst)
-        let coverage = PortfolioChanges.checkedThrough(watch: freshWatch, scope: requested.scope, listed: listingReads,
+        let coverage = PortfolioChanges.filingCoverage(watch: freshWatch, scope: holdings, listed: listingReads,
                                                        listingWatch: latestWatch, now: at)
         let showingEarlierMonitor = freshWatch == nil && changes.contains {
             if case .watch = $0.source { return true }
             return false
         }
-        result = (requested, changes, coverage, false, showingEarlierMonitor, rejectedIDs)
+        result = (requested, changes, coverage.checkedThrough, false, showingEarlierMonitor, rejectedIDs, coverage.missingSymbols)
     }
 }
 

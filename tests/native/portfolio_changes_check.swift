@@ -225,6 +225,22 @@
         let partialDate = OwnerFilingCheckValidator.timestamp("2026-11-01T11:45:00Z")
         let sharedDate = OwnerFilingCheckValidator.timestamp("2026-11-01T11:50:00Z")
         let available = try entry(pltr, stamp: "2026-11-01T11:45:00Z")
+        let microsoft = company("MSFT")
+        let microsoftHolding = HeldSECListing(symbol: "MSFT", exchange: "Nasdaq")
+        let directoryScope = PortfolioChangesScope(companies: [apple, microsoft], listings: [], expectedIssuers: [:])
+        let expanded = PortfolioChanges.addingUncoveredDirectoryListings(directoryScope, watch: checked, listingWatch: nil, now: now)
+        check(expanded.listings == [microsoftHolding] && expanded.expectedIssuers == [microsoftHolding.id: microsoft.cik],
+              "a known directory holding outside the issuer monitor joins the exact lookup without rechecking Apple")
+        let microsoftListing = SECListing(symbol: "MSFT", name: microsoft.name, cik: microsoft.cik, exchange: "Nasdaq")
+        let microsoftCheck = try entry(microsoftListing, requested: "MSFT", filed: "2026-10-31", accession: "0000789019-26-000001",
+                                       stamp: "2026-11-01T11:45:00Z")
+        let gapCoverage = PortfolioChanges.filingCoverage(watch: checked, scope: expanded, listed: [], now: now)
+        let checkedCoverage = PortfolioChanges.filingCoverage(watch: checked, scope: expanded, listed: [microsoftCheck], now: now)
+        check(gapCoverage.missingSymbols == ["MSFT"] && gapCoverage.checkedThrough == nil
+              && checkedCoverage.missingSymbols.isEmpty && checkedCoverage.checkedThrough == partialDate,
+              "the exact check closes only that held issuer's coverage gap and keeps the oldest verification time")
+        check(symbols(select(expanded, watch: checked, listed: [microsoftCheck], latestMaterialFirst: true)).contains("MSFT"),
+              "the newly checked holding's exact filing joins the preview")
         check(PortfolioChanges.checkedThrough(watch: checked, scope: firstOnly, listed: [available], now: now) == partialDate,
               "mixed coverage uses the oldest check, even if the curated issuer was checked later")
         check(PortfolioChanges.checkedThrough(watch: checked, scope: secondOnly, listed: [available], now: now) == sharedDate,

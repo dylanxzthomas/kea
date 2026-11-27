@@ -358,7 +358,8 @@ flowchart TD
     LinkedAccounts --> AccountCalendar["Upcoming reports · selected linked accounts"]
     AccountCalendar --> AccountDividends["Dividends · issuer-declared per-unit amounts and scheduled payment dates"]
     AccountCalendar --> Calendar
-    HoldingsDigest --> HeldListingFilings["Recent SEC filings for matching wider holdings"]
+    HoldingsDigest --> HeldListingFilings["Recent SEC filings for exact holdings outside a verified monitor check"]
+    LinkedFilingGlance --> HeldListingFilings
     HeldListingFilings --> SECCompany
     Directory --> Hub["Company overview · company switcher"]
     Directory --> SearchSEC

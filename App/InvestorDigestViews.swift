@@ -1851,38 +1851,56 @@ struct InvestorDigestView: View {
         guard !isSample, owner.isConnected, let listings = portfolio?.extraListings, !listings.isEmpty else { return nil }
         return .init(session: owner.sessionID, listings: listings, expectedIssuers: portfolio?.expectedListedIssuers ?? [:])
     }
+    private var filingLookupScope: ListedScope? {
+        guard !isSample, owner.isConnected, let portfolio else { return nil }
+        let held = PortfolioChangesScope(companies: watched, listings: portfolio.extraListings, expectedIssuers: portfolio.expectedListedIssuers)
+        let scope = PortfolioChanges.addingUncoveredDirectoryListings(held, watch: failed ? nil : current,
+                                                                      listingWatch: owner.currentListingWatch, now: .now)
+        guard !scope.listings.isEmpty else { return nil }
+        return .init(session: owner.sessionID, listings: scope.listings, expectedIssuers: scope.expectedIssuers)
+    }
     private var listed: [HeldSECFilingReceipt.Entry]? {
-        guard let listedScope, listedLookup?.scope == listedScope else { return nil }
+        guard let filingLookupScope, listedLookup?.scope == filingLookupScope else { return nil }
         return listedLookup?.results
     }
     private var listedWatchSession: UUID? {
-        guard !isSample, owner.isConnected, portfolio == nil || listedScope != nil || !watched.isEmpty else { return nil }
+        guard !isSample, owner.isConnected, portfolio == nil || filingLookupScope != nil || !watched.isEmpty else { return nil }
         return owner.sessionID
     }
     private var filingRefreshScope: FilingRefreshScope? {
         guard scenePhase == .active, router.tab == origin, let session = listedWatchSession else { return nil }
-        return .init(session: session, selectionID: portfolio?.selectionID, listed: listedScope, hasWatchedIssuers: !watched.isEmpty)
+        return .init(session: session, selectionID: portfolio?.selectionID, listed: filingLookupScope, hasWatchedIssuers: !watched.isEmpty)
     }
     private var resolvedHoldings: [PortfolioChanges.ResolvedListing] {
-        guard let listedScope else { return [] }
-        let retained = owner.retainedHeldSECFilings(for: listedScope.holdings.listings,
-                                                   expectedIssuers: listedScope.holdings.expectedIssuers)
-        let rejected = rejectedListedHoldings
-        let rejectedIDs = Set(rejected.map(\.id))
-        let current = rejected + (listed ?? []).filter { !rejectedIDs.contains($0.id) }
-        return PortfolioChanges.resolvedListings(listedScope.holdings, listed: current,
+        guard let filingLookupScope else { return [] }
+        let retained = owner.retainedHeldSECFilings(for: filingLookupScope.listings, expectedIssuers: filingLookupScope.expectedIssuers)
+        return PortfolioChanges.resolvedListings(filingLookupScope.holdings, listed: currentListingChecks,
                                                 listingWatch: owner.currentListingWatch, retained: retained, now: .now)
     }
 
     private var rejectedListedHoldings: [HeldSECFilingReceipt.Entry] {
-        guard let listedScope else { return [] }
-        return owner.rejectedHeldSECFilings(for: listedScope.listings, expectedIssuers: listedScope.expectedIssuers)
+        guard let filingLookupScope else { return [] }
+        return owner.rejectedHeldSECFilings(for: filingLookupScope.listings, expectedIssuers: filingLookupScope.expectedIssuers)
+    }
+
+    private var currentListingChecks: [HeldSECFilingReceipt.Entry] {
+        let rejected = rejectedListedHoldings
+        let ids = Set(rejected.map(\.id))
+        return rejected + (listed ?? []).filter { !ids.contains($0.id) }
+    }
+
+    private var verifiedWatched: [ResearchCompany] {
+        let rejected = Set(rejectedListedHoldings.map(\.id))
+        guard !rejected.isEmpty else { return watched }
+        return watched.filter { company in
+            PortfolioChanges.exactHolding(company).map { !rejected.contains($0.id) } ?? true
+        }
     }
 
     private var connectedListings: [HeldSECFilingReceipt.Entry]? {
         if portfolio != nil {
             let sources = resolvedHoldings.map(\.entry)
-                + InvestorDigest.explicitlyFollowedFilings(owner.currentListingWatch, holdings: watched)
+                + InvestorDigest.explicitlyFollowedFilings(owner.currentListingWatch, holdings: verifiedWatched)
             return listed != nil || !sources.isEmpty ? sources : nil
         }
         return owner.currentListingWatch.map { InvestorDigest.explicitlyFollowedFilings($0) }
@@ -2000,14 +2018,15 @@ struct InvestorDigestView: View {
     }
 
     private var headlineAudience: [ResearchCompany] {
-        var selected = Set(watched.map(\.cik))
+        let verified = verifiedWatched
+        var selected = Set(verified.map(\.cik))
         selected.formUnion((connectedListings ?? []).compactMap(\.listing?.cik))
         if let portfolio {
             selected.formUnion(portfolio.expectedListedIssuers.values)
         } else {
             selected.formUnion(IncludedListingWatchlist.listings(from: includedListings).map(\.cik))
         }
-        return watched + IssuerHeadlineReceipt.listedPublishers.filter { selected.contains($0.cik) && !watched.contains($0) }
+        return verified + IssuerHeadlineReceipt.listedPublishers.filter { selected.contains($0.cik) && !verified.contains($0) }
     }
     private var hasPublisher: Bool { !publishers.isEmpty }
 
@@ -2020,32 +2039,9 @@ struct InvestorDigestView: View {
         guard !delayed.isEmpty else { return nil }
         return "Current issuer headlines are unavailable for \(Set(delayed).sorted().joined(separator: ", "))."
     }
-    private var recentlyCheckedHeldIssuers: Set<String> {
-        guard portfolio != nil, !isSample, owner.isConnected,
-              let watch = owner.currentListingWatch else { return [] }
-        let now = Date.now
-        return Set(watched.compactMap { company in
-            let scope = PortfolioChangesScope(companies: [company], listings: [], expectedIssuers: [:])
-            let checked = PortfolioChanges.checkedThrough(watch: nil, scope: scope, listed: [],
-                                                           listingWatch: watch, now: now)
-            return checked == nil ? nil : company.cik
-        })
-    }
-
-    private var unconfirmedHoldings: [String] {
-        guard let portfolio, !isSample, owner.isConnected, load?.session == owner.sessionID else { return [] }
-        var issuers = recentlyCheckedHeldIssuers.union(current?.issuers.map(\.cik) ?? [])
-        if let headlines, headlines.session == owner.sessionID {
-            let covered = Set(headlines.receipt.sources.filter { $0.status != .unavailable }.map(\.symbol))
-            issuers.formUnion(IssuerHeadlineReceipt.publisherDirectory(owner.companies).filter { covered.contains($0.symbol) }.map(\.cik))
-        }
-        let directory = IssuerHeadlineReceipt.publisherDirectory(owner.companies)
-        let symbols = directory.filter { issuers.contains($0.cik) }.map(\.symbol)
-        return portfolio.symbols.subtracting(symbols).sorted()
-    }
     private var audience: [ResearchCompany] {
         let listings = locallyMatchedListings + (connectedListings?.compactMap(\.listing) ?? [])
-        return watched + listings.map { ResearchCompany(symbol: $0.symbol, name: $0.name, cik: $0.cik) }
+        return verifiedWatched + listings.map { ResearchCompany(symbol: $0.symbol, name: $0.name, cik: $0.cik) }
     }
 
     private func includesIssuer(_ cik: String) -> Bool { focusedIssuer == nil || focusedIssuer == cik }
@@ -2076,17 +2072,17 @@ struct InvestorDigestView: View {
             return .sample(briefs: briefs, watched: watched)
         }
         let now = Date()
-        let included = InvestorDigest.includedTimeline(companies: watched, listings: scopedEarningsListings, now: now)
+        let included = InvestorDigest.includedTimeline(companies: verifiedWatched, listings: scopedEarningsListings, now: now)
         let available = included.entries.isEmpty ? nil : included
         guard owner.isConnected else { return available }
         if watched.isEmpty && !hasPublisher, portfolio == nil, let listedWatchSession,
            listedWatchSession != listedWatchChecked, owner.currentListingWatch == nil { return available }
-        let filings = current.flatMap { try? InvestorDigest.from(receipt: $0, directory: owner.companies, watched: watched, now: now) }
+        let filings = current.flatMap { try? InvestorDigest.from(receipt: $0, directory: owner.companies, watched: verifiedWatched, now: now) }
         var merged = filings
         if headlines?.session == owner.sessionID, let newsroom = headlines?.receipt {
             merged = (merged ?? .init(entries: [])).addingHeadlines(newsroom, watched: headlineAudience, directory: owner.companies)
         }
-        if let checked { merged = checked.combined(with: merged ?? .init(entries: []), held: watched) }
+        if let checked { merged = checked.combined(with: merged ?? .init(entries: []), held: verifiedWatched) }
         if let connectedListings {
             merged = (merged ?? .init(entries: [])).addingListedFilings(connectedListings, listingWatch: owner.currentListingWatch, now: now)
         }
@@ -2249,7 +2245,7 @@ struct InvestorDigestView: View {
         .refreshable {
             await refreshBrokerage(force: true)
             await refresh()
-            if let listedScope { await readListedHoldings(listedScope) }
+            if let filingLookupScope { await readListedHoldings(filingLookupScope) }
             else if let session = listedWatchSession { await readExactFilingWatch(session) }
             if let marketReadScope { await readBriefingMoves(marketReadScope) }
             if let screenScope { await readBriefingIdeas(screenScope) }
@@ -2344,9 +2340,13 @@ struct InvestorDigestView: View {
     }
 
     private var missingFilingLookups: [String] {
-        guard let listedScope, listed != nil else { return [] }
-        let available = Set(resolvedHoldings.filter { $0.checkedThrough != nil }.map(\.entry.id))
-        return listedScope.listings.filter { !available.contains($0.id) }.map(\.symbol)
+        guard portfolio != nil, !isSample, owner.isConnected else { return [] }
+        if filingLookupScope != nil && listed == nil { return [] }
+        if filingLookupScope == nil && load?.session != owner.sessionID && !failed { return [] }
+        let scope = PortfolioChangesScope(companies: watched, listings: filingLookupScope?.listings ?? [],
+                                          expectedIssuers: filingLookupScope?.expectedIssuers ?? [:])
+        return PortfolioChanges.filingCoverage(watch: failed ? nil : current, scope: scope, listed: currentListingChecks,
+                                                 listingWatch: owner.currentListingWatch).missingSymbols
     }
 
     private func monitoringIsOutOfDate(_ now: Date) -> Bool {
@@ -2356,7 +2356,7 @@ struct InvestorDigestView: View {
 
     private func coverageDisclosure(_ shown: InvestorDigest?, now: Date) -> some View {
         let incomplete = failed || monitoringIsOutOfDate(now) || headlineNotice != nil
-            || !unconfirmedHoldings.isEmpty || !missingFilingLookups.isEmpty
+            || !missingFilingLookups.isEmpty
         return DisclosureGroup(isExpanded: $showSourceCoverage) {
             VStack(alignment: .leading, spacing: 8) {
                 coverageDetails(shown, now: now)
@@ -2383,21 +2383,18 @@ struct InvestorDigestView: View {
             Text("Showing earlier filings. Monitoring coverage may be out of date.")
                 .font(.kea(.footnote)).foregroundStyle(Palette.caution)
         } else if owner.isConnected, failed, current == nil, shown != nil {
-            Text(recentlyCheckedHeldIssuers.isEmpty ? "SEC filing updates are unavailable." : "Some filing sources couldn’t refresh.")
+            Text("The issuer monitor couldn’t refresh.")
                 .font(.kea(.footnote)).foregroundStyle(Palette.caution)
         }
         if let headlineNotice {
             Text(headlineNotice).font(.kea(.footnote)).foregroundStyle(Palette.muted)
         }
-        if !unconfirmedHoldings.isEmpty {
-            Text("Automatic source coverage unconfirmed for \(unconfirmedHoldings.joined(separator: ", ")).")
-                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-        }
-        if let listedScope, !listedScope.listings.isEmpty, listed == nil {
+        if filingLookupScope != nil, listed == nil {
             ProgressView(portfolio?.positionSymbol.map { "Checking \($0) filings" } ?? "Checking recent SEC filings for holdings")
         } else if !missingFilingLookups.isEmpty {
             Text("SEC filing lookup unavailable for \(missingFilingLookups.joined(separator: ", ")).")
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                .accessibilityIdentifier("digest.unverifiedFilingChecks")
         }
         if let checkScope {
             let checking = requested == checkScope
@@ -2574,15 +2571,15 @@ struct InvestorDigestView: View {
         let requestID = UUID()
         listedRequestID = requestID
         await readExactFilingWatch(scope.session)
-        guard !Task.isCancelled, scope == listedScope, listedRequestID == requestID else { return }
+        guard !Task.isCancelled, scope == filingLookupScope, listedRequestID == requestID else { return }
         let remaining = PortfolioChanges.holdingsNeedingLookup(scope.holdings, listingWatch: owner.currentListingWatch,
                                                               now: .now, rechecking: Set(rejectedListedHoldings.map(\.id)))
         var entries: [HeldSECFilingReceipt.Entry] = []
         for batch in LinkedAccountPricing.batches(remaining) {
-            guard scope == listedScope, listedRequestID == requestID, !Task.isCancelled else { return }
+            guard scope == filingLookupScope, listedRequestID == requestID, !Task.isCancelled else { return }
             if let response = try? await owner.readHeldSECFilings(batch) { entries += response.results }
         }
-        guard scope == listedScope, listedRequestID == requestID, !Task.isCancelled else { return }
+        guard scope == filingLookupScope, listedRequestID == requestID, !Task.isCancelled else { return }
         listedLookup = (scope, entries)
     }
 
