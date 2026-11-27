@@ -15,6 +15,11 @@ extension OwnerFilingWatch.VerifiedCurrentEvent {
             let monthDate = ResearchDate.parse(month + "-01")
             let monthTitle = monthDate?.formatted(.dateTime.month(.wide).year().locale(locale)) ?? month
             return "TSMC and its subsidiaries reported \(total) in buildings and facilities acquisitions for \(monthTitle)."
+        case .equityPlacement(let placement):
+            let proceeds = ReportedAmountText.compact(placement.privateProceeds, currency: "USD", locale: locale)
+            let shares = placement.privateShares.formatted(.number.locale(locale))
+            let price = placement.pricePerShare.formatted(.currency(code: "USD").locale(locale))
+            return "Anthropic closed a private placement of \(shares) Class N shares at \(price) each on \(ResearchDate.display(placement.date)). The issuer reported about \(proceeds) in proceeds from that placement."
         }
     }
 }

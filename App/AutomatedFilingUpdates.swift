@@ -238,6 +238,8 @@ struct AutomatedFilingUpdates: View {
                     Text(readable.draft.title)
                 } else if item.status == .ready {
                     Text("\(company?.name ?? item.symbol) filing brief")
+                } else if case .equityPlacement? = event {
+                    Text("\(company?.displayName ?? item.symbol) IPO and private placement")
                 } else {
                     let kind = item.filingTitle == item.form ? "Form \(item.form)" : item.filingTitle.lowercased()
                     Text("\(company?.displayName ?? item.symbol) \(kind)")
@@ -247,7 +249,8 @@ struct AutomatedFilingUpdates: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
             // The source date and the filing's own state, always beside the headline.
-            note("Filed \(ownerClock(item.publishedAt))" + (readable == nil && item.status != .ready && monthly == nil ? " · \(label(for: item.status))" : ""))
+            note("Filed \(ownerClock(item.publishedAt))" + (readable == nil && item.status != .ready && monthly == nil && event == nil
+                 ? " · \(label(for: item.status))" : ""))
             switch hero {
             case .monthlyRevenue: if let monthly { monthlyHero(monthly) }
             case .briefComparison: if let readable, let comparison { comparisonHero(comparison, version: readable.versionId) }
@@ -255,7 +258,9 @@ struct AutomatedFilingUpdates: View {
             case .releaseRevenue: if let release { releaseRevenue(release, item: item) }
             case .none: EmptyView()
             }
-            if let event {
+            if case .equityPlacement(let placement)? = event, hero == .none {
+                placementReadout(placement, item: item)
+            } else if let event {
                 Text(event.detail(locale: locale)).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("updates.currentEvent.details")
@@ -292,6 +297,43 @@ struct AutomatedFilingUpdates: View {
         .keaFeaturedSurface(hero != .none || event?.shouldLead == true || readable?.draft.updateFinding != nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("updates.automatic.featured")
+    }
+
+    private func placementReadout(_ placement: OwnerFilingWatch.VerifiedCurrentEvent.EquityPlacement,
+                                  item: OwnerFilingWatch.Item) -> some View {
+        let amount = ReportedAmountText.compact(placement.privateProceeds, currency: "USD", locale: locale)
+        let price = placement.pricePerShare.formatted(.currency(code: "USD").locale(locale))
+        let shares = placement.privateShares.formatted(.number.locale(locale))
+        let gross = ReportedAmountText.compact(placement.combinedGross, currency: "USD", locale: locale)
+        return VStack(alignment: .leading, spacing: 6) {
+            heroNumber(amount, value: placement.privateProceeds, contextID: "\(item.eventId)|private-placement",
+                       accessibility: "About \(amount) in private placement proceeds")
+            note("Approximate private placement proceeds · closed \(ResearchDate.display(placement.date))")
+            Text("\(shares) Class N shares at \(price) each")
+                .font(.kea(.subheadline, weight: .medium)).monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("updates.currentEvent.details")
+            DisclosureGroup("Public offering and combined proceeds") {
+                VStack(alignment: .leading, spacing: 6) {
+                    let count = placement.publicShares.formatted(.number.locale(locale))
+                    let issuer = placement.issuerPublicShares.formatted(.number.locale(locale))
+                    let sellers = placement.sellerPublicShares.formatted(.number.locale(locale))
+                    Text("\(count) Class A shares at \(price) each in the public offering. Anthropic sold \(issuer). Selling stockholders sold \(sellers).")
+                    Text("About \(gross) in gross proceeds across both transactions, including selling stockholders’ proceeds and before offering costs.")
+                        .accessibilityIdentifier("updates.currentEvent.combinedGross")
+                }
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+            }
+            .font(.kea(.footnote, weight: .semibold)).tint(Palette.focus)
+            if focus != nil {
+                NavigationLink(value: Route.companySection(symbol: item.symbol, section: .financials)) {
+                    Label("Read prospectus financials", systemImage: "chart.bar.doc.horizontal")
+                        .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("updates.currentEvent.prospectusFinancials")
+            }
+        }
     }
 
     @ViewBuilder private func actions(_ item: OwnerFilingWatch.Item, release: OwnerFilingWatch.VerifiedRevenue?) -> some View {

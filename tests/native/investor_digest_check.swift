@@ -5,6 +5,7 @@ import Foundation
         let today = "2026-11-23"
         try verifyQuarterStatement()
         try verifyCurrentReport()
+        try verifyEquityPlacement()
         precondition(InvestorDigest.publishedDay(today) == today)
         precondition(InvestorDigest.publishedDay("2026-11-23T01:00:00Z") == "2026-11-22")
         precondition(InvestorDigest.pickerDate(today).map(InvestorDigest.day) == today)
@@ -167,6 +168,37 @@ import Foundation
         precondition(mismatched.items[0].verifiedCurrentEvent(now: now) == nil)
         let fallback = try InvestorDigest.from(receipt: mismatched, directory: [company], watched: [company], now: now)
         precondition(fallback.entries[0].source?.absoluteString == url && fallback.entries[0].title == "Form 8-K")
+    }
+
+    private static func verifyEquityPlacement() throws {
+        let company = ResearchCompany.initial.first { $0.symbol == "ANT" }!
+        let date = "2026-11-25"
+        let stamp = "2026-11-27T17:00:00Z"
+        let now = ISO8601DateFormatter().date(from: stamp)!
+        let url = "https://www.sec.gov/Archives/edgar/data/2130357/000162828026099999/ant-20261119.htm"
+        var terms = ["private_shares": "200000000", "price_per_share": "75.00", "public_shares": "81000000",
+                     "issuer_public_shares": "75000000", "seller_public_shares": "6000000", "combined_gross": "21100000000"]
+        func decode() throws -> OwnerFilingWatch {
+            let figures: [String: Any] = ["schema_version": "sec-current-report-facts-v1", "kind": "ipo_private_placement_closed",
+                "currency": "USD", "source_url": url, "source_sha256": String(repeating: "a", count: 64),
+                "retrieved_at": stamp, "activity_date": "2026-11-20", "amount": "15000000000", "equity_placement": terms]
+            let event: [String: Any] = ["symbol": company.symbol, "event_id": "sec:0002130357:0001628280-26-099999",
+                "form": "8-K", "published_at": date, "source_url": url, "status": "filing_available",
+                "notice_kind": "material_agreement", "reported_current_event": figures]
+            let receipt: [String: Any] = ["schema_version": "owner-filing-watch-v1", "status": "active", "last_checked_at": stamp,
+                "issuers": [["cik": company.cik, "symbols": [company.symbol], "state": "quiet"]], "items": [event]]
+            return try ResearchJSON.decoder.decode(OwnerFilingWatch.self, from: JSONSerialization.data(withJSONObject: receipt))
+        }
+        let receipt = try decode()
+        let locale = Locale(identifier: "en_US")
+        let digest = try InvestorDigest.from(receipt: receipt, directory: [company], watched: [company], now: now, locale: locale)
+        precondition(digest.entries.first?.title == "IPO and private placement" && digest.entries.first?.detail?.contains("USD 15B") == true)
+        let audio = DigestBriefingScript.make(groups: digest.groups(on: date), day: date, scope: "Portfolio",
+                                             isSample: false, locale: locale, now: now)
+        precondition(audio?.segments.contains { $0.source?.absoluteString == url && $0.text.contains("200,000,000 Class N shares") } == true)
+        terms["seller_public_shares"] = "7000000"
+        let mismatched = try decode()
+        precondition(mismatched.items[0].verifiedCurrentEvent(now: now) == nil)
     }
 
     private static func verifyQuarterStatement() throws {

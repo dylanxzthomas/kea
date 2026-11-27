@@ -336,7 +336,7 @@ struct OwnerFinancialHistorySection: View {
             } else {
                 if company.symbol == "ANT", selection.statement == nil || selection.statement == .income {
                     // The latest unaudited quarters lead; the audited annual path stays for older or failed servers.
-                    OwnerANTQuarterlyView().id(owner.sessionID)
+                    OwnerANTQuarterlyView(included: includedAnthropic, refreshFromPrivate: true).id(owner.sessionID)
                     OwnerANTFiledAnnualView().id(owner.sessionID)
                 }
                 switch phase {
@@ -2008,12 +2008,12 @@ struct ANTQuarterReading {
 }
 // END FOUNDATION ANT QUARTERS
 
-/// Anthropic Company → Financials: the prospectus's unaudited quarters, one at a time, latest first. An older or
-/// failing server shows nothing here or a retry, and the audited annual card below still reads.
+/// Anthropic Company → Financials: the prospectus’s unaudited quarters, latest first.
 private struct OwnerANTQuarterlyView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.locale) private var locale
     var included: OwnerProspectusFinancials? = nil
+    var refreshFromPrivate = false
     private enum Phase { case loading, loaded(OwnerProspectusFinancials?), failed }
     @State private var phase = Phase.loading
     @State private var attempt = 0
@@ -2021,21 +2021,24 @@ private struct OwnerANTQuarterlyView: View {
 
     var body: some View {
         Group {
-            switch included.map({ .loaded($0) }) ?? phase {
-            case .loading:
+            if case .loaded(let financials) = phase, let reading = ANTQuarterReading(financials), let report = financials?.report {
+                content(reading, report: report)
+            } else if let included, let reading = ANTQuarterReading(included), let report = included.report {
+                if refreshFromPrivate { IncludedSECSourceLabel(retrievedAt: report.retrievedAt) }
+                content(reading, report: report)
+                if case .failed = phase {
+                    Button("Refresh quarterly figures") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
+                }
+            } else if case .loading = phase {
                 ProgressView("Opening quarterly figures").tint(Palette.accent).foregroundStyle(Palette.muted)
-            case .failed:
+            } else if case .failed = phase {
                 SectionStatusView(status: .unavailable, title: "Quarterly figures couldn’t load",
                                   message: "The audited annual revenue below is still available.")
                 Button("Try again") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
-            case .loaded(let financials):
-                if let reading = ANTQuarterReading(financials), let report = financials?.report {
-                    content(reading, report: report)
-                }
             }
         }
         .task(id: attempt) {
-            guard included == nil else { return }
+            guard refreshFromPrivate else { return }
             phase = .loading
             do {
                 let value = try await owner.readANTQuarterlyProspectus()

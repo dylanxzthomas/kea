@@ -115,6 +115,15 @@ struct OwnerFilingWatch: Decodable, Equatable {
     }
 
     struct CurrentEventWire: Decodable, Equatable {
+        struct EquityPlacement: Decodable, Equatable {
+            let privateShares: String
+            let pricePerShare: String
+            let publicShares: String
+            let issuerPublicShares: String
+            let sellerPublicShares: String
+            let combinedGross: String
+        }
+
         let schemaVersion: String
         let kind: String
         let sourceUrl: String
@@ -125,18 +134,32 @@ struct OwnerFilingWatch: Decodable, Equatable {
         let activityDate: String?
         let previousAmount: String?
         let period: String?
+        let equityPlacement: EquityPlacement?
     }
 
     enum VerifiedCurrentEvent: Equatable {
+        struct EquityPlacement: Equatable {
+            let date: String
+            let privateProceeds: Decimal
+            let privateShares: Int
+            let pricePerShare: Decimal
+            let publicShares: Int
+            let issuerPublicShares: Int
+            let sellerPublicShares: Int
+            let combinedGross: Decimal
+        }
+
         case debtOffering(amount: Decimal, date: String)
         case dividendAdjustment(amount: Decimal, previous: Decimal, fiscalPeriod: String, payment: String)
         case buildingAcquisitions(amount: Decimal, month: String)
+        case equityPlacement(EquityPlacement)
 
         var title: String {
             switch self {
             case .debtOffering: "Canadian-dollar debt offering"
             case .dividendAdjustment: "Cash dividend adjustment"
             case .buildingAcquisitions: "Buildings and facilities acquisitions"
+            case .equityPlacement: "IPO and private placement"
             }
         }
 
@@ -501,7 +524,7 @@ struct OwnerFilingWatch: Decodable, Equatable {
 
 extension OwnerFilingWatch.Item {
     func verifiedCurrentEvent(now: Date) -> OwnerFilingWatch.VerifiedCurrentEvent? {
-        guard noticeKind == nil, let wire = reportedCurrentEvent, wire.schemaVersion == "sec-current-report-facts-v1",
+        guard let wire = reportedCurrentEvent, wire.schemaVersion == "sec-current-report-facts-v1",
               wire.sourceUrl == sourceUrl, Self.matches(wire.sourceSha256, #"\A[0-9a-f]{64}\z"#),
               let published = OwnerFilingCheckValidator.timestamp(publishedAt, dateAllowed: true),
               let retrieved = OwnerFilingCheckValidator.timestamp(wire.retrievedAt),
@@ -511,6 +534,7 @@ extension OwnerFilingWatch.Item {
         let issuer = switch (symbol, form, wire.currency) {
         case ("GOOG", "8-K", "CAD"): "0001652044"
         case ("TSM", "6-K", "TWD"): "0001046179"
+        case ("ANT", "8-K", "USD"): "0002130357"
         default: ""
         }
         guard let cik = UInt64(issuer), Self.matches(eventId, "\\Asec:" + issuer + #":[0-9]{10}-[0-9]{2}-[0-9]{6}\z"#) else { return nil }
@@ -519,6 +543,7 @@ extension OwnerFilingWatch.Item {
         let filename = String(sourceUrl.dropFirst(prefix.count))
         guard sourceUrl.hasPrefix(prefix), Self.matches(filename, #"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,194}\.html?\z"#),
               !filename.contains("..") else { return nil }
+        if symbol != "ANT", noticeKind != nil || wire.equityPlacement != nil { return nil }
 
         switch (symbol, wire.kind) {
         case ("GOOG", "debt_offering_closed"):
@@ -543,6 +568,25 @@ extension OwnerFilingWatch.Item {
                   let end = calendar.dateInterval(of: .month, for: first)?.end.addingTimeInterval(-86_400),
                   (0...(62 * 86_400)).contains(filed.timeIntervalSince(end)) else { return nil }
             return .buildingAcquisitions(amount: amount, month: month)
+        case ("ANT", "ipo_private_placement_closed"):
+            guard noticeKind == nil || noticeKind == .materialAgreement,
+                  Self.matches(filename, #"\Aant-[0-9]{8}\.htm\z"#), wire.previousAmount == nil, wire.period == nil,
+                  let day = wire.activityDate, day.count == 10,
+                  let closed = OwnerFilingCheckValidator.timestamp(day, dateAllowed: true),
+                  (0...(14 * 86_400)).contains(filed.timeIntervalSince(closed)),
+                  let placement = wire.equityPlacement,
+                  let privateShares = Self.placementShareCount(placement.privateShares),
+                  let publicShares = Self.placementShareCount(placement.publicShares),
+                  let issuerShares = Self.placementShareCount(placement.issuerPublicShares),
+                  let sellerShares = Self.placementShareCount(placement.sellerPublicShares),
+                  issuerShares + sellerShares == publicShares,
+                  let price = Self.currentEventAmount(placement.pricePerShare),
+                  let gross = Self.currentEventAmount(placement.combinedGross), amount >= 1_000_000, amount < gross,
+                  abs(Decimal(privateShares) * price - amount) <= 50_000_000,
+                  abs(Decimal(publicShares + privateShares) * price - gross) <= 50_000_000 else { return nil }
+            return .equityPlacement(.init(date: day, privateProceeds: amount, privateShares: privateShares,
+                                          pricePerShare: price, publicShares: publicShares, issuerPublicShares: issuerShares,
+                                          sellerPublicShares: sellerShares, combinedGross: gross))
         default:
             return nil
         }
@@ -552,6 +596,10 @@ extension OwnerFilingWatch.Item {
         guard matches(raw, #"\A(?:0|[1-9][0-9]{0,13})(?:\.[0-9]{1,8})?\z"#),
               let amount = Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX")), amount > 0 else { return nil }
         return amount
+    }
+
+    private static func placementShareCount(_ raw: String) -> Int? {
+        matches(raw, #"\A[1-9][0-9]{0,10}\z"#) ? Int(raw) : nil
     }
 
     func verifiedMonthlyRevenue(now: Date) -> OwnerFilingWatch.VerifiedMonthlyRevenue? {
