@@ -4703,8 +4703,10 @@ struct HeadlineFigure: View {
                     .font(.display(size: min(size, 96), weight: .light)).foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: 2) {
-                    FinancialNumberText(text: changeText, value: metric.isPercent ? metric.pointChange : metric.change, contextID: "\(numberContext)|change")
-                        .font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                    let change = metric.isPercent ? metric.pointChange : metric.change
+                    FinancialNumberText(text: changeText, value: change, contextID: "\(numberContext)|change")
+                        .font(.mono(.subheadline, weight: .semibold))
+                        .foregroundStyle(change.map(ChangeTint.forPercent) ?? Palette.muted)
                     Text("vs \(metric.priorPeriod)").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 }
             }
@@ -4758,13 +4760,15 @@ struct MetricRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let change = metric.isPercent ? metric.pointChange : metric.change
+        let changeTint = change.map(ChangeTint.forPercent) ?? Palette.muted
         Group {
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(metric.name).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                     Text("\(metric.currentPeriod): \(display(metric.current))").foregroundStyle(Palette.ink)
                     Text("\(metric.priorPeriod): \(display(metric.prior))").foregroundStyle(Palette.muted)
-                    Text("Change \(changeText)").foregroundStyle(Palette.ink)
+                    (Text("Change ").foregroundStyle(Palette.muted) + Text(changeText).foregroundStyle(changeTint))
                 }
                 .font(.mono(.subheadline))
             } else {
@@ -4773,7 +4777,7 @@ struct MetricRow: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     cell(display(metric.current), Palette.ink, .semibold, value: metric.current, role: "current")
                     cell(display(metric.prior), Palette.muted, .regular, value: metric.prior, role: "prior")
-                    cell(changeText, Palette.ink, .semibold, value: metric.isPercent ? metric.pointChange : metric.change, role: "change")
+                    cell(changeText, changeTint, .semibold, value: change, role: "change")
                     Image(systemName: "chevron.right").font(.kea(.caption2, weight: .semibold)).foregroundStyle(Palette.faint)
                         .frame(width: 10).accessibilityHidden(true)
                 }

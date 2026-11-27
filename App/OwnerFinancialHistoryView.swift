@@ -1142,7 +1142,9 @@ private struct AppleProfitabilitySection: View {
             if let previous {
                 let points = (current.margin - previous.margin) * 100
                 let change = points.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
-                Text("\(margin) gross margin · \(change) pp YoY").font(.kea(.footnote)).monospacedDigit()
+                (Text("\(margin) gross margin · ")
+                 + Text("\(change) pp").foregroundStyle(ChangeTint.forPercent(points))
+                 + Text(" YoY")).font(.kea(.footnote)).monospacedDigit()
                     .accessibilityLabel("\(margin) gross margin, \(change) percentage points year over year")
             } else {
                 Text("\(margin) gross margin").font(.kea(.footnote)).monospacedDigit()

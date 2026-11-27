@@ -596,7 +596,9 @@ struct IncludedFilingUpdates: View {
                     }
                 } else {
                     amount(line.current, featured: featured)
-                    if let change = line.change { Text(change).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
+                    if let change = line.change {
+                        Text(change).font(.kea(.footnote)).foregroundStyle(line.movement?.tint ?? Palette.muted)
+                    }
                 }
                 Text(figures.period).font(.kea(.caption)).foregroundStyle(Palette.muted)
             }

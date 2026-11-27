@@ -1801,7 +1801,7 @@ private struct CompanyPositionsSheet: View {
                                         .monospacedDigit()
                                 }
                                 if let change = HoldingRowAmount.Change.brokerage(lot.position, locale: locale) {
-                                    LabeledContent(change.label, value: change.fullText).monospacedDigit()
+                                    LabeledContent(change.label) { change.styledText.monospacedDigit() }
                                 }
                                 if let account {
                                     if let allocation = BrokerageHoldingsAllocation.make(account), let match = allocation.position(lot.position.id) {
@@ -1892,7 +1892,7 @@ private struct CompanyPositionsSheet: View {
                 if let imported = value.imported {
                     Text("From your CSV · \(ResearchDate.display(imported.day))").font(.kea(.caption)).foregroundStyle(Palette.muted)
                     if let change = HoldingRowAmount.Change.make(for: row, value: imported.amount, currency: row.currency, imported: true, locale: locale) {
-                        LabeledContent(change.label, value: change.fullText).monospacedDigit()
+                        LabeledContent(change.label) { change.styledText.monospacedDigit() }
                     }
                 }
                 if let weight = value.weight {
@@ -3587,7 +3587,7 @@ private struct HoldingUpdatesEntry: View {
                         if let figure = report.figures?.lines.first {
                             Text("\(figure.label) · \(figure.current)").font(.kea(.footnote)).foregroundStyle(Palette.ink)
                             if let change = figure.change {
-                                Text(change).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                                Text(change).font(.kea(.caption)).foregroundStyle(figure.movement?.tint ?? Palette.muted)
                             }
                         }
                         Text("\(report.isIncludedReport ? "Included SEC report" : "SEC") · Filed \(ResearchDate.display(report.day))")
@@ -4970,14 +4970,14 @@ struct PortfolioPositionsView: View {
                     LabeledContent("Market value", value: money(value.market, position.currency))
                     LabeledContent("Price per share", value: money(quote.price, position.currency))
                     if let change = HoldingRowAmount.Change.make(for: position, value: value.market, currency: quote.currency, imported: false) {
-                        LabeledContent(change.label, value: change.fullText)
+                        LabeledContent(change.label) { change.styledText.monospacedDigit() }
                     }
                 } footer: { Text(quote.attribution) }
             } else if let imported = position.importedValue {
                 Section {
                     LabeledContent("Reported value", value: money(imported.amount, position.currency))
                     if let change = HoldingRowAmount.Change.make(for: position, value: imported.amount, currency: position.currency, imported: true) {
-                        LabeledContent(change.label, value: change.fullText)
+                        LabeledContent(change.label) { change.styledText.monospacedDigit() }
                     }
                 } header: { Text("Last imported value") } footer: {
                     Text("From your CSV · \(ResearchDate.display(imported.day))")
@@ -5972,6 +5972,9 @@ private struct HoldingRowAmount {
         }
         var fullText: String {
             percentText.map { "\(currency) \(amountText) (\($0))" } ?? "\(currency) \(amountText)"
+        }
+        var styledText: Text {
+            ChangeTint.paired(amount: "\(currency) \(amountText)", percent: percentText, change: amount)
         }
         var pill: KeaChangePill {
             KeaChangePill(change: amount, text: amountText, measure: .amount, percentText: percentText)
@@ -7433,9 +7436,7 @@ private struct LinkedBrokerageAccounts: View {
                                 LabeledContent("Estimated brokerage value", value: markAmount(amount, currency: currency))
                                 if let change = HoldingRowAmount.Change.brokerage(position, locale: locale) {
                                     LabeledContent(change.label) {
-                                        ChangeTint.paired(amount: "\(change.currency) \(change.amountText)",
-                                                          percent: change.percentText, change: change.amount)
-                                            .monospacedDigit()
+                                        change.styledText.monospacedDigit()
                                     }
                                 }
                                 if exposure == nil { holdingsSync(account) }

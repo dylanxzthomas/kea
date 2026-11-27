@@ -46,11 +46,11 @@ enum Palette {
 enum ChangeTint {
     enum Measure: Equatable { case amount, percent }
 
-    // Currency changes are cooler, while percentage changes use warmer greens and reds.
-    private static let amountGain = Color(light: 0x07604B, dark: 0x50DAB0)
-    private static let amountLoss = Color(light: 0x9E2547, dark: 0xFF83A1)
-    private static let percentGain = Color(light: 0x36651F, dark: 0x8BDD72)
-    private static let percentLoss = Color(light: 0xA23225, dark: 0xFFA18E)
+    // Amounts use jade and red. Percentages and percentage points use leaf and coral.
+    private static let amountGain = Color(light: 0x076043, dark: 0x52D6A0)
+    private static let amountLoss = Color(light: 0xA3233A, dark: 0xFF787F)
+    private static let percentGain = Color(light: 0x41641C, dark: 0xA3D969)
+    private static let percentLoss = Color(light: 0xA23225, dark: 0xFFA087)
 
     static func forAmount(_ amount: Decimal) -> Color {
         resolve(amount, gain: amountGain, loss: amountLoss)

@@ -683,7 +683,7 @@ private struct CompanyValuationReader: View {
             if let span = history.span {
                 Text("\(fiscalYear(span.oldest.periodEnd)) to \(fiscalYear(span.newest.periodEnd)), as restated in one \(span.newest.filing.form)")
                     .font(.kea(.subheadline, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
-                Text(spanText(span)).font(.kea(.subheadline)).monospacedDigit()
+                spanText(span).font(.kea(.subheadline)).monospacedDigit()
             }
             if !history.singleFiling {
                 Text("Older years come from earlier filings, which may use a different share basis (for example before a stock split). Those years are listed as filed, without a growth figure.")
@@ -739,8 +739,8 @@ private struct CompanyValuationReader: View {
                     Text(amountText(year.declared.amount, unit: unit)).fontWeight(.semibold).monospacedDigit()
                 } label: { Text(fiscalYear(year.declared.periodEnd)) }
                 .font(.kea(.subheadline))
-                Text(changeText(year.change) + " · " + payoutText(year.payout))
-                    .font(.kea(.caption)).foregroundStyle(Palette.muted).monospacedDigit()
+                (changeText(year.change) + Text(" · " + payoutText(year.payout)).foregroundStyle(Palette.muted))
+                    .font(.kea(.caption)).monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
@@ -757,7 +757,7 @@ private struct CompanyValuationReader: View {
         ForEach(DividendDeclarationHistory.quarters(metric.quarterly.compactMap(DividendDeclarationHistory.Entry.init))) { quarter in
             VStack(alignment: .leading, spacing: 3) {
                 line("Quarter ended \(dateText(quarter.declared.periodEnd))", amountText(quarter.declared.amount, unit: unit))
-                Text(changeText(quarter.change, quarterly: true)).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                changeText(quarter.change, quarterly: true).font(.kea(.caption)).monospacedDigit()
                 receiptLink(quarter.declared.filing)
             }
         }
@@ -780,20 +780,26 @@ private struct CompanyValuationReader: View {
         .font(.kea(.caption)).monospacedDigit()
     }
 
-    private func spanText(_ span: DividendDeclarationHistory.Span) -> String {
-        let total = "\(signed(span.total)) total"
+    private func spanText(_ span: DividendDeclarationHistory.Span) -> Text {
+        let total = Text(signed(span.total)).foregroundStyle(ChangeTint.forPercent(span.total)) + Text(" total")
         guard let perYear = span.perYear else { return total }
-        return "\(total) · \(signed(Decimal(perYear))) a year, compounded"
+        let annual = Decimal(perYear)
+        return total + Text(" · ") + Text(signed(annual)).foregroundStyle(ChangeTint.forPercent(annual))
+            + Text(" a year, compounded")
     }
 
-    private func changeText(_ change: DividendDeclarationHistory.Change, quarterly: Bool = false) -> String {
+    private func changeText(_ change: DividendDeclarationHistory.Change, quarterly: Bool = false) -> Text {
         let prior = quarterly ? "year-earlier quarter" : "prior year"
+        let detail: String
         switch change {
-        case .percent(let value, _): return "\(signed(value)) vs \(prior), same filing"
-        case .differentFiling: return "Not compared: \(prior) is from a different filing"
-        case .noBaseline: return "Not compared: \(prior) was zero"
-        case .noPrior: return quarterly ? "No year-earlier quarter in this range" : "No prior year in this range"
+        case .percent(let value, _):
+            return Text(signed(value)).foregroundStyle(ChangeTint.forPercent(value))
+                + Text(" vs \(prior), same filing").foregroundStyle(Palette.muted)
+        case .differentFiling: detail = "Not compared: \(prior) is from a different filing"
+        case .noBaseline: detail = "Not compared: \(prior) was zero"
+        case .noPrior: detail = quarterly ? "No year-earlier quarter in this range" : "No prior year in this range"
         }
+        return Text(detail).foregroundStyle(Palette.muted)
     }
 
     private func payoutText(_ payout: DividendDeclarationHistory.Payout) -> String {

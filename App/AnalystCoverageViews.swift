@@ -745,8 +745,9 @@ struct AnalystCoverageView: View {
                     Text("\(actual.basis) · Filed \(actual.filed)").font(.kea(.caption)).foregroundStyle(Palette.muted)
                     if let estimate = loaded.coverage?.history.first(where: { $0.difference(from: actual) != nil }),
                        let difference = estimate.difference(from: actual) {
-                        Text("Consensus \(money(estimate.consensus, currency: estimate.currency)) · Difference \(signed(difference))")
-                            .font(.kea(.subheadline))
+                        (Text("Consensus \(money(estimate.consensus, currency: estimate.currency)) · Difference ")
+                         + Text(signed(difference)).foregroundStyle(ChangeTint.forAmount(difference)))
+                            .font(.kea(.subheadline)).monospacedDigit()
                         Text("\(estimate.contributors) estimates · As of \(estimate.asOf)").font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
                     if let url = actual.filing { CompactSECFilingLink(title: "Original SEC filing", url: url) }

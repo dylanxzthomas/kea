@@ -1027,7 +1027,7 @@ struct PortfolioFilingLookup {
 #if os(iOS)
 import SwiftUI
 
-private extension DigestReportedFigures.Line.Movement {
+extension DigestReportedFigures.Line.Movement {
     var tint: Color {
         switch self {
         case .percent(let change): ChangeTint.forPercent(change)
