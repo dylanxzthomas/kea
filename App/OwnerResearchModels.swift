@@ -2264,7 +2264,7 @@ struct SECListingWatchReceipt: Decodable {
         }
 
         func recentVerifiedCheck(at now: Date) -> Date? {
-            guard status == .watching, let check = lastVerifiedCheck(at: now), now.timeIntervalSince(check) <= 45 * 60 else { return nil }
+            guard status == .watching, let check = lastVerifiedCheck(at: now), OwnerFilingWatch.isRecentCheck(check, at: now) else { return nil }
             return check
         }
 

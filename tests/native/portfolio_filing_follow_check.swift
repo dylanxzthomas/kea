@@ -133,6 +133,20 @@ import Foundation
         precondition(Follow.existingFollow(HeldSECListing(symbol: "GOOGL", exchange: "Nasdaq"), expectedIssuer: "0001652044", watch: followed) == nil)
         precondition(Follow.existingFollow(brk, expectedIssuer: "0001067983", watch: followed)?.listing.symbol == "BRK-B")
 
+        let googs = ResearchCompany(symbol: "GOOG", name: "Alphabet", cik: alphabet.cik)
+        let now = ISO8601DateFormatter().date(from: "2026-11-23T12:10:00Z")!
+        let issuerWatch = decode(OwnerFilingWatch.self, [
+            "schema_version": "owner-filing-watch-v1", "status": "active", "last_checked_at": "2026-11-23T12:00:00Z",
+            "issuers": [["cik": nvidia.cik, "symbols": ["NVDA"], "state": "quiet", "checked_at": "2026-11-23T12:00:00Z"],
+                        ["cik": alphabet.cik, "symbols": ["GOOG"], "state": "unverified_observation", "checked_at": NSNull()]],
+            "items": [],
+        ])
+        precondition(Follow.issuerCoverage(companies: [googs, alphabet], watch: issuerWatch, now: now) == .init(scheduled: 1, current: 0),
+                     "both classes share one issuer while an unrelated monitor is excluded")
+        precondition(Follow.issuerCoverage(companies: [nvidia], watch: issuerWatch, now: now) == .init(scheduled: 1, current: 1))
+        precondition(Follow.issuerCoverage(companies: [nvidia], watch: issuerWatch, now: now.addingTimeInterval(46 * 60)) == .init(scheduled: 1, current: 0),
+                     "a missed check stays scheduled without being labeled current")
+
         // Failures: older service, capacity, retry and mismatch stay distinct.
         precondition(Follow.failure(SECListingWatchError.unsupported) == .olderService)
         precondition(Follow.failure(SECListingWatchError.limitReached) == .capacity)

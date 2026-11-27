@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Portfolio and Updates now show companies the issuer monitor already covers, alongside explicit exact-listing follows. The portfolio coverage date requires a recent verified check for each included holding. The simulator kept an earlier Apple filing visible through an overdue monitor, cleared the coverage notice on the next scheduled refresh, and confirmed the follow picker still required a selection. It also rechecked the exact-filing outage route and an automatic brief arriving on the selected date. Native checks covered 123 Portfolio filing cases, share-class identity and follow coverage. This follows build 66.
+
 Combined iPhone build 66 compiled from `b604f93` with the selected price readout, chart recovery and automatic brief delivery in the open Portfolio digest. The app identifier, build number, arm64 executable, privacy manifest and bundled earnings archive passed verification. The unsigned package is staged at `.cache/kea-device-build-66-ready/derived/Build/Products/Release-iphoneos/Kea.app`. The paired iPhone’s developer connection was unavailable.
 
 An open Portfolio or watchlist digest now rereads the issuer monitor alongside the exact-listing monitor. A queued brief becomes readable on the existing filing row without a manual refresh. The simulator kept a selected day and its original filing as a newer day arrived, opened the matching brief, and rejected a different event with the same version ID. The native digest, source identity and audio checks passed. A live private read returned an active issuer monitor with two ready briefs and $18.852268 of the original OpenAI balance remaining. No model requests were made for these checks.

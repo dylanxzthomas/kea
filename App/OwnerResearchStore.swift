@@ -231,7 +231,7 @@ final class OwnerResearchStore: ObservableObject {
     /// Receives validated monitor reads for the active private session.
     var didReadFilingWatch: ((OwnerFilingWatch, UUID) -> Void)?
     var didReadListingWatch: ((SECListingWatchReceipt, UUID, Int) -> Void)?
-    private(set) var currentFilingWatch: OwnerFilingWatch?
+    @Published private(set) var currentFilingWatch: OwnerFilingWatch?
     var didReadMarketQuote: ((MarketSnapshot, SECListing?, UUID) -> Void)?
 
     private let files: ResearchFileStore
@@ -702,7 +702,7 @@ final class OwnerResearchStore: ObservableObject {
         guard isConnected, sessionID == capturedSession else { throw CancellationError() }
         try response?.validate(companies: registry, now: now())
         if let response {
-            currentFilingWatch = response
+            if currentFilingWatch != response { currentFilingWatch = response }
             didReadFilingWatch?(response, capturedSession)
         }
         return response

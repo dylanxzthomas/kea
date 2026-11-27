@@ -379,6 +379,24 @@ struct OwnerFilingWatch: Decodable, Equatable {
             .map { $0.addingTimeInterval(5 * 60) < now } ?? false
     }
 
+    /// An active batch can still contain missed checks for individual issuers.
+    func recentIssuerCheck(_ cik: String, at now: Date) -> Date? {
+        guard status == .active, !checkIsOverdue(at: now),
+              let issuer = issuers.first(where: { $0.cik == cik }),
+              Self.verifiedIssuerStates.contains(issuer.state),
+              let checked = issuer.checkedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
+              Self.isRecentCheck(checked, at: now) else { return nil }
+        return checked
+    }
+
+    static func isRecentCheck(_ checked: Date, at now: Date) -> Bool {
+        checked <= now && now.timeIntervalSince(checked) <= 45 * 60
+    }
+
+    private static let verifiedIssuerStates: Set<String> = [
+        "baseline", "checked", "quiet", "policy_unavailable", "no_eligible_filing", "requires_source_verification"
+    ]
+
     func validate(companies: [ResearchCompany], now: Date) throws {
         let deadline = now.addingTimeInterval(5 * 60)
         guard schemaVersion == "owner-filing-watch-v1", issuers.count <= 16, items.count <= 100,

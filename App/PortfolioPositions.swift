@@ -2258,10 +2258,7 @@ enum PortfolioChanges {
         if !scope.companies.isEmpty {
             let followed = curatedFollowedEntries(scope, watch: listingWatch, now: now)
             for cik in Set(scope.companies.map(\.cik)) {
-                let archiveCheck = watch.flatMap { receipt -> Date? in
-                    guard receipt.status == .active else { return nil }
-                    return receipt.issuers.first { $0.cik == cik }?.checkedAt.flatMap { OwnerFilingCheckValidator.timestamp($0) }
-                }
+                let archiveCheck = watch?.recentIssuerCheck(cik, at: now)
                 let exactChecks = followed.compactMap { entry -> Date? in
                     guard entry.listing.cik == cik else { return nil }
                     return entry.recentVerifiedCheck(at: now)
@@ -2271,6 +2268,7 @@ enum PortfolioChanges {
             }
         }
         let listedChecks = resolvedListings(scope, listed: listed, listingWatch: listingWatch, now: now).compactMap(\.checkedThrough)
+            .filter { OwnerFilingWatch.isRecentCheck($0, at: now) }
         guard listedChecks.count == scope.listings.count else { return nil }
         checks += listedChecks
         return checks.min()
@@ -2572,6 +2570,20 @@ enum PortfolioFilingFollow {
         return watch.results.filter { ids.contains($0.id) }
     }
 
+    /// The issuer monitor works at CIK level, including multiple share classes of one held company.
+    struct IssuerCoverage: Equatable {
+        let scheduled: Int
+        let current: Int
+    }
+
+    static func issuerCoverage(companies: [ResearchCompany], watch: OwnerFilingWatch?, now: Date = .now) -> IssuerCoverage {
+        guard let watch else { return .init(scheduled: 0, current: 0) }
+        let held = Set(companies.map(\.cik))
+        let scheduled = watch.issuers.filter { held.contains($0.cik) }
+        let current = scheduled.filter { watch.recentIssuerCheck($0.cik, at: now) != nil }.count
+        return .init(scheduled: scheduled.count, current: current)
+    }
+
     /// How much of the book could be identified, and why the rest isn't included.
     static func coverage(_ plan: Plan) -> [String] {
         func holdings(_ n: Int) -> String { n == 1 ? "1 holding" : "\(n) holdings" }
@@ -2802,8 +2814,9 @@ struct PortfolioChangesSection: View {
                             .font(.kea(.caption)).foregroundStyle(Palette.muted)
                             .accessibilityIdentifier("portfolio.changes.checkedThrough")
                     } else if result.checkedThrough == nil && !slots.isEmpty {
-                        Text("Some filing checks couldn’t be read, so this may be incomplete.")
+                        Text("Some filing checks are unavailable or out of date.")
                             .font(.kea(.caption)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("portfolio.changes.incomplete")
                     }
                 } else {
                     previewRows(slots, checked: checked, included: included)
@@ -3138,7 +3151,10 @@ struct PortfolioFilingFollowEntry: View {
         if owner.isConnected, !scope.isEmpty {
             VStack(alignment: .leading, spacing: 5) {
                 if owner.listingWatchUnsupported {
-                    Text("Automatic SEC filing checks are unavailable on this connection.")
+                    if let issuerCoverageLabel {
+                        Text(issuerCoverageLabel).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    }
+                    Text("Following individual listings is unavailable on this connection.")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 } else if let symbol {
                     NavigationLink {
@@ -3180,7 +3196,7 @@ struct PortfolioFilingFollowEntry: View {
 
     private var coverage: String {
         guard let watch = owner.currentListingWatch else {
-            return symbol == nil ? "Choose holdings for automatic SEC filing checks." : "Automatic SEC filing checks"
+            return issuerCoverageLabel ?? (symbol == nil ? "Choose holdings for automatic SEC filing checks." : "Automatic SEC filing checks")
         }
         if symbol != nil {
             let knownCompanies = scope.companies.compactMap { company in
@@ -3190,20 +3206,34 @@ struct PortfolioFilingFollowEntry: View {
                 PortfolioFilingFollow.existingFollow(holding, expectedIssuer: scope.expectedIssuers[holding.id], watch: watch)
             }
             guard let entry = (knownCompanies + knownHoldings).first else {
-                return "Automatic SEC filing checks"
+                return issuerCoverageLabel ?? "Automatic SEC filing checks"
             }
             return "Following · \(PortfolioFilingFollow.Check(entry, now: .now).title)"
         }
         let followed = PortfolioFilingFollow.followedHoldings(companies: scope.companies, listings: scope.listings,
                                                             expectedIssuers: scope.expectedIssuers, watch: watch)
-        guard !followed.isEmpty else { return "No holdings followed for automatic SEC filings." }
+        guard !followed.isEmpty else {
+            return issuerCoverageLabel ?? "No holdings followed for automatic SEC filings."
+        }
         let checks = followed.map { PortfolioFilingFollow.Check($0, now: .now) }
         let waiting = checks.filter { $0 == .starting }.count
         let issues = checks.filter(\.needsCheck).count
         var parts = [followed.count == 1 ? "1 held stock followed" : "\(followed.count) held stocks followed"]
         if waiting > 0 { parts.append("\(waiting) awaiting the first check") }
         if issues > 0 { parts.append("\(issues) need a new verified check") }
+        if let issuerCoverageLabel { parts.append(issuerCoverageLabel) }
         return parts.joined(separator: " · ")
+    }
+
+    private var issuerCoverageLabel: String? {
+        let coverage = PortfolioFilingFollow.issuerCoverage(companies: scope.companies, watch: owner.currentFilingWatch)
+        guard coverage.scheduled > 0 else { return nil }
+        if symbol != nil {
+            return coverage.current > 0 ? "Issuer monitored by Kea" : "Issuer monitor needs a new check"
+        }
+        let companies = coverage.scheduled == 1 ? "1 held company" : "\(coverage.scheduled) held companies"
+        let due = coverage.scheduled - coverage.current
+        return "Kea monitors \(companies) by issuer" + (due > 0 ? " · \(due) due for a verified check" : "")
     }
 }
 
@@ -3366,6 +3396,11 @@ private struct PortfolioFilingFollowSheet: View {
         let label = VStack(alignment: .leading, spacing: 2) {
             Text(row.listing.name).font(.kea(.subheadline, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
             Text("\(row.listing.symbol) · \(row.listing.exchange)").font(.kea(.caption)).foregroundStyle(Palette.muted)
+            if let watch = owner.currentFilingWatch, watch.issuers.contains(where: { $0.cik == row.listing.cik }) {
+                let verified = watch.recentIssuerCheck(row.listing.cik, at: .now) != nil
+                Text(verified ? "Issuer monitored by Kea" : "Issuer monitor needs a new check")
+                    .font(.kea(.caption)).foregroundStyle(verified ? Palette.muted : Palette.caution)
+            }
         }
         return Group {
             if let check = row.check {

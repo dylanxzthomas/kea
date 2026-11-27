@@ -322,6 +322,7 @@ flowchart TD
     LinkedFilingGlance --> RetainedCompanyMonitor["Last validated issuer-monitor receipt · exact filing reader · original SEC link"]
     RetainedHoldingFilings --> HoldingsDigest
     LinkedAccounts --> HeldFilingEnrollment["Follow portfolio filings · exact holding coverage and explicit selection"]
+    HeldFilingEnrollment --> HeldFilingCoverage["Built-in issuer coverage and exact follows · only recent verified checks count as current"]
     HeldPosition --> HeldFilingEnrollment
     Updates --> HeldFilingEnrollment
     HeldFilingEnrollment --> ExactHoldingWatch["Private exact listing watch · SEC checks while the service runs"]
