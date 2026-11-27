@@ -679,6 +679,7 @@ private struct WatchlistMarketMoves: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.locale) private var locale
     @State private var state: (request: Request, quotes: [MarketSnapshot])?
 
     private struct Request: Equatable {
@@ -726,25 +727,42 @@ private struct WatchlistMarketMoves: View {
     }
 
     @ViewBuilder private var rankedRows: some View {
-                ForEach(ranked, id: \.ticker) { quote in
-                    if let company = companies.first(where: { $0.symbol == quote.ticker }),
-                       let change = quote.changePercent?.value, let trade = quote.asOfText, let feed = quote.feed {
-                        Button { router.push(.company(company.symbol), in: .today) } label: {
-                            HStack(alignment: .firstTextBaseline) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("\(company.displayName) · \(company.symbol)").font(.kea(.subheadline, weight: .semibold))
-                                    Text("\(feed) · \(ResearchDate.displayWithTimeZone(trade))")
-                                        .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                                }
-                                Spacer(minLength: 8)
-                                KeaChangePill(change: change,
-                                              text: change.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always(includingZero: false))) + "%")
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-                        }.buttonStyle(RowPressStyle())
-                        Hairline()
+        ForEach(ranked, id: \.ticker) { quote in
+            if let company = companies.first(where: { $0.symbol == quote.ticker }),
+               let change = quote.changePercent?.value, let trade = quote.asOfText, let feed = quote.feed {
+                Button { router.push(.company(company.symbol), in: .today) } label: {
+                    let identity = VStack(alignment: .leading, spacing: 3) {
+                        Text(company.displayName + " · " + company.symbol).font(.kea(.subheadline, weight: .semibold))
+                        Text("\(feed) · \(ResearchDate.displayWithTimeZone(trade))")
+                            .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
+                    let percent = MarketFormat.percent(change, locale: locale)
+                    let movement = Group {
+                        if let amount = quote.change {
+                            KeaChangePill(change: amount.value, text: MarketFormat.money(amount, currency: quote.currency,
+                                signed: amount.value != 0, locale: locale), measure: .amount, percentText: percent, relativePercent: change)
+                        } else {
+                            KeaChangePill(change: change, text: percent)
+                        }
+                    }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            identity.fixedSize(horizontal: true, vertical: false)
+                            Spacer(minLength: 0)
+                            movement
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            identity
+                            movement
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                 }
+                .buttonStyle(RowPressStyle())
+                .accessibilityIdentifier("today.marketMove.\(company.symbol)")
+                Hairline()
+            }
+        }
     }
 
     @MainActor private func load(_ key: Request) async {

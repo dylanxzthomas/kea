@@ -6828,7 +6828,7 @@ private struct QuarterlyGrowthComparison: View {
                 if let growth = row.growth { Text("\(growth.currency) · \(growth.basis)").font(.kea(.caption)).foregroundStyle(Palette.muted) }
             }
             if let growth = row.growth {
-                Text(trendText(growth)).font(.kea(.footnote)).fixedSize(horizontal: false, vertical: true)
+                trendText(growth).font(.kea(.footnote)).fixedSize(horizontal: false, vertical: true)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(growth.points.reversed()) { point in
@@ -6848,30 +6848,34 @@ private struct QuarterlyGrowthComparison: View {
         .padding(.vertical, 4)
     }
 
-    private func trendText(_ growth: QuarterlyRevenueGrowth) -> String {
+    private func trendText(_ growth: QuarterlyRevenueGrowth) -> Text {
         guard let result = growth.trend else {
-            return growth.points.count < 2 ? "One comparable quarter; not enough to show a trend."
-                : "The latest two comparable quarters aren't consecutive, so no trend is shown."
+            return Text(growth.points.count < 2 ? "One comparable quarter; not enough to show a trend."
+                : "The latest two comparable quarters aren't consecutive, so no trend is shown.")
         }
         let from = QuarterlyRevenueGrowth.percentText(result.previous.percent, locale: locale)
         let to = QuarterlyRevenueGrowth.percentText(result.latest.percent, locale: locale)
         let word = switch result.trend { case .accelerated: "Accelerated"; case .slowed: "Slowed"; case .unchanged: "Unchanged" }
-        return "\(word): \(from) → \(to) (quarters ended \(ResearchDate.display(result.previous.end)) and \(ResearchDate.display(result.latest.end)))"
+        return Text("\(word): ") + Text(from).foregroundStyle(ChangeTint.forPercent(result.previous.percent))
+            + Text(" → ") + Text(to).foregroundStyle(ChangeTint.forPercent(result.latest.percent))
+            + Text(" (quarters ended \(ResearchDate.display(result.previous.end)) and \(ResearchDate.display(result.latest.end)))")
     }
 
     private func detail(ticker: String, growth: QuarterlyRevenueGrowth, point: QuarterlyRevenueGrowth.Point) -> some View {
         func amount(_ value: Decimal) -> String {
             "\(growth.currency) \(value.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(locale)))"
         }
+        let change = point.revenue - point.priorRevenue
+        let percent = QuarterlyRevenueGrowth.percentText(point.percent, locale: locale)
+        let movement = ChangeTint.paired(amount: DigestReportedFigures.signedAmount(change, currency: growth.currency, locale: locale)?.text,
+                                         percent: percent, amountChange: change, percentChange: point.percent)
         return VStack(alignment: .leading, spacing: 6) {
             Text("\(ticker) · quarter ended \(ResearchDate.display(point.end))").font(.kea(.subheadline, weight: .semibold))
             Text("\(ResearchDate.display(point.start)) to \(ResearchDate.display(point.end)): \(amount(point.revenue))")
                 .font(.kea(.footnote)).monospacedDigit()
             Text("\(ResearchDate.display(point.priorStart)) to \(ResearchDate.display(point.priorEnd)): \(amount(point.priorRevenue))")
                 .font(.kea(.footnote)).monospacedDigit()
-            (Text("\(QuarterlyRevenueGrowth.percentText(point.percent, locale: locale)) year over year")
-                .foregroundStyle(ChangeTint.forPercent(point.percent))
-             + Text(" · \(growth.basis)").foregroundStyle(Palette.muted))
+            (movement + Text(" year over year · \(growth.basis)").foregroundStyle(Palette.muted))
                 .font(.kea(.footnote, weight: .semibold)).monospacedDigit()
             if point.filing == point.priorFiling {
                 CompactSECFilingLink(title: "Original filing (both quarters)", url: point.filing)
