@@ -668,6 +668,29 @@ class EarningsHeadlineTests(unittest.TestCase):
                 else:
                     self.assertIsNone(report.diluted_eps)
 
+    def test_older_alphabet_eps_labels_still_reconcile_to_exact_quarter_income_and_shares(self):
+        source = _source(_ALPHABET)
+        shares = ("13,097", "12,696", "13,229", "12,761")
+        eps = ("1.06", "1.55", "3.50", "4.16")
+        for basis in ("net income per share", "earnings per share", "earnings per share of Class A, Class B, and Class C stock"):
+            rows = "".join((
+                _amount_row("Net income", ("13,910", "19,689", "46,348", "53,108"), dollars=True),
+                _amount_row(f"Basic {basis}", ("1.07", "1.56", "3.53", "4.19"), dollars=True),
+                _amount_row(f"Diluted {basis}", eps, dollars=True),
+                _amount_row("Number of shares used in basic earnings per share calculation", shares, dollars=False),
+                _amount_row("Number of shares used in diluted earnings per share calculation", shares, dollars=False),
+            ))
+            for group, expected in (
+                (rows, Decimal("1.55")),
+                (rows.replace(">1.55<", ">1.75<"), None),
+                (rows.replace("diluted earnings per share calculation", "diluted adjusted earnings per share calculation"), None),
+            ):
+                with self.subTest(basis=basis, expected=expected):
+                    report = extract_earnings_headline(source, _response(source, _alphabet_statement().replace("</table>", group + "</table>")),
+                                                     retrieved_at=_ACQUIRED)
+                    self.assertIsNotNone(report)
+                    self.assertEqual(report.diluted_eps.current.amount if report.diluted_eps else None, expected)
+
     def test_quarter_amounts_small_numeric_scope_and_exact_binding(self):
         for cik, statement, label, current, prior in (
             (_APPLE, _apple_statement(), "Three Months Ended", date(2026, 9, 26), date(2025, 9, 27)),

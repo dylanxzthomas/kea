@@ -153,7 +153,7 @@ enum IncludedListedEarnings {
     private static let entries = load("Listed-earnings")
     private static let historyEntries = load("Listed-earnings-history")
     private static let curatedHistoryListings: Set<String> = [
-        "0000320193:AAPL:Nasdaq", "0001045810:NVDA:Nasdaq",
+        "0000320193:AAPL:Nasdaq", "0001045810:NVDA:Nasdaq", "0001652044:GOOG:Nasdaq",
     ]
     static let recentLimit = 4
     static let historyLimit = 16
@@ -192,16 +192,25 @@ enum IncludedListedEarnings {
     static func supports(_ listing: SECListing) -> Bool { listings.contains(listing.id) }
 
     static func history(for listing: SECListing, now: Date) -> [OwnerFilingWatch.Item] {
-        verifiedHistory(historyEntries[listing.id] ?? [], for: listing, now: now)
+        verifiedHistory(historyEntries[historyListing(listing).id] ?? [], for: listing, now: now)
     }
 
     static func history(for company: ResearchCompany, now: Date) -> [OwnerFilingWatch.Item] {
         let listing = SECListing(symbol: company.symbol, name: company.displayName, cik: company.cik, exchange: "Nasdaq")
-        guard curatedHistoryListings.contains(listing.id) else { return [] }
+        guard curatedHistoryListings.contains(historyListing(listing).id) else { return [] }
         return history(for: listing, now: now)
     }
 
-    static func verifiedHistory(_ items: [OwnerFilingWatch.Item], for listing: SECListing, now: Date) -> [OwnerFilingWatch.Item] {
+    // Alphabet's reported operating figures are issuer-level. The archive's original receipts
+    // keep their canonical ticker while either independently bound share class can read them.
+    private static func historyListing(_ listing: SECListing) -> SECListing {
+        guard listing.id == "0001652044:GOOGL:Nasdaq" else { return listing }
+        return SECListing(symbol: "GOOG", name: listing.name, cik: listing.cik, exchange: listing.exchange)
+    }
+
+    static func verifiedHistory(_ items: [OwnerFilingWatch.Item], for requested: SECListing, now: Date) -> [OwnerFilingWatch.Item] {
+        guard requested.valid else { return [] }
+        let listing = historyListing(requested)
         guard supports(listing) || curatedHistoryListings.contains(listing.id) else { return [] }
         let releases = verified(items, for: listing, now: now, limit: historyLimit)
         let dates = releases.compactMap { $0.verifiedRevenue(now: now)?.current.periodEnd }

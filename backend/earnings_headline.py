@@ -909,20 +909,31 @@ def _nvidia_diluted_eps(parser, currency):
 
 def _alphabet_diluted_eps(parser, currency):
     rows = [row for row in parser.rows if row.cells]
-    labels = {"Diluted net income per share", "Diluted net income per common share"}
+    bases = {
+        "net income per common share": ("Net income available to common stockholders", ("net income per common share",)),
+        "net income per share": ("Net income", ("net income per share", "earnings per share")),
+        "earnings per share": ("Net income", ("earnings per share",)),
+        "earnings per share of Class A, Class B, and Class C stock": ("Net income", ("earnings per share",)),
+    }
+    labels = {f"Diluted {basis}": basis for basis in bases}
     matches = [i for i, row in enumerate(rows) if row.cells.get((0, 3)) in labels]
     if len(matches) != 1 or not 2 <= matches[0] < len(rows) - 2:
         return None
     i = matches[0]
-    suffix = "common share" if rows[i].cells[(0, 3)].endswith("common share") else "share"
-    net_label = "Net income available to common stockholders" if suffix == "common share" else "Net income"
+    basis = labels[rows[i].cells[(0, 3)]]
+    net_label, share_bases = bases[basis]
+    share_basis = next((name for name in share_bases
+                        if rows[i + 1].cells.get((0, 3)) == f"Number of shares used in basic {name} calculation"
+                        and rows[i + 2].cells.get((0, 3)) == f"Number of shares used in diluted {name} calculation"), None)
+    if share_basis is None:
+        return None
     try:
         _, ends, count = _quarter_headers(rows[0], rows[1], apple=False)
         net = _amounts(rows[i - 2], net_label, count, dollars=True)
-        _amounts(rows[i - 1], f"Basic net income per {suffix}", count, dollars=True, number_pattern=_PER_SHARE_AMOUNT)
-        diluted = _amounts(rows[i], f"Diluted net income per {suffix}", count, dollars=True, number_pattern=_PER_SHARE_AMOUNT)
-        _amounts(rows[i + 1], f"Number of shares used in basic net income per {suffix} calculation", count, dollars=False)
-        shares = _amounts(rows[i + 2], f"Number of shares used in diluted net income per {suffix} calculation", count, dollars=False)
+        _amounts(rows[i - 1], f"Basic {basis}", count, dollars=True, number_pattern=_PER_SHARE_AMOUNT)
+        diluted = _amounts(rows[i], f"Diluted {basis}", count, dollars=True, number_pattern=_PER_SHARE_AMOUNT)
+        _amounts(rows[i + 1], f"Number of shares used in basic {share_basis} calculation", count, dollars=False)
+        shares = _amounts(rows[i + 2], f"Number of shares used in diluted {share_basis} calculation", count, dollars=False)
     except _UnprovedHeadline:
         return None
     # The receipt contains only the two standalone quarter columns.
