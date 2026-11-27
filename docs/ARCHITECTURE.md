@@ -375,6 +375,8 @@ flowchart TD
     HoldingsDigest --> Audio["Listen · dated briefing and original-source transcript"]
     HoldingsDigest --> DigestCompany["Company filter · separate selected date per issuer"]
     HoldingsDigest --> DigestSourceMerge["Included reports plus connected updates · merge by original filing identity"]
+    HoldingsDigest --> DigestBrief["Automatic Kea brief · reread retained issuer checks while visible"]
+    DigestBrief -->|Match version and filing event| Desk
     DigestSourceMerge -->|Verified figures and management excerpts| ExactHoldingWatch
     DigestSourceMerge -->|Up to two exact periodic reports per check| DigestStatement["Included archive or private listing-report route · original filing identity"]
     DigestStatement --> Audio

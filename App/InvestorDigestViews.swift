@@ -1563,7 +1563,8 @@ struct InvestorDigestView: View {
     @State private var focusedIssuer: String?
     @State private var selectedDates: [String?: Date] = [:]
     @State private var load: (session: UUID, watch: OwnerFilingWatch?)?
-    @State private var requestID = UUID()
+    @State private var issuerRequestID = UUID()
+    @State private var headlineRequestID = UUID()
     @State private var failed = false
     @State private var headlines: (session: UUID, receipt: IssuerHeadlineReceipt)?
     @State private var headlinesFailed = false
@@ -1601,6 +1602,7 @@ struct InvestorDigestView: View {
         let session: UUID
         let selectionID: String?
         let listed: ListedScope?
+        let hasWatchedIssuers: Bool
     }
     private struct LiveDayScope: Equatable {
         let session: UUID
@@ -1643,7 +1645,7 @@ struct InvestorDigestView: View {
     }
     private var filingRefreshScope: FilingRefreshScope? {
         guard scenePhase == .active, router.tab == origin, let session = listedWatchSession else { return nil }
-        return .init(session: session, selectionID: portfolio?.selectionID, listed: listedScope)
+        return .init(session: session, selectionID: portfolio?.selectionID, listed: listedScope, hasWatchedIssuers: !watched.isEmpty)
     }
     private var resolvedHoldings: [PortfolioChanges.ResolvedListing] {
         guard let listedScope else { return [] }
@@ -2066,12 +2068,14 @@ struct InvestorDigestView: View {
                 listedLookup = nil
                 await readExactFilingWatch(scope.session)
             }
-            // The private watch serves retained results. Wider SEC lookups are reserved for entry and manual refresh.
-            while !Task.isCancelled, scope == filingRefreshScope, !owner.listingWatchUnsupported {
+            // Reread retained results without rerunning the wider SEC lookup or refreshing issuer news.
+            while !Task.isCancelled, scope == filingRefreshScope, scope.hasWatchedIssuers || !owner.listingWatchUnsupported {
                 do { try await Task.sleep(for: .seconds(TodayFilingReadPolicy.spacing)) }
                 catch { return }
                 guard scope == filingRefreshScope else { return }
+                async let issuer: Void = refreshIssuerWatch(session: scope.session)
                 await readExactFilingWatch(scope.session)
+                await issuer
             }
         }
         .task(id: listedEarningsSession) {
@@ -2428,6 +2432,10 @@ struct InvestorDigestView: View {
     @ViewBuilder private func disclosure(_ row: InvestorDigest.Entry) -> some View {
         Text(row.title).font(.kea(.subheadline, weight: .semibold))
         if let detail = row.detail { Text(detail).font(.kea(.footnote)).foregroundStyle(Palette.muted) }
+        if !isSample, let item = row.filing, let status = briefStatus(item.status) {
+            Text(status).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                .accessibilityIdentifier("digest.briefStatus.\(row.id)")
+        }
         if owner.isConnected && row.isIncludedReport {
             Text("Included SEC report").font(.kea(.caption)).foregroundStyle(Palette.muted)
                 .accessibilityIdentifier("digest.included.\(row.id)")
@@ -2503,8 +2511,18 @@ struct InvestorDigestView: View {
                 guard current?.items.contains(where: { $0.id == item.id && $0.versionId == version && $0.status == .ready }) == true
                       || current?.retainedMonthlyItem(now: Date()) == item else { return }
                 let saved = owner.availableSavedDraft(version).map { item.matches($0, issuer: row.company) } ?? false
-                workspace = .init(route: .draft(symbol: item.symbol, versionID: version, preferSaved: saved))
-            }.font(.kea(.footnote, weight: .semibold))
+                workspace = .init(route: .draft(symbol: item.symbol, versionID: version, preferSaved: saved), filingEventID: item.eventId)
+            }
+            .font(.kea(.footnote, weight: .semibold))
+            .accessibilityIdentifier("digest.brief.\(row.id)")
+        }
+    }
+
+    private func briefStatus(_ status: OwnerFilingWatch.Item.Status) -> String? {
+        switch status {
+        case .queued, .running: "Preparing a Kea brief"
+        case .budgetExhausted: "The remaining AI balance is too low for this brief."
+        default: nil
         }
     }
 
@@ -2527,31 +2545,35 @@ struct InvestorDigestView: View {
     @MainActor private func refresh() async {
         guard !isSample, owner.isConnected, !watched.isEmpty || hasPublisher else { return }
         let session = owner.sessionID
-        let request = UUID()
-        requestID = request
 
         // Publish each source as soon as it returns, and preserve the other source on failure.
-        async let news: Void = refreshHeadlines(session: session, request: request)
-        if !watched.isEmpty {
-            let receipt = try? await owner.readFilingWatch()
-            if accepts(session: session, request: request) {
-                if receipt != nil || load?.session != session { load = (session, receipt) }
-                failed = receipt == nil
-            }
-        }
+        async let news: Void = refreshHeadlines(session: session)
+        await refreshIssuerWatch(session: session)
         await news
     }
 
-    @MainActor private func refreshHeadlines(session: UUID, request: UUID) async {
+    @MainActor private func refreshIssuerWatch(session: UUID) async {
+        guard !watched.isEmpty, accepts(session: session) else { return }
+        let request = UUID()
+        issuerRequestID = request
+        let receipt = try? await owner.readFilingWatch()
+        guard accepts(session: session), issuerRequestID == request else { return }
+        if receipt != nil || load?.session != session { load = (session, receipt) }
+        failed = receipt == nil
+    }
+
+    @MainActor private func refreshHeadlines(session: UUID) async {
         guard hasPublisher else { return }
+        let request = UUID()
+        headlineRequestID = request
         let receipt = try? await owner.readIssuerHeadlines(issuers: Set(headlineAudience.map(\.cik)))
-        guard accepts(session: session, request: request), hasPublisher else { return }
+        guard accepts(session: session), headlineRequestID == request, hasPublisher else { return }
         if let receipt { headlines = (session, receipt) }
         headlinesFailed = receipt == nil
     }
 
-    @MainActor private func accepts(session: UUID, request: UUID) -> Bool {
-        !Task.isCancelled && request == requestID && !isSample && owner.isConnected && session == owner.sessionID
+    @MainActor private func accepts(session: UUID) -> Bool {
+        !Task.isCancelled && !isSample && owner.isConnected && session == owner.sessionID && hasLinkedHoldingsAccess
     }
 }
 #endif
