@@ -578,6 +578,25 @@ import Foundation
                                           versionId: String(repeating: "c", count: 64))
         let existing = InvestorDigest.Entry(id: ready.eventId, day: "2026-11-23", company: heldCompany, title: "Quarterly report",
                                              detail: nil, priority: 2, filing: ready, source: URL(string: original))
+        let named = InvestorDigest(entries: [existing]).identifyingPeriodicFilings([crwd], now: latest).entries[0]
+        precondition(named.periodicFiling?.matches(existing) == true && named.figures == nil)
+        let checked = SECListingStatementReceipt(schemaVersion: "sec-listing-report-v1", listing: crwd, filing: originalFiling,
+            financialsRetrievedAt: "2026-11-24T14:00:00Z", comparison: statement, status: .available, managementContext: note)
+        let enrichedStatement = InvestorDigest.periodicEvidence(for: named, receipt: checked, now: latest, locale: locale)
+        precondition(enrichedStatement.filing?.versionId == ready.versionId && enrichedStatement.source?.absoluteString == original)
+        precondition(enrichedStatement.figures?.lines[2].change == "+0.05 per share" && enrichedStatement.managementNote?.text == authoredExcerpt)
+        let statementScript = DigestBriefingScript.make(groups: InvestorDigest(entries: [enrichedStatement]).groups(on: "2026-11-23"),
+            day: "2026-11-23", scope: "linked holdings", isSample: false, locale: locale)!
+        precondition(statementScript.segments[1].speech.contains("up 0.05 per share") && statementScript.segments[1].source?.absoluteString == original)
+        let wrongFiling = SECListingDetailReceipt.Filing(form: "10-Q", accession: reportAccession, filedAt: originalFiling.filedAt,
+            documentUrl: original.replacingOccurrences(of: "crwd-20261031.htm", with: "other-report.htm"))
+        let wrongReceipt = SECListingStatementReceipt(schemaVersion: "sec-listing-report-v1", listing: crwd, filing: wrongFiling,
+            financialsRetrievedAt: "2026-11-24T14:00:00Z", comparison: statement, status: .available, managementContext: note)
+        let withheld = InvestorDigest.periodicEvidence(for: named, receipt: wrongReceipt, now: latest, locale: locale)
+        precondition(withheld.figures == nil && withheld.managementNote == nil && withheld.source == existing.source)
+        let conflictingListing = SECListing(symbol: crwd.symbol, name: crwd.name, cik: crwd.cik, exchange: "NYSE")
+        precondition(InvestorDigest(entries: [existing]).identifyingPeriodicFilings([crwd, conflictingListing], now: latest)
+            .entries[0].periodicFiling == nil)
         let merged = InvestorDigest(entries: [existing]).addingListedFilings(scoped, listingWatch: crwdWatch, now: latest)
         precondition(merged.entries.count == 1 && merged.entries[0].filing?.versionId == ready.versionId)
         precondition(merged.entries[0].figures == crwdDigest.entries[0].figures && merged.entries[0].managementNote?.text == authoredExcerpt)

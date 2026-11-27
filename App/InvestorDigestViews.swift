@@ -118,9 +118,12 @@ struct DigestReportedFigures: Equatable {
             guard let figures = metric.amounts else { return nil }
             if metric.id == "diluted_eps" {
                 let currency = String(metric.unit.prefix(3))
+                let difference = figures.current - figures.prior
+                let signed = difference.formatted(.number.precision(.fractionLength(2...4)).sign(strategy: .always(includingZero: false)).locale(locale))
                 return Line(label: "\(metric.accountingBasis) diluted EPS",
                             current: perShare(figures.current, currency: currency, locale: locale),
-                            prior: perShare(figures.prior, currency: currency, locale: locale), change: nil)
+                            prior: perShare(figures.prior, currency: currency, locale: locale),
+                            change: "\(signed) per share", movement: .perShare(change: difference, prior: figures.prior))
             }
             let percent = figures.prior > 0 ? (figures.current - figures.prior) / figures.prior * 100 : nil
             let change = percent.map { percentText($0, locale: locale) + " year over year" }
@@ -191,6 +194,36 @@ struct InvestorDigest {
         var isIncludedReport = false
         var managementNote: SECListingStatementReceipt.ManagementContext.Note? = nil
         var quarterStatement: QuarterStatement? = nil
+        var periodicFiling: PeriodicFiling? = nil
+    }
+    struct PeriodicFiling: Equatable {
+        let listing: SECListing
+        let accession: String
+        let form: String
+        let day: String
+        let source: URL
+
+        init?(listing: SECListing, filing: SECListingDetailReceipt.Filing, now: Date) {
+            guard SECListingStatementReceipt.comparisonPeriod(filing.form) != nil,
+                  filing.filedAt.count == 10, InvestorDigest.publishedDay(filing.filedAt) == filing.filedAt,
+                  filing.filedAt <= InvestorDigest.day(now),
+                  let source = listing.originalURL(filing.documentUrl, accession: filing.accession) else { return nil }
+            self.listing = listing
+            accession = filing.accession
+            form = filing.form
+            day = filing.filedAt
+            self.source = source
+        }
+
+        var eventID: String { "sec:\(listing.cik):\(accession)" }
+        var filing: SECListingDetailReceipt.Filing {
+            .init(form: form, accession: accession, filedAt: day, documentUrl: source.absoluteString)
+        }
+
+        func matches(_ entry: Entry) -> Bool {
+            entry.id == eventID && entry.day == day && entry.source == source
+                && entry.company.cik == listing.cik && entry.company.symbol == listing.symbol
+        }
     }
     struct QuarterStatement {
         let listing: SECListing
@@ -446,7 +479,8 @@ struct InvestorDigest {
             return .init(id: live.id, day: live.day, company: live.company, title: copy.title,
                          detail: figures.period, priority: min(live.priority, copy.priority),
                          filing: live.filing, source: figures.source, figures: figures,
-                         earningsReceipt: copy.earningsReceipt, isIncludedReport: true, managementNote: live.managementNote)
+                         earningsReceipt: copy.earningsReceipt, isIncludedReport: true, managementNote: live.managementNote,
+                         quarterStatement: live.quarterStatement, periodicFiling: live.periodicFiling ?? copy.periodicFiling)
         }
         return .init(entries: merged + included.entries.filter { !connectedIDs.contains($0.id) })
     }
@@ -488,7 +522,8 @@ struct InvestorDigest {
                     let verified = figures != nil || note != nil
                     candidate = Entry(id: id, day: day, company: company, title: classification.0,
                                       detail: verified ? nil : "Filed \(filing.form)", priority: verified ? 0 : classification.1,
-                                      filing: nil, source: url, figures: figures, managementNote: note)
+                                      filing: nil, source: url, figures: figures, managementNote: note,
+                                      periodicFiling: PeriodicFiling(listing: listing, filing: filing, now: now))
                 }
                 if let index = indexes[id] {
                     updated[index] = Self.enriching(updated[index], with: candidate, original: url)
@@ -505,7 +540,8 @@ struct InvestorDigest {
     private static func enriching(_ existing: Entry, with candidate: Entry, original: URL) -> Entry {
         let canAddFigures = existing.figures == nil && candidate.figures != nil
         let canAddNote = existing.managementNote == nil && candidate.managementNote != nil
-        guard canAddFigures || canAddNote, existing.day == candidate.day,
+        let periodic = candidate.periodicFiling.flatMap { $0.matches(existing) ? $0 : nil }
+        guard canAddFigures || canAddNote || (existing.periodicFiling == nil && periodic != nil), existing.day == candidate.day,
               existing.company.cik == candidate.company.cik, existing.company.symbol == candidate.company.symbol,
               existing.source == original || existing.filing?.sourceUrl == original.absoluteString ||
                 existing.earningsReceipt?.sourceUrl == original.absoluteString else { return existing }
@@ -514,7 +550,43 @@ struct InvestorDigest {
                      source: canAddFigures ? candidate.source : existing.source ?? candidate.source,
                      figures: existing.figures ?? candidate.figures, transactionID: existing.transactionID,
                      earningsReceipt: existing.earningsReceipt ?? candidate.earningsReceipt,
-                     isIncludedReport: existing.isIncludedReport, managementNote: existing.managementNote ?? candidate.managementNote)
+                     isIncludedReport: existing.isIncludedReport, managementNote: existing.managementNote ?? candidate.managementNote,
+                     quarterStatement: existing.quarterStatement, periodicFiling: existing.periodicFiling ?? periodic)
+    }
+
+    func identifyingPeriodicFilings(_ listings: [SECListing], now: Date) -> Self {
+        let byIssuer = Dictionary(grouping: listings, by: \.cik)
+        return Self(entries: entries.map { entry in
+            guard entry.periodicFiling == nil, let item = entry.filing, item.filedDay == entry.day,
+                  let matches = byIssuer[entry.company.cik]?.filter({ $0.symbol == item.symbol }),
+                  matches.count == 1, let listing = matches.first, let accession = item.eventId.split(separator: ":").last else { return entry }
+            let filing = SECListingDetailReceipt.Filing(form: item.form, accession: String(accession), filedAt: entry.day, documentUrl: item.sourceUrl)
+            guard let target = PeriodicFiling(listing: listing, filing: filing, now: now), target.matches(entry) else { return entry }
+            var result = entry
+            result.periodicFiling = target
+            return result
+        })
+    }
+
+    static func periodicEvidence(for entry: Entry, receipt: SECListingStatementReceipt?, now: Date, locale: Locale = .current) -> Entry {
+        guard let target = entry.periodicFiling, target.matches(entry) else { return entry }
+        var result = entry
+        let verified = receipt.flatMap { value in
+            (try? value.validate(listing: target.listing, filing: target.filing, now: now)) == nil ? nil : value
+        }
+        if result.figures == nil, let comparison = verified?.comparison {
+            result.figures = .statement(comparison, source: target.source, locale: locale)
+        }
+        if result.figures == nil,
+           let archived = IncludedListedFinancialHistory.exactComparison(for: target.listing, filing: target.filing, now: now),
+           let figures = DigestReportedFigures.statement(archived, source: target.source, locale: locale) {
+            result.figures = figures
+            result.isIncludedReport = true
+        }
+        if result.managementNote == nil {
+            result.managementNote = verified?.verifiedManagementNotes(now: now).first
+        }
+        return result
     }
 
     /// Add source-backed results only for the exact listings in this briefing. A figure
@@ -1481,6 +1553,7 @@ struct InvestorDigestView: View {
     @State private var openingFilingDate: Date?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.locale) private var locale
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
@@ -1541,6 +1614,12 @@ struct InvestorDigestView: View {
     @State private var listedRequestID = UUID()
     @State private var listedWatchChecked: UUID?
     @State private var listedEarnings: (session: UUID, archive: ListedEarningsArchiveReceipt)?
+    private struct PeriodicReadScope: Equatable {
+        let session: UUID
+        let day: String
+        let targets: [InvestorDigest.PeriodicFiling]
+    }
+    @State private var periodicRead: (session: UUID, results: [SECListingStatementReceipt])?
 
     init(portfolio: PortfolioDigestScope? = nil, openHolding: ((String) -> Void)? = nil) {
         self.portfolio = portfolio
@@ -1750,6 +1829,7 @@ struct InvestorDigestView: View {
         let listings = (scopedEarningsListings + curated).filter { seenListings.insert($0.id).inserted }
         let now = Date.now
         let withNews = (base ?? .init(entries: [])).addingQuarterStatements(listings: listings, watch: owner.currentListingWatch, now: now)
+            .identifyingPeriodicFilings(listings, now: now)
             .addingIncludedNews(for: selected, now: now)
         var issuers = Set(selected.map(\.cik))
         if let portfolio { issuers.formUnion(portfolio.expectedListedIssuers.values) }
@@ -1806,12 +1886,17 @@ struct InvestorDigestView: View {
                 speech.stop()
             }
         }
+        .onChange(of: owner.sessionID) { _, _ in periodicRead = nil }
     }
 
     private var digestPage: some View {
         let shown = digest
         let companies = filterCompanies
-        let onDay = shown?.groups(on: selectedDay) ?? []
+        let now = Date.now
+        let baseGroups = statementGroups(shown?.groups(on: selectedDay) ?? [], using: [], now: now)
+        let reportRead = periodicReadScope(for: baseGroups)
+        let onDay = periodicRead?.session == owner.sessionID
+            ? statementGroups(baseGroups, using: periodicRead?.results ?? [], now: now) : baseGroups
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let portfolio {
@@ -1960,6 +2045,7 @@ struct InvestorDigestView: View {
             if let marketReadScope { await readBriefingMoves(marketReadScope) }
             if let screenScope { await readBriefingIdeas(screenScope) }
             if let calendarScope { await readUpcoming(calendarScope) }
+            if let reportRead { await readPeriodicStatements(reportRead, retryMissingFigures: true) }
             await readRetainedEarnings(listedEarningsSession)
         }
         .task(id: "\(owner.sessionID)|\(owner.isConnected)|\(isSample)|\(publishers.keys.sorted().joined(separator: ","))|\(watched.isEmpty)") {
@@ -2000,6 +2086,9 @@ struct InvestorDigestView: View {
         .task(id: calendarScope) {
             if let calendarScope { await readUpcoming(calendarScope) }
             else { calendarRead = nil }
+        }
+        .task(id: reportRead) {
+            if let reportRead { await readPeriodicStatements(reportRead) }
         }
         .onChange(of: checkScope) { _, _ in requested = nil; lookup = nil }
         .onChange(of: portfolio?.selectionID) { _, _ in
@@ -2174,6 +2263,41 @@ struct InvestorDigestView: View {
         screenRead = (scope, receipt)
     }
 
+    private func statementGroups(_ groups: [InvestorDigest.Group], using receipts: [SECListingStatementReceipt],
+                                 now: Date) -> [InvestorDigest.Group] {
+        groups.map { group in
+            InvestorDigest.Group(company: group.company, entries: group.entries.map { entry in
+                let receipt = entry.periodicFiling.flatMap { target in
+                    receipts.first { $0.listing.id == target.listing.id && $0.filing == target.filing }
+                }
+                return InvestorDigest.periodicEvidence(for: entry, receipt: receipt, now: now, locale: locale)
+            })
+        }
+    }
+
+    private func periodicReadScope(for groups: [InvestorDigest.Group]) -> PeriodicReadScope? {
+        guard !isSample, owner.isConnected, hasLinkedHoldingsAccess, scenePhase == .active else { return nil }
+        let targets = groups.flatMap(\.entries).filter { $0.figures == nil }.compactMap(\.periodicFiling)
+        guard !targets.isEmpty else { return nil }
+        return .init(session: owner.sessionID, day: selectedDay, targets: Array(targets.prefix(2)))
+    }
+
+    @MainActor private func readPeriodicStatements(_ scope: PeriodicReadScope, retryMissingFigures: Bool = false) async {
+        for target in scope.targets {
+            guard !Task.isCancelled, owner.isConnected, owner.sessionID == scope.session, selectedDay == scope.day else { return }
+            let results = periodicRead?.session == scope.session ? (periodicRead?.results ?? []) : []
+            if results.contains(where: {
+                $0.listing.id == target.listing.id && $0.filing == target.filing && (!retryMissingFigures || $0.comparison != nil)
+            }) { continue }
+            guard let receipt = try? await owner.readListingStatement(target.listing, filing: target.filing),
+                  receipt.status != .unavailable || !receipt.verifiedManagementNotes(now: .now).isEmpty else { continue }
+            guard !Task.isCancelled, owner.isConnected, owner.sessionID == scope.session, selectedDay == scope.day else { return }
+            let current = periodicRead?.session == scope.session ? (periodicRead?.results ?? []) : []
+            let unique = current.filter { $0.listing.id != target.listing.id || $0.filing != target.filing }
+            periodicRead = (scope.session, Array(unique.suffix(15)) + [receipt])
+        }
+    }
+
     private var briefingOptions: some View {
         DisclosureGroup("Briefing options", isExpanded: $showBriefingOptions) {
             VStack(alignment: .leading, spacing: 8) {
@@ -2307,6 +2431,9 @@ struct InvestorDigestView: View {
         }
         if !isSample, let figures = row.figures {
             VStack(alignment: .leading, spacing: 6) {
+                if row.periodicFiling != nil {
+                    Text(figures.period).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                }
                 ForEach(figures.lines, id: \.label) { line in
                     VStack(alignment: .leading, spacing: 1) {
                         Text(line.label).font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
@@ -2324,6 +2451,16 @@ struct InvestorDigestView: View {
             .padding(.leading, 2)
         }
         if !isSample, let note = row.managementNote { FilingManagementExcerpt(note: note) }
+        if !isSample, let target = row.periodicFiling, target.matches(row) {
+            let report = FilingAlert.ListedReport(listing: target.listing, accession: target.accession, form: target.form,
+                                                  filedAt: target.day, documentURL: target.source.absoluteString)
+            NavigationLink {
+                ListedFilingNotificationPage(report: report, origin: router.tab)
+            } label: {
+                Text("Read what changed").font(.kea(.footnote, weight: .semibold))
+            }
+            .accessibilityIdentifier("digest.report.\(row.id)")
+        }
         if !isSample, let id = row.transactionID {
             Button("Open transaction") { router.push(.corporateTransaction(id)) }.font(.kea(.footnote, weight: .semibold))
         } else if portfolio != nil, isSample, let brief = ResearchSamples.briefs(for: row.company).first(where: { $0.id == row.id }) {
