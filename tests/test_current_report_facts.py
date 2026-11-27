@@ -34,3 +34,22 @@ class CurrentReportEquityPlacementTest(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertIsNone(verified_current_report(self.item, {**self.fact, key: value}, read_at=self.now))
         self.assertIsNone(verified_current_report({**self.item, "notice_kind": "earnings_release"}, self.fact, read_at=self.now))
+
+
+class CurrentReportLeadershipTest(unittest.TestCase):
+    def test_named_roles_need_the_matching_form_and_effective_date(self):
+        url = "https://www.sec.gov/Archives/edgar/data/1045810/000104581026099999/nvda-20261122.htm"
+        item = {"symbol": "NVDA", "event_id": "sec:0001045810:0001045810-26-099999", "form": "8-K",
+                "source_url": url, "published_at": "2026-11-23T13:57:54Z", "notice_kind": "director_or_officer_notice"}
+        now = datetime(2026, 11, 27, tzinfo=timezone.utc)
+        fact = {"schema_version": "sec-current-report-facts-v1", "kind": "ceo_reinstatement", "source_url": url,
+                "source_sha256": "b" * 64, "retrieved_at": "2026-11-26T16:00:00Z", "activity_date": "2026-11-22",
+                "leadership": {"chief_executive": "Jen-Hsun Huang", "chief_financial_officer": "Colette M. Kress"}}
+        self.assertEqual(verified_current_report(item, fact, read_at=now), fact)
+        wrong_topic = {**item, "notice_kind": "earnings_release"}
+        self.assertIsNone(filing_candidate(wrong_topic))
+        self.assertIsNone(verified_current_report(wrong_topic, fact, read_at=now))
+        for change in ({"activity_date": "2026-11-21"}, {"activity_date": "20261122"}, {"amount": "250000"},
+                       {"leadership": {"chief_executive": "Jen-Hsun Huang", "chief_financial_officer": "Unknown"}}):
+            with self.subTest(change=change):
+                self.assertIsNone(verified_current_report(item, {**fact, **change}, read_at=now))

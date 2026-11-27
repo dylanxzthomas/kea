@@ -1,4 +1,4 @@
-"""Read factual amounts from supported, accession-bound SEC primary reports."""
+"""Read verified facts from supported, accession-bound SEC primary reports."""
 from calendar import monthrange
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -14,6 +14,7 @@ MAX_CURRENT_REPORT_BYTES = 512_000
 _TSM = "0001046179"
 _ALPHABET = "0001652044"
 _ANTHROPIC = "0002130357"
+_NVIDIA = "0001045810"
 _EASTERN = ZoneInfo("America/New_York")
 _AMOUNT = r"(?:0|[1-9][0-9]{0,13})(?:\.[0-9]{1,8})?"
 _DATE = r"[A-Z][a-z]+ [0-9]{1,2}, [0-9]{4}"
@@ -27,18 +28,21 @@ _QUARTERS = {"first": 1, "second": 2, "third": 3, "fourth": 4}
 def filing_candidate(item):
     if not isinstance(item, dict) or not isinstance(item.get("symbol"), str):
         return None
-    expected = {"TSM": (_TSM, "6-K"), "GOOG": (_ALPHABET, "8-K"), "ANT": (_ANTHROPIC, "8-K")}.get(item.get("symbol"))
+    expected = {"TSM": (_TSM, "6-K"), "GOOG": (_ALPHABET, "8-K"),
+                "ANT": (_ANTHROPIC, "8-K"), "NVDA": (_NVIDIA, "8-K")}.get(item.get("symbol"))
     if expected is None or item.get("form") != expected[1]:
         return None
     cik, form = expected
     event, url = item.get("event_id"), item.get("source_url")
-    notices = (None, "material_agreement") if cik == _ANTHROPIC else (None,)
+    notices = {_ANTHROPIC: (None, "material_agreement"), _NVIDIA: ("director_or_officer_notice",)}.get(cik, (None,))
     if not isinstance(event, str) or not isinstance(url, str) or item.get("notice_kind") not in notices:
         return None
     filename = url.rsplit("/", 1)[-1]
     if cik == _TSM and not re.fullmatch(r"tsm-(?:dividendadjustment|monthend6k)[a-z0-9-]{1,48}\.htm", filename):
         return None
     if cik == _ANTHROPIC and not re.fullmatch(r"ant-[0-9]{8}\.htm", filename):
+        return None
+    if cik == _NVIDIA and not re.fullmatch(r"nvda-[0-9]{8}\.htm", filename):
         return None
     try:
         source = FilingIdentity(cik, event.removeprefix(f"sec:{cik}:"), form, filename, item["published_at"])
@@ -144,6 +148,33 @@ def _valid_equity_placement(report, filed):
             and abs(private * price - amount) <= 50_000_000 and abs((public + private) * price - gross) <= 50_000_000)
 
 
+def _nvidia_reinstatement(text):
+    if "NVIDIA CORPORATION" not in text:
+        return None
+    # Scope the two claims to the body of Item 5.02. Establish the CFO's formal name from the signature.
+    section = _only(r"\bItem\s+5\.02\.?\s+(?P<body>.*?)(?=\bItem\s+[0-9]\.\d{2}\b|\bSIGNATURES?\b)", text)
+    if section is None:
+        return None
+    body = section['body']
+    action = _only(rf"\bOn ({_DATE}), the Board of Directors of NVIDIA Corporation reinstated (Jen-Hsun Huang) as "
+                   r"NVIDIA[’']s President, Chief Executive Officer and member of the Board of Directors, effective immediately\s*\.", body)
+    continued = _only(r"\bFollowing the reinstatement of Mr\. Huang, Ms\. Kress will continue to serve as "
+                      r"NVIDIA[’']s Executive Vice President and Chief Financial Officer\s*\.", body)
+    signature = _only(r"\bBy:\s*/s/\s+(Colette M\. Kress)\s+Colette M\. Kress\s+Executive Vice President and Chief Financial Officer\b", text)
+    if not all((action, continued, signature)):
+        return None
+    return {"kind": "ceo_reinstatement", "activity_date": _day(action[1]).isoformat(),
+            "leadership": {"chief_executive": action[2], "chief_financial_officer": signature[1]}}
+
+
+def _valid_reinstatement(report, source, filed):
+    activity = report["activity_date"]
+    return (isinstance(activity, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", activity)
+            and source.primary_filename == f"nvda-{activity.replace('-', '')}.htm"
+            and 0 <= (filed - date.fromisoformat(activity)).days <= 7
+            and report["leadership"] == {"chief_executive": "Jen-Hsun Huang", "chief_financial_officer": "Colette M. Kress"})
+
+
 def extract_current_report(item, response, *, retrieved_at):
     """Accept one known issuer layout from the exact primary URL; otherwise show the filing alone."""
     source = filing_candidate(item)
@@ -160,6 +191,8 @@ def extract_current_report(item, response, *, retrieved_at):
             facts = _alphabet_debt(text, _filed_day(source))
         elif source.cik == _ANTHROPIC:
             facts = _anthropic_placement(text)
+        elif source.cik == _NVIDIA:
+            facts = _nvidia_reinstatement(text)
         elif _ISSUER not in text:
             return None
         elif source.primary_filename.startswith("tsm-dividendadjustment"):
@@ -181,15 +214,19 @@ def verified_current_report(item, report, *, read_at):
             or report.get("source_url") != item["source_url"]
             or not isinstance(report.get("source_sha256"), str) or not re.fullmatch(r"[0-9a-f]{64}", report["source_sha256"])):
         return None
-    common = {"schema_version", "source_url", "source_sha256", "retrieved_at", "kind", "currency", "amount"}
+    common = {"schema_version", "source_url", "source_sha256", "retrieved_at", "kind"}
     try:
         if not _stamp(source.published_at, allow_date=True) <= _stamp(report["retrieved_at"]) <= read_at + timedelta(minutes=5):
             return None
         filed = _filed_day(source)
+        kind = report["kind"]
+        if source.cik == _NVIDIA:
+            return report if (set(report) == common | {"activity_date", "leadership"} and kind == "ceo_reinstatement"
+                              and _valid_reinstatement(report, source, filed)) else None
+        common |= {"currency", "amount"}
         amount = report["amount"]
         if not re.fullmatch(_AMOUNT, amount) or Decimal(amount) <= 0:
             return None
-        kind = report["kind"]
         if source.cik == _ALPHABET:
             if (set(report) != common | {"activity_date"} or kind != "debt_offering_closed" or report["currency"] != "CAD"
                     or report["activity_date"] != filed.isoformat() or Decimal(amount) < 1_000_000):
