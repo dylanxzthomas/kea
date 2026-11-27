@@ -38,7 +38,7 @@ Pull down or use **Refresh** in Linked accounts to read the latest available sna
 
 **Holdings allocation** uses the chosen account’s estimated position values from its holdings snapshot. It shows the sync time, how many reported positions have estimates and each valued holding’s share of long and short exposure in its own currency. Cash stays in the portfolio summary. Independent quote coverage is optional for this view.
 
-**Position details** shows the same weight for the exact holding and links back to that account’s full allocation. The percentage divides the size of the holding by the total absolute value of estimated long and short positions in the same currency. Both views use the same brokerage holdings snapshot.
+**Position details** shows the same weight for the exact holding and links back to that account’s full allocation. Refresh position rereads the same account. A partial read can keep dated shares, cost and estimates visible, and a confirmed removal or credential rejection clears them. The percentage divides the size of the holding by the total absolute value of estimated long and short positions in the same currency. Both views use the same brokerage holdings snapshot.
 
 **Your positions** on company research uses the same verified account read as Portfolio while checking for a newer one. If a still-linked account’s positions are missing from a partial response, Kea shows its previous matching shares, reported cost and same-snapshot weight with the original sync date and **Retry holdings**. A complete refresh replaces the affected positions. Confirmed removals, empty holdings, and loss of the private session clear the corresponding cached read. Use the sheet’s refresh button to check again.
 

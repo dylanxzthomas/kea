@@ -244,7 +244,9 @@ flowchart TD
     HoldingsFirst --> HeldPosition
     HoldingsFirst --> LinkedFilingGlance
     LinkedAccounts --> LinkedAllocation["Estimated allocation · positions sync time and separate currencies"]
-    LinkedAccounts --> HeldPosition["Position details · Kea side panel for one exact account and holding"]
+    LinkedAccounts --> HeldPosition["Position details · exact account, position, venue and currency"]
+    SharedBrokerageRead --> HeldPosition
+    HeldPosition --> HoldingContinuity["Dated lot during a partial sync · clear private figures on removal or credential rejection"]
     HeldPosition --> HoldingValuation["Checked quote or dated brokerage estimate · cost-based change"]
     HeldPosition --> PositionPeers["Compare ticker · fixed listing with peers from its account or manual scope"]
     PositionPeers --> PeerReportDates

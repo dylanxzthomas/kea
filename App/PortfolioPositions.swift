@@ -6735,6 +6735,7 @@ private struct LinkedBrokerageAccounts: View {
     @State private var pass = 0
     @State private var detailedHolding: HoldingSelection?
     @State private var showsHoldingDetails = false
+    @State private var refreshingHolding = false
     /// Match the containing Portfolio stack's route type when SwiftUI restores it on dismissal.
     @State private var holdingPath: [Route] = []
     @State private var holdingUpdateScope: PortfolioDigestScope?
@@ -6754,11 +6755,7 @@ private struct LinkedBrokerageAccounts: View {
     @State private var portal: PortalLink?
 
     private struct PortalLink: Identifiable { let id = UUID(); let url: URL }
-    private struct HoldingSelection: Identifiable {
-        let accountID: String
-        let positionID: String
-        var id: String { "\(accountID)|\(positionID)" }
-    }
+    private typealias HoldingSelection = PortfolioDigestScope.LinkedPosition
 
     private enum ConnectState: Equatable {
         case idle, opening, returned, tryAgain, unavailable, failed, notConfigured, unsupported
@@ -7729,6 +7726,7 @@ private struct LinkedBrokerageAccounts: View {
 
     private func accountHoldings(_ account: BrokeragePortfolioReceipt.Account) -> some View {
         let previous = account.positions == nil && sample == nil ? owner.lastReportedBrokerageDetails.holdings[account.id] : nil
+        let datedAccount = sample == nil ? owner.lastReportedBrokerageDetails.accountWithRetainedHoldings(account) : nil
         let count = previous?.unsupported ?? account.unsupportedPositions
         return VStack(alignment: .leading, spacing: 0) {
             SectionHeader(title: previous == nil ? "Holdings" : "Last reported holdings",
@@ -7736,7 +7734,12 @@ private struct LinkedBrokerageAccounts: View {
             if let positions = account.positions {
                 if positions.isEmpty && count == 0 { Text("No positions reported.") }
                 ForEach(positions) { position in
-                    linkedHolding(position, account: account)
+                    linkedHolding(position, account: account, lastReported: accountRefreshFailed)
+                    Hairline()
+                }
+            } else if let datedAccount, let positions = datedAccount.positions {
+                ForEach(positions) { position in
+                    linkedHolding(position, account: datedAccount, lastReported: true)
                     Hairline()
                 }
             } else if let previous {
@@ -7797,14 +7800,15 @@ private struct LinkedBrokerageAccounts: View {
         .accessibilityIdentifier("brokerage.activity.\(account.id)")
     }
 
-    private func linkedHolding(_ position: BrokeragePortfolioReceipt.Position, account: BrokeragePortfolioReceipt.Account) -> some View {
-        let selection = HoldingSelection(accountID: account.id, positionID: position.id)
+    private func linkedHolding(_ position: BrokeragePortfolioReceipt.Position, account: BrokeragePortfolioReceipt.Account,
+                               lastReported: Bool) -> some View {
+        let selection = HoldingSelection(session: owner.sessionID, accountID: account.id, position: position)
         let company = sample == nil ? position.researchCompany(in: owner.companies) : nil
         let exchange = sample == nil ? secExchange(for: position) : nil
         let fund = sample == nil ? FundResearch.heldListing(for: position).flatMap(FundResearch.matches) : nil
         let canOpenResearch = fund != nil || exchange != nil || (openCompany != nil && company != nil)
         let shares = "\(position.quantity) \(position.quantity == "1" ? "share" : "shares")"
-        let amount = linkedAmount(position, account: account, selection: selection)
+        let amount = linkedAmount(position, account: account, selection: selection, lastReported: lastReported)
         let summary = HoldingRowLabel(ticker: position.ticker, subtitle: shares, amount: amount)
         return HStack(spacing: 4) {
             Group {
@@ -7842,16 +7846,16 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     private func linkedAmount(_ position: BrokeragePortfolioReceipt.Position, account: BrokeragePortfolioReceipt.Account,
-                              selection: HoldingSelection) -> HoldingRowAmount? {
-        let context = "linked|\(owner.sessionID)|\(selection.id)"
-        let disconnected = BrokerageHoldingEstimate.needsReconnect(account)
-        if !disconnected, let mark = mark(position) {
+                              selection: HoldingSelection, lastReported: Bool) -> HoldingRowAmount? {
+        let context = "linked|\(selection.session)|\(selection.scopeID)"
+        let datedOnly = lastReported || BrokerageHoldingEstimate.needsReconnect(account)
+        if !datedOnly, let mark = mark(position) {
             return .init(basis: "Market value", text: markAmount(mark.value), value: mark.value,
                          context: "\(context)|USD|\(mark.feed)",
                          change: HoldingRowAmount.Change.quoted(position, mark: mark, locale: locale))
         }
         if let snapshot = BrokerageHoldingEstimate.dated(position, account: account), let currency = position.currency {
-            return .init(basis: disconnected ? "Last brokerage value" : "Est. brokerage value",
+            return .init(basis: datedOnly ? "Last brokerage value" : "Est. brokerage value",
                          text: markAmount(snapshot.amount, currency: currency), value: snapshot.amount,
                          context: "\(context)|\(currency)|brokerage-snapshot",
                          change: HoldingRowAmount.Change.brokerage(position, locale: locale))
@@ -7872,19 +7876,29 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     private func linkedHoldingDetails(_ selection: HoldingSelection, close: @escaping () -> Void) -> some View {
-        NavigationStack(path: $holdingPath) {
+        let receipt = sample?.portfolio ?? owner.recentBrokeragePortfolio
+        let read = selection.read(receipt, previous: owner.lastReportedBrokerageDetails, session: owner.sessionID)
+        return NavigationStack(path: $holdingPath) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if case .received(let session, let receipt) = state, session == owner.sessionID,
-                       let account = receipt.accounts.first(where: { $0.id == selection.accountID }),
-                       let position = account.positions?.first(where: { $0.id == selection.positionID }) {
-                        let allocation = sample == nil ? BrokerageHoldingsAllocation.make(account) : nil
+                    if case .verified(let account, let position, let retained) = read {
+                        let datedOnly = retained || accountRefreshFailed
+                        let allocation = sample == nil && !datedOnly ? BrokerageHoldingsAllocation.make(account) : nil
                         let exposure = allocation?.position(position.id)
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(position.name).font(.display(.largeTitle))
-                                .accessibilityAddTraits(.isHeader)
+                            HStack(alignment: .top, spacing: 8) {
+                                Text(position.name).font(.display(.largeTitle))
+                                    .accessibilityAddTraits(.isHeader)
+                                Spacer(minLength: 0)
+                                positionRefreshButton
+                            }
                             Text("\(position.ticker) · \(account.name)")
                                 .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                            if datedOnly {
+                                Text("Last reported holding · \(asOf(account.positionsAsOf))")
+                                    .font(.kea(.footnote)).foregroundStyle(Palette.caution)
+                                    .accessibilityIdentifier("brokerage.holding.lastReported")
+                            }
                             LabeledContent("Shares", value: position.quantity)
                             if let cost = position.averageCost {
                                 LabeledContent("Average cost", value: position.currency.map { "\($0) \(cost)" } ?? "\(cost) · currency unavailable")
@@ -7893,8 +7907,7 @@ private struct LinkedBrokerageAccounts: View {
                             }
                         }
                         Hairline()
-                        let disconnected = BrokerageHoldingEstimate.needsReconnect(account)
-                        if !disconnected, let mark = mark(position) {
+                        if !datedOnly, let mark = mark(position) {
                             VStack(alignment: .leading, spacing: 8) {
                                 LabeledContent("Market value", value: markAmount(mark.value))
                                 LabeledContent("Last trade", value: mark.price.formatted(.currency(code: "USD").locale(locale)
@@ -7915,7 +7928,7 @@ private struct LinkedBrokerageAccounts: View {
                             }
                         } else if let snapshot = BrokerageHoldingEstimate.dated(position, account: account), let currency = position.currency {
                             VStack(alignment: .leading, spacing: 8) {
-                                LabeledContent(disconnected ? "Last reported brokerage value" : "Estimated brokerage value",
+                                LabeledContent(datedOnly ? "Last reported brokerage value" : "Estimated brokerage value",
                                                value: markAmount(snapshot.amount, currency: currency))
                                 if let change = HoldingRowAmount.Change.brokerage(position, locale: locale) {
                                     LabeledContent(change.label) {
@@ -7931,12 +7944,10 @@ private struct LinkedBrokerageAccounts: View {
                             holdingExposure(exposure.holding, in: exposure.group, allocation: allocation, account: account)
                         }
                         if sample == nil {
-                            let comparisonScope = holdingComparisonScope(position, account: account)
-                            let positionContext = PortfolioDigestScope.LinkedPosition(
-                                session: session, accountID: account.id, position: position)
+                            let comparisonScope = datedOnly ? nil : holdingComparisonScope(position, account: account)
                             LinkedTickerActivityLink(account: account, ticker: position.ticker)
                             if let company = position.researchCompany(in: owner.companies) {
-                                HoldingUpdatesEntry(symbol: company.symbol, company: company, linkedPosition: positionContext,
+                                HoldingUpdatesEntry(symbol: company.symbol, company: company, linkedPosition: selection,
                                                     openUpdates: { holdingUpdateScope = $0 })
                                 NavigationLink {
                                     CompanyHub(company: company, originTab: .portfolio, startingSection: .financials, startingFinancials: .init())
@@ -7944,7 +7955,7 @@ private struct LinkedBrokerageAccounts: View {
                                 .accessibilityIdentifier("portfolio.holding.financials.\(company.symbol)")
                                 HoldingComparisonEntry(listing: PortfolioComparisonListing.company(company), company: company, scoped: comparisonScope)
                             } else if let held = position.heldSECListing(outside: owner.companies) {
-                                HoldingUpdatesEntry(symbol: held.symbol, holding: held, linkedPosition: positionContext,
+                                HoldingUpdatesEntry(symbol: held.symbol, holding: held, linkedPosition: selection,
                                                     openUpdates: { holdingUpdateScope = $0 })
                                 let listed = PortfolioComparisonListing.held(held)
                                 NavigationLink {
@@ -7959,8 +7970,14 @@ private struct LinkedBrokerageAccounts: View {
                             }
                         }
                         holdingAlertLink(position)
-                    } else {
+                    } else if case .removed = read {
                         Text("This position is no longer available in the selected account.")
+                    } else {
+                        HStack {
+                            Text("Position details are unavailable.").foregroundStyle(Palette.muted)
+                            Spacer(minLength: 0)
+                            positionRefreshButton
+                        }
                     }
                 }
                 .padding(20)
@@ -7974,10 +7991,34 @@ private struct LinkedBrokerageAccounts: View {
                 if let holdingUpdateScope { InvestorDigestView(portfolio: holdingUpdateScope) }
             }
             .monospacedDigit()
+            .privacySensitive()
             .overviewBackground()
             .accessibilityIdentifier("brokerage.holding.panel")
             .safeAreaInset(edge: .top, spacing: 0) { KeaPanelBar(title: "Position details", close: close) }
             .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    @ViewBuilder private var positionRefreshButton: some View {
+        if sample == nil && owner.isConnected {
+            Button {
+                Task {
+                    guard !refreshingHolding else { return }
+                    refreshingHolding = true
+                    defer { refreshingHolding = false }
+                    await refreshAccounts(force: true)
+                }
+            } label: {
+                Group {
+                    if refreshingHolding { ProgressView() }
+                    else { Image(systemName: "arrow.clockwise") }
+                }
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).disabled(refreshingHolding)
+            .accessibilityLabel("Refresh position")
+            .accessibilityIdentifier("brokerage.holding.refresh")
         }
     }
 
