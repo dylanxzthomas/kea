@@ -627,7 +627,7 @@ struct AnalystCoverageView: View {
             .accessibilityIdentifier("earnings.detail.revenue")
         if let change = quarter.revenueChange {
             Text("\(ReportedEarningsScorecard.percent(change, locale: locale)) YoY")
-                .font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
+                .font(.mono(.footnote, weight: .semibold)).foregroundStyle(ChangeTint.forPercent(change))
         }
     }
 

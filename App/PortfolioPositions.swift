@@ -4701,9 +4701,9 @@ struct PortfolioPositionsView: View {
                             .font(.kea(.subheadline, weight: .semibold))
                         if let earlier, let difference = PortfolioValueDifference(amount: latest.amount, date: latest.day,
                                                                                     baseline: earlier.amount, baselineDate: earlier.day) {
-                            FinancialNumberText(text: difference.formatted(currency: latest.currency, locale: locale), value: difference.amount,
-                                                contextID: "\(book.activeID)|\(latest.currency)|\(earlier.day)|\(latest.day)")
-                                .font(.kea(.headline))
+                            let parts = difference.formattedParts(currency: latest.currency, locale: locale)
+                            ChangeTint.paired(amount: parts.amount, percent: parts.percent, change: difference.amount)
+                                .font(.kea(.headline)).monospacedDigit()
                             Text("Change in reported value · \(ResearchDate.display(earlier.day)) to \(ResearchDate.display(latest.day))")
                                 .font(.kea(.caption)).foregroundStyle(Palette.muted)
                         } else {
@@ -6239,7 +6239,9 @@ private struct PortfolioPriceChangesOverview: View {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(change.drivers.prefix(4)) { driver in
                     VStack(alignment: .leading, spacing: 3) {
-                        LabeledContent(driver.symbol, value: amount(driver.amount)).monospacedDigit()
+                        LabeledContent(driver.symbol) {
+                            Text(amount(driver.amount)).foregroundStyle(ChangeTint.forAmount(driver.amount)).monospacedDigit()
+                        }
                         Text("\(driver.feed) · \(driver.trade.formatted(date: .abbreviated, time: .shortened))")
                             .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }
@@ -6255,6 +6257,7 @@ private struct PortfolioPriceChangesOverview: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Since previous close").font(.kea(.subheadline, weight: .semibold))
                 Text(amount(change.impact)).font(.display(.title2)).monospacedDigit()
+                    .foregroundStyle(ChangeTint.forAmount(change.impact))
                     .contentTransition(.numericText())
                 let missing = unreadableAccounts > 0 ? " · Some accounts unavailable" : ""
                 Text("\(ResearchDate.display(change.marketDay)) · \(change.included) of \(reportedCount) reported positions\(missing)")
@@ -6265,7 +6268,7 @@ private struct PortfolioPriceChangesOverview: View {
     }
 
     private func amount(_ value: Decimal) -> String {
-        "USD " + value.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always(includingZero: false)))
+        value.formatted(.currency(code: "USD").precision(.fractionLength(2)).sign(strategy: .always(includingZero: false)))
     }
 }
 

@@ -1293,7 +1293,7 @@ private struct IncludedSECListingReader: View {
                 .font(.display(size: figureSize, weight: .light)).lineLimit(1).minimumScaleFactor(0.65)
                 .accessibilityLabel("USD \(figures.formatted(.number.locale(locale)))")
             Text("\(EarningsCalendarResult.percentText(revenue.changePercent, locale: locale)) year over year")
-                .font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                .font(.mono(.subheadline, weight: .semibold)).foregroundStyle(ChangeTint.forPercent(revenue.changePercent))
             Text("Quarter ended \(ResearchDate.display(revenue.current.periodEnd))")
                 .font(.kea(.caption)).foregroundStyle(Palette.muted)
             if let eps = item.verifiedDilutedEPS(now: .now) {
@@ -2555,8 +2555,9 @@ private struct SECPeerComparisonSection: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("\(listing.symbol) · Quarter ended \(ResearchDate.display(revenue.current.periodEnd))")
                         .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.ink)
-                    Text("Revenue \(amount) · \(change) YoY")
-                        .font(.kea(.subheadline)).monospacedDigit().foregroundStyle(Palette.ink)
+                    (Text("Revenue \(amount) · ").foregroundStyle(Palette.ink)
+                     + Text("\(change) YoY").foregroundStyle(ChangeTint.forPercent(revenue.changePercent)))
+                        .font(.kea(.subheadline)).monospacedDigit()
                     if let eps {
                         Text("GAAP diluted EPS \(eps)").font(.kea(.footnote)).monospacedDigit().foregroundStyle(Palette.muted)
                     }
@@ -3228,8 +3229,10 @@ struct SECListingStatementView: View {
                                     value: values.current, contextID: comparison.accession)
                     .font(.display(size: figureSize, weight: .light)).lineLimit(1).minimumScaleFactor(0.65)
                 if values.prior > 0 {
-                    let change = DigestReportedFigures.percentText((values.current - values.prior) / values.prior * 100, locale: locale)
+                    let rate = (values.current - values.prior) / values.prior * 100
+                    let change = DigestReportedFigures.percentText(rate, locale: locale)
                     Text("\(change) year over year").font(.kea(.footnote))
+                        .foregroundStyle(ChangeTint.forPercent(rate))
                 }
                 Text("Period ended \(ResearchDate.display(comparison.periodEnd)) · \(revenue.accountingBasis)")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
@@ -5931,7 +5934,8 @@ struct CompanyComparisonDesk: View {
                 Text(company.symbol).font(.kea(.headline))
                 Text(company.displayName).font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 if let data {
-                    Text("\(formatPercent(data.growth)) revenue growth YoY · \(demo ? data.period : ResearchDate.display(data.period))")
+                    (Text("\(formatPercent(data.growth, signed: true)) revenue growth YoY").foregroundStyle(data.growth.map(ChangeTint.forPercent) ?? Palette.muted)
+                     + Text(" · \(demo ? data.period : ResearchDate.display(data.period))").foregroundStyle(Palette.muted))
                         .font(.kea(.caption)).foregroundStyle(Palette.muted)
                     if filterReadsCash {
                         Text(data.cash.ratio.map { "\(formatPercent($0)) free cash flow margin\(demo ? " · fictional" : "")" }
@@ -5957,8 +5961,9 @@ struct CompanyComparisonDesk: View {
         return selectedScreen?.criteria.usesCashGeneration == true
     }
 
-    private func formatPercent(_ value: Decimal?) -> String {
-        value?.formatted(.percent.precision(.fractionLength(1))) ?? "—"
+    private func formatPercent(_ value: Decimal?, signed: Bool = false) -> String {
+        let style = Decimal.FormatStyle.Percent.percent.precision(.fractionLength(1))
+        return value?.formatted(signed ? style.sign(strategy: .always(includingZero: false)) : style) ?? "—"
     }
 
     private var comparisonTable: some View {
@@ -6419,7 +6424,9 @@ private struct QuarterlyGrowthComparison: View {
                 .font(.kea(.footnote)).monospacedDigit()
             Text("\(ResearchDate.display(point.priorStart)) to \(ResearchDate.display(point.priorEnd)): \(amount(point.priorRevenue))")
                 .font(.kea(.footnote)).monospacedDigit()
-            Text("\(QuarterlyRevenueGrowth.percentText(point.percent, locale: locale)) year over year · \(growth.basis)")
+            (Text("\(QuarterlyRevenueGrowth.percentText(point.percent, locale: locale)) year over year")
+                .foregroundStyle(ChangeTint.forPercent(point.percent))
+             + Text(" · \(growth.basis)").foregroundStyle(Palette.muted))
                 .font(.kea(.footnote, weight: .semibold)).monospacedDigit()
             if point.filing == point.priorFiling {
                 CompactSECFilingLink(title: "Original filing (both quarters)", url: point.filing)

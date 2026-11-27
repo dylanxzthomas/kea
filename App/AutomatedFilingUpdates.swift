@@ -297,10 +297,10 @@ struct AutomatedFilingUpdates: View {
     }
 
     /// The one focal number: large, light and exact, with what it measures directly under it.
-    private func heroNumber(_ text: String, value: Decimal?, contextID: String, accessibility: String) -> some View {
+    private func heroNumber(_ text: String, value: Decimal?, contextID: String, accessibility: String, tint: Color = Palette.ink) -> some View {
         FinancialNumberText(text: text, value: value, contextID: contextID)
             .font(.display(size: heroSize, weight: .light))
-            .foregroundStyle(Palette.ink)
+            .foregroundStyle(tint)
             .lineLimit(1).minimumScaleFactor(0.5)
             .accessibilityLabel(Text(accessibility))
             .accessibilityIdentifier("updates.automatic.heroFigure")
@@ -315,7 +315,8 @@ struct AutomatedFilingUpdates: View {
             note("Revenue · month ended \(ResearchDate.display(report.currentEnd))")
             if let change = report.change {
                 let percent = change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
-                Text("\(percent) year over year").font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                Text("\(percent) year over year").font(.kea(.subheadline, weight: .semibold))
+                    .foregroundStyle(ChangeTint.forPercent(change))
             }
             DisclosureGroup("Exact reported amounts") {
                 VStack(alignment: .leading, spacing: 6) {
@@ -337,10 +338,12 @@ struct AutomatedFilingUpdates: View {
     }
 
     private func comparisonHero(_ comparison: ResearchComparison, version: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            heroNumber("\(comparison.signedResult)%", value: Decimal(string: comparison.result),
+        let change = Decimal(string: comparison.result)
+        return VStack(alignment: .leading, spacing: 4) {
+            heroNumber("\(comparison.signedResult)%", value: change,
                        contextID: "\(version)|\(comparison.id)",
-                       accessibility: "\(comparison.signedResult) percent, \(comparison.current.metricLabel) year over year")
+                       accessibility: "\(comparison.signedResult) percent, \(comparison.current.metricLabel) year over year",
+                       tint: change.map(ChangeTint.forPercent) ?? Palette.muted)
             note("\(comparison.current.metricLabel) · year over year")
             note("\(ResearchDate.display(comparison.current.periodEnd)) vs. \(ResearchDate.display(comparison.previous.periodEnd))")
         }
@@ -351,7 +354,7 @@ struct AutomatedFilingUpdates: View {
         return VStack(alignment: .leading, spacing: 5) {
             heroNumber(percent, value: figure.change,
                        contextID: "\(version)|reported-revenue|\(figure.current.end)|\(figure.currency)|\(figure.basis)",
-                       accessibility: "\(percent) reported revenue year over year")
+                       accessibility: "\(percent) reported revenue year over year", tint: ChangeTint.forPercent(figure.change))
             note("Reported revenue · year over year")
             note("\(ResearchDate.display(figure.current.end)) vs. \(ResearchDate.display(figure.prior.end))")
             note("\(figure.currency) · \(figure.basis)")
@@ -389,7 +392,7 @@ struct AutomatedFilingUpdates: View {
         let percent = percentText(revenue.changePercent)
         return VStack(alignment: .leading, spacing: 5) {
             heroNumber(percent, value: revenue.changePercent, contextID: revenueContext(revenue, item: item),
-                       accessibility: "\(percent) reported revenue year over year")
+                       accessibility: "\(percent) reported revenue year over year", tint: ChangeTint.forPercent(revenue.changePercent))
             note("Reported revenue · year over year")
             note("Quarter ended \(ResearchDate.display(revenue.current.periodEnd)) vs. quarter ended \(ResearchDate.display(revenue.prior.periodEnd))")
             VStack(alignment: .leading, spacing: 2) {
@@ -423,7 +426,7 @@ struct AutomatedFilingUpdates: View {
 
     @ViewBuilder private func compactRevenueParts(_ revenue: OwnerFilingWatch.VerifiedRevenue, item: OwnerFilingWatch.Item, percent: String) -> some View {
         FinancialNumberText(text: percent, value: revenue.changePercent, contextID: revenueContext(revenue, item: item))
-            .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+            .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(ChangeTint.forPercent(revenue.changePercent))
         Text("revenue year over year · quarter ended \(ResearchDate.display(revenue.current.periodEnd))")
             .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
     }

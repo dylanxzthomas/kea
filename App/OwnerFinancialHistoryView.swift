@@ -1315,7 +1315,7 @@ struct RevenueMixSection: View {
                                              _ period: OwnerFinancialHistory.RevenueMix.Period) -> some View {
         if let growth = report.growth(for: component, period: period) {
             let change = percent(growth, signed: true, fractionDigits: report.kind == .marketPlatforms ? 0 : 1)
-            let delta = Text("\(change) YoY").font(.kea(.caption)).foregroundStyle(Palette.muted)
+            let delta = Text("\(change) YoY").font(.kea(.caption)).foregroundStyle(ChangeTint.forPercent(growth))
                 .accessibilityLabel("\(change) year over year")
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -2015,8 +2015,9 @@ private struct OwnerANTQuarterlyView: View {
                                 contextID: "ant-quarter|\(quarter.periodEnd)|\(line.kind.rawValue)")
                 .font(.kea(.headline)).monospacedDigit().foregroundStyle(Palette.ink)
             if let change = line.change, let prior {
-                Text("\(ANTQuarterReading.usd(change, signed: true)) vs \(ANTQuarterReading.label(prior)) (\(ANTQuarterReading.usd(line.prior ?? 0)))")
-                    .font(.kea(.caption)).monospacedDigit().foregroundStyle(Palette.muted)
+                (Text(ANTQuarterReading.usd(change, signed: true)).foregroundStyle(ChangeTint.forAmount(Decimal(change)))
+                 + Text(" vs \(ANTQuarterReading.label(prior)) (\(ANTQuarterReading.usd(line.prior ?? 0)))").foregroundStyle(Palette.muted))
+                    .font(.kea(.caption)).monospacedDigit()
             }
         }
         .accessibilityElement(children: .combine)
@@ -2080,10 +2081,10 @@ private struct OwnerReportedRevenueCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let change = current.change(from: prior) {
-                let percent = change.formatted(.percent.precision(.fractionLength(1)).locale(locale))
+                let percent = change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
                 FinancialNumberText(text: "\(percent) YoY", value: change,
                                     contextID: "filed-revenue|\(accession)|\(current.periodEnd)|yoy")
-                    .font(.display(.title2, weight: .semibold)).foregroundStyle(Palette.ink)
+                    .font(.display(.title2, weight: .semibold)).foregroundStyle(ChangeTint.forPercent(change))
                     .accessibilityLabel(Text("\(percent) year over year"))
             }
             Text("\(currency) · \(basis)")

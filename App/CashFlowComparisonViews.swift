@@ -225,12 +225,6 @@ enum CashFlowComparison {
         let text = (value / 100).formatted(style)
         return value > 0 && text != Decimal.zero.formatted(style) ? "+" + text : text
     }
-
-    static func change(_ row: Row, locale: Locale) -> String? {
-        guard let difference = row.difference else { return nil }
-        let absolute = signed(difference, digits: row.fractionDigits, locale: locale)
-        return row.percent.map { "\(absolute) · \(percent($0, locale: locale))" } ?? absolute
-    }
 }
 
 #if os(iOS)
@@ -356,9 +350,16 @@ struct CashFlowComparisonSection: View {
             pair(ResearchDate.display(current.periodEnd), value: row.current)
             if let prior {
                 pair(ResearchDate.display(prior.periodEnd), value: row.prior)
-                let change = CashFlowComparison.change(row, locale: locale)
-                pair(row.line.isOutlay ? "Change in spending" : "Change", text: change ?? "Needs both periods",
-                     muted: change == nil)
+                let label = row.line.isOutlay ? "Change in spending" : "Change"
+                if let difference = row.difference {
+                    let absolute = CashFlowComparison.signed(difference, digits: row.fractionDigits, locale: locale)
+                    let relative = row.percent.map { CashFlowComparison.percent($0, locale: locale) }
+                    let reading = Text(absolute).foregroundStyle(ChangeTint.forAmount(difference))
+                    let annotation = relative.map { Text(" · \($0)").foregroundStyle(ChangeTint.forPercent(difference)) }
+                    pair(label, reading: annotation.map { reading + $0 } ?? reading)
+                } else {
+                    pair(label, text: "Needs both periods", muted: true)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -372,15 +373,17 @@ struct CashFlowComparisonSection: View {
     }
 
     private func pair(_ label: String, text: String, muted: Bool) -> some View {
+        pair(label, reading: Text(text).foregroundStyle(muted ? Palette.muted : Palette.ink))
+    }
+
+    private func pair(_ label: String, reading: Text) -> some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
         return layout {
             Text(label).font(.kea(.caption)).foregroundStyle(Palette.muted)
             if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-            Text(text)
-                .font(.kea(.subheadline)).monospacedDigit()
-                .foregroundStyle(muted ? Palette.muted : Palette.ink)
+            reading.font(.kea(.subheadline)).monospacedDigit()
                 .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
                 .fixedSize(horizontal: false, vertical: true)
         }

@@ -310,7 +310,8 @@ struct BriefReader: View {
                     .fixedSize(horizontal: false, vertical: true)
                 FinancialNumberText(text: "\(comparison.signedResult)%", value: Decimal(string: comparison.result),
                                     contextID: "\(numberVersionContext)|lead|\(comparison.id)|\(comparison.result)")
-                    .font(.display(size: min(leadFigureSize, 84), weight: .light)).foregroundStyle(Palette.ink)
+                    .font(.display(size: min(leadFigureSize, 84), weight: .light))
+                    .foregroundStyle(Decimal(string: comparison.result).map(ChangeTint.forPercent) ?? Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 Text("Fiscal \(comparison.current.fiscalPeriod) · ended \(ResearchDate.display(comparison.current.periodEnd)) against \(ResearchDate.display(comparison.previous.periodEnd)) · calculated from cited figures")
                     .font(.kea(.caption)).foregroundStyle(Self.fieldSecondary).monospacedDigit()
@@ -658,7 +659,8 @@ struct ComparisonRow: View {
                 // The supplied string, whole and exact; it wraps at large sizes rather than shrinking.
                 FinancialNumberText(text: "\(comparison.signedResult)%", value: Decimal(string: comparison.result),
                                     contextID: "\(numberContext)|result|\(comparison.resultUnit)")
-                    .font(.display(size: min(resultSize, 84), weight: .light)).foregroundStyle(Palette.ink)
+                    .font(.display(size: min(resultSize, 84), weight: .light))
+                    .foregroundStyle(Decimal(string: comparison.result).map(ChangeTint.forPercent) ?? Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 if collapsesInputs {
                     Text("Fiscal \(comparison.current.fiscalPeriod) · \(period(comparison.current))")

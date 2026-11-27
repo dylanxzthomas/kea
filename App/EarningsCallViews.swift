@@ -1431,7 +1431,7 @@ struct EarningsDocumentReader: View {
         if let prior {
             let change = CrowdStrikeRecurringRevenue.change(amount, from: prior)
             Text("\(EarningsCalendarResult.percentText(change, locale: locale)) YoY")
-                .font(.mono(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
+                .font(.mono(.footnote, weight: .semibold)).foregroundStyle(ChangeTint.forPercent(change))
         }
     }
 

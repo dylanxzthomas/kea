@@ -37,7 +37,7 @@ The native launch screen fills the display with the ultramarine field and center
 
 Primary actions remain monochrome. Source links use blue and caution keeps its contextual treatment. Fictional status is textual. Dark is the initial appearance, with Light and Match system available.
 
-Dollar gains use pine or mint, and percentage gains use a related leaf green. Dollar losses use cranberry or coral red, and percentage losses use a warmer red. Change labels retain their signs, zero uses a neutral tone, and blue marks focus or Kea branding. Charts and the watchlist carry the colors appropriate to their units.
+Currency gains use pine in light mode and jade in dark mode. Percentage gains use leaf green. Currency losses use cranberry or rose red, and percentage losses use a warmer red. Apply the tones to signed changes and to plotted moves where the chart represents one series. Keep prices, balances, holdings weights, peer identities and comparison periods in their usual colors. Signed values keep their signs. Zero stays neutral. Blue marks focus or Kea branding.
 
 Linked Portfolio opens with Kea’s wordmark and one balance above a screen-width chart. The range controls and reported cash sit just below it. Scrubbing shows the selected date and change with the bold part of the line ending at that date. The full history view keeps axes and detailed sources. Kea shows a matching latest balance once, chart dates use UTC, and account sync time is shown in the local zone.
 

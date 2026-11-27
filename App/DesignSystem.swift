@@ -46,20 +46,20 @@ enum Palette {
 enum ChangeTint {
     enum Measure: Equatable { case amount, percent }
 
-    static let gain = Color(light: 0x0E563B, dark: 0x76D6AE)
-    static let loss = Color(light: 0x8C253C, dark: 0xFF8898)
-    private static let percentGain = Color(light: 0x355724, dark: 0xAFE6AA)
-    private static let percentLoss = Color(light: 0x97341F, dark: 0xFFADA8)
+    private static let amountGain = Color(light: 0x086048, dark: 0x55D8AE)
+    private static let amountLoss = Color(light: 0x99243E, dark: 0xFF8299)
+    private static let percentGain = Color(light: 0x415B1E, dark: 0xB3DC7C)
+    private static let percentLoss = Color(light: 0x903C24, dark: 0xFFB3A1)
 
     static func forAmount(_ amount: Decimal) -> Color {
-        if amount > 0 { return gain }
-        if amount < 0 { return loss }
+        if amount > 0 { return amountGain }
+        if amount < 0 { return amountLoss }
         return Palette.muted
     }
 
-    static func forPercent(_ amount: Decimal) -> Color {
-        if amount > 0 { return percentGain }
-        if amount < 0 { return percentLoss }
+    static func forPercent(_ percent: Decimal) -> Color {
+        if percent > 0 { return percentGain }
+        if percent < 0 { return percentLoss }
         return Palette.muted
     }
 

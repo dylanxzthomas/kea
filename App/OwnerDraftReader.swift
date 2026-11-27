@@ -917,7 +917,8 @@ struct OwnerDraftReader: View {
                     .fixedSize(horizontal: false, vertical: true)
                 FinancialNumberText(text: "\(comparison.signedResult)%", value: Decimal(string: comparison.result),
                                     contextID: "\(draft.numberContext(snapshot == nil ? "stored" : "saved"))|\(comparison.id)|lead")
-                    .font(.display(size: min(leadFigureSize, 84), weight: .light)).foregroundStyle(Palette.ink)
+                    .font(.display(size: min(leadFigureSize, 84), weight: .light))
+                    .foregroundStyle(Decimal(string: comparison.result).map(ChangeTint.forPercent) ?? Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 Text("Fiscal \(comparison.current.fiscalPeriod) · ended \(ResearchDate.display(comparison.current.periodEnd)) against \(ResearchDate.display(comparison.previous.periodEnd)) · calculated from cited figures, not reviewed")
                     .font(.kea(.caption)).foregroundStyle(Self.fieldSecondary).monospacedDigit()
@@ -1107,7 +1108,8 @@ struct OwnerDraftReader: View {
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                 FinancialNumberText(text: "\(comparison.signedResult)%", value: Decimal(string: comparison.result),
                                     contextID: "\(draft.numberContext(snapshot == nil ? "stored" : "saved"))|\(comparison.id)|compact")
-                    .font(.display(size: min(compactFigureSize, 48), weight: .light)).foregroundStyle(Palette.ink)
+                    .font(.display(size: min(compactFigureSize, 48), weight: .light))
+                    .foregroundStyle(Decimal(string: comparison.result).map(ChangeTint.forPercent) ?? Palette.muted)
                 Image(systemName: "chevron.down").font(.kea(.caption2, weight: .bold)).foregroundStyle(Palette.muted).accessibilityHidden(true)
             }
             .padding(.vertical, 12)

@@ -179,7 +179,12 @@ struct CompanyScorecardView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(measure.kind.rawValue).font(.kea(.headline)).foregroundStyle(Palette.ink)
                             if let ratio = measure.ratio {
-                                Text(ratio.formatted(.percent.precision(.fractionLength(1)))).font(.display(.title2)).monospacedDigit().foregroundStyle(Palette.ink)
+                                let style = Decimal.FormatStyle.Percent.percent.precision(.fractionLength(1))
+                                let figure = measure.kind == .growth
+                                    ? ratio.formatted(style.sign(strategy: .always(includingZero: false)))
+                                    : ratio.formatted(style)
+                                Text(figure).font(.display(.title2)).monospacedDigit()
+                                    .foregroundStyle(measure.kind == .growth ? ChangeTint.forPercent(ratio) : Palette.ink)
                                 DisclosureGroup("Calculation") {
                                     VStack(alignment: .leading, spacing: 5) {
                                         Text(measure.kind.method)
