@@ -1582,28 +1582,34 @@ struct UpdatesUpcomingSection: View {
     }
 
     @ViewBuilder private func quarterLink(_ event: EarningsCalendarEvent) -> some View {
-        if event.kind == .release, event.result?.revenue != nil {
-            if let listing = event.exactListing {
-                let archived = current?.retainedEarnings?.releases(for: listing, now: .now) ?? []
-                let checked = owner.currentListingWatch?.entry(for: listing)?.verifiedEarningsRelease(now: .now)
-                let releases = archived + (checked.map { [$0] } ?? [])
-                quarterLink(event.id) {
-                    ListedEarningsHistoryReader(listing: listing, openingReleaseID: event.id, retainedReleases: releases, embedded: true)
+        if let listing = event.exactListing {
+            let now = Date.now
+            let archived = current?.retainedEarnings?.releases(for: listing, now: now) ?? []
+            let checked = owner.currentListingWatch?.entry(for: listing)?.verifiedEarningsRelease(now: now)
+            let retained = archived + (checked.map { [$0] } ?? [])
+            let direct = event.kind == .release && event.result?.revenue != nil
+            let companion = EarningsCalendarEvent.companionRelease(for: event,
+                in: IncludedListedEarnings.forListing(listing, now: now) + retained, now: now)
+            if let id = direct ? event.id : companion?.id {
+                quarterLink(id, title: direct ? "Read this quarter" : "Read earnings release") {
+                    ListedEarningsHistoryReader(listing: listing, openingReleaseID: id, retainedReleases: retained, embedded: true)
                 }
-            } else if let company = (owner.isConnected ? followed : store.followedCompanies).first(where: {
+            }
+        } else if event.kind == .release, event.result?.revenue != nil,
+                  let company = (owner.isConnected ? followed : store.followedCompanies).first(where: {
                 $0.symbol == event.symbol && event.id.hasPrefix("sec:\($0.cik):") && IssuerEarningsRelease.supports($0)
             }) {
-                let releases = current?.filingWatch?.items ?? []
-                quarterLink(event.id) {
-                    EarningsDocumentReader(company: company, openingReleaseID: event.id, embedded: true, retainedIssuerReleases: releases)
-                }
+            let releases = current?.filingWatch?.items ?? []
+            quarterLink(event.id) {
+                EarningsDocumentReader(company: company, openingReleaseID: event.id, embedded: true, retainedIssuerReleases: releases)
             }
         }
     }
 
-    private func quarterLink<Destination: View>(_ id: String, @ViewBuilder destination: () -> Destination) -> some View {
+    private func quarterLink<Destination: View>(_ id: String, title: String = "Read this quarter",
+                                                @ViewBuilder destination: () -> Destination) -> some View {
         NavigationLink(destination: destination) {
-            Label("Read this quarter", systemImage: "chart.bar.xaxis")
+            Label(title, systemImage: "chart.bar.xaxis")
                 .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
         }
         .buttonStyle(SecondaryButtonStyle())

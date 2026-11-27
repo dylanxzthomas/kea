@@ -477,15 +477,57 @@ enum SECPeerComparison {
         let dilutedEPS: Decimal?
     }
 
+    struct QuarterlyRelease {
+        let id: String
+        let revenue: OwnerFilingWatch.VerifiedRevenue
+        let eps: OwnerFilingWatch.VerifiedEPS?
+        let filedAt: String
+
+        init?(_ item: OwnerFilingWatch.Item, listing: SECListing, now: Date) {
+            let prefix = "sec:\(listing.cik):"
+            guard item.eventId.hasPrefix(prefix), OwnerFilingWatch.reportedRevenueIssuers[item.symbol] == listing.cik,
+                  let revenue = item.verifiedRevenue(now: now),
+                  listing.originalURL(revenue.exhibit.absoluteString, accession: String(item.eventId.dropFirst(prefix.count))) == revenue.exhibit
+            else { return nil }
+            id = item.eventId
+            self.revenue = revenue
+            eps = item.verifiedDilutedEPS(now: now)
+            filedAt = item.publishedAt
+        }
+    }
+
+    /// The same fiscal-end tolerance as the historical quarterly comparison. Ties pick the earlier close.
+    static func nearbyQuarter<Figure>(_ figures: [Figure], endingNear reference: String,
+                                      end: (Figure) -> String) -> Figure? {
+        guard let target = day(reference) else { return nil }
+        return figures.compactMap { figure -> (figure: Figure, end: String, distance: TimeInterval)? in
+            let key = end(figure)
+            guard let date = day(key) else { return nil }
+            let distance = abs(date.timeIntervalSince(target))
+            guard distance <= 45 * 86_400 else { return nil }
+            return (figure, key, distance)
+        }.min { ($0.distance, $0.end) < ($1.distance, $1.end) }?.figure
+    }
+
     static func latestQuarterlyStatement(in metrics: [SECListingDetailReceipt.Metric], listing: SECListing) -> QuarterlyStatement? {
+        quarterlyStatement(in: metrics, listing: listing, endingNear: nil)
+    }
+
+    static func quarterlyStatement(in metrics: [SECListingDetailReceipt.Metric], listing: SECListing,
+                                   endingNear reference: String?) -> QuarterlyStatement? {
         guard let revenue = metrics.first(where: { $0.id == OwnerFinancialHistory.Metric.ID.revenue.rawValue }) else { return nil }
-        let quarter = revenue.points.compactMap { point -> (OwnerFinancialHistory.Point, URL, Decimal)? in
+        let candidates = revenue.points.compactMap { point -> (OwnerFinancialHistory.Point, URL, Decimal)? in
             guard let start = day(point.periodStart), let end = day(point.periodEnd),
                   ReportedScreenPeriod.quarterly.window.contains(Int(end.timeIntervalSince(start) / 86_400) + 1),
                   let amount = point.decimal, !amount.isNaN,
                   let source = listing.originalURL(point.filingUrl, accession: point.accession) else { return nil }
             return (point, source, amount)
-        }.max { $0.0.periodEnd < $1.0.periodEnd }
+        }
+        let quarter = if let reference {
+            nearbyQuarter(candidates, endingNear: reference) { $0.0.periodEnd }
+        } else {
+            candidates.max { $0.0.periodEnd < $1.0.periodEnd }
+        }
         guard let (point, source, amount) = quarter else { return nil }
         let growth = yearOverYearRevenue(revenue, listing: listing, period: .quarterly)[point.periodEnd]?.percent
         let eps = metrics.first {
@@ -2307,6 +2349,7 @@ private struct SECPeerComparisonSection: View {
     let firstReceipt: SECListingDetailReceipt?
     let suggestedPeer: SECListing?
     let connectsToDirectory: Bool
+    let openingQuarter: SECPeerComparison.QuarterlyRelease?
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -2374,11 +2417,13 @@ private struct SECPeerComparisonSection: View {
     }
 
     init(first: SECListing, firstReceipt: SECListingDetailReceipt? = nil, suggestedPeer: SECListing? = nil,
-         startingPeriod: ReportedScreenPeriod = .annual, connectsToDirectory: Bool? = nil) {
+         startingPeriod: ReportedScreenPeriod = .annual, connectsToDirectory: Bool? = nil,
+         openingQuarter: SECPeerComparison.QuarterlyRelease? = nil) {
         self.first = first
         self.firstReceipt = firstReceipt
         self.suggestedPeer = suggestedPeer
         self.connectsToDirectory = connectsToDirectory ?? (firstReceipt != nil)
+        self.openingQuarter = openingQuarter
         _period = State(initialValue: startingPeriod)
     }
 
@@ -2458,7 +2503,11 @@ private struct SECPeerComparisonSection: View {
                 peerHeading(peer)
                 comparison(peer)
             } else {
-                SectionHeader(title: "Compare with another stock", detail: "Reported SEC figures on each company’s fiscal dates.")
+                if let openingQuarter {
+                    SectionHeader(title: "Compare this quarter", detail: "Choose a peer for the quarter ended \(ResearchDate.display(openingQuarter.revenue.current.periodEnd)).")
+                } else {
+                    SectionHeader(title: "Compare with another stock", detail: "Reported SEC figures on each company’s fiscal dates.")
+                }
                 TextField("Peer ticker or company name", text: $query)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .focused($peerSearchFocused).submitLabel(.done)
@@ -2591,7 +2640,12 @@ private struct SECPeerComparisonSection: View {
         }
         let selected = available.contains(period) ? period : available.first
         let phase = peerRequest.flatMap { peerRead?.request == $0 ? peerRead?.phase : .checking }
+        if let openingQuarter {
+            selectedQuarter(openingQuarter, peer: peer, peerFigures: figures[.quarterly]?.figures ?? [],
+                            peerReleases: retained?.releases ?? [], checking: phase == .checking)
+        }
         if let selected, let lhs = anchor[selected], let rhs = figures[selected] {
+            if openingQuarter != nil { SectionHeader(title: "Financial statement history") }
             if available.count > 1 {
                 FlowLayout(spacing: 6) {
                     ForEach(available) { choice in
@@ -2671,33 +2725,79 @@ private struct SECPeerComparisonSection: View {
                                  now: Date) -> CompanyLatestReport.Earnings? {
         let issuer = monitoredCompany(listing)
         let company = issuer ?? ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik)
-        let checked = connected ? owner.currentListingWatch?.entry(for: listing)?.verifiedEarningsRelease(now: now) : nil
-        var reports = IncludedListedEarnings.forListing(listing, checked: checked, retained: retained, now: now)
-        reports += IncludedListedEarnings.history(for: listing, now: now)
-        if let issuer {
-            reports += IncludedFinancialHistory.recent(for: issuer)?.earningsReleases ?? []
-            if connected, let monitor = monitoredReleases, monitor.session == owner.sessionID { reports += monitor.items }
-        }
+        let reports = earningsCandidates(listing, retained: retained, now: now)
         guard let release = CompanyLatestReport.latestEarnings(in: reports, for: company, now: now),
               release.isAheadOfQuarterlyStatements(through: periodEnd) else { return nil }
         return release
     }
 
+    private func earningsCandidates(_ listing: SECListing, retained: [OwnerFilingWatch.Item], now: Date) -> [OwnerFilingWatch.Item] {
+        let checked = connected ? owner.currentListingWatch?.entry(for: listing)?.verifiedEarningsRelease(now: now) : nil
+        var reports = IncludedListedEarnings.forListing(listing, checked: checked, retained: retained, now: now)
+        reports += IncludedListedEarnings.history(for: listing, now: now)
+        if let issuer = monitoredCompany(listing) {
+            reports += IncludedFinancialHistory.recent(for: issuer)?.earningsReleases ?? []
+            if connected, let monitor = monitoredReleases, monitor.session == owner.sessionID { reports += monitor.items }
+        }
+        return reports
+    }
+
+    private func selectedQuarter(_ quarter: SECPeerComparison.QuarterlyRelease, peer: SECListing,
+                                 peerFigures: [SECListingDetailReceipt.Metric], peerReleases: [OwnerFilingWatch.Item],
+                                 checking: Bool) -> some View {
+        let now = Date.now
+        let end = quarter.revenue.current.periodEnd
+        let statement = SECPeerComparison.quarterlyStatement(in: peerFigures, listing: peer, endingNear: end)
+        let peerCompany = ResearchCompany(symbol: peer.symbol, name: peer.name, cik: peer.cik)
+        let reports = IssuerEarningsRelease.recent(for: peerCompany, history: nil, watch: nil, now: now,
+                                                  listedArchive: earningsCandidates(peer, retained: peerReleases, now: now),
+                                                  displayLimit: IncludedListedEarnings.historyLimit + IncludedListedEarnings.recentLimit)
+        let releases = reports.compactMap { SECPeerComparison.QuarterlyRelease($0.item, listing: peer, now: now) }
+        let counterpart = SECPeerComparison.nearbyQuarter(releases, endingNear: end) { $0.revenue.current.periodEnd }
+        let nearestEnd = SECPeerComparison.nearbyQuarter([statement?.point.periodEnd, counterpart?.revenue.current.periodEnd].compactMap { $0 },
+                                                         endingNear: end) { $0 }
+        return VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "Quarter from earnings")
+            releaseRow(first, quarter: quarter, identifier: "sec.peer.openingQuarter.anchor")
+            Hairline()
+            if let statement, statement.point.periodEnd == nearestEnd {
+                quarterRow(peer, release: nil, statement: statement, identifier: "sec.peer.openingQuarter.peer.\(peer.symbol)")
+            } else if let counterpart {
+                releaseRow(peer, quarter: counterpart, identifier: "sec.peer.openingQuarter.peer.\(peer.symbol)")
+            } else if checking {
+                ProgressView("Checking \(peer.symbol) for a nearby quarter")
+            } else {
+                Text("\(peer.symbol) · No verified quarter ending within 45 days")
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            }
+            Hairline()
+        }
+    }
+
+    private func releaseRow(_ listing: SECListing, quarter: SECPeerComparison.QuarterlyRelease, identifier: String) -> some View {
+        let revenue = quarter.revenue
+        let amount = ReportedAmountText.compact(revenue.current.amountMillions * 1_000_000, currency: revenue.currency, locale: locale)
+        let eps = quarter.eps.map { "Diluted EPS " + EarningsCalendarResult.epsText($0.current.amount, currency: $0.currency, locale: locale) }
+        return quarterSourceRow(listing, end: revenue.current.periodEnd, revenue: "Revenue \(amount)", growth: revenue.changePercent,
+                                eps: eps, attribution: "SEC earnings exhibit · Filed \(ResearchDate.display(quarter.filedAt))",
+                                url: revenue.exhibit, identifier: identifier)
+    }
+
     @ViewBuilder private func quarterRow(_ listing: SECListing, release: CompanyLatestReport.Earnings?,
-                                         statement: SECPeerComparison.QuarterlyStatement?) -> some View {
+                                         statement: SECPeerComparison.QuarterlyStatement?, identifier: String? = nil) -> some View {
         if let release {
             let revenue = release.revenue
             let amount = ReportedAmountText.compact(revenue.current.amountMillions * 1_000_000, currency: revenue.currency, locale: locale)
             let eps = release.eps.map { "GAAP diluted EPS " + EarningsCalendarResult.epsText($0.current.amount, currency: $0.currency, locale: locale) }
             quarterSourceRow(listing, end: revenue.current.periodEnd, revenue: "Revenue \(amount)", growth: revenue.changePercent,
                              eps: eps, attribution: "SEC earnings exhibit · Filed \(ResearchDate.display(release.item.publishedAt))",
-                             url: revenue.exhibit, identifier: "sec.peer.earnings.\(listing.symbol)")
+                             url: revenue.exhibit, identifier: identifier ?? "sec.peer.earnings.\(listing.symbol)")
         } else if let statement {
             let amount = SECListingSeries.amountText(statement.amount, unit: statement.currency, locale: locale)
             let eps = statement.dilutedEPS.map { "Diluted EPS " + EarningsCalendarResult.epsText($0, currency: statement.currency, locale: locale) }
             quarterSourceRow(listing, end: statement.point.periodEnd, revenue: "\(statement.revenueLabel) \(amount)", growth: statement.growth,
                              eps: eps, attribution: "Form \(statement.point.form) · Filed \(ResearchDate.display(statement.point.filedAt))",
-                             url: statement.source, identifier: "sec.peer.latestStatement.\(listing.symbol)")
+                             url: statement.source, identifier: identifier ?? "sec.peer.latestStatement.\(listing.symbol)")
         } else {
             Text("\(listing.symbol) · Quarterly revenue unavailable").font(.kea(.footnote)).foregroundStyle(Palette.muted)
         }
@@ -2874,7 +2974,9 @@ private struct SECPeerComparisonSection: View {
                                                          firstListing: first, secondListing: peer, period: period)
         let hasSeparateLatest = latest != nil && latest?.id != aligned?.id
         let byDate = selectedEnd.flatMap { SECPeerComparison.selectedRow(in: rows, near: $0) }
-        let active = (showsLatestReports ? latest : nil) ?? byDate ?? aligned ?? latest ?? rows.first
+        let opened = period == .quarterly ? openingQuarter?.revenue.current.periodEnd : nil
+        let openedPeriod = opened.flatMap { end in rows.first { $0.first?.periodEnd == end } }
+        let active = (showsLatestReports ? latest : nil) ?? byDate ?? openedPeriod ?? aligned ?? latest ?? rows.first
         if let active {
             if rows.count > 1 || hasSeparateLatest && active.id != rows.first?.id {
                 Picker(asOf ? "Statement date shown" : "Fiscal period shown", selection: Binding(get: { active.id }, set: { id in
@@ -6436,6 +6538,7 @@ struct ListedPeerComparison: View {
     let startingPeriod: ReportedScreenPeriod
     private let exact: SECListing?
     private let suggestedPeer: SECListing?
+    private let openingQuarter: SECPeerComparison.QuarterlyRelease?
     @EnvironmentObject private var owner: OwnerResearchStore
     @State private var phase: Phase = .checking
     @State private var checked: (session: UUID, receipt: SECListingDetailReceipt)?
@@ -6448,13 +6551,16 @@ struct ListedPeerComparison: View {
         self.startingPeriod = startingPeriod
         exact = nil
         suggestedPeer = nil
+        openingQuarter = nil
     }
 
-    init(listing: SECListing, suggestedPeer: SECListing? = nil, startingPeriod: ReportedScreenPeriod) {
+    init(listing: SECListing, suggestedPeer: SECListing? = nil, startingPeriod: ReportedScreenPeriod,
+         openingQuarter: SECPeerComparison.QuarterlyRelease? = nil) {
         company = .init(symbol: listing.symbol, name: listing.name, cik: listing.cik)
         self.startingPeriod = startingPeriod
         exact = listing
         self.suggestedPeer = suggestedPeer
+        self.openingQuarter = openingQuarter
     }
 
     private var included: SECListing? {
@@ -6468,11 +6574,11 @@ struct ListedPeerComparison: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                let listing = verified?.listing ?? included
+                let listing = verified?.listing ?? included ?? (openingQuarter == nil ? nil : exact)
                 if let listing {
                     SECPeerComparisonSection(first: listing, firstReceipt: verified, suggestedPeer: suggestedPeer,
                                              startingPeriod: startingPeriod,
-                                             connectsToDirectory: true)
+                                             connectsToDirectory: true, openingQuarter: openingQuarter)
                         .id(listing.id)
                 } else if owner.isConnected && phase == .checking {
                     ProgressView("Reading \(company.symbol) SEC records")

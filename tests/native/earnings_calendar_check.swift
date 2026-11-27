@@ -675,6 +675,19 @@ import Foundation
             date: olderQuarter.date.addingTimeInterval(86_400), kind: .filing, periodEnd: olderQuarter.periodEnd,
             source: olderQuarter.source, fiscalPeriod: "Fiscal year", exactListing: dell)
         annualStatement.includedReport = true
+        let companion = EarningsCalendarEvent.companionRelease(for: laterStatement, in: updatedDellItems, now: dellCheckTime)
+        precondition(companion?.id == olderQuarter.id && companion?.result?.exhibit == olderQuarter.result?.exhibit)
+        precondition(EarningsCalendarEvent.companionRelease(for: annualStatement, in: updatedDellItems, now: dellCheckTime) == nil)
+        precondition(EarningsCalendarEvent.companionRelease(for: laterStatement, in: [dellLatest.item], now: dellCheckTime) == nil)
+        var conflictingCopy = (archivePayload[dell.id] as! [[String: Any]]).first { $0["event_id"] as? String == olderQuarter.id }!
+        var conflictingRevenue = conflictingCopy["reported_revenue"] as! [String: Any]
+        var conflictingPeriod = conflictingRevenue["current"] as! [String: Any]
+        conflictingPeriod["amount_millions"] = "42001"
+        conflictingRevenue["current"] = conflictingPeriod
+        conflictingCopy["reported_revenue"] = conflictingRevenue
+        let conflict = try ResearchJSON.decoder.decode(OwnerFilingWatch.Item.self, from: JSONSerialization.data(withJSONObject: conflictingCopy))
+        precondition(conflict.verifiedRevenue(now: dellCheckTime) != nil)
+        precondition(EarningsCalendarEvent.companionRelease(for: laterStatement, in: updatedDellItems + [conflict], now: dellCheckTime) == nil)
         bundledDell += [laterStatement, annualStatement]
         let earlierMonths = EarningsCalendarEvent.listedCalendarHistory(checked: receivedCalendar, included: bundledDell)
         precondition(earlierMonths.count == 4 && !earlierMonths.contains { $0.id == laterStatement.id })

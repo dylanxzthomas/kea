@@ -157,6 +157,7 @@ flowchart TD
     ListedEarningsArchive --> LastReported
     ListedExhibits --> FiledCalendar
     ListedEarnings --> Evidence
+    ListedEarnings --> PinnedPeerQuarter["Compare this quarter · keep the original SEC earnings exhibit and fiscal end"]
     ListedSources --> Evidence
     SECCompany --> ConnectedSections["Overview shortcuts · Financials, Compare, Analysts, Filings"]
     ConnectedSections --> Evidence
@@ -180,6 +181,10 @@ flowchart TD
     IncludedPeer --> PeerEarnings["Quarterly comparison · newer verified earnings releases"]
     ListedEarningsArchive --> PeerEarnings
     PeerEarnings --> ListedExhibits
+    ExactQuarter --> PinnedPeerQuarter
+    PinnedPeerQuarter --> PeerQuarterEvidence["Peer’s closest verified standalone quarter within 45 days · separate fiscal ends and sources"]
+    PinnedPeerQuarter --> PeerReportDates
+    PeerQuarterEvidence --> Evidence
     PeerMargins --> Evidence
     Directory --> ScreenDesk["Screen & compare · trailing-edge panel"]
     IncludedStock --> ScreenDesk
@@ -535,6 +540,7 @@ flowchart TD
     MacroCalendar --> MacroSources["BLS release schedules and Federal Reserve calendars"]
     UpdatesUpcoming --> LastReported["Last reported · latest followed-company results"]
     LastReported --> ExactQuarter
+    LastReported --> QuarterCompanion
     ExactQuarter --> Evidence
     LastReported --> Evidence
     UpdatesUpcoming --> Evidence

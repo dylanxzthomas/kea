@@ -1568,6 +1568,18 @@ struct EarningsDocumentReader: View {
                 operatingIncome(income)
             }
             CompactSECFilingLink(title: "Open the SEC earnings exhibit", url: revenue.exhibit)
+            if let listing = filedListing ?? IncludedReportedScreens.comparisonListing(symbol: company.symbol, cik: company.cik),
+               let quarter = SECPeerComparison.QuarterlyRelease(selected.item, listing: listing, now: .now) {
+                NavigationLink {
+                    ListedPeerComparison(listing: listing, startingPeriod: .quarterly, openingQuarter: quarter)
+                        .id(quarter.id)
+                } label: {
+                    Label("Compare this quarter", systemImage: "rectangle.split.2x1")
+                        .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityIdentifier("earnings.reported.compareQuarter")
+            }
             if let filedListing { crowdStrikeRecurringRevenue(for: filedListing, periodEnd: revenue.current.periodEnd) }
             if let comparison = selected.priorGuidance {
                 BroadcomGuidanceComparisonSection(comparison: comparison, exhibit: revenue.exhibit)

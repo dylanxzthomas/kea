@@ -555,6 +555,19 @@ struct EarningsCalendarEvent: Identifiable {
         }
     }
 
+    /// A statement can lead Last reported while its exact same-quarter earnings exhibit stays available.
+    static func companionRelease(for statement: Self, in reports: [OwnerFilingWatch.Item], now: Date) -> Self? {
+        guard statement.kind == .filing, statement.fiscalPeriod == "Fiscal quarter", let end = statement.periodEnd,
+              let listing = statement.exactListing, listing.symbol == statement.symbol else { return nil }
+        let company = ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik)
+        let matchingIDs = Set(reports.filter { $0.verifiedRevenue(now: now)?.current.periodEnd == end }.map(\.eventId))
+        let matching = reports.filter { matchingIDs.contains($0.eventId) }
+        let latest = releases(nil, archived: matching, companies: [company], now: now)
+            .max { ($0.date, $0.id) < ($1.date, $1.id) }
+        guard let latest, latest.result?.revenue?.current.periodEnd == end else { return nil }
+        return latest
+    }
+
     static func reports(_ watch: OwnerFilingWatch? = nil, archived: [OwnerFilingWatch.Item] = [], filings: [Self] = [],
                         companies: [ResearchCompany], now: Date) -> [Self] {
         let bundled = companies.flatMap { IncludedFinancialHistory.recent(for: $0)?.earningsReleases ?? [] }

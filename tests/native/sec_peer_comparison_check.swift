@@ -213,6 +213,22 @@
             in: [revenueForGlance, metric("diluted_eps", unit: "USD/shares", [anotherFilingEPS])], listing: googl)?.dilutedEPS == nil)
         let fullYear = point("500", "2025-01-01", "2025-12-31", issuer: "1652044")
         precondition(SECPeerComparison.latestQuarterlyStatement(in: [metric("revenue", [fullYear])], listing: goog) == nil)
+        let nearby = SECPeerComparison.quarterlyStatement(in: [revenueForGlance], listing: googl, endingNear: "2025-10-15")
+        precondition(nearby?.point.periodEnd == priorQuarter.periodEnd && nearby?.source.absoluteString == priorQuarter.filingUrl)
+        precondition(SECPeerComparison.quarterlyStatement(in: [revenueForGlance], listing: googl, endingNear: "2026-12-31") == nil)
+        precondition(SECPeerComparison.nearbyQuarter(["2026-10-10", "2026-09-30", "bad"], endingNear: "2026-10-05") { $0 } == "2026-09-30")
+        precondition(SECPeerComparison.nearbyQuarter(["2026-11-14"], endingNear: "2026-09-30") { $0 } == "2026-11-14")
+        precondition(SECPeerComparison.nearbyQuarter(["2026-11-15"], endingNear: "2026-09-30") { $0 } == nil)
+
+        let releases = try! ResearchJSON.decoder.decode([String: [OwnerFilingWatch.Item]].self,
+            from: Data(contentsOf: URL(filePath: "App/IncludedFinancials/Listed-earnings-history.json")))
+        let releaseCapturedBy = ResearchDate.parse("2026-11-27T16:00:00Z")!
+        let oldRelease = releases[lam.listing.id]!.first { $0.verifiedRevenue(now: releaseCapturedBy)?.current.periodEnd == "2022-12-25" }!
+        let pinned = SECPeerComparison.QuarterlyRelease(oldRelease, listing: lam.listing, now: releaseCapturedBy)
+        precondition(pinned?.id == oldRelease.eventId && pinned?.revenue.current.amountMillions == Decimal(string: "5277.569"))
+        precondition(pinned?.revenue.exhibit == oldRelease.verifiedRevenue(now: releaseCapturedBy)?.exhibit)
+        precondition(SECPeerComparison.QuarterlyRelease(oldRelease, listing: lam.listing, now: reportPairCheckDate) == nil)
+        precondition(SECPeerComparison.QuarterlyRelease(oldRelease, listing: amd, now: releaseCapturedBy) == nil)
         let archiveFallback = SECPeerComparison.addingIncludedHistory(verified: [analogRevenue], included: [analogRevenue, analogAssets],
                                                                     listing: analog.listing, period: .quarterly)
         precondition(archiveFallback.figures.map(\.id) == ["revenue", "balance_assets"])
