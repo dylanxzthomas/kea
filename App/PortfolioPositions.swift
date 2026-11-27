@@ -2557,6 +2557,16 @@ enum PortfolioFilingFollow {
         return ids.count > 1 && ids.count <= plan.room ? ids : nil
     }
 
+    static func selectUnmonitored(in plan: Plan, issuerWatch: OwnerFilingWatch?) -> Set<String>? {
+        guard let issuerWatch else { return nil }
+        let covered = Set(issuerWatch.issuers.map(\.cik))
+        let eligible = plan.followable
+        let ids = Set(eligible.filter { !covered.contains($0.listing.cik) }.map(\.id))
+        // Keep the ordinary select-all action when all eligible holdings use the same path.
+        guard !ids.isEmpty, ids.count < eligible.count, ids.count <= plan.room else { return nil }
+        return ids
+    }
+
     /// A receipt may include companies from other portfolios and listing variants of the same issuer.
     static func followedHoldings(companies: [ResearchCompany], listings: [HeldSECListing], expectedIssuers: [String: String],
                                  watch: SECListingWatchReceipt) -> [SECListingWatchReceipt.Entry] {
@@ -3340,7 +3350,16 @@ private struct PortfolioFilingFollowSheet: View {
         }
         if !plan.rows.isEmpty {
             Section {
-                if let all = PortfolioFilingFollow.selectAll(in: plan) {
+                if let uncovered = PortfolioFilingFollow.selectUnmonitored(in: plan, issuerWatch: owner.currentFilingWatch) {
+                    let included = uncovered.isSubset(of: selected)
+                    let label = uncovered.count == 1 ? "Select 1 unmonitored stock" : "Select \(uncovered.count) unmonitored stocks"
+                    Button(included ? "Deselect unmonitored stocks" : label) {
+                        if included { selected.subtract(uncovered) }
+                        else { selected.formUnion(uncovered) }
+                    }
+                    .disabled(submitting || (!included && selected.union(uncovered).count > plan.room))
+                    .accessibilityIdentifier("portfolio.followFilings.selectUnmonitored")
+                } else if let all = PortfolioFilingFollow.selectAll(in: plan) {
                     Button(selected == all ? "Clear selection" : "Select all \(all.count) eligible stocks") {
                         selected = selected == all ? [] : all
                     }

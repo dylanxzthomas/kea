@@ -146,6 +146,13 @@ import Foundation
         precondition(Follow.issuerCoverage(companies: [nvidia], watch: issuerWatch, now: now) == .init(scheduled: 1, current: 1))
         precondition(Follow.issuerCoverage(companies: [nvidia], watch: issuerWatch, now: now.addingTimeInterval(46 * 60)) == .init(scheduled: 1, current: 0),
                      "a missed check stays scheduled without being labeled current")
+        let mixedCoverage = Follow.plan([.identified(nvda), .identified(googl), .identified(acmeListing)], holdings: 3, watch: watch([]))
+        precondition(Follow.selectUnmonitored(in: mixedCoverage, issuerWatch: issuerWatch) == [acmeListing.id],
+                     "the shortcut skips both current and overdue issuer checks, including another share class")
+        precondition(Follow.selectUnmonitored(in: mixedCoverage, issuerWatch: nil) == nil, "unknown issuer coverage stays unknown")
+        let fullWatch = Follow.plan([.identified(nvda), .identified(acmeListing)], holdings: 2,
+                                    watch: watch((1...20).map { listing("Z\($0)", String(format: "%010d", 800 + $0)) }))
+        precondition(Follow.selectUnmonitored(in: fullWatch, issuerWatch: issuerWatch) == nil, "the remaining watch capacity still applies")
 
         // Failures: older service, capacity, retry and mismatch stay distinct.
         precondition(Follow.failure(SECListingWatchError.unsupported) == .olderService)

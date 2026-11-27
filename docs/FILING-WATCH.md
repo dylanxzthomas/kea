@@ -34,7 +34,7 @@ Kea can request an iOS background refresh using the active private connection. I
 
 ## Linked portfolio updates
 
-**Follow portfolio filings** appears in the linked account’s **What changed** section and before the filing cards in **Updates → Linked holdings**. The row shows the companies covered by the built-in issuer monitor and the held stocks you explicitly follow. It also shows checks still pending or due. The picker identifies which held companies already have issuer coverage. Select eligible listings together when they fit within the watch limit, then confirm the follow. **See followed filings** opens the watch and its exact company pages from the picker.
+**Follow portfolio filings** appears in the linked account’s **What changed** section and before the filing cards in **Updates → Linked holdings**. The row shows the companies covered by the built-in issuer monitor and the held stocks you explicitly follow. It also shows checks still pending or due. The picker identifies which held companies already have issuer coverage. When covered and uncovered stocks are mixed, **Select unmonitored stocks** chooses all eligible uncovered stocks when they fit within the watch limit. Confirm the selection to follow. **See followed filings** opens the watch and its exact company pages from the picker.
 
 Already-followed rows show whether they are waiting for the first check, current, due, or need verification. When available, the row also shows the last completed check. The picker rereads the private monitor while open. **Refresh check status** rereads it immediately and keeps the current selection for any holdings still eligible to follow.
 
