@@ -240,6 +240,8 @@ struct AutomatedFilingUpdates: View {
                     Text("\(company?.name ?? item.symbol) filing brief")
                 } else if case .equityPlacement? = event {
                     Text("\(company?.displayName ?? item.symbol) IPO and private placement")
+                } else if case .ceoReinstatement? = event {
+                    Text("\(company?.displayName ?? item.symbol) CEO reinstatement")
                 } else {
                     let kind = item.filingTitle == item.form ? "Form \(item.form)" : item.filingTitle.lowercased()
                     Text("\(company?.displayName ?? item.symbol) \(kind)")
@@ -264,6 +266,13 @@ struct AutomatedFilingUpdates: View {
                 Text(event.detail(locale: locale)).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("updates.currentEvent.details")
+                if focus != nil, case .ceoReinstatement = event {
+                    NavigationLink(value: Route.company(item.symbol)) {
+                        Label("Open NVIDIA research", systemImage: "chart.bar.doc.horizontal")
+                            .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("updates.currentEvent.companyResearch")
+                }
             }
             if let release {
                 if let eps = item.verifiedDilutedEPS(now: receiptReadAt) {
@@ -287,7 +296,8 @@ struct AutomatedFilingUpdates: View {
                     .font(.kea(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("updates.automatic.reviewState")
             } else if hero != .none || event != nil {
-                Label("Reported figures from the SEC filing · no AI interpretation", systemImage: "checkmark.seal")
+                Label(event == nil ? "Reported figures from the SEC filing · no AI interpretation" : "Reported in the SEC filing",
+                      systemImage: "checkmark.seal")
                     .font(.kea(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("updates.automatic.reviewState")
             }

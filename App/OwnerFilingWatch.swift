@@ -124,17 +124,23 @@ struct OwnerFilingWatch: Decodable, Equatable {
             let combinedGross: String
         }
 
+        struct Leadership: Decodable, Equatable {
+            let chiefExecutive: String
+            let chiefFinancialOfficer: String
+        }
+
         let schemaVersion: String
         let kind: String
         let sourceUrl: String
         let sourceSha256: String
         let retrievedAt: String
-        let currency: String
-        let amount: String
+        let currency: String?
+        let amount: String?
         let activityDate: String?
         let previousAmount: String?
         let period: String?
         let equityPlacement: EquityPlacement?
+        let leadership: Leadership?
     }
 
     enum VerifiedCurrentEvent: Equatable {
@@ -153,6 +159,7 @@ struct OwnerFilingWatch: Decodable, Equatable {
         case dividendAdjustment(amount: Decimal, previous: Decimal, fiscalPeriod: String, payment: String)
         case buildingAcquisitions(amount: Decimal, month: String)
         case equityPlacement(EquityPlacement)
+        case ceoReinstatement(name: String, continuingCFO: String, date: String)
 
         var title: String {
             switch self {
@@ -160,6 +167,7 @@ struct OwnerFilingWatch: Decodable, Equatable {
             case .dividendAdjustment: "Cash dividend adjustment"
             case .buildingAcquisitions: "Buildings and facilities acquisitions"
             case .equityPlacement: "IPO and private placement"
+            case .ceoReinstatement: "CEO reinstatement"
             }
         }
 
@@ -529,12 +537,12 @@ extension OwnerFilingWatch.Item {
               let published = OwnerFilingCheckValidator.timestamp(publishedAt, dateAllowed: true),
               let retrieved = OwnerFilingCheckValidator.timestamp(wire.retrievedAt),
               retrieved >= published, retrieved <= now.addingTimeInterval(5 * 60),
-              let filedDay, let filed = OwnerFilingCheckValidator.timestamp(filedDay, dateAllowed: true),
-              let amount = Self.currentEventAmount(wire.amount) else { return nil }
+              let filedDay, let filed = OwnerFilingCheckValidator.timestamp(filedDay, dateAllowed: true) else { return nil }
         let issuer = switch (symbol, form, wire.currency) {
         case ("GOOG", "8-K", "CAD"): "0001652044"
         case ("TSM", "6-K", "TWD"): "0001046179"
         case ("ANT", "8-K", "USD"): "0002130357"
+        case ("NVDA", "8-K", nil): "0001045810"
         default: ""
         }
         guard let cik = UInt64(issuer), Self.matches(eventId, "\\Asec:" + issuer + #":[0-9]{10}-[0-9]{2}-[0-9]{6}\z"#) else { return nil }
@@ -543,6 +551,18 @@ extension OwnerFilingWatch.Item {
         let filename = String(sourceUrl.dropFirst(prefix.count))
         guard sourceUrl.hasPrefix(prefix), Self.matches(filename, #"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,194}\.html?\z"#),
               !filename.contains("..") else { return nil }
+        if symbol == "NVDA" {
+            guard wire.kind == "ceo_reinstatement", noticeKind == .directorOrOfficerNotice,
+                  wire.amount == nil, wire.previousAmount == nil, wire.period == nil, wire.equityPlacement == nil,
+                  let leadership = wire.leadership, leadership.chiefExecutive == "Jen-Hsun Huang",
+                  leadership.chiefFinancialOfficer == "Colette M. Kress",
+                  let day = wire.activityDate, day.count == 10,
+                  filename == "nvda-\(day.replacingOccurrences(of: "-", with: "")).htm",
+                  let effective = OwnerFilingCheckValidator.timestamp(day, dateAllowed: true),
+                  (0...(7 * 86_400)).contains(filed.timeIntervalSince(effective)) else { return nil }
+            return .ceoReinstatement(name: leadership.chiefExecutive, continuingCFO: leadership.chiefFinancialOfficer, date: day)
+        }
+        guard wire.leadership == nil, let amount = wire.amount.flatMap(Self.currentEventAmount) else { return nil }
         if symbol != "ANT", noticeKind != nil || wire.equityPlacement != nil { return nil }
 
         switch (symbol, wire.kind) {

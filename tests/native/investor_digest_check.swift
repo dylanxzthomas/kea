@@ -6,6 +6,7 @@ import Foundation
         try verifyQuarterStatement()
         try verifyCurrentReport()
         try verifyEquityPlacement()
+        try verifyLeadershipChange()
         precondition(InvestorDigest.publishedDay(today) == today)
         precondition(InvestorDigest.publishedDay("2026-11-23T01:00:00Z") == "2026-11-22")
         precondition(InvestorDigest.pickerDate(today).map(InvestorDigest.day) == today)
@@ -199,6 +200,37 @@ import Foundation
         terms["seller_public_shares"] = "7000000"
         let mismatched = try decode()
         precondition(mismatched.items[0].verifiedCurrentEvent(now: now) == nil)
+    }
+
+    private static func verifyLeadershipChange() throws {
+        let company = ResearchCompany.initial.first { $0.symbol == "NVDA" }!
+        let date = "2026-11-23"
+        let stamp = "2026-11-27T17:00:00Z"
+        let now = ISO8601DateFormatter().date(from: stamp)!
+        let url = "https://www.sec.gov/Archives/edgar/data/1045810/000104581026099999/nvda-20261122.htm"
+        var event: [String: Any] = ["symbol": company.symbol, "event_id": "sec:0001045810:0001045810-26-099999",
+            "form": "8-K", "published_at": date, "source_url": url, "status": "filing_available",
+            "notice_kind": "director_or_officer_notice"]
+        var figures: [String: Any] = ["schema_version": "sec-current-report-facts-v1", "kind": "ceo_reinstatement",
+            "source_url": url, "source_sha256": String(repeating: "b", count: 64), "retrieved_at": stamp,
+            "activity_date": "2026-11-22", "leadership": ["chief_executive": "Jen-Hsun Huang", "chief_financial_officer": "Colette M. Kress"]]
+        func decode() throws -> OwnerFilingWatch {
+            event["reported_current_event"] = figures
+            let receipt: [String: Any] = ["schema_version": "owner-filing-watch-v1", "status": "active", "last_checked_at": stamp,
+                "issuers": [["cik": company.cik, "symbols": [company.symbol], "state": "quiet"]], "items": [event]]
+            return try ResearchJSON.decoder.decode(OwnerFilingWatch.self, from: JSONSerialization.data(withJSONObject: receipt))
+        }
+        let receipt = try decode()
+        let locale = Locale(identifier: "en_US")
+        let digest = try InvestorDigest.from(receipt: receipt, directory: [company], watched: [company], now: now, locale: locale)
+        precondition(digest.entries.first?.title == "CEO reinstatement" && digest.entries.first?.detail?.contains("Nov 22, 2026") == true)
+        let audio = DigestBriefingScript.make(groups: digest.groups(on: date), day: date, scope: "Portfolio",
+                                             isSample: false, locale: locale, now: now)
+        precondition(audio?.segments.contains { $0.source?.absoluteString == url && $0.text.contains("Colette M. Kress") } == true)
+        figures["currency"] = "USD"
+        let mismatched = try decode()
+        precondition(mismatched.items[0].verifiedCurrentEvent(now: now) == nil)
+        precondition(mismatched.items[0].sourceUrl == url)
     }
 
     private static func verifyQuarterStatement() throws {

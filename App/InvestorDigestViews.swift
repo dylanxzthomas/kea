@@ -20,6 +20,8 @@ extension OwnerFilingWatch.VerifiedCurrentEvent {
             let shares = placement.privateShares.formatted(.number.locale(locale))
             let price = placement.pricePerShare.formatted(.currency(code: "USD").locale(locale))
             return "Anthropic closed a private placement of \(shares) Class N shares at \(price) each on \(ResearchDate.display(placement.date)). The issuer reported about \(proceeds) in proceeds from that placement."
+        case .ceoReinstatement(let name, let cfo, let date):
+            return "NVIDIA reinstated \(name) as president, CEO and a director effective \(ResearchDate.display(date)). \(cfo) continues as executive vice president and CFO."
         }
     }
 }
