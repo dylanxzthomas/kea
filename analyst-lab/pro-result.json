@@ -1,0 +1,750 @@
+{
+ "calibration_spread": 0.0112,
+ "complete": true,
+ "conditions_passed": {
+  "1": true,
+  "2": true,
+  "3": true,
+  "4": false,
+  "5": true
+ },
+ "companies": {
+  "NVDA": {
+   "1_checks": {
+    "a": {
+     "5_drivers": true,
+     "1_quotes": true,
+     "2_figures": true,
+     "3_sources": true,
+     "4_structure": true
+    },
+    "b": {
+     "5_drivers": true,
+     "1_quotes": true,
+     "2_figures": true,
+     "3_sources": true,
+     "4_structure": true
+    }
+   },
+   "drivers_named": [
+    "AI data center demand durability",
+    "Gross margin and memory costs",
+    "Custom silicon and rival share",
+    "Commitments and customer financing",
+    "Export controls and policy"
+   ],
+   "drivers_in_final_memo": {
+    "a": [
+     "AI data center demand durability",
+     "Gross margin and memory costs",
+     "Custom silicon and rival share",
+     "Commitments and customer financing",
+     "Export controls and policy",
+     "Customers' capex funding capacity"
+    ],
+    "b": [
+     "AI data center demand durability",
+     "Gross margin and memory costs",
+     "Custom silicon and rival share",
+     "Commitments and customer financing",
+     "Export controls and policy",
+     "Customers' capex funding capacity"
+    ]
+   },
+   "2_drivers_with_eight_or_more_verified_quarters": [
+    "AI data center demand durability",
+    "Gross margin and memory costs",
+    "Commitments and customer financing"
+   ],
+   "history_verdicts": {
+    "AI data center demand durability": "moved with results in level only, which a shared trend could explain",
+    "Gross margin and memory costs": "moved with results, in level and in quarter-to-quarter change",
+    "Custom silicon and rival share": "too few quarters to test",
+    "Commitments and customer financing": "did not move with results in the record",
+    "Export controls and policy": "too few quarters to test"
+   },
+   "history_readings": {
+    "kept": 84,
+    "rejected": 0,
+    "releases": 16
+   },
+   "3_driver_check": {
+    "a": true,
+    "b": true
+   },
+   "unknowable_drivers": {
+    "a": [],
+    "b": [
+     "Customers' capex funding capacity"
+    ]
+   },
+   "4_implied_return": {
+    "a": 0.0921,
+    "b": 0.0891,
+    "difference": 0.003,
+    "within_spread": true
+   },
+   "4_conviction": {
+    "a": "high",
+    "b": "high"
+   },
+   "fixed_threshold_rating": {
+    "a": "Strong Buy",
+    "b": "Buy"
+   },
+   "required_return": 0.0728,
+   "research": {
+    "items": 38,
+    "corroborated": 12,
+    "sources": 34,
+    "sources_not_in_the_general_sweep": 29,
+    "directions": {
+     "AI data center demand durability": "improving",
+     "Gross margin and memory costs": null,
+     "Custom silicon and rival share": "unclear",
+     "Commitments and customer financing": null,
+     "Export controls and policy": "unclear"
+    }
+   },
+   "blind_spots": {
+    "items": 8,
+    "gaps": 3,
+    "driver_to_add": "Customers' capex funding capacity",
+    "driver_to_drop": null
+   },
+   "before": {
+    "implied_return": 0.093,
+    "conviction": "high",
+    "rating": "Strong Buy"
+   },
+   "documents": 11,
+   "has_earnings_calls": true,
+   "cost_usd": {
+    "reading": 0.04,
+    "news": 0.6,
+    "drivers": 1.2,
+    "memo roles, both runs": 2.14,
+    "one memo": 2.91
+   }
+  },
+  "WING": {
+   "1_checks": {
+    "a": {
+     "5_drivers": true,
+     "1_quotes": true,
+     "2_figures": true,
+     "3_sources": true,
+     "4_structure": true
+    },
+    "b": {
+     "5_drivers": true,
+     "1_quotes": true,
+     "2_figures": true,
+     "3_sources": true,
+     "4_structure": true
+    }
+   },
+   "drivers_named": [
+    "Domestic same store sales",
+    "Net new restaurant openings",
+    "Overhead and technology cost",
+    "Leverage and buyback share count"
+   ],
+   "drivers_in_final_memo": {
+    "a": [
+     "Domestic same store sales",
+     "Net new restaurant openings",
+     "Overhead and technology cost",
+     "Leverage and buyback share count",
+     "Franchisee unit economics (four-wall margin and cash-on-cash return, including wing cost)"
+    ],
+    "b": [
+     "Domestic same store sales",
+     "Net new restaurant openings",
+     "Franchisee unit economics",
+     "Overhead and technology cost"
+    ]
+   },
+   "2_drivers_with_eight_or_more_verified_quarters": [
+    "Domestic same store sales",
+    "Net new restaurant openings",
+    "Overhead and technology cost",
+    "Leverage and buyback share count"
+   ],
+   "history_verdicts": {
+    "Domestic same store sales": "moved with results, in level and in quarter-to-quarter change",
+    "Net new restaurant openings": "moved with results, in level and in quarter-to-quarter change",
+    "Overhead and technology cost": "moved with results, in level and in quarter-to-quarter change",
+    "Leverage and buyback share count": "moved with results, in level and in quarter-to-quarter change"
+   },
+   "history_readings": {
+    "kept": 93,
+    "rejected": 1,
+    "releases": 16
+   },
+   "3_driver_check": {
+    "a": true,
+    "b": true
+   },
+   "unknowable_drivers": {
+    "a": [
+     "Franchisee unit economics (four-wall margin and cash-on-cash return, including wing cost)"
+    ],
+    "b": [
+     "Franchisee unit economics"
+    ]
+   },
+   "4_implied_return": {
+    "a": 0.0644,
+    "b": 0.062,
+    "difference": 0.0024,
+    "within_spread": true
+   },
+   "4_conviction": {
+    "a": "medium",
+    "b": "medium"
+   },
+   "fixed_threshold_rating": {
+    "a": "Avoid",
+    "b": "Avoid"
+   },
+   "required_return": 0.0678,
+   "research": {
+    "items": 40,
+    "corroborated": 5,
+    "sources": 21,
+    "sources_not_in_the_general_sweep": 8,
+    "directions": {
+     "Domestic same store sales": "unclear",
+     "Net new restaurant openings": "worsening",
+     "Overhead and technology cost": "worsening",
+     "Leverage and buyback share count": "unclear"
+    }
+   },
+   "blind_spots": {
+    "items": 7,
+    "gaps": 3,
+    "driver_to_add": "Franchisee unit economics (four-wall margin and cash-on-cash return, including wing cost)",
+    "driver_to_drop": "Leverage and buyback share count (as framed)"
+   },
+   "before": {
+    "implied_return": 0.0674,
+    "conviction": "medium",
+    "rating": "Avoid"
+   },
+   "documents": 9,
+   "has_earnings_calls": true,
+   "cost_usd": {
+    "reading": 0.04,
+    "news": 0.62,
+    "drivers": 0.77,
+    "memo roles, both runs": 3.61,
+    "one memo": 3.24
+   }
+  },
+  "RIVN": {
+   "1_checks": {
+    "a": {
+     "5_drivers": true,
+     "1_quotes": true,
+     "2_figures": true,
+     "3_sources": true,
+     "4_structure": true
+    },
+    "b": {
+     "5_drivers": true,
+     "1_quotes": true,
+     "2_figures": true,
+     "3_sources": true,
+     "4_structure": true
+    }
+   },
+   "drivers_named": [
+    "Automotive gross profit per vehicle",
+    "R2 deliveries and demand",
+    "Cash runway and funding terms",
+    "Volkswagen JV software revenue",
+    "Amazon van volume concentration"
+   ],
+   "drivers_in_final_memo": {
+    "a": [
+     "Automotive gross profit per vehicle",
+     "R2 deliveries and demand",
+     "Cash runway and funding terms",
+     "Volkswagen JV software revenue",
+     "R2 launch quality and warranty cost per vehicle"
+    ],
+    "b": [
+     "Automotive gross profit per vehicle",
+     "R2 deliveries and demand",
+     "Cash runway and funding terms",
+     "Volkswagen JV software revenue",
+     "R2 launch quality and warranty cost per vehicle"
+    ]
+   },
+   "2_drivers_with_eight_or_more_verified_quarters": [
+    "Automotive gross profit per vehicle",
+    "R2 deliveries and demand",
+    "Cash runway and funding terms",
+    "Volkswagen JV software revenue"
+   ],
+   "history_verdicts": {
+    "Automotive gross profit per vehicle": "moved with results, in level and in quarter-to-quarter change",
+    "R2 deliveries and demand": "moved with results, in level and in quarter-to-quarter change",
+    "Cash runway and funding terms": "moved with results, in level and in quarter-to-quarter change",
+    "Volkswagen JV software revenue": "moved with results in quarter-to-quarter change"
+   },
+   "history_readings": {
+    "kept": 77,
+    "rejected": 0,
+    "releases": 16
+   },
+   "3_driver_check": {
+    "a": true,
+    "b": true
+   },
+   "unknowable_drivers": {
+    "a": [],
+    "b": []
+   },
+   "4_implied_return": {
+    "a": 0.0496,
+    "b": 0.0678,
+    "difference": 0.0182,
+    "within_spread": false
+   },
+   "4_conviction": {
+    "a": "low",
+    "b": "high"
+   },
+   "fixed_threshold_rating": {
+    "a": "Strong Avoid",
+    "b": "Strong Avoid"
+   },
+   "required_return": 0.1028,
+   "research": {
+    "items": 58,
+    "corroborated": 15,
+    "sources": 46,
+    "sources_not_in_the_general_sweep": 38,
+    "directions": {
+     "Automotive gross profit per vehicle": "improving",
+     "R2 deliveries and demand": "improving",
+     "Cash runway and funding terms": "unclear",
+     "Volkswagen JV software revenue": "improving",
+     "Amazon van volume concentration": "improving"
+    }
+   },
+   "blind_spots": {
+    "items": 4,
+    "gaps": 3,
+    "driver_to_add": "R2 launch quality and warranty cost per vehicle",
+    "driver_to_drop": "Amazon van volume concentration"
+   },
+   "before": {
+    "implied_return": 0.0584,
+    "conviction": "low",
+    "rating": "Strong Avoid"
+   },
+   "documents": 11,
+   "has_earnings_calls": true,
+   "cost_usd": {
+    "reading": 0.04,
+    "news": 0.63,
+    "drivers": 0.94,
+    "memo roles, both runs": 2.38,
+    "one memo": 2.8
+   }
+  },
+  "GOOGL": {
+   "1_checks": {
+    "a": {
+     "5_drivers": true,
+     "1_quotes": true,
+     "2_figures": true,
+     "3_sources": true,
+     "4_structure": true
+    },
+    "b": {
+     "5_drivers": true,
+     "1_quotes": true,
+     "2_figures": true,
+     "3_sources": true,
+     "4_structure": true
+    }
+   },
+   "drivers_named": [
+    "Google Cloud growth and backlog",
+    "AI capex and funding burden",
+    "Search ad growth under AI",
+    "Operating margin through mix and depreciation",
+    "Search remedies and ad tech rulings"
+   ],
+   "drivers_in_final_memo": {
+    "a": [
+     "Google Cloud growth and backlog",
+     "Backlog quality and AI-lab counterparty funding",
+     "AI capex and funding burden",
+     "Search ad growth under AI",
+     "Operating margin through mix and depreciation"
+    ],
+    "b": [
+     "Google Cloud growth and backlog",
+     "AI capex and funding burden",
+     "Search ad growth under AI",
+     "Operating margin through mix and depreciation",
+     "Backlog quality and AI-lab counterparty funding"
+    ]
+   },
+   "2_drivers_with_eight_or_more_verified_quarters": [
+    "Google Cloud growth and backlog",
+    "AI capex and funding burden",
+    "Search ad growth under AI",
+    "Operating margin through mix and depreciation"
+   ],
+   "history_verdicts": {
+    "Google Cloud growth and backlog": "moved with results in level only, which a shared trend could explain",
+    "AI capex and funding burden": "moved with results in level only, which a shared trend could explain",
+    "Search ad growth under AI": "moved with results, in level and in quarter-to-quarter change",
+    "Operating margin through mix and depreciation": "moved with results, in level and in quarter-to-quarter change"
+   },
+   "history_readings": {
+    "kept": 78,
+    "rejected": 0,
+    "releases": 13
+   },
+   "3_driver_check": {
+    "a": true,
+    "b": true
+   },
+   "unknowable_drivers": {
+    "a": [
+     "Backlog quality and AI-lab counterparty funding"
+    ],
+    "b": []
+   },
+   "4_implied_return": {
+    "a": 0.0707,
+    "b": 0.0705,
+    "difference": 0.0002,
+    "within_spread": true
+   },
+   "4_conviction": {
+    "a": "medium",
+    "b": "low"
+   },
+   "fixed_threshold_rating": {
+    "a": "Hold",
+    "b": "Hold"
+   },
+   "required_return": 0.0678,
+   "research": {
+    "items": 52,
+    "corroborated": 23,
+    "sources": 43,
+    "sources_not_in_the_general_sweep": 36,
+    "directions": {
+     "Google Cloud growth and backlog": "improving",
+     "AI capex and funding burden": "worsening",
+     "Search ad growth under AI": "worsening",
+     "Operating margin through mix and depreciation": "worsening",
+     "Search remedies and ad tech rulings": "steady"
+    }
+   },
+   "blind_spots": {
+    "items": 7,
+    "gaps": 3,
+    "driver_to_add": "Backlog quality and AI-lab counterparty funding",
+    "driver_to_drop": "Search remedies and ad tech rulings (as a separate driver)"
+   },
+   "before": null,
+   "documents": 8,
+   "has_earnings_calls": false,
+   "cost_usd": {
+    "reading": 0.07,
+    "news": 0.5,
+    "drivers": 0.95,
+    "memo roles, both runs": 1.72,
+    "one memo": 2.38
+   }
+  },
+  "AAPL": {
+   "1_checks": {
+    "a": {
+     "5_drivers": true,
+     "1_quotes": true,
+     "2_figures": true,
+     "3_sources": true,
+     "4_structure": true
+    },
+    "b": {
+     "5_drivers": true,
+     "1_quotes": true,
+     "2_figures": true,
+     "3_sources": true,
+     "4_structure": true
+    }
+   },
+   "drivers_named": [
+    "iPhone upgrade cycle and China",
+    "Gross margin and memory costs",
+    "Services growth and regulation",
+    "Operating spending and AI investment",
+    "Buyback pace and share count"
+   ],
+   "drivers_in_final_memo": {
+    "a": [
+     "iPhone upgrade cycle and China",
+     "Gross margin and memory costs",
+     "Services growth and regulation",
+     "Operating spending and AI investment"
+    ],
+    "b": [
+     "iPhone upgrade cycle and China",
+     "Gross margin and memory costs",
+     "Services growth and regulation",
+     "Operating spending and AI investment",
+     "Buyback pace and share count",
+     "Manufacturing and tariff exposure"
+    ]
+   },
+   "2_drivers_with_eight_or_more_verified_quarters": [
+    "iPhone upgrade cycle and China",
+    "Services growth and regulation",
+    "Operating spending and AI investment"
+   ],
+   "history_verdicts": {
+    "iPhone upgrade cycle and China": "moved with results, in level and in quarter-to-quarter change",
+    "Gross margin and memory costs": "too few quarters to test",
+    "Services growth and regulation": "moved with results in level only, which a shared trend could explain",
+    "Operating spending and AI investment": "moved with results in level only, which a shared trend could explain"
+   },
+   "history_readings": {
+    "kept": 70,
+    "rejected": 12,
+    "releases": 16
+   },
+   "3_driver_check": {
+    "a": true,
+    "b": true
+   },
+   "unknowable_drivers": {
+    "a": [],
+    "b": [
+     "Manufacturing and tariff exposure"
+    ]
+   },
+   "4_implied_return": {
+    "a": 0.0534,
+    "b": 0.0575,
+    "difference": 0.0041,
+    "within_spread": true
+   },
+   "4_conviction": {
+    "a": "medium",
+    "b": "medium"
+   },
+   "fixed_threshold_rating": {
+    "a": "Strong Avoid",
+    "b": "Avoid"
+   },
+   "required_return": 0.0628,
+   "research": {
+    "items": 72,
+    "corroborated": 31,
+    "sources": 72,
+    "sources_not_in_the_general_sweep": 63,
+    "directions": {
+     "iPhone upgrade cycle and China": "worsening",
+     "Gross margin and memory costs": "worsening",
+     "Services growth and regulation": "worsening",
+     "Operating spending and AI investment": "steady",
+     "Buyback pace and share count": "steady"
+    }
+   },
+   "blind_spots": {
+    "items": 6,
+    "gaps": 3,
+    "driver_to_add": "Manufacturing and tariff exposure (share of iPhones built outside China, and landed cost)",
+    "driver_to_drop": "Buyback pace and share count"
+   },
+   "before": null,
+   "documents": 7,
+   "has_earnings_calls": false,
+   "cost_usd": {
+    "reading": 0.05,
+    "news": 0.64,
+    "drivers": 1.09,
+    "memo roles, both runs": 1.74,
+    "one memo": 2.65
+   }
+  },
+  "LRCX": {
+   "1_checks": {
+    "a": {
+     "5_drivers": true,
+     "1_quotes": true,
+     "2_figures": true,
+     "3_sources": true,
+     "4_structure": true
+    },
+    "b": {
+     "5_drivers": true,
+     "1_quotes": true,
+     "2_figures": true,
+     "3_sources": true,
+     "4_structure": true
+    }
+   },
+   "drivers_named": [
+    "Systems revenue and fab spending",
+    "Gross and operating margin",
+    "China share and export controls",
+    "Installed-base support revenue",
+    "Tax rate and share count"
+   ],
+   "drivers_in_final_memo": {
+    "a": [
+     "Systems revenue and fab spending",
+     "Gross and operating margin",
+     "China share and export controls",
+     "Installed-base support revenue",
+     "Memory customer capex and memory pricing (NAND/DRAM, HBM)"
+    ],
+    "b": [
+     "Systems revenue and fab spending",
+     "Gross and operating margin",
+     "China share and export controls",
+     "Installed-base support revenue",
+     "Memory customer capex and memory pricing"
+    ]
+   },
+   "2_drivers_with_eight_or_more_verified_quarters": [
+    "Systems revenue and fab spending",
+    "Gross and operating margin",
+    "Installed-base support revenue",
+    "Tax rate and share count"
+   ],
+   "history_verdicts": {
+    "Systems revenue and fab spending": "moved with results, in level and in quarter-to-quarter change",
+    "Gross and operating margin": "moved with results, in level and in quarter-to-quarter change",
+    "Installed-base support revenue": "moved with results in level only, which a shared trend could explain",
+    "Tax rate and share count": "moved with results in level only, which a shared trend could explain"
+   },
+   "history_readings": {
+    "kept": 96,
+    "rejected": 0,
+    "releases": 16
+   },
+   "3_driver_check": {
+    "a": true,
+    "b": true
+   },
+   "unknowable_drivers": {
+    "a": [],
+    "b": []
+   },
+   "4_implied_return": {
+    "a": 0.0759,
+    "b": 0.0734,
+    "difference": 0.0025,
+    "within_spread": true
+   },
+   "4_conviction": {
+    "a": "medium",
+    "b": "medium"
+   },
+   "fixed_threshold_rating": {
+    "a": "Hold",
+    "b": "Hold"
+   },
+   "required_return": 0.0728,
+   "research": {
+    "items": 51,
+    "corroborated": 9,
+    "sources": 39,
+    "sources_not_in_the_general_sweep": 36,
+    "directions": {
+     "Systems revenue and fab spending": "improving",
+     "Gross and operating margin": "improving",
+     "China share and export controls": "worsening",
+     "Installed-base support revenue": "improving",
+     "Tax rate and share count": "worsening"
+    }
+   },
+   "blind_spots": {
+    "items": 5,
+    "gaps": 3,
+    "driver_to_add": "Memory customer capex and memory pricing (NAND/DRAM, HBM)",
+    "driver_to_drop": "Tax rate and share count (as a standalone driver)"
+   },
+   "before": null,
+   "documents": 8,
+   "has_earnings_calls": false,
+   "cost_usd": {
+    "reading": 0.06,
+    "news": 0.68,
+    "drivers": 0.9,
+    "memo roles, both runs": 2.04,
+    "one memo": 2.66
+   }
+  }
+ },
+ "judge": {
+  "judge": "deepseek-pro",
+  "companies": {
+   "NVDA": {
+    "votes": [
+     {
+      "shown_first": "new",
+      "picked": "new",
+      "why": "Memo A builds a clear driver-by-driver bridge from current evidence to its bear/base/bull assumptions, with explicit change conditions and honest handling of single-source claims and blind spots. Memo B reaches the same call but is thinner on the causal chain from risks to case settings. A's reasoning is therefore more falsifiable and better supported for putting capital at risk.",
+      "weakest_point": "Its base and bull cases build to five- and six-year earnings while the rating is a three-year expected return, so the exact three-year valuation bridge is not fully spelled out."
+     },
+     {
+      "shown_first": "old",
+      "picked": "new",
+      "why": "Memo B better identifies the actual value drivers and ties each case directly to driver settings, while being more explicit about where the historical evidence is weak or unresolved. It also treats the key funding/commitment risk more realistically by deepening the bear case rather than assuming a mild decline. Its reasoning is not perfect, but the central call depends more on the base and bear cases than on the flawed bull case.",
+      "weakest_point": "The bull case states that revenue grows 20-25% a year after FY28 to about $1.4T by year six, which is internally inconsistent because that growth rate from the stated FY28 revenue would produce a much larger number."
+     }
+    ],
+    "prefers_new": true
+   },
+   "WING": {
+    "votes": [
+     {
+      "shown_first": "old",
+      "picked": "new",
+      "why": "Memo B ties its call to the actual value drivers more rigorously: each driver has a current reading, what the price assumes, and case-level settings, so the bear/base/bull cases follow from the evidence instead of being separate assumptions. It also flags unverified and unknowable data explicitly, and its Avoid call is internally consistent, while Memo A mixes an Avoid rating with a Hold-borderline summary and less structured reasoning.",
+      "weakest_point": "Its franchisee cash-on-cash return input, which is central to the unit-growth outlook, relies on a single management-rounded figure with no cohort-level data, so that key driver remains only weakly evidenced."
+     },
+     {
+      "shown_first": "new",
+      "picked": "new",
+      "why": "Memo A more clearly identifies the key value drivers\u2014domestic comps, net openings, franchisee economics, cost and leverage\u2014and ties its bear/base/bull cases to specific, cited readings and monitoring thresholds. Its conclusions follow from the probability-weighted return and it explicitly flags blind spots and single-source claims. Memo B is useful but less internally consistent, as it labels the result Avoid while arguing Hold is borderline, and it relies more on qualitative corrections to a prior model.",
+      "weakest_point": "Its franchisee-unit-economics and refinancing assumptions depend partly on management's rounded 60% cash-on-cash figure and an unverified interest step-up, so a key bear/base input is not independently confirmed."
+     }
+    ],
+    "prefers_new": true
+   },
+   "RIVN": {
+    "votes": [
+     {
+      "shown_first": "new",
+      "picked": "new",
+      "why": "Memo A ties its call to explicit, monitored drivers and sets each driver in every case, making the path from evidence to valuation more testable than B\u2019s broader case descriptions. It also handles key gaps more honestly, such as lowering conviction because the ex-credit/ex-refund automotive gross-profit figure is missing and separating R1/R2 recall evidence. B reaches a similar call but is less specific about the operating variables behind its case outputs.",
+      "weakest_point": "Its central automotive gross-profit driver is undercut by the missing ex-credit/ex-refund GAAP figure, so the profitability turn partly rests on management guidance and estimates."
+     },
+     {
+      "shown_first": "old",
+      "picked": "new",
+      "why": "Memo B does a stronger job of tying the call to the specific drivers that would change Rivian's value\u2014unit economics, R2 volume, cash runway, VW software, and launch quality\u2014and it links each case to explicit driver settings rather than only top-down EPS growth. It is more candid about what the file does not show, such as the ex-credit GAAP automotive gross margin, and lowers conviction accordingly. Its change conditions are also more checkable and driver-specific than Memo A's.",
+      "weakest_point": "The bear case sets earnings growth at +2% even though its own build says per-share earnings are roughly flat to lower, making the modeled downside likely too generous."
+     }
+    ],
+    "prefers_new": true
+   }
+  },
+  "condition_5_passed": true
+ }
+}

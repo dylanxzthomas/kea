@@ -125,7 +125,13 @@ def judge() -> dict:
             memos = {"old": _shown(old), "new": _shown(new)}
             task = f"COMPANY: {new['company']}\n\nMEMO A\n{memos[order[0]]}\n\nMEMO B\n{memos[order[1]]}"
             tag = {"setup": "memo-drivers", "cik": new["cik"], "repeat": 1, "role": "judge", "attempt": len(votes) + 1}
-            reply = providers.parse_json(providers.call("deepseek-pro", JUDGE, task, tag=tag, max_tokens=4000))
+            reply = {}
+            for _ in range(2):   # a reasoning model can spend its whole allowance thinking; allow room and one retry
+                try:
+                    reply = providers.parse_json(providers.call("deepseek-pro", JUDGE, task, tag=tag, max_tokens=20000))
+                    break
+                except ValueError:
+                    continue
             pick = order[0] if reply.get("better") == "A" else order[1] if reply.get("better") == "B" else None
             votes.append({"shown_first": order[0], "picked": pick, "why": reply.get("why"), "weakest_point": reply.get("weakest_point_of_the_better_memo")})
         out[ticker] = {"votes": votes, "prefers_new": all(v["picked"] == "new" for v in votes)}
