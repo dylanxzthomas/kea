@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+The All accounts chart retains its last verified currency series if a temporary history failure would drop a member from that series. The retained dates and values stay paired and the chart offers a retry. The simulator kept a two-account USD chart while a CAD account refreshed, then restored the fresh USD chart on retry. The existing two-account funding walkthrough, native history checks and 21 backend brokerage tests passed. A separate live read confirmed the active Robinhood connection and a dated account history through the paired phone’s private route. The partial outage used simulated accounts. This follows build 63.
+
 The general earnings calendar uses a searchable Kea side panel for company, Following and named-portfolio scopes. Company matches show ticker and name, with venue for exact listings. The simulator searched Microsoft by name, cleared a no-match query, opened the exact archived October quarter and returned to the same month and company. It also verified that a named portfolio selected in the panel scoped the calendar to its holdings and that the fixed Portfolio entry still led to the same company. Native calendar and linked-scope checks passed. This follows build 63.
 
 Combined iPhone build 63 compiled from `d2638c8`. It includes the reviewed Portfolio funding readout, the comparison-first layout with compatible archived periods, and signed hues on compact earnings summaries and filing cards. The app identifier, build number, arm64 executable, privacy manifest and bundled earnings archive passed verification. The paired iPhone tunnel was unavailable. The unsigned package is staged at `.cache/kea-device-build-63-ready/derived/Build/Products/Release-iphoneos/Kea.app`.

@@ -179,6 +179,33 @@ import Combine
         precondition(Combined.checkedRange(usd, display: { $0 }) == "Checked 2026-11-20T12:00:00Z to 2026-11-21T08:00:00Z", "a clear range of checks")
         precondition(Combined.checkedRange(cad, display: { $0 }) == "Checked 2026-11-20T12:00:00Z")
 
+        let renamed = Combined.Account(id: b.id, name: "Updated account name")
+        var partialHistory = outcomes
+        partialHistory[a.id] = .receipt(try history(a, status: "unavailable"))
+        partialHistory[b.id] = .receipt(try history(b, points: [("2026-11-03", "990"), ("2026-11-04", "1100")]))
+        partialHistory[c.id] = .receipt(try history(c, currency: "CAD", points: [("2026-11-03", "820"), ("2026-11-04", "830")]))
+        let partialRead = Combined.combine([a, renamed, c, d, e, f], outcomes: partialHistory, now: now)!
+        let retained = partialRead.retainingUnavailableGroups(from: mixed)
+        precondition(retained.groups[0].isRetained && retained.groups[0].accounts == [a, renamed])
+        precondition(retained.groups[0].points == usd.points && retained.groups[0].latestRetrievedAt == usd.latestRetrievedAt,
+                     "keep the full earlier USD series without mixing fresh and retained values")
+        precondition(!retained.groups[1].isRetained && amounts(retained.groups[1]) == ["2026-11-03": 820, "2026-11-04": 830])
+        precondition(retained.omitted.map(\.account) == [d, e, f])
+        precondition(mixed.retainingUnavailableGroups(from: retained) == mixed, "successful checks replace older points and clear retained status")
+        for terminal in ["empty", "account_unavailable", "not_configured"] {
+            var replaced = partialHistory
+            replaced[a.id] = .receipt(try history(a, status: terminal))
+            let confirmed = Combined.combine(retained.accounts, outcomes: replaced, now: now)!
+            precondition(confirmed.retainingUnavailableGroups(from: retained) == confirmed,
+                         "authoritative removals never retain a previous scope")
+        }
+        var expanded = partialHistory
+        expanded[d.id] = .receipt(try history(d, points: [("2026-11-03", "30"), ("2026-11-04", "40")]))
+        let newlyCovered = Combined.combine(retained.accounts, outcomes: expanded, now: now)!
+        precondition(newlyCovered.retainingUnavailableGroups(from: retained) == newlyCovered)
+        let switched = Combined.combine([a, b], outcomes: partialHistory, now: now)!
+        precondition(switched.retainingUnavailableGroups(from: retained) == switched, "a different account scope starts fresh")
+
         // MARK: One valid group covering every account is the total.
         let both = Combined.combine([a, b], outcomes: outcomes, now: now)!
         precondition(both.groups.count == 1 && both.omitted.isEmpty && both.isTotal(both.groups[0]) && both.title(both.groups[0]) == "Total value")

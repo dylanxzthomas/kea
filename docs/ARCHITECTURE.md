@@ -221,6 +221,7 @@ flowchart TD
     LinkedAccounts --> PortfolioReconnect["Private session · reconnect at the remembered address or choose a session file"]
     LinkedAccounts --> LinkedActivityPeriods["Brokerage activity · exact account, bounded 90-day request and 100-row pages"]
     LinkedAccounts --> CombinedBalances["Same-currency combined balances · exact shared UTC report date"]
+    CombinedBalances --> RetainedCurrencyHistory["Temporary refresh failure · retain each affected currency chart intact in the same account scope"]
     LinkedAccounts --> HoldingsFirst["After balance chart · Holdings or Positions by stock"]
     HoldingsFirst --> HeldPosition
     HoldingsFirst --> LinkedFilingGlance

@@ -111,6 +111,7 @@ struct CombinedBrokerageHistory: Equatable {
         let points: [Point]
         let earliestRetrievedAt: String
         let latestRetrievedAt: String
+        var isRetained = false
         var id: String { currency }
 
         func includesBrokerageSnapshot(on date: String) -> Bool {
@@ -135,7 +136,7 @@ struct CombinedBrokerageHistory: Equatable {
             guard amounts.count == accounts.count, !total.isNaN else { return self }
             let latest = Point(date: first.day, day: day, amount: total, isBrokerageSnapshot: true)
             return .init(currency: currency, accounts: accounts, points: points + [latest],
-                         earliestRetrievedAt: earliestRetrievedAt, latestRetrievedAt: latestRetrievedAt)
+                         earliestRetrievedAt: earliestRetrievedAt, latestRetrievedAt: latestRetrievedAt, isRetained: isRetained)
         }
     }
 
@@ -173,6 +174,32 @@ struct CombinedBrokerageHistory: Equatable {
     }
 
     static let knownCurrencies = Set(Locale.commonISOCurrencyCodes)
+
+    /// Keep a prior currency series whole when the new read only lost members to a transient failure.
+    /// A newly covered account, a new currency, or an authoritative omission changes membership.
+    func retainingUnavailableGroups(from previous: Self) -> Self {
+        guard Set(accounts.map(\.id)) == Set(previous.accounts.map(\.id)) else { return self }
+        let failed = Set(omitted.filter { $0.reason == .failed || $0.reason == .unavailable }.map(\.account.id))
+        guard !failed.isEmpty else { return self }
+        let currentByCurrency = Dictionary(uniqueKeysWithValues: groups.map { ($0.currency, $0) })
+        let accountByID = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
+        let retained = previous.groups.compactMap { group -> Group? in
+            let members = Set(group.accounts.map(\.id))
+            let currentMembers = Set(currentByCurrency[group.currency]?.accounts.map(\.id) ?? [])
+            guard !group.points.isEmpty, !members.isDisjoint(with: failed),
+                  members.subtracting(failed) == currentMembers else { return nil }
+            let currentAccounts = group.accounts.compactMap { accountByID[$0.id] }
+            return .init(currency: group.currency, accounts: currentAccounts, points: group.points,
+                         earliestRetrievedAt: group.earliestRetrievedAt, latestRetrievedAt: group.latestRetrievedAt,
+                         isRetained: true)
+        }
+        guard !retained.isEmpty else { return self }
+        let retainedCurrencies = Set(retained.map(\.currency))
+        let retainedAccounts = Set(retained.flatMap { $0.accounts.map(\.id) })
+        return .init(accounts: accounts,
+                     groups: (groups.filter { !retainedCurrencies.contains($0.currency) } + retained).sorted(by: Self.groupOrder),
+                     omitted: omitted.filter { !retainedAccounts.contains($0.account.id) })
+    }
 
     fileprivate struct Member {
         let account: Account
@@ -233,7 +260,12 @@ struct CombinedBrokerageHistory: Equatable {
             }
             return Group(currency: currency, accounts: members.map(\.account), points: points,
                          earliestRetrievedAt: stamps.first ?? "", latestRetrievedAt: stamps.last ?? "")
-        }.sorted { ($0.accounts.count, $1.currency) > ($1.accounts.count, $0.currency) }
+        }.sorted(by: groupOrder)
+    }
+
+    private static func groupOrder(_ first: Group, _ second: Group) -> Bool {
+        if first.accounts.count != second.accounts.count { return first.accounts.count > second.accounts.count }
+        return first.currency < second.currency
     }
 
     static let maximumInFlight = 3
@@ -940,11 +972,11 @@ struct CombinedBrokerageHistoryView: View {
     }
 
     private enum LoadState {
-        case unsupported, failed, loaded(CombinedBrokerageHistory), retained(CombinedBrokerageHistory)
+        case unsupported, failed, loaded(CombinedBrokerageHistory)
 
         var chartableHistory: CombinedBrokerageHistory? {
             switch self {
-            case .loaded(let history), .retained(let history):
+            case .loaded(let history):
                 return history.groups.contains { !$0.points.isEmpty } ? history : nil
             case .unsupported, .failed:
                 return nil
@@ -1030,18 +1062,16 @@ struct CombinedBrokerageHistoryView: View {
                     return try await store.readBrokerageHistory(account: id)
                 }
                 guard !Task.isCancelled, key == request else { return }
-                let combined = CombinedBrokerageHistory.combine(accounts, outcomes: outcomes, now: Date())
-                if let previous, let combined, combined.groups.isEmpty,
-                   combined.omitted.allSatisfy({ $0.reason == .failed || $0.reason == .unavailable }) {
-                    result = (key, .retained(previous))
-                    return
-                }
+                let combined = CombinedBrokerageHistory.combine(accounts, outcomes: outcomes, now: .now)
+                    .map { history in previous.map { history.retainingUnavailableGroups(from: $0) } ?? history }
                 result = (key, combined.map(LoadState.loaded) ?? .unsupported)
             } catch is CancellationError {
                 return
             } catch {
                 guard !Task.isCancelled, key == request else { return }
-                result = (key, previous.map(LoadState.retained) ?? .failed)
+                let failed = CombinedBrokerageHistory.combine(accounts, outcomes: [:], now: .now)
+                let retained = previous.flatMap { earlier in failed?.retainingUnavailableGroups(from: earlier) }
+                result = (key, retained.map(LoadState.loaded) ?? .failed)
             }
         }
         .task(id: localRequest) { readLocalHistories() }
@@ -1175,11 +1205,6 @@ struct CombinedBrokerageHistoryView: View {
             Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
         case .loaded(let combined)?:
             content(combined)
-        case .retained(let combined)?:
-            Text("Showing the last available history. The refresh didn’t return an update.")
-                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                .accessibilityIdentifier("portfolio.history.lastRead")
-            content(combined)
         }
     }
 
@@ -1207,6 +1232,20 @@ struct CombinedBrokerageHistoryView: View {
                 Picker("Reported currency", selection: Binding(get: { group.currency }, set: { selection.currency = $0; selection.picked = nil })) {
                     ForEach(combined.groups) { Text($0.currency).tag($0.currency) }
                 }.pickerStyle(.segmented)
+            }
+            if group.isRetained, let last = group.points.last {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Last available history through \(ResearchDate.display(last.date)) UTC. The refresh couldn’t confirm every account in this chart.")
+                        .foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("portfolio.history.lastRead")
+                    if result?.request == request {
+                        Button("Retry history") { attempt += 1 }
+                            .foregroundStyle(Palette.focus).frame(minHeight: 44)
+                            .accessibilityIdentifier("portfolio.history.retryRetained")
+                    } else {
+                        ProgressView("Refreshing account history").frame(minHeight: 44)
+                    }
+                }.font(.kea(.footnote))
             }
             if canShowLatest {
                 FilterChip(title: "Include latest brokerage balance", isSelected: showsLatest) {
@@ -1261,7 +1300,7 @@ struct CombinedBrokerageHistoryView: View {
                 let current = coversAllAccounts ? inlineBalances.first { $0.currency == group.currency } : nil
                 let displayValue = selected.amount.formatted(.currency(code: group.currency).locale(locale)
                     .presentation(group.currency == "USD" ? .standard : .isoCode))
-                let showsCurrent = inline && selection.picked == nil && current?.text(locale: locale) == displayValue
+                let showsCurrent = inline && !group.isRetained && selection.picked == nil && current?.text(locale: locale) == displayValue
                     && (source == .snapTrade || current?.utcDay == selected.date)
                 VStack(alignment: .leading, spacing: 3) {
                     if inline && !showsCurrent {
