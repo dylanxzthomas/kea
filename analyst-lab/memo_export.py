@@ -19,11 +19,19 @@ from backend.analyst import conviction, ratings, value_model  # noqa: E402
 
 import convictioncheck  # noqa: E402
 
-SOURCE = LAB / "memos-v1"
-# Nvidia's memo was rerun with trailing figures brought up to date; the other two were current.
-MEMO_FILES = [LAB / "memos-v3" / "NVDA.json", LAB / "memos-v1" / "RIVN.json", LAB / "memos-v1" / "WING.json"]
+SOURCE = LAB / "memos-v4"
+# The wider-evidence run, adopted November 26, 2026. memos-v1 and memos-v3 hold the earlier four-document memos.
+MEMO_FILES = [SOURCE / "NVDA.json", SOURCE / "RIVN.json", SOURCE / "WING.json"]
 KIND = {"annual-report": "Annual report", "quarterly-report": "Quarterly report",
-        "results-release": "Results release", "earnings-call": "Earnings call"}
+        "results-release": "Results release", "earnings-call": "Earnings call",
+        "prior-annual-report": "Last year's annual report", "proxy-statement": "Proxy statement",
+        "current-reports": "8-K reports since the last periodic report", "earlier-earnings-call": "Earlier earnings call",
+        "competitor-results": "Competitor results release"}
+
+
+def kind_of(doc: dict) -> str:
+    """The document's name for a reader; a competitor's release names the competitor."""
+    return f'{doc["about"].title()} results release (competitor)' if doc.get("about") else KIND[doc["kind"]]
 
 
 def _ids(node) -> list[str]:
@@ -37,9 +45,11 @@ def _ids(node) -> list[str]:
     return out
 
 
-def ranking() -> dict:
-    """Rank label and position for every company in the sensitivity check, by implied return minus required return."""
+def ranking(current: dict | None = None) -> dict:
+    """Rank label and position for every company in the sensitivity check, by implied return minus required return.
+    `current` replaces a company's stored gap with the one from its latest memo."""
     rows = {r["name"]: r["implied_gap"] for r in json.loads((LAB / "sensitivity-result.json").read_text())["rows"]}
+    rows.update({name: gap for name, gap in (current or {}).items() if name in rows})
     labels = conviction.relative_labels(rows)
     order = sorted(rows, key=lambda name: -rows[name])
     return {name: {"label": labels[name], "rank": order.index(name) + 1, "ranked_among": len(order)} for name in rows}
@@ -61,7 +71,7 @@ def contract(record: dict, ranks: dict) -> dict:
         if cid in record["sources"]["notes"]:
             note = record["sources"]["notes"][cid]
             doc = docs[note["doc"]]
-            sources.append({"id": cid, "kind": "document", "document": KIND[doc["kind"]], "period": doc.get("period"),
+            sources.append({"id": cid, "kind": "document", "document": kind_of(doc), "period": doc.get("period"),
                             "filed": doc.get("filed"), "quote": note["quote"]})
         elif cid in record["sources"]["news"]:
             item = record["sources"]["news"][cid]
@@ -95,7 +105,7 @@ def contract(record: dict, ranks: dict) -> dict:
                       "how": memo["versus_consensus"]["how"], "citations": memo["versus_consensus"].get("citations") or []},
         "single_source_claims": memo.get("single_source_claims") or [],
         "sources": sources,
-        "documents_read": [{"kind": KIND[d["kind"]], "period": d.get("period"), "filed": d.get("filed"), "notes": d["notes_kept"]} for d in record["documents"]],
+        "documents_read": [{"kind": kind_of(d), "period": d.get("period"), "filed": d.get("filed"), "notes": d["notes_kept"]} for d in record["documents"]],
         "checks": {"quotes_checked": record["checks"]["1_quotes"]["checked"], "figures_checked": record["checks"]["2_figures"]["total"],
                    "citations": record["checks"]["3_sources"]["citations"]},
     }
@@ -104,9 +114,14 @@ def contract(record: dict, ranks: dict) -> dict:
 def main() -> None:
     out = SOURCE / "contract"
     out.mkdir(exist_ok=True)
-    memos, ranks = [], ranking()
-    for path in MEMO_FILES:
-        shaped = contract(json.loads(path.read_text()), ranks)
+    records = [json.loads(path.read_text()) for path in MEMO_FILES]
+    gaps = {}
+    for record in records:
+        calc = convictioncheck.fresh(record["calculated"])
+        gaps[record["company"]] = round(calc["implied_annual_return"] - record["calculated"]["required_return"], 4)
+    memos, ranks = [], ranking(gaps)
+    for path, record in zip(MEMO_FILES, records):
+        shaped = contract(record, ranks)
         (out / path.name).write_text(json.dumps(shaped, indent=1))
         memos.append(shaped)
         print(path.stem, shaped["label"], f'{shaped["rank"]} of {shaped["ranked_among"]}', "implied", shaped["implied_annual_return"],
@@ -116,7 +131,7 @@ def main() -> None:
         body = ",\n".join(f'        #"""\n{json.dumps(m, indent=1)}\n"""#' for m in memos)
         Path(sys.argv[1]).write_text(
             "#if DEBUG\nimport Foundation\n\n"
-            "/// Three memos written by the analyst test harness on November 26, 2026, in the proposed contract shape.\n"
+            "/// Three memos written by the analyst test harness on November 26, 2026, from the wider document set, in the proposed contract shape.\n"
             "/// Test output on a privately sourced closing price: shown only in Debug previews, always labeled, never as published research.\n"
             "/// Generated by analyst-lab/memo_export.py on the analyst branch; do not edit by hand.\n"
             "enum AnalystMemoFixtures {\n    static let json: [String] = [\n" + body + "\n    ]\n\n"

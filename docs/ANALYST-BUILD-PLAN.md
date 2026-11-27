@@ -233,6 +233,34 @@ The three search groups are: results, market reaction and analyst expectations; 
 
 **Decision.** The wider set is adopted if all four conditions pass. If one fails, one fix and one rerun, then the result stands either way. No new kinds of test.
 
+### Result
+
+Run once on November 26, 2026. All four conditions pass, so the wider set is adopted. Results are in `analyst-lab/wide-result.json` and the memos in `analyst-lab/memos-v4/`.
+
+| | Nvidia | Wingstop | Rivian |
+|---|---|---|---|
+| Documents read (before: 4) | 11 | 9 | 11 |
+| Verified notes in the file | 411 | 349 | 495 |
+| News items, before to after | 29 to 58 | 16 to 50 | 20 to 49 |
+| Corroborated items, before to after | 16 to 31 | 8 to 23 | 11 to 27 |
+| Single-source claims relied on, before to after | 3 to 2 | 1 to 2 | 3 to 2 |
+| Implied return, before to after | 9.1% to 9.3% | 6.7% to 6.7% | 7.5% to 5.8% |
+| Rank label and conviction | Strong Buy, high (unchanged) | Hold, medium (unchanged) | Strong Avoid, low (unchanged) |
+| Cost, before to after | $0.90 to $1.40 | $0.77 to $1.60 | $0.99 to $1.50 |
+
+1. **Checks: pass**, after one fix to the checker. Wingstop's chair quoted two numbers that code had calculated from the lead's cases (a 4.42% return and a $147.31 price). They were right, but the checker only knew the chair's own calculation. It now also traces figures to the lead's calculation. No model was called again.
+2. **Topics: pass.** Every company has at least three items on each of the six topics.
+3. **Competitors: pass.** Every competitor filing fetched is cited in the competitor section: AMD and Broadcom for Nvidia, Restaurant Brands (Popeyes) for Wingstop, Tesla and Lucid for Rivian.
+4. **New documents in the argument: pass, three of three.**
+
+**What the added documents did.** The earlier calls and competitor filings were used most; they let the memos judge management's record and describe competitors from the competitors' own numbers. Nvidia's 8-Ks put its chief executive's resignation on November 11 and reinstatement on November 22 on a primary source, where it had rested on news. All three memos report insider selling with no insider buying. Last year's annual report was not cited by any memo, and the proxy statement by only one. They cost about a cent each to read and stay in, but they are not yet earning their place.
+
+**What did not improve.** The share of news items that are corroborated stayed near half (53%, 46%, 55%). Three times the searching found more items, not better-sourced ones.
+
+**Rivian's move.** Its implied return fell 1.6 points, more than the 1.12-point spread. The bear case went from earnings growing 8% a year to shrinking 5%, citing share count rising toward 2.5 billion, and the base case's return on new investment went from 15% to 12%, citing heavy plant spending. One run cannot separate new evidence from run-to-run variation, so this is recorded, not explained. The label did not change.
+
+**Cost.** About $1.40 to $1.60 a company at list prices, roughly double. News is 60 cents of it, the roles 75 to 95 cents, and all the reading 4 cents.
+
 ## Data sources
 
 | Need | Source for the test | Source for the product | Cost |
@@ -281,6 +309,8 @@ Steps 1 to 4 need no model spend beyond a few cents. Step 5 needs the test budge
 - **Conventions that remain.** The risk scale and the market calibration still set the required return. With the implied return they now move the gap point for point, and the rank label does not depend on them.
 - **Risks the risk number cannot see.** Guarantees, customer financing and leadership events are found by research but do not yet feed the required return. They lower conviction instead.
 - **Reading quality on the cheapest model.** Measured in the test.
+- **News corroboration.** About half of news items still rest on one site, even with fifteen searches.
+- **Documents not yet used.** Last year's annual report and the proxy statement are read but rarely cited.
 
 ## What the user needs to do
 

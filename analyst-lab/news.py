@@ -78,6 +78,67 @@ def apply_source_rule(raw: dict, results: list[dict]) -> dict:
             "sources_cited_but_never_returned_and_dropped": dropped, "search_results_returned": len(returned)}
 
 
+GROUPS = {
+    "results": "results and market reaction; what analysts expect, with the average price target and next year's earnings estimate; and any change in guidance",
+    "rivals": "competitors, with what each has recently reported or launched; customers, demand and market share; and suppliers",
+    "events": "management and board changes; legal and regulatory matters; financing, debt and share sales; and acquisitions or partnerships",
+}
+WIDE_NOTE = """
+
+THIS RUN. You are one of three researchers on this company, each with five searches. Your topics are: {topics}. Stay on them; the others cover the rest. Give every item one of these topic labels exactly: results and reaction, analyst expectations, competitors, customers and demand, management, legal and regulatory, financing, other. For each competitor add "ticker": its U.S. stock ticker, or null if it is not listed in the United States. Leave "consensus" empty unless analyst expectations are among your topics, and "competitors" empty unless competitors are."""
+TOPICS = ("results and reaction", "analyst expectations", "competitors", "customers and demand", "management, legal and regulatory", "financing")
+
+
+def topic_of(label: str) -> str:
+    """Fold the model's label onto the six topics the test counts."""
+    label = str(label or "").lower()
+    if "manage" in label or "legal" in label or "regulat" in label:
+        return "management, legal and regulatory"
+    return next((t for t in TOPICS if t in label or label in t and label), "other")
+
+
+def gather_wide(cik: str, name: str, ticker: str, today: str, latest_results: str | None, setup: str) -> dict:
+    """Fifteen searches in three groups of five, each with its own topics, run side by side."""
+    from concurrent.futures import ThreadPoolExecutor
+    path = WORK / f"{cik}.{setup}.news.json"
+    if path.exists():
+        return json.loads(path.read_text())
+    task = (f"Company: {name} (ticker {ticker}). Today is {today}. Its latest results were published {latest_results or 'recently'}. "
+            "Cover the last three months, and anything older that still matters for the outlook.")
+
+    def one(group: str) -> dict:
+        tag = {"setup": setup, "cik": cik, "repeat": 1, "role": f"news:{group}", "attempt": 1}
+        text, results = providers.call_with_search("sonnet", SYSTEM + WIDE_NOTE.format(topics=GROUPS[group]), task, tag=tag,
+                                                   max_searches=5, max_tokens=24000)
+        try:
+            raw = providers.parse_json(text)
+        except ValueError:
+            raw = {}
+        tickers = [c.get("ticker") for c in raw.get("competitors") or [] if isinstance(c, dict)]
+        part = apply_source_rule(raw, results)
+        for comp, symbol in zip(part["competitors"], tickers):
+            comp["ticker"] = symbol
+        part["unreadable_reply"] = not raw
+        return part
+
+    with ThreadPoolExecutor(3) as pool:
+        parts = dict(zip(GROUPS, pool.map(one, GROUPS)))
+    items = [item for part in parts.values() for item in part["items"]]
+    for number, item in enumerate(items, 1):
+        item["id"], item["topic"] = f"N-{number}", topic_of(item.get("topic"))
+    consensus = max((p["consensus"] for p in parts.values()), key=lambda c: (len(c["sources"]), bool(c.get("summary"))))
+    competitors = [c for p in parts.values() for c in p["competitors"]]
+    for number, comp in enumerate(competitors, 1):
+        comp["id"] = f"N-comp-{number}"
+    news = {"items": items, "consensus": consensus, "competitors": competitors,
+            "sources_cited_but_never_returned_and_dropped": sum(p["sources_cited_but_never_returned_and_dropped"] for p in parts.values()),
+            "search_results_returned": sum(p["search_results_returned"] for p in parts.values()),
+            "groups_with_unreadable_reply": [g for g, p in parts.items() if p["unreadable_reply"]]}
+    WORK.mkdir(exist_ok=True)
+    path.write_text(json.dumps(news, indent=1))
+    return news
+
+
 def gather(cik: str, name: str, ticker: str, today: str, latest_results: str | None, setup: str = "memo-v1", model: str = "sonnet") -> dict:
     path = WORK / f"{cik}.{setup}.news.json"
     if path.exists():

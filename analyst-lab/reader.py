@@ -53,10 +53,16 @@ def read_document(cik: str, meta: dict, model: str = "haiku", setup: str = "memo
     text = documents.text_of(cik, meta["doc_id"])
     folded = fold(text)
     kept, dropped = [], 0
+    # The wider set (wide.py) gives each document its own id prefix, note cap and reading focus.
+    short = meta.get("short") or SHORT[meta["kind"]]
+    prompt = READER.replace("up to 60.", f'up to {meta.get("cap") or 60}.')
+    if meta.get("focus"):
+        prompt += "\nWHY THIS DOCUMENT IS BEING READ. " + meta["focus"] + "\n"
+    about = f', about {meta["about"]}' if meta.get("about") else ""
     for index, chunk in enumerate(documents.chunks(text)):
-        task = f'DOCUMENT: {meta["kind"]}, period {meta.get("period")}, part {index + 1}\n\n{chunk}'
-        tag = {"setup": setup, "cik": cik, "repeat": 1, "role": f'read:{SHORT[meta["kind"]]}:{index + 1}', "attempt": 1}
-        reply = providers.call(model, READER, task, tag=tag, effort="low", max_tokens=16000)
+        task = f'DOCUMENT: {meta["kind"]}{about}, period {meta.get("period")}, part {index + 1}\n\n{chunk}'
+        tag = {"setup": setup, "cik": cik, "repeat": 1, "role": f'read:{short}:{index + 1}', "attempt": 1}
+        reply = providers.call(model, prompt, task, tag=tag, effort="low", max_tokens=16000)
         try:
             notes = providers.parse_json(reply).get("notes") or []
         except ValueError:
@@ -67,7 +73,7 @@ def read_document(cik: str, meta: dict, model: str = "haiku", setup: str = "memo
             else:
                 dropped += 1
     for number, note in enumerate(kept, 1):
-        note["id"] = f'{SHORT[meta["kind"]]}-{number}'
+        note["id"] = f'{short}-{number}'
         note["doc"] = meta["doc_id"]
     result = {"doc_id": meta["doc_id"], "kind": meta["kind"], "model": model, "notes": kept,
               "quotes_not_found_and_dropped": dropped}

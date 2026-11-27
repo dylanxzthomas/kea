@@ -1,0 +1,221 @@
+{
+ "companies": {
+  "NVDA": {
+   "1_checks_pass": {
+    "1_quotes": true,
+    "2_figures": true,
+    "3_sources": true,
+    "4_structure": true
+   },
+   "2_topics_missing": [],
+   "3_competitor_documents": [
+    "C1",
+    "C2"
+   ],
+   "3_cited_in_competitor_section": [
+    "C1",
+    "C2"
+   ],
+   "4_new_documents_cited_in_reasons_or_risks": [
+    "C1-10",
+    "C2-2",
+    "CU-6",
+    "CU-9",
+    "E2-14",
+    "E2-3",
+    "E3-11"
+   ],
+   "citations_to_new_documents_anywhere": {
+    "PA": 0,
+    "PX": 0,
+    "CU": 2,
+    "E2": 7,
+    "E3": 1,
+    "C1": 4,
+    "C2": 3
+   },
+   "insider_trades_mentioned": true,
+   "news_items": {
+    "before": 29,
+    "after": 58
+   },
+   "news_corroborated": {
+    "before": 16,
+    "after": 31
+   },
+   "single_source_claims_relied_on": {
+    "before": 3,
+    "after": 2
+   },
+   "implied_return": {
+    "before": 0.0911,
+    "after": 0.093
+   },
+   "required_return": 0.0728,
+   "conviction": {
+    "before": "high",
+    "after": "high"
+   },
+   "documents": 11,
+   "notes": 411,
+   "cost_usd": {
+    "before": 0.6669,
+    "after": {
+     "reading": 0.0385,
+     "news": 0.603,
+     "memo roles": 0.7563,
+     "total": 1.3978,
+     "input_tokens": 585434,
+     "cached_input_tokens": 277365,
+     "output_tokens": 82001,
+     "searches": 11
+    }
+   },
+   "compared_with": "memo-v3"
+  },
+  "WING": {
+   "1_checks_pass": {
+    "1_quotes": true,
+    "2_figures": true,
+    "3_sources": true,
+    "4_structure": true
+   },
+   "2_topics_missing": [],
+   "3_competitor_documents": [
+    "C1"
+   ],
+   "3_cited_in_competitor_section": [
+    "C1"
+   ],
+   "4_new_documents_cited_in_reasons_or_risks": [
+    "C1-4",
+    "E2-11",
+    "E2-2",
+    "E3-2"
+   ],
+   "citations_to_new_documents_anywhere": {
+    "PA": 0,
+    "PX": 3,
+    "CU": 0,
+    "E2": 4,
+    "E3": 3,
+    "C1": 4,
+    "C2": 0
+   },
+   "insider_trades_mentioned": true,
+   "news_items": {
+    "before": 16,
+    "after": 50
+   },
+   "news_corroborated": {
+    "before": 8,
+    "after": 23
+   },
+   "single_source_claims_relied_on": {
+    "before": 1,
+    "after": 2
+   },
+   "implied_return": {
+    "before": 0.067,
+    "after": 0.0674
+   },
+   "required_return": 0.0678,
+   "conviction": {
+    "before": "medium",
+    "after": "medium"
+   },
+   "documents": 9,
+   "notes": 349,
+   "cost_usd": {
+    "before": 0.7685,
+    "after": {
+     "reading": 0.0412,
+     "news": 0.6165,
+     "memo roles": 0.9405,
+     "total": 1.5982,
+     "input_tokens": 615737,
+     "cached_input_tokens": 317695,
+     "output_tokens": 98761,
+     "searches": 13
+    }
+   },
+   "compared_with": "memo-v1"
+  },
+  "RIVN": {
+   "1_checks_pass": {
+    "1_quotes": true,
+    "2_figures": true,
+    "3_sources": true,
+    "4_structure": true
+   },
+   "2_topics_missing": [],
+   "3_competitor_documents": [
+    "C1",
+    "C2"
+   ],
+   "3_cited_in_competitor_section": [
+    "C1",
+    "C2"
+   ],
+   "4_new_documents_cited_in_reasons_or_risks": [
+    "C2-5",
+    "C2-7",
+    "E3-13"
+   ],
+   "citations_to_new_documents_anywhere": {
+    "PA": 0,
+    "PX": 0,
+    "CU": 0,
+    "E2": 0,
+    "E3": 4,
+    "C1": 5,
+    "C2": 5
+   },
+   "insider_trades_mentioned": true,
+   "news_items": {
+    "before": 20,
+    "after": 49
+   },
+   "news_corroborated": {
+    "before": 11,
+    "after": 27
+   },
+   "single_source_claims_relied_on": {
+    "before": 3,
+    "after": 2
+   },
+   "implied_return": {
+    "before": 0.0746,
+    "after": 0.0584
+   },
+   "required_return": 0.1028,
+   "conviction": {
+    "before": "low",
+    "after": "low"
+   },
+   "documents": 11,
+   "notes": 495,
+   "cost_usd": {
+    "before": 0.9924,
+    "after": {
+     "reading": 0.0433,
+     "news": 0.6276,
+     "memo roles": 0.8325,
+     "total": 1.5034,
+     "input_tokens": 649532,
+     "cached_input_tokens": 295566,
+     "output_tokens": 87694,
+     "searches": 12
+    }
+   },
+   "compared_with": "memo-v1"
+  }
+ },
+ "conditions_passed": {
+  "1": true,
+  "2": true,
+  "3": true,
+  "4": true
+ },
+ "complete": true
+}

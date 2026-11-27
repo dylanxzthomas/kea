@@ -26,6 +26,7 @@ import providers
 import reader
 import roles
 import scenarios
+import wide
 from check import check_figures
 
 LAB = Path(__file__).resolve().parent
@@ -35,6 +36,18 @@ NEWS_SETUP = "memo-v1"   # a rerun that changes only the figures reuses the same
 TODAY = "2026-11-26"
 COMPANIES = [("0001045810", "NVDA"), ("0001636222", "WING"), ("0001874178", "RIVN")]
 COST_LIMIT_USD = 0.75
+WIDE = False   # the wider-evidence test: python memo.py rerun memo-wide memos-v4 NVDA WING RIVN
+
+WIDE_DOCUMENTS = """"document_notes" are notes taken from primary documents, listed under "documents". Each note has an id, a point, and a quote that code has confirmed appears word for word in the document. The id's prefix says which document it came from:
+- AR, QR, RR, EC: the company's latest annual report, quarterly report, results release and earnings call.
+- PA: LAST YEAR'S annual report. Use it to see what changed: targets met or missed, risks added or dropped.
+- E2, E3: the two EARLIER earnings calls. Use them to judge whether management did what it said it would; say so in the memo where its record matters to a case.
+- PX: the proxy statement: how management is paid, what it owns, and governance.
+- CU: the 8-K reports since the last periodic report: events between reports.
+- C1, C2: a COMPETITOR's own latest results release (named under "documents" as "about"). These are the competitor's words about itself. Prefer them to news when describing competitors.
+
+"figures" also carries "insider_trades": open-market buying and selling by officers and directors over the last 180 days, totalled by code from SEC filings. Cite its numbers in "figures_cited" like any other figure.
+"""
 
 INTRO = """THE COMPANY FILE HAS FOUR PARTS.
 
@@ -88,18 +101,28 @@ def rules() -> str:
     ):
         assert old in text
         text = text.replace(old, new)
-    return INTRO + text
+    intro = INTRO
+    if WIDE:
+        start, end = intro.index('"document_notes" are notes'), intro.index('"news" holds')
+        intro = intro[:start] + WIDE_DOCUMENTS + "\n" + intro[end:]
+        intro = intro.replace("THE COMPANY FILE HAS FOUR PARTS.", "THE COMPANY FILE HAS FOUR PARTS. It is wider than a single quarter's documents: use the whole of it.")
+    return intro + text
 
 
 def company_file(cik: str, ticker: str) -> tuple[dict, dict]:
     evidence = json.loads((LAB / "evidence" / f"{cik}.json").read_text())
     docs = documents.fetch_all(cik, ticker)
-    read = reader.read_all(cik, docs, "haiku", SETUP)
     release = next((d for d in docs if d["kind"] == "results-release"), None)
-    found = news_step.gather(cik, evidence["company"]["short_name"], ticker, TODAY, release and release["filed"], NEWS_SETUP)
+    insiders = None
+    if WIDE:   # news first, because it names the competitors whose filings are then fetched
+        found = news_step.gather_wide(cik, evidence["company"]["short_name"], ticker, TODAY, release and release["filed"], NEWS_SETUP)
+        docs, insiders = wide.fetch(cik, ticker, docs, TODAY, found["competitors"])
+    else:
+        found = news_step.gather(cik, evidence["company"]["short_name"], ticker, TODAY, release and release["filed"], NEWS_SETUP)
+    read = reader.read_all(cik, docs, "haiku", SETUP)
     file = {
         "figures": evidence,
-        "documents": [{k: d.get(k) for k in ("doc_id", "kind", "period", "filed", "publisher")} for d in docs],
+        "documents": [{k: d.get(k) for k in ("doc_id", "kind", "period", "filed", "publisher", "about") if d.get(k) or k != "about"} for d in docs],
         "document_notes": [note for r in read for note in r["notes"]],
         "news": found["items"], "consensus": found["consensus"], "competitors": found["competitors"],
     }
@@ -114,6 +137,8 @@ def company_file(cik: str, ticker: str) -> tuple[dict, dict]:
         if not freshness["updated"]:
             file["figures_note"] = (f"The figures run to {last_quarter}. A results release filed {release['filed']} reports a later quarter "
                                     "that could not be brought into the figures. Take that quarter's numbers from the release and the call.")
+    if insiders:
+        file["figures"] = {**file["figures"], "insider_trades": insiders}
     return file, {"docs": docs, "read": read, "news": found, "freshness": freshness}
 
 
@@ -154,7 +179,7 @@ def _citations(node) -> list[str]:
     return out
 
 
-def checks(cik: str, final: dict, file: dict) -> dict:
+def checks(cik: str, final: dict, file: dict, lead: dict | None = None) -> dict:
     """The pass conditions that code can decide."""
     memo = final.get("memo") or {}
     folded = {d["doc_id"]: reader.fold(documents.text_of(cik, d["doc_id"])) for d in file["documents"]}
@@ -176,7 +201,9 @@ def checks(cik: str, final: dict, file: dict) -> dict:
             bad_quotes.append({"note_id": note_id, "quote": quote})
 
     # 2. Figures.
-    figure_check = check_figures(final.get("figures_cited"), {**file["figures"], "_calculated": [final.get("calculated_by_code")]})
+    figure_check = check_figures(final.get("figures_cited"), {**file["figures"], "_calculated": [
+        # The chair may quote what the lead's cases gave before it changed them; code calculated those too.
+        final.get("calculated_by_code"), (lead or {}).get("calculated_by_code")]})
 
     # 3. Sources: every id exists; every reason and risk is cited; a claim resting
     # only on single-source news is declared as such.
@@ -218,7 +245,7 @@ def checks(cik: str, final: dict, file: dict) -> dict:
 def cost_of(cik: str) -> dict:
     rows = [json.loads(line) for line in providers.LEDGER.read_text().splitlines() if line.strip()]
     rows = [r for r in rows if r.get("setup") == SETUP and r.get("cik") == cik]
-    stage = lambda r: "reading" if str(r["role"]).startswith("read:") else "news" if r["role"] == "news" else "memo roles"
+    stage = lambda r: "reading" if str(r["role"]).startswith("read:") else "news" if str(r["role"]).startswith("news") else "memo roles"
     out = {"reading": 0.0, "news": 0.0, "memo roles": 0.0}
     for r in rows:
         out[stage(r)] += r["cost_usd"]
@@ -251,16 +278,17 @@ def run(cik: str, ticker: str) -> dict:
         f2 = pool.submit(_ask, cik, shared, evidence, "skeptic", SKEPTIC.replace("{case}", dump(lead)), "medium")
         challenges = {"forensic": f1.result(), "skeptic": f2.result()}
     final = _ask(cik, shared, evidence, "chair", CHAIR.replace("{case}", dump(lead)).replace("{challenges}", dump(challenges)), "high")
-    result = checks(cik, final, file)
+    result = checks(cik, final, file, lead)
     calc = final.get("calculated_by_code") or {}
     record = {
         "setup": SETUP, "cik": cik, "ticker": ticker, "company": evidence["company"]["short_name"], "written_on": TODAY,
         "share_price": evidence["share_price"], "rating": calc.get("rating"), "calculated": calc,
         "conviction": _conviction(final, lead, len(result["2_figures"]["problems"])) if calc.get("rating") else None,
         "checks": result, "figures_freshness": parts["freshness"], "cost_usd": cost_of(cik), "seconds": round(time.time() - started, 1),
-        "documents": [{**{k: d.get(k) for k in ("doc_id", "kind", "period", "filed", "approx_tokens")},
+        "documents": [{**{k: d.get(k) for k in ("doc_id", "kind", "period", "filed", "approx_tokens", "about", "short") if d.get(k) is not None or k not in ("about", "short")},
                        "notes_kept": len(r["notes"]), "quotes_dropped": r["quotes_not_found_and_dropped"]} for d, r in zip(parts["docs"], parts["read"])],
         "news_summary": {"items": len(file["news"]), "corroborated": sum(n["corroboration"] == "corroborated" for n in file["news"]),
+                         "by_topic": {t: sum(n.get("topic") == t for n in file["news"]) for t in sorted({n.get("topic") for n in file["news"]})},
                          "sources_dropped": parts["news"]["sources_cited_but_never_returned_and_dropped"]},
         "final": final, "lead": lead, "challenges": challenges,
         "sources": {"notes": {n["id"]: {"doc": n["doc"], "quote": n["quote"]} for n in file["document_notes"]},
@@ -338,8 +366,23 @@ def score() -> None:
 if __name__ == "__main__":
     if sys.argv[1:] == ["score"]:
         score()
+    elif sys.argv[1:2] == ["recheck"]:   # python memo.py recheck <setup> <folder> <ticker>...: checks again, no model call
+        SETUP, MEMOS = sys.argv[2], LAB / sys.argv[3]
+        if SETUP.startswith("memo-wide"):
+            WIDE, NEWS_SETUP = True, SETUP
+        for cik, ticker in [c for c in COMPANIES if c[1] in sys.argv[4:]]:
+            before = providers.spent()
+            record = json.loads((MEMOS / f"{ticker}.json").read_text())
+            file, _ = company_file(cik, ticker)
+            assert providers.spent() == before, "rechecking must not call a model"
+            record["checks"] = checks(cik, record["final"], file, record["lead"])
+            record["conviction"] = _conviction(record["final"], record["lead"], len(record["checks"]["2_figures"]["problems"]))
+            (MEMOS / f"{ticker}.json").write_text(json.dumps(record, indent=1))
+            print(ticker, {k: v["pass"] for k, v in record["checks"].items()}, record["conviction"]["level"], record["conviction"]["failed"])
     elif sys.argv[1:2] == ["rerun"]:   # python memo.py rerun <setup> <folder> <ticker>...
         SETUP, MEMOS = sys.argv[2], LAB / sys.argv[3]
+        if SETUP.startswith("memo-wide"):
+            WIDE, NEWS_SETUP = True, SETUP
         for pair in [c for c in COMPANIES if c[1] in sys.argv[4:]]:
             r = run(*pair)
             print(pair[1], r["rating"], (r["conviction"] or {}).get("level"), {k: v["pass"] for k, v in r["checks"].items()}, r["cost_usd"]["total"], r["figures_freshness"])
