@@ -202,6 +202,37 @@ Two pieces of plain code that the pipeline needs around every memo. Neither call
 
 The scoring code is ready; the result is not. It needs later prices and the passage of time.
 
+## Wider evidence test, November 26, 2026
+
+Written and committed before the run. The user asked whether four documents and five searches are enough to stand behind a published call, and said quality comes before cost.
+
+**What changes.** Nothing in the roles, the calculation or the checks. Only what goes into the company file:
+
+| Added | Why | Source |
+|---|---|---|
+| Last year's annual report | What management said a year ago, and which risks are new | SEC |
+| Proxy statement | Pay, insider ownership, governance, related-party dealings | SEC |
+| Other 8-Ks since the last quarterly or annual report | Debt, deals, departures and other events between reports | SEC |
+| The two earlier earnings calls | Whether management did what it said it would | Alpha Vantage |
+| Insider buying and selling over 180 days, totalled by code | Whether insiders are buying or selling with their own money | SEC Form 4 |
+| Latest results release of up to two U.S.-listed competitors | Competitors in their own words, not through news | SEC |
+| Fifteen searches in three groups of five, each with its own topics | Coverage that does not depend on luck | Web search |
+
+The three search groups are: results, market reaction and analyst expectations; competitors, customers and demand; and management, legal, regulatory and financing.
+
+**Companies.** The same three: Nvidia, Wingstop, Rivian. Run once into `analyst-lab/memos-v4/` under the setup name `memo-wide`.
+
+**Conditions.**
+
+1. Quotes, figures, sources and structure pass on all three memos, as they did before.
+2. News covers every one of the six topics for each company, with at least one item each.
+3. Where a competitor filing was fetched, the memo's competitor section cites it.
+4. At least two of the three memos cite a newly added document in a reason, a risk or a change condition.
+
+**Reported, not pass or fail:** the share of news items that are corroborated, before and after; the number of single-source claims each memo relies on, before and after; the implied return and rank label before and after, with the evidence behind any move larger than the 1.12-point calibration spread; and the cost per company. There is no cost condition this time.
+
+**Decision.** The wider set is adopted if all four conditions pass. If one fails, one fix and one rerun, then the result stands either way. No new kinds of test.
+
 ## Data sources
 
 | Need | Source for the test | Source for the product | Cost |
