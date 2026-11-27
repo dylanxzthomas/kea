@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+The shared change hues also cover included company revenue, long-term growth, operating margin changes, prior-year EPS comparisons, analyst estimate revisions and earnings comparisons. Where a positive baseline exists, per-share and other currency changes use it to set shade intensity. Linked Portfolio spells out the sign on aggregate unrealized changes. Native contrast checks now include percentage text on the tinted dollar background of paired badges in both appearances. The simulator verified the primary linked Portfolio gain and loss with fictional balances and opened included TSMC earnings and Anthropic financials while disconnected. This follows build 61.
+
 Portfolio and Updates share the last confirmed holdings’ filing identities for each linked account within the same private connection. A partial sync can preserve the filing feed, dated digest and briefing transcript with a last-reported label. New follows use only the latest confirmed positions. The simulator switched between two fictional accounts, opened Updates for the first time during the partial sync, verified the transcript label, and cleared the earlier feed after an empty account read. The native suite passed 119 checks, including session isolation and clearing. This follows build 61.
 
 Combined iPhone build 61 compiled from `a2bf453` with the exact offline filing comparison and the newest-material-filing selection on both linked screens. The app identifier, build number, arm64 executable, privacy manifest and bundled earnings archive passed verification. The paired iPhone was unavailable. The unsigned app is staged at `.cache/kea-device-build-61-ready/derived/Build/Products/Release-iphoneos/Kea.app`.

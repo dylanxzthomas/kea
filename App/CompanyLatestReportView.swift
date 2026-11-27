@@ -445,7 +445,7 @@ struct TSMMonthlyRevenueFigure: View {
             if let change = report.change {
                 let percent = change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
                 Text("\(percent) year over year")
-                    .font(.kea(.footnote, weight: .medium)).foregroundStyle(Palette.ink)
+                    .font(.kea(.footnote, weight: .medium)).foregroundStyle(ChangeTint.forFraction(change))
             }
             DisclosureGroup("Exact reported amounts") {
                 VStack(alignment: .leading, spacing: 6) {

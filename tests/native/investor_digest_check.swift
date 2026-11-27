@@ -249,7 +249,7 @@ import Foundation
             .init(label: "Diluted EPS", current: "USD 1.30 per diluted share", prior: "USD 0.78 per diluted share", change: "+0.52 per share")])
         guard case .percent(let growth) = figures.lines[0].movement else { preconditionFailure("revenue change uses a percentage") }
         precondition(growth > 62 && growth < 63)
-        precondition(figures.lines[1].movement == .perShare(Decimal(string: "0.52")!))
+        precondition(figures.lines[1].movement == .perShare(change: Decimal(string: "0.52")!, prior: Decimal(string: "0.78")!))
         let exhibit = "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000200/q3fy27pr.htm"
         precondition(figures.source.absoluteString == exhibit && entry.source?.absoluteString == exhibit, "the original exhibit link is unchanged")
 

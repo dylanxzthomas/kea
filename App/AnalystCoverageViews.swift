@@ -720,7 +720,10 @@ struct AnalystCoverageView: View {
                 Text(money(next.consensus, currency: next.currency)).font(.display(.title2)).monospacedDigit()
                 Text("\(next.contributors) estimates · \(coverage.source) · \(next.asOf)").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 if let revision = next.revision, let earlier = next.earlierConsensus, let date = next.earlierAsOf {
-                    Text("Previous estimate \(money(earlier, currency: next.currency)) on \(date). Revision \(signed(revision)) per share.")
+                    let relative = ChangeMagnitude.relativePercent(change: revision, baseline: earlier)
+                    (Text("Previous estimate \(money(earlier, currency: next.currency)) on \(date). Revision ")
+                     + Text(signed(revision)).foregroundStyle(ChangeTint.forAmount(revision, relativePercent: relative))
+                     + Text(" per share."))
                         .font(.kea(.footnote))
                 }
             }
@@ -745,8 +748,9 @@ struct AnalystCoverageView: View {
                     Text("\(actual.basis) · Filed \(actual.filed)").font(.kea(.caption)).foregroundStyle(Palette.muted)
                     if let estimate = loaded.coverage?.history.first(where: { $0.difference(from: actual) != nil }),
                        let difference = estimate.difference(from: actual) {
+                        let relative = ChangeMagnitude.relativePercent(change: difference, baseline: estimate.consensus)
                         (Text("Consensus \(money(estimate.consensus, currency: estimate.currency)) · Difference ")
-                         + Text(signed(difference)).foregroundStyle(ChangeTint.forAmount(difference)))
+                         + Text(signed(difference)).foregroundStyle(ChangeTint.forAmount(difference, relativePercent: relative)))
                             .font(.kea(.subheadline)).monospacedDigit()
                         Text("\(estimate.contributors) estimates · As of \(estimate.asOf)").font(.kea(.caption)).foregroundStyle(Palette.muted)
                     }

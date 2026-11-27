@@ -2004,6 +2004,7 @@ private struct BroadcomGuidanceComparisonSection: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
+        let relative = ChangeMagnitude.relativePercent(change: comparison.differenceMillions, baseline: comparison.guidedMillions)
         VStack(alignment: .leading, spacing: 6) {
             Hairline()
             SectionHeader(title: "Against earlier management guidance", detail: "Quarter ended \(ResearchDate.display(comparison.periodEnd))")
@@ -2011,7 +2012,7 @@ private struct BroadcomGuidanceComparisonSection: View {
             LabeledContent("Guided on \(ResearchDate.display(comparison.guidancePublishedAt))",
                            value: "about " + IssuerEarningsRelease.usd(comparison.guidedMillions, locale: locale)).monospacedDigit()
             (Text(IssuerEarningsRelease.usd(comparison.differenceMillions, signed: true, locale: locale))
-                .foregroundStyle(ChangeTint.forAmount(comparison.differenceMillions))
+                .foregroundStyle(ChangeTint.forAmount(comparison.differenceMillions, relativePercent: relative))
              + Text(" versus management’s approximate point."))
                 .font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
             CompactSECFilingLink(title: "Open this quarter’s earnings release", url: exhibit)

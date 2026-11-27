@@ -36,7 +36,7 @@ struct DigestReportedFigures: Equatable {
     struct Line: Equatable {
         enum Movement: Equatable {
             case percent(Decimal)
-            case perShare(Decimal)
+            case perShare(change: Decimal, prior: Decimal)
         }
 
         let label: String
@@ -68,7 +68,7 @@ struct DigestReportedFigures: Equatable {
                 .formatted(.number.precision(.fractionLength(2...4)).sign(strategy: .always(includingZero: false)).locale(locale))
             lines.append(Line(label: dilutedEPSLabel, current: perShare(eps.current.amount, currency: eps.currency, locale: locale),
                               prior: perShare(eps.prior.amount, currency: eps.currency, locale: locale),
-                              change: "\(change) per share", movement: .perShare(difference)))
+                              change: "\(change) per share", movement: .perShare(change: difference, prior: eps.prior.amount)))
         }
         return Self(period: "Quarter ended \(day(revenue.current.periodEnd, locale: locale)) · compared with \(day(revenue.prior.periodEnd, locale: locale))",
                     lines: lines, source: revenue.exhibit, isEarningsExhibit: true)
@@ -1033,7 +1033,8 @@ extension DigestReportedFigures.Line.Movement {
     var tint: Color {
         switch self {
         case .percent(let change): ChangeTint.forPercent(change)
-        case .perShare(let change): ChangeTint.forAmount(change)
+        case .perShare(let change, let prior):
+            ChangeTint.forAmount(change, relativePercent: ChangeMagnitude.relativePercent(change: change, baseline: prior))
         }
     }
 }

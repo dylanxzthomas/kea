@@ -1372,7 +1372,7 @@ private struct IncludedSECListingReader: View {
             if let growth = comparison?.result, let rate = growth.signedRate, let previous = growth.priorRevenue,
                let priorEnd = growth.previousEnd {
                 Text("\((rate / 100).formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))) year over year")
-                    .font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                    .font(.mono(.subheadline, weight: .semibold)).foregroundStyle(ChangeTint.forPercent(rate))
                     .accessibilityIdentifier("company.included.revenueGrowth")
                 Text("Prior year \(SECListingSeries.amountText(previous, unit: row.unit, locale: locale)) · Ended \(ResearchDate.display(priorEnd))")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
@@ -3313,7 +3313,8 @@ struct SECListingStatementView: View {
                     let style = Decimal.FormatStyle.Percent.percent.precision(.fractionLength(2)).locale(locale)
                     let points = margin.percentagePointChange.formatted(.number.locale(locale).precision(.fractionLength(2))
                         .sign(strategy: .always(includingZero: false)))
-                    Text("Operating margin \(margin.current.formatted(style)) vs \(margin.previous.formatted(style)) · \(points) pp")
+                    (Text("Operating margin \(margin.current.formatted(style)) vs \(margin.previous.formatted(style)) · ")
+                     + Text("\(points) pp").foregroundStyle(ChangeTint.forPercent(margin.percentagePointChange)))
                         .font(.kea(.footnote, weight: .medium)).monospacedDigit()
                         .accessibilityIdentifier("sec.listing.statement.margin")
                 }
@@ -6077,7 +6078,10 @@ struct CompanyComparisonDesk: View {
                     }
                     valueRow("Period ending") { demo ? $0.period : ResearchDate.display($0.period) }
                     valueRow("Revenue") { "\($0.currency) \($0.revenue.formatted(.number.notation(.compactName).precision(.fractionLength(0...2))))" }
-                    valueRow("Growth YoY") { formatPercent($0.growth) }
+                    readingRow("Growth YoY") { figures in
+                        Text(formatPercent(figures.growth, signed: true))
+                            .foregroundStyle(figures.growth.map(ChangeTint.forFraction) ?? Palette.muted)
+                    }
                     valueRow("Operating margin") { formatPercent($0.operatingMargin) }
                     valueRow("Free cash flow margin") { figures in
                         figures.cash.ratio.map { formatPercent($0) + (figures.cash.margin?.sample == true ? " (fictional)" : "") } ?? "Unavailable"
@@ -6090,11 +6094,13 @@ struct CompanyComparisonDesk: View {
                         case .failure(let missing): return missing.short
                         }
                     }
-                    valueRow("EPS vs prior year") { figures in
-                        guard case .success(let eps) = figures.eps else { return "—" }
-                        guard let prior = eps.prior else { return "No comparable prior" }
+                    readingRow("EPS vs prior year") { figures in
+                        guard case .success(let eps) = figures.eps else { return Text("—").foregroundStyle(Palette.muted) }
+                        guard let prior = eps.prior else { return Text("No comparable prior").foregroundStyle(Palette.muted) }
                         let change = prior.change.formatted(.number.precision(.fractionLength(2...4)).sign(strategy: .always(includingZero: false)))
-                        return "\(change) from \(prior.value.formatted(.number.precision(.fractionLength(2...4)))) (\(ResearchDate.display(prior.periodEnd)))"
+                        let relative = ChangeMagnitude.relativePercent(change: prior.change, baseline: prior.value)
+                        return Text(change).foregroundStyle(ChangeTint.forAmount(prior.change, relativePercent: relative))
+                            + Text(" from \(prior.value.formatted(.number.precision(.fractionLength(2...4)))) (\(ResearchDate.display(prior.periodEnd)))")
                     }
                     valueRow("Basis") { $0.basis }
                     if !samplePreview {
@@ -6177,10 +6183,14 @@ struct CompanyComparisonDesk: View {
     }
 
     private func valueRow(_ title: String, value: @escaping (ComparisonFigures) -> String) -> some View {
+        readingRow(title) { Text(value($0)) }
+    }
+
+    private func readingRow(_ title: String, value: @escaping (ComparisonFigures) -> Text) -> some View {
         GridRow {
             Text(title).font(.kea(.caption)).foregroundStyle(Palette.muted)
             ForEach(selections, id: \.self) { ticker in
-                Text(figures(ticker).map(value) ?? "—").monospacedDigit()
+                (figures(ticker).map(value) ?? Text("—").foregroundStyle(Palette.muted)).monospacedDigit()
             }
         }
     }

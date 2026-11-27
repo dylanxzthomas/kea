@@ -23,12 +23,12 @@ def contrast(first, second):
 
 
 def check_contrast(source):
-    shades = []
+    shades = {}
     for family in ("amountGain", "amountLoss", "percentGain", "percentLoss"):
         palette = re.search(rf"let {family}: \[Color\] = \[(.*?)\]", source, re.S)[1]
         pairs = re.findall(r"light: 0x([0-9A-F]{6}), dark: 0x([0-9A-F]{6})", palette)
         assert len(pairs) == 3, family
-        shades.extend(pairs)
+        shades[family] = pairs
         for light, dark in pairs:
             for value, backgrounds in ((light, ("F6F8FC", "EDF1F8", "E4E9F2")),
                                        (dark, ("0B0C0F", "151821", "222634"))):
@@ -40,8 +40,14 @@ def check_contrast(source):
                 if family.startswith("percent"):
                     tile = tuple(text * 0.22 + surface * 0.78 for text, surface in zip(foreground, rgb(backgrounds[0])))
                     assert contrast(foreground, tile) >= 4.5, (family, value, "heat map")
-    for index in (0, 1):
-        assert len({pair[index] for pair in shades}) == 12, "Each unit, direction and magnitude has its own shade"
+    for index, backgrounds in enumerate((("F6F8FC", "EDF1F8", "E4E9F2"), ("0B0C0F", "151821", "222634"))):
+        assert len({pair[index] for pairs in shades.values() for pair in pairs}) == 12, "Each unit, direction and magnitude has its own shade"
+        for direction in ("Gain", "Loss"):
+            for amount, percent in zip(shades["amount" + direction], shades["percent" + direction]):
+                for background in backgrounds:
+                    base = rgb(background)
+                    pill = tuple(tint * 0.12 + surface * 0.88 for tint, surface in zip(rgb(amount[index]), base))
+                    assert contrast(rgb(percent[index]), pill) >= 4.5, (direction, percent[index], background, "paired pill")
 
 
 def main():

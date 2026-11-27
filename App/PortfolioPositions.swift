@@ -7028,7 +7028,7 @@ private struct LinkedBrokerageAccounts: View {
                 }
                 if let gain = summary.gain, !gain.isNaN {
                     LabeledContent("Unrealized change") {
-                        Text(markAmount(gain)).foregroundStyle(ChangeTint.forAmount(gain)).monospacedDigit()
+                        Text(markAmount(gain, signed: true)).foregroundStyle(ChangeTint.forAmount(gain)).monospacedDigit()
                     }
                         .accessibilityHint("Based on average cost for priced positions")
                 }
@@ -7061,7 +7061,7 @@ private struct LinkedBrokerageAccounts: View {
                     .font(.kea(.subheadline)).monospacedDigit()
                 if let change = group.unrealized {
                     LabeledContent("Estimated unrealized change") {
-                        Text(markAmount(change, currency: group.currency))
+                        Text(markAmount(change, currency: group.currency, signed: true))
                             .foregroundStyle(ChangeTint.forAmount(change)).monospacedDigit()
                     }.font(.kea(.subheadline))
                 }
@@ -7297,9 +7297,10 @@ private struct LinkedBrokerageAccounts: View {
         }
     }
 
-    private func markAmount(_ value: Decimal, currency: String = "USD") -> String {
-        value.formatted(.currency(code: currency).locale(locale)
-            .presentation(currency == "USD" ? .standard : .isoCode))
+    private func markAmount(_ value: Decimal, currency: String = "USD", signed: Bool = false) -> String {
+        let style = Decimal.FormatStyle.Currency(code: currency, locale: locale)
+            .presentation(currency == "USD" ? .standard : .isoCode)
+        return value.formatted(signed ? style.sign(strategy: .always(showZero: false)) : style)
     }
 
     @ViewBuilder private func reportedAccountValues(_ accounts: [BrokeragePortfolioReceipt.Account], includesCombinedTotals: Bool = true) -> some View {

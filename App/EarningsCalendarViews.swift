@@ -1685,8 +1685,9 @@ struct EarningsCalendarView: View {
                 if let eps = result.eps, let change = result.epsChange {
                     let signed = change.formatted(.number.precision(.fractionLength(2...4)).sign(strategy: .always(includingZero: false)).locale(locale))
                     let unit = eps.currency == "TWD" ? "per ordinary share" : "per share"
+                    let relative = ChangeMagnitude.relativePercent(change: change, baseline: eps.prior.amount)
                     resultLine(event.dilutedEPSLabel, current: EarningsCalendarResult.epsText(eps.current.amount, currency: eps.currency, locale: locale),
-                               change: "\(signed) \(unit)", tint: ChangeTint.forAmount(change),
+                               change: "\(signed) \(unit)", tint: ChangeTint.forAmount(change, relativePercent: relative),
                                baseline: EarningsCalendarResult.epsText(eps.prior.amount, currency: eps.currency, locale: locale))
                 } else {
                     Text(result.epsWithheld ? "Diluted EPS in this exhibit doesn't match these quarters, so it isn't shown."

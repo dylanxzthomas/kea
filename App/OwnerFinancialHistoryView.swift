@@ -1383,6 +1383,7 @@ private struct ReportedRevenueGrowthReader: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("\(window.years) years").font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                         Text(formatted).font(.display(size: 42, weight: .light)).monospacedDigit()
+                            .foregroundStyle(ChangeTint.forFraction(Decimal(window.annualRate)))
                             .accessibilityIdentifier("financials.revenueGrowth.\(window.years)")
                         if window.current.filingUrl == window.earlier.filingUrl {
                             Text(figures(window.earlier) + " → " + figures(window.current))
@@ -2016,9 +2017,11 @@ private struct OwnerANTQuarterlyView: View {
             FinancialNumberText(text: ANTQuarterReading.usd(line.value), value: Decimal(line.value),
                                 contextID: "ant-quarter|\(quarter.periodEnd)|\(line.kind.rawValue)")
                 .font(.kea(.headline)).monospacedDigit().foregroundStyle(Palette.ink)
-            if let change = line.change, let prior {
-                (Text(ANTQuarterReading.usd(change, signed: true)).foregroundStyle(ChangeTint.forAmount(Decimal(change)))
-                 + Text(" vs \(ANTQuarterReading.label(prior)) (\(ANTQuarterReading.usd(line.prior ?? 0)))").foregroundStyle(Palette.muted))
+            if let change = line.change, let priorValue = line.prior, let prior {
+                let amount = Decimal(change)
+                let relative = ChangeMagnitude.relativePercent(change: amount, baseline: Decimal(priorValue))
+                (Text(ANTQuarterReading.usd(change, signed: true)).foregroundStyle(ChangeTint.forAmount(amount, relativePercent: relative))
+                 + Text(" vs \(ANTQuarterReading.label(prior)) (\(ANTQuarterReading.usd(priorValue)))").foregroundStyle(Palette.muted))
                     .font(.kea(.caption)).monospacedDigit()
             }
         }
