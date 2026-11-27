@@ -2282,12 +2282,13 @@ enum PortfolioChanges {
                                   limit: latestMaterialFirst ? scope.companies.count : limit, preferNewestMaterial: latestMaterialFirst)
         } ?? []
         let earliest = Calendar(identifier: .gregorian).date(byAdding: .day, value: -listingWindowDays, to: readAt) ?? readAt
-        let watchChanges = highlights.filter { filing in
-            guard latestMaterialFirst else { return true }
-            guard let published = OwnerFilingCheckValidator.timestamp(filing.item.publishedAt, dateAllowed: true) else { return false }
-            return published >= earliest && published <= readAt
-        }.map {
-            PortfolioChange(source: .watch($0), issuer: $0.company.cik, day: String($0.item.publishedAt.prefix(10)))
+        let watchChanges = highlights.compactMap { filing -> PortfolioChange? in
+            guard let day = filing.item.filedDay else { return nil }
+            if latestMaterialFirst {
+                guard let published = OwnerFilingCheckValidator.timestamp(filing.item.publishedAt, dateAllowed: true),
+                      published >= earliest, published <= readAt else { return nil }
+            }
+            return PortfolioChange(source: .watch(filing), issuer: filing.company.cik, day: day)
         }
         let sources = resolvedListings(scope, listed: listed, listingWatch: listingWatch, retained: retained, now: readAt).compactMap { source in
             source.entry.listing.map { (listing: $0, filings: source.entry.filings) }
@@ -2322,6 +2323,13 @@ enum PortfolioChanges {
             return latestNotice
         }
         let archived = archivedChanges(archive, listings: archiveListings, scope: scope, after: earliest, now: readAt)
+        if latestMaterialFirst {
+            let candidates = watchChanges + listingChanges + archived
+            return latestSlots(checked: candidates, included: []).compactMap { slot in
+                guard case .checked(let index) = slot else { return nil }
+                return candidates[index]
+            }
+        }
         let exact = (listingChanges + archived).filter(\.isVerified).sorted { ($0.day, $0.id) > ($1.day, $1.id) }
         let latestExact = Dictionary((exact + listingChanges.filter(\.isMaterialListingNotice)).map { ($0.issuer, $0.day) },
                                      uniquingKeysWith: max)
@@ -2330,12 +2338,7 @@ enum PortfolioChanges {
         }
         let notices = (watchChanges + listingChanges).filter { !$0.isVerified }.sorted { ($0.day, $0.id) > ($1.day, $1.id) }
         var seen = Set<String>()
-        let candidates = (verified + notices).filter { seen.insert($0.issuer).inserted }
-        guard latestMaterialFirst else { return Array(candidates.prefix(limit)) }
-        return latestSlots(checked: candidates, included: []).compactMap { slot in
-            guard case .checked(let index) = slot else { return nil }
-            return candidates[index]
-        }
+        return Array((verified + notices).filter { seen.insert($0.issuer).inserted }.prefix(limit))
     }
 
     private static func archivedChanges(_ archive: ListedEarningsArchiveReceipt?, listings: [SECListing], scope: PortfolioChangesScope,
@@ -2347,9 +2350,9 @@ enum PortfolioChanges {
             let retained = archive?.releases(for: listing, now: now) ?? []
             return IncludedListedEarnings.forListing(listing, retained: retained, now: now).compactMap { item in
                 guard let filed = OwnerFilingCheckValidator.timestamp(item.publishedAt, dateAllowed: true),
-                      filed >= earliest, filed <= now else { return nil }
+                      filed >= earliest, filed <= now, let day = item.filedDay else { return nil }
                 let filing = SECListingDetailReceipt.Filing(form: item.form, accession: String(item.eventId.suffix(20)),
-                                                          filedAt: String(item.publishedAt.prefix(10)), documentUrl: item.sourceUrl,
+                                                          filedAt: day, documentUrl: item.sourceUrl,
                                                           noticeKind: .earningsRelease)
                 return earningsChange(item, listing: listing, filing: filing, now: now)
             }
@@ -2669,7 +2672,8 @@ struct PortfolioChangesSection: View {
 
     private var key: Key { .init(session: owner.sessionID, scope: scope) }
     private var visible: Bool { router.tab == origin && router.currentRoute(in: origin) == nil && scenePhase == .active }
-    private var latestMaterialFirst: Bool { origin == .portfolio && linkedDigest != nil }
+    private var linkedFilingsNewestFirst: Bool { linkedDigest != nil || origin == .updates }
+    private var collapsesOlderFilings: Bool { origin == .portfolio && linkedDigest != nil }
     private var includedListings: [SECListing] {
         scope.listings.compactMap { holding in
             guard let cik = scope.expectedIssuers[holding.id] else { return nil }
@@ -2708,7 +2712,7 @@ struct PortfolioChangesSection: View {
         let included = recentIncludedFilings()
         let current = owner.isConnected ? result.flatMap { $0.key == key ? $0 : nil } : nil
         let checked = current?.changes ?? []
-        let slots = if latestMaterialFirst {
+        let slots = if linkedFilingsNewestFirst {
             PortfolioChanges.latestSlots(checked: checked, included: included.map { ($0.company.cik, $0.day, $0.figures != nil) })
         } else {
             PortfolioChanges.previewSlots(checked: checked, includedIssuers: included.map(\.company.cik))
@@ -2765,7 +2769,7 @@ struct PortfolioChangesSection: View {
                 }
             }
             RecentIssuerNews(symbols: newsSymbols, detail: "From issuers in this portfolio", issuers: transactionIssuers,
-                             excludingTransactions: Set(transactions.map(\.id)), collapsedByDefault: latestMaterialFirst)
+                             excludingTransactions: Set(transactions.map(\.id)), collapsedByDefault: collapsesOlderFilings)
                 .accessibilityIdentifier("portfolio.includedHeadlines")
         }
         .accessibilityElement(children: .contain)
@@ -2785,7 +2789,7 @@ struct PortfolioChangesSection: View {
             IncludedReportedScreens.comparisonListing(symbol: company.symbol, cik: company.cik)
         }
         let entries = InvestorDigest.recentIncluded(companies: scope.companies, listings: includedListings + knownListings, now: now)
-        if latestMaterialFirst { return entries.filter { $0.figures != nil || $0.priority <= 2 } }
+        if linkedFilingsNewestFirst { return entries.filter { $0.figures != nil || $0.priority <= 2 } }
         return PortfolioChanges.includedPreview(entries.map { ($0.company.cik, $0.figures != nil, $0.priority) })
             .map { entries[$0] }
     }
@@ -2824,7 +2828,7 @@ struct PortfolioChangesSection: View {
                 case .included(let index): (included[index].id, slot)
                 }
             }
-            if latestMaterialFirst, !others.isEmpty {
+            if collapsesOlderFilings, !others.isEmpty {
                 DisclosureGroup("More filing updates (\(others.count))", isExpanded: $showOtherFilings) {
                     ForEach(others, id: \.0) { preview($0.1, checked: checked, included: included, featured: false) }
                 }
@@ -2900,7 +2904,13 @@ struct PortfolioChangesSection: View {
                 TodayFilingCard(filing: filing, briefTitle: nil, notRefreshed: false, compact: compact,
                                 eyebrow: filing.figure == nil ? "Holding filing" : "Reported change",
                                 featured: featured) {
-                    router.push(.filingUpdate(symbol: filing.item.symbol, eventID: filing.item.id), in: origin)
+                    if linkedFilingsNewestFirst,
+                       let listing = IncludedReportedScreens.comparisonListing(symbol: filing.company.symbol, cik: filing.company.cik),
+                       let report = FilingAlert.periodicReport(for: filing.item, listing: listing) {
+                        router.push(.listedFilingNotice(report), in: origin)
+                    } else {
+                        router.push(.filingUpdate(symbol: filing.item.symbol, eventID: filing.item.id), in: origin)
+                    }
                 }
                 if case .quarter? = filing.figure, IssuerEarningsRelease.supports(filing.company) {
                     quarterButton(filing.company.symbol) {
@@ -3039,7 +3049,7 @@ struct PortfolioChangesSection: View {
         if newScope, !remaining.isEmpty || !archiveListings.isEmpty {
             let changes = PortfolioChanges.select(watch: watch, directory: owner.companies, scope: requested.scope,
                                                   listed: [], listingWatch: listingWatch, session: requested.session, readAt: .now,
-                                                  latestMaterialFirst: latestMaterialFirst)
+                                                  latestMaterialFirst: linkedFilingsNewestFirst)
             if !changes.isEmpty { result = (requested, changes, nil, true) }
         }
         var listed: [HeldSECFilingReceipt.Entry] = []
@@ -3059,7 +3069,7 @@ struct PortfolioChangesSection: View {
         let changes = PortfolioChanges.select(watch: watch, directory: owner.companies, scope: requested.scope,
                                               listed: listed, listingWatch: latestWatch, retained: retained, archive: archive,
                                               archiveListings: archiveListings, session: requested.session, readAt: at,
-                                              latestMaterialFirst: latestMaterialFirst)
+                                              latestMaterialFirst: linkedFilingsNewestFirst)
         let coverage = PortfolioChanges.checkedThrough(watch: watch, scope: requested.scope, listed: listed,
                                                        listingWatch: latestWatch, now: at)
         result = (requested, changes, coverage, false)

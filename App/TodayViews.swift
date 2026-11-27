@@ -1236,7 +1236,7 @@ struct TodayFilingCard: View {
         .buttonStyle(RowPressStyle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spokenLabel)
-        .accessibilityHint("Opens this filing in Updates")
+        .accessibilityHint("Opens this filing")
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("today.latestFiling")
     }
@@ -1292,7 +1292,7 @@ struct TodayFilingCard: View {
         // One element on the button itself: the whole card reads and activates as a single control.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spokenLabel)
-        .accessibilityHint("Opens this filing in Updates")
+        .accessibilityHint("Opens this filing")
         // A replaced element does not inherit the button's role.
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier(compact ? "today.watchlistFiling.\(item.symbol)" : "today.latestFiling")

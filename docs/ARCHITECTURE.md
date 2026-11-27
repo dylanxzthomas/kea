@@ -482,6 +482,8 @@ flowchart TD
     LinkedHoldingsFeed --> HeldFilingSelection["Exact held listing check · fresh verified monitor result or bounded lookup"]
     PortfolioHome --> HeldFilingSelection
     HoldingsDigest --> HeldFilingSelection
+    HeldFilingSelection --> HeldMaterialLead["Linked surfaces rank material filings from both monitors by SEC filing day"]
+    HeldMaterialLead --> ListedFilingNotice
     HeldFilingSelection --> RetainedEarnings["Verified earnings archive · included or private, exact SEC accession"]
     RetainedEarnings --> Evidence
     HeldFilingSelection --> RetainedStatement["Newest verified statement · comparable figures and attributed management excerpts"]

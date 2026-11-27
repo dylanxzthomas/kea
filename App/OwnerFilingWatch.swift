@@ -52,6 +52,13 @@ struct OwnerFilingWatch: Decodable, Equatable {
 
         var id: String { eventId }
 
+        var filedDay: String? {
+            guard let accepted = OwnerFilingCheckValidator.timestamp(publishedAt, dateAllowed: true) else { return nil }
+            if publishedAt.count == 10 { return publishedAt }
+            return accepted.formatted(Date.ISO8601FormatStyle(timeZone: TimeZone(identifier: "America/New_York") ?? .gmt)
+                .year().month().day().dateSeparator(.dash))
+        }
+
         var isMaterialDisclosure: Bool {
             ["10-K", "10-Q", "20-F", "40-F"].contains(form.replacingOccurrences(of: "/A", with: "")) || noticeKind != nil
         }

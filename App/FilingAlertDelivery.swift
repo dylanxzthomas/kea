@@ -141,17 +141,24 @@ enum FilingAlert {
             guard canOpen, let watch, let item = watch.filingUpdate(symbol: listing.symbol, eventID: eventID, now: now),
                   item.status == .ready, item.form == form, item.sourceUrl == documentURL,
                   let version = item.versionId, OwnerResearchValidator.versionID(version),
-                  let published = OwnerFilingCheckValidator.timestamp(item.publishedAt, dateAllowed: true), published <= now else { return nil }
-            let easternDay = Date.ISO8601FormatStyle(timeZone: TimeZone(identifier: "America/New_York") ?? .gmt)
-                .year().month().day().dateSeparator(.dash)
-            let day = item.publishedAt.count == 10 ? item.publishedAt : published.formatted(easternDay)
-            return day == filedAt ? item : nil
+                  let published = OwnerFilingCheckValidator.timestamp(item.publishedAt, dateAllowed: true), published <= now,
+                  item.filedDay == filedAt else { return nil }
+            return item
         }
 
         var userInfo: [String: String] {
             ["kea.route": FilingAlert.listedRoute, "symbol": listing.symbol, "name": listing.name, "cik": listing.cik,
              "exchange": listing.exchange, "eventId": eventID, "form": form, "filedAt": filedAt, "documentURL": documentURL]
         }
+    }
+
+    static func periodicReport(for item: OwnerFilingWatch.Item, listing: SECListing) -> ListedReport? {
+        guard item.status == .filingAvailable, SECListingStatementReceipt.comparisonPeriod(item.form) != nil,
+              item.symbol == listing.symbol, issuer(of: item.eventId) == listing.cik, let day = item.filedDay else { return nil }
+        let accession = String(item.eventId.suffix(20))
+        let report = ListedReport(listing: listing, accession: accession, form: item.form, filedAt: day, documentURL: item.sourceUrl)
+        guard let source = report.source, !["\(accession)-index.html", "\(accession)-index.htm"].contains(source.lastPathComponent) else { return nil }
+        return report.canOpen ? report : nil
     }
 
     static func listedReport(from userInfo: [AnyHashable: Any]) -> ListedReport? {

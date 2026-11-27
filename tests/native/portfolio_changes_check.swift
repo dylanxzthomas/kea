@@ -244,6 +244,16 @@
         check(select(appleOnly, listingWatch: freshApple).count == 1 &&
               select(appleOnly, listingWatch: freshApple).first?.day == appleReport.filedAt,
               "the newer verified exact filing replaces the older issuer highlight")
+        let earlierApple = try entry(appleListing, requested: "AAPL", filed: "2026-10-29",
+                                      accession: "0000320193-26-000109", form: "10-Q", document: "earlier-quarter.htm").filings[0]
+        let olderFigures = try listingWatch(document: earlierApple.documentUrl, watched: appleListing, details: earlierApple)
+        let pending = select(appleOnly, watch: datedAppleFilings, listingWatch: olderFigures, latestMaterialFirst: true)
+        check(pending.count == 1 && pending.first?.day == "2026-10-31" && pending.first?.isVerified == false,
+              "a newer material issuer notice leads the exact watch’s older figures")
+        let lateNotice = item("AAPL", apple.cik, "000103", form: "10-Q", published: "2026-11-01T02:00:00Z", status: "filing_available")
+        let lateReceipt = try watch([lateNotice])
+        check(select(appleOnly, watch: lateReceipt, latestMaterialFirst: true).first?.day == "2026-10-31",
+              "after-hours acceptance uses the SEC filing’s Eastern calendar day")
         check(PortfolioChanges.checkedThrough(watch: nil, scope: appleOnly, listed: [], listingWatch: freshApple, now: now)
                 == OwnerFilingCheckValidator.timestamp("2026-11-01T11:30:00Z"),
               "a recent exact receipt covers a directory issuer when its broad watch has no check")

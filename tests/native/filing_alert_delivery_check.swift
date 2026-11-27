@@ -556,6 +556,17 @@ import Foundation
         let invalidAmendment = FilingAlert.ListedReport(listing: statement.listing, accession: statement.accession, form: "10-Q/A",
             filedAt: statement.filedAt, documentURL: statement.documentURL.replacingOccurrences(of: "/320193/", with: "/123456/"))
         check(!invalidAmendment.canOpen, "an amendment from a different issuer cannot open")
+        func observed(source: String, status: OwnerFilingWatch.Item.Status = .filingAvailable) -> OwnerFilingWatch.Item {
+            .init(symbol: "AAPL", eventId: statement.eventID, form: statement.form, publishedAt: "2026-11-22T02:10:00Z",
+                  sourceUrl: source, status: status, versionId: nil)
+        }
+        check(FilingAlert.periodicReport(for: observed(source: statement.documentURL), listing: statement.listing) == statement,
+              "a periodic notice from the issuer watch opens the exact original statement")
+        let indexOnly = statement.documentURL.replacingOccurrences(of: "filing.htm", with: "\(statement.accession)-index.html")
+        check(FilingAlert.periodicReport(for: observed(source: indexOnly), listing: statement.listing) == nil,
+              "an index-only notice keeps its existing route")
+        check(FilingAlert.periodicReport(for: observed(source: statement.documentURL, status: .ready), listing: statement.listing) == nil,
+              "ready briefs keep their original reader")
         var ready = item("AAPL", apple, 73, published: "2026-11-22T02:10:00Z")
         let version = "research:" + String(repeating: "a", count: 64)
         ready["status"] = "ready"
