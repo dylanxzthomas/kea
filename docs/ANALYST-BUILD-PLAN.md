@@ -370,6 +370,24 @@ Written and committed before the second pair of runs.
 
 **Budget.** About $14. The run stops if spend reaches $145.
 
+**Result, November 27, 2026: fail, on Rivian only.** Scores are in `analyst-lab/pool-result.json`.
+
+| Company | Average of a and b | Average of c and d | Difference | Passes |
+|---|---|---|---|---|
+| Nvidia | 9.16%, high | 9.39%, high | 0.23 | Yes |
+| Wingstop | 6.31%, medium | 6.35%, medium | 0.04 | Yes |
+| Rivian | 5.93%, low | 7.24%, low | **1.31** | **No** |
+| Alphabet | 7.07%, medium | 7.28%, medium | 0.21 | Yes |
+| Apple | 5.55%, medium | 5.71%, medium | 0.16 | Yes |
+| Lam Research | 7.48%, medium | 7.47%, medium | 0.01 | Yes |
+
+- **Averaging fixed the conviction flips.** Single runs disagreed on conviction for Rivian, Alphabet and Lam Research; every averaged pair agrees, in the split fixed beforehand. In the other two splits Alphabet and Lam Research still show medium against low, so two runs is thin for conviction.
+- **Rivian's implied return is not repeatable at two runs.** Its four single runs span 4.96% to 8.14%, a range of 3.18 points, and none of the six single-run pairs would have passed. Conviction is low in both averages, and the rule's new check reports the disagreement in both. Every run rates it Strong Avoid against a required 10.28%.
+- **The cause is the starting point, not the evidence.** Rivian has no profit, so each run picks a normal margin and builds growth on top of it. The other five companies start from reported or near-reported earnings and their four runs sit within 0.3 to 1.0 points.
+- **All twelve new memos pass their checks.** Lab spend: $142.29.
+
+The result stands. A published memo is the average of two runs, and for Rivian the published conviction is low with the disagreement stated. What stays open is a fixed, code-set starting point for companies with no earnings, which needs its own test on companies other than these six.
+
 ## Data sources
 
 | Need | Source for the test | Source for the product | Cost |

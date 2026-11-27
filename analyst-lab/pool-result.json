@@ -1,0 +1,442 @@
+{
+ "calibration_spread": 0.0112,
+ "complete": true,
+ "passed": false,
+ "companies": {
+  "NVDA": {
+   "a and b": {
+    "implied_return": 0.0916,
+    "conviction": "high",
+    "failed": [],
+    "single_runs": [
+     0.0921,
+     0.0891
+    ]
+   },
+   "c and d": {
+    "implied_return": 0.0939,
+    "conviction": "high",
+    "failed": [],
+    "single_runs": [
+     0.0904,
+     0.0961
+    ]
+   },
+   "difference": 0.0023,
+   "passes": true,
+   "all four": {
+    "implied_return": 0.093,
+    "conviction": "high",
+    "failed": [],
+    "single_runs": [
+     0.0921,
+     0.0891,
+     0.0904,
+     0.0961
+    ]
+   },
+   "single_runs": {
+    "a": 0.0921,
+    "b": 0.0891,
+    "c": 0.0904,
+    "d": 0.0961
+   },
+   "single_run_range": 0.007,
+   "single_run_conviction": {
+    "a": "high",
+    "b": "high",
+    "c": "high",
+    "d": "high"
+   },
+   "single_run_pairs_that_would_pass": 6,
+   "other_splits_reported_only": {
+    "ac against bd": {
+     "difference": 0.0003,
+     "conviction": [
+      "high",
+      "high"
+     ]
+    },
+    "ad against bc": {
+     "difference": 0.0047,
+     "conviction": [
+      "high",
+      "high"
+     ]
+    }
+   },
+   "checks_pass_on_new_runs": {
+    "c": true,
+    "d": true
+   }
+  },
+  "WING": {
+   "a and b": {
+    "implied_return": 0.0631,
+    "conviction": "medium",
+    "failed": [
+     "the view is the same under every market calibration"
+    ],
+    "single_runs": [
+     0.0644,
+     0.062
+    ]
+   },
+   "c and d": {
+    "implied_return": 0.0635,
+    "conviction": "medium",
+    "failed": [
+     "the view is the same under every market calibration"
+    ],
+    "single_runs": [
+     0.062,
+     0.065
+    ]
+   },
+   "difference": 0.0004,
+   "passes": true,
+   "all four": {
+    "implied_return": 0.0633,
+    "conviction": "medium",
+    "failed": [
+     "the view is the same under every market calibration"
+    ],
+    "single_runs": [
+     0.0644,
+     0.062,
+     0.062,
+     0.065
+    ]
+   },
+   "single_runs": {
+    "a": 0.0644,
+    "b": 0.062,
+    "c": 0.062,
+    "d": 0.065
+   },
+   "single_run_range": 0.003,
+   "single_run_conviction": {
+    "a": "medium",
+    "b": "medium",
+    "c": "medium",
+    "d": "medium"
+   },
+   "single_run_pairs_that_would_pass": 6,
+   "other_splits_reported_only": {
+    "ac against bd": {
+     "difference": 0.0003,
+     "conviction": [
+      "medium",
+      "medium"
+     ]
+    },
+    "ad against bc": {
+     "difference": 0.0027,
+     "conviction": [
+      "medium",
+      "medium"
+     ]
+    }
+   },
+   "checks_pass_on_new_runs": {
+    "c": true,
+    "d": true
+   }
+  },
+  "RIVN": {
+   "a and b": {
+    "implied_return": 0.0593,
+    "conviction": "low",
+    "failed": [
+     "growth is funded by the business's own returns",
+     "separate runs of the analysis agree within the calibration spread"
+    ],
+    "single_runs": [
+     0.0496,
+     0.0678
+    ]
+   },
+   "c and d": {
+    "implied_return": 0.0724,
+    "conviction": "low",
+    "failed": [
+     "growth is funded by the business's own returns",
+     "separate runs of the analysis agree within the calibration spread"
+    ],
+    "single_runs": [
+     0.061,
+     0.0814
+    ]
+   },
+   "difference": 0.0131,
+   "passes": false,
+   "all four": {
+    "implied_return": 0.0658,
+    "conviction": "low",
+    "failed": [
+     "growth is funded by the business's own returns",
+     "separate runs of the analysis agree within the calibration spread"
+    ],
+    "single_runs": [
+     0.0496,
+     0.0678,
+     0.061,
+     0.0814
+    ]
+   },
+   "single_runs": {
+    "a": 0.0496,
+    "b": 0.0678,
+    "c": 0.061,
+    "d": 0.0814
+   },
+   "single_run_range": 0.0318,
+   "single_run_conviction": {
+    "a": "low",
+    "b": "high",
+    "c": "low",
+    "d": "low"
+   },
+   "single_run_pairs_that_would_pass": 0,
+   "other_splits_reported_only": {
+    "ac against bd": {
+     "difference": 0.0197,
+     "conviction": [
+      "low",
+      "low"
+     ]
+    },
+    "ad against bc": {
+     "difference": 0.0009,
+     "conviction": [
+      "low",
+      "low"
+     ]
+    }
+   },
+   "checks_pass_on_new_runs": {
+    "c": true,
+    "d": true
+   }
+  },
+  "GOOGL": {
+   "a and b": {
+    "implied_return": 0.0707,
+    "conviction": "medium",
+    "failed": [
+     "the view is the same under every market calibration"
+    ],
+    "single_runs": [
+     0.0707,
+     0.0705
+    ]
+   },
+   "c and d": {
+    "implied_return": 0.0728,
+    "conviction": "medium",
+    "failed": [
+     "the view is the same under every market calibration"
+    ],
+    "single_runs": [
+     0.0729,
+     0.0721
+    ]
+   },
+   "difference": 0.0021,
+   "passes": true,
+   "all four": {
+    "implied_return": 0.0718,
+    "conviction": "medium",
+    "failed": [
+     "the view is the same under every market calibration"
+    ],
+    "single_runs": [
+     0.0707,
+     0.0705,
+     0.0729,
+     0.0721
+    ]
+   },
+   "single_runs": {
+    "a": 0.0707,
+    "b": 0.0705,
+    "c": 0.0729,
+    "d": 0.0721
+   },
+   "single_run_range": 0.0024,
+   "single_run_conviction": {
+    "a": "medium",
+    "b": "low",
+    "c": "medium",
+    "d": "medium"
+   },
+   "single_run_pairs_that_would_pass": 3,
+   "other_splits_reported_only": {
+    "ac against bd": {
+     "difference": 0.0006,
+     "conviction": [
+      "medium",
+      "low"
+     ]
+    },
+    "ad against bc": {
+     "difference": 0.0005,
+     "conviction": [
+      "medium",
+      "low"
+     ]
+    }
+   },
+   "checks_pass_on_new_runs": {
+    "c": true,
+    "d": true
+   }
+  },
+  "AAPL": {
+   "a and b": {
+    "implied_return": 0.0555,
+    "conviction": "medium",
+    "failed": [
+     "the view is the same under every market calibration"
+    ],
+    "single_runs": [
+     0.0534,
+     0.0575
+    ]
+   },
+   "c and d": {
+    "implied_return": 0.0571,
+    "conviction": "medium",
+    "failed": [
+     "the view is the same under every market calibration"
+    ],
+    "single_runs": [
+     0.0551,
+     0.0593
+    ]
+   },
+   "difference": 0.0016,
+   "passes": true,
+   "all four": {
+    "implied_return": 0.0564,
+    "conviction": "medium",
+    "failed": [
+     "the view is the same under every market calibration"
+    ],
+    "single_runs": [
+     0.0534,
+     0.0575,
+     0.0551,
+     0.0593
+    ]
+   },
+   "single_runs": {
+    "a": 0.0534,
+    "b": 0.0575,
+    "c": 0.0551,
+    "d": 0.0593
+   },
+   "single_run_range": 0.0059,
+   "single_run_conviction": {
+    "a": "medium",
+    "b": "medium",
+    "c": "medium",
+    "d": "medium"
+   },
+   "single_run_pairs_that_would_pass": 6,
+   "other_splits_reported_only": {
+    "ac against bd": {
+     "difference": 0.0041,
+     "conviction": [
+      "medium",
+      "medium"
+     ]
+    },
+    "ad against bc": {
+     "difference": 0.0001,
+     "conviction": [
+      "medium",
+      "medium"
+     ]
+    }
+   },
+   "checks_pass_on_new_runs": {
+    "c": true,
+    "d": true
+   }
+  },
+  "LRCX": {
+   "a and b": {
+    "implied_return": 0.0748,
+    "conviction": "medium",
+    "failed": [
+     "the view is the same under every market calibration"
+    ],
+    "single_runs": [
+     0.0759,
+     0.0734
+    ]
+   },
+   "c and d": {
+    "implied_return": 0.0747,
+    "conviction": "medium",
+    "failed": [
+     "the view is the same under every market calibration"
+    ],
+    "single_runs": [
+     0.0699,
+     0.0802
+    ]
+   },
+   "difference": 0.0001,
+   "passes": true,
+   "all four": {
+    "implied_return": 0.0748,
+    "conviction": "medium",
+    "failed": [
+     "the view is the same under every market calibration"
+    ],
+    "single_runs": [
+     0.0759,
+     0.0734,
+     0.0699,
+     0.0802
+    ]
+   },
+   "single_runs": {
+    "a": 0.0759,
+    "b": 0.0734,
+    "c": 0.0699,
+    "d": 0.0802
+   },
+   "single_run_range": 0.0103,
+   "single_run_conviction": {
+    "a": "medium",
+    "b": "medium",
+    "c": "low",
+    "d": "medium"
+   },
+   "single_run_pairs_that_would_pass": 3,
+   "other_splits_reported_only": {
+    "ac against bd": {
+     "difference": 0.0044,
+     "conviction": [
+      "low",
+      "medium"
+     ]
+    },
+    "ad against bc": {
+     "difference": 0.0068,
+     "conviction": [
+      "medium",
+      "low"
+     ]
+    }
+   },
+   "checks_pass_on_new_runs": {
+    "c": true,
+    "d": true
+   }
+  }
+ }
+}
