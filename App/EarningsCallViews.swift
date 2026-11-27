@@ -1214,7 +1214,7 @@ struct EarningsDocumentReader: View {
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .largeTitle) private var figureSize: CGFloat = 40
-    @State private var releases: (session: UUID, reports: [IssuerEarningsRelease], tsm: [TSMEarningsArchive.Report])?
+    @State private var sourceRead: (session: UUID, financials: OwnerFinancialHistory?, watch: OwnerFilingWatch?)?
     @State private var loading = false
     @State private var selection: String?
     @State private var selectedRelease: String?
@@ -1234,21 +1234,29 @@ struct EarningsDocumentReader: View {
         let listingArchive = filedListing.map {
             IncludedListedEarnings.forListing($0, checked: watchedRelease, retained: retainedListedReleases, now: now)
         } ?? []
-        let historyArchive = filedListing.map { IncludedListedEarnings.history(for: $0, now: now) } ?? []
+        let historyArchive = filedListing.map { IncludedListedEarnings.history(for: $0, now: now) }
+            ?? IncludedListedEarnings.history(for: company, now: now)
         let bundledRecent = filedListing.map { IncludedListedEarnings.forListing($0, now: now) } ?? []
-        let bundledIDs = Set((bundledRecent + historyArchive).map(\.eventId))
+        let bundledIDs = Set((bundledRecent + historyArchive + (history?.earningsReleases ?? [])).map(\.eventId))
         let opening = retainedIssuerReleases.first { $0.eventId == openingReleaseID && $0.verifiedRevenue(now: now) != nil }
+        let archive = listingArchive + historyArchive + retainedIssuerReleases
+        let limit = historyArchive.isEmpty ? IncludedListedEarnings.recentLimit : IncludedListedEarnings.historyLimit
         let included = IssuerEarningsRelease.recent(for: company, history: history, watch: nil, now: now,
-                                                   listedArchive: listingArchive + historyArchive + retainedIssuerReleases,
-                                                   openingReleaseID: openingReleaseID, openingReceipt: opening,
-                                                   displayLimit: historyArchive.isEmpty ? IncludedListedEarnings.recentLimit
-                                                       : IncludedListedEarnings.historyLimit)
+                                                   listedArchive: archive, openingReleaseID: openingReleaseID,
+                                                   openingReceipt: opening, displayLimit: limit)
         let includedTSM = TSMEarningsArchive.reports(in: history, now: now)
-        let connected = owner.isConnected && releases?.session == owner.sessionID ? releases : nil
-        let live = connected?.reports ?? []
-        let liveTSM = connected?.tsm ?? []
+        let connected = owner.isConnected && sourceRead?.session == owner.sessionID ? sourceRead : nil
+        let live = IssuerEarningsRelease.recent(for: company, history: connected?.financials, watch: connected?.watch, now: now)
+        let liveTSM = TSMEarningsArchive.reports(in: connected?.financials, now: now)
         let useIncluded = prefersIncluded(included, over: live)
-        let displayed = useIncluded ? included : live
+        let displayed = if !historyArchive.isEmpty, let connected {
+            IssuerEarningsRelease.recent(for: company, history: connected.financials, watch: connected.watch, now: now,
+                                       listedArchive: (history?.earningsReleases ?? []) + archive,
+                                       openingReleaseID: openingReleaseID, openingReceipt: opening,
+                                       displayLimit: limit + IncludedListedEarnings.recentLimit)
+        } else {
+            useIncluded ? included : live
+        }
         let selectedID = selectedRelease ?? openingReleaseID
         let selected = displayed.first(where: { $0.id == selectedID }) ?? (openingReleaseID == nil ? displayed.first : nil)
         let scheduled = filedListing.map { EarningsCalendarEvent.widerIncludedSchedule(now: now, for: [$0]) }
@@ -1280,7 +1288,14 @@ struct EarningsDocumentReader: View {
                     }
                     if let selected {
                         let cameFromWatch = retainedIssuerReleases.contains { $0.eventId == selected.id && $0.verifiedRevenue(now: now) != nil }
-                        let isIncluded = filedListing == nil ? useIncluded && !cameFromWatch : selected.id != watchedRelease?.eventId && bundledIDs.contains(selected.id)
+                        let isIncluded = if !historyArchive.isEmpty {
+                            !cameFromWatch && selected.id != watchedRelease?.eventId && bundledIDs.contains(selected.id)
+                                && !live.contains { $0.id == selected.id }
+                        } else if filedListing == nil {
+                            useIncluded && !cameFromWatch
+                        } else {
+                            selected.id != watchedRelease?.eventId && bundledIDs.contains(selected.id)
+                        }
                         reportedQuarter(selected, reports: displayed, included: isIncluded)
                         Hairline()
                     } else if loading {
@@ -1331,7 +1346,7 @@ struct EarningsDocumentReader: View {
             }
             .task(id: owner.sessionID) {
                 let session = owner.sessionID
-                releases = nil
+                sourceRead = nil
                 loading = false
                 let supportsReleases = IssuerEarningsRelease.supports(company)
                 let isTSM = company.symbol == "TSM" && company.cik == "0001046179"
@@ -1340,10 +1355,8 @@ struct EarningsDocumentReader: View {
                 async let history = try? owner.readFinancialHistory(for: company)
                 async let watch = supportsReleases ? try? owner.readFilingWatch() : nil
                 let (financials, filings) = await (history, watch)
-                let now = Date.now
                 guard !Task.isCancelled, session == owner.sessionID else { return }
-                releases = (session, IssuerEarningsRelease.recent(for: company, history: financials, watch: filings, now: now),
-                            TSMEarningsArchive.reports(in: financials, now: now))
+                sourceRead = (session, financials, filings)
                 loading = false
             }
         }
@@ -1554,6 +1567,7 @@ struct EarningsDocumentReader: View {
             if let income = selected.operatingIncome {
                 operatingIncome(income)
             }
+            CompactSECFilingLink(title: "Open the SEC earnings exhibit", url: revenue.exhibit)
             if let filedListing { crowdStrikeRecurringRevenue(for: filedListing, periodEnd: revenue.current.periodEnd) }
             if let comparison = selected.priorGuidance {
                 BroadcomGuidanceComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
@@ -1570,7 +1584,8 @@ struct EarningsDocumentReader: View {
                 RevenueOutlookComparisonSection(comparison: comparison, exhibit: revenue.exhibit)
             }
             if let outlook = selected.outlook {
-                IssuerOutlookSection(outlook: outlook, published: selected.item.publishedAt)
+                IssuerOutlookSection(outlook: outlook, published: selected.item.publishedAt,
+                                     showsSource: outlook.exhibit != revenue.exhibit)
             } else if let guidance = selected.guidance {
                 BroadcomOutlookSection(guidance: guidance)
             } else if let outlook = AMDPublishedOutlook.next(for: selected) {
@@ -1592,8 +1607,6 @@ struct EarningsDocumentReader: View {
                 ManagementOutlookSection(outlook: outlook, company: "Astera Labs", accessibilityID: "company.earnings.asteraLabsOutlook")
             } else if let outlook = AristaAndCelesticaPublishedOutlook.next(for: selected) {
                 ManagementOutlookSection(outlook: outlook, company: company.displayName, accessibilityID: "company.earnings.peerOutlook")
-            } else {
-                CompactSECFilingLink(title: "Open the SEC earnings exhibit", url: revenue.exhibit)
             }
             if let filedListing {
                 crowdStrikeOutlook(for: filedListing, published: String(selected.item.publishedAt.prefix(10)))
@@ -1805,6 +1818,7 @@ private struct TSMEarningsSummary: View {
 struct IssuerOutlookSection: View {
     let outlook: OwnerFilingWatch.VerifiedOutlook
     let published: String
+    var showsSource = true
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -1823,7 +1837,9 @@ struct IssuerOutlookSection: View {
             if outlook.excludesChinaDataCenterCompute {
                 Text("Management assumed zero Data Center compute revenue from China.").font(.kea(.caption)).foregroundStyle(Palette.muted)
             }
-            CompactSECFilingLink(title: "Open the original earnings release", url: outlook.exhibit)
+            if showsSource {
+                CompactSECFilingLink(title: "Open the original earnings release", url: outlook.exhibit)
+            }
         }
         .font(.kea(.subheadline))
         .accessibilityIdentifier("company.earnings.outlook")

@@ -152,6 +152,9 @@ enum IncludedListedEarnings {
                                                 "0001321655:PLTR:Nasdaq", "0001819994:RKLB:Nasdaq", "0001327811:WDAY:Nasdaq", "0001713683:ZS:Nasdaq"]
     private static let entries = load("Listed-earnings")
     private static let historyEntries = load("Listed-earnings-history")
+    private static let curatedHistoryListings: Set<String> = [
+        "0000320193:AAPL:Nasdaq", "0001045810:NVDA:Nasdaq",
+    ]
     static let recentLimit = 4
     static let historyLimit = 16
 
@@ -192,7 +195,14 @@ enum IncludedListedEarnings {
         verifiedHistory(historyEntries[listing.id] ?? [], for: listing, now: now)
     }
 
+    static func history(for company: ResearchCompany, now: Date) -> [OwnerFilingWatch.Item] {
+        let listing = SECListing(symbol: company.symbol, name: company.displayName, cik: company.cik, exchange: "Nasdaq")
+        guard curatedHistoryListings.contains(listing.id) else { return [] }
+        return history(for: listing, now: now)
+    }
+
     static func verifiedHistory(_ items: [OwnerFilingWatch.Item], for listing: SECListing, now: Date) -> [OwnerFilingWatch.Item] {
+        guard supports(listing) || curatedHistoryListings.contains(listing.id) else { return [] }
         let releases = verified(items, for: listing, now: now, limit: historyLimit)
         let dates = releases.compactMap { $0.verifiedRevenue(now: now)?.current.periodEnd }
         guard releases.count == items.count, dates.count == releases.count,
@@ -201,12 +211,13 @@ enum IncludedListedEarnings {
     }
 
     static func verified(_ items: [OwnerFilingWatch.Item], for listing: SECListing, now: Date) -> [OwnerFilingWatch.Item] {
-        verified(items, for: listing, now: now, limit: recentLimit)
+        guard supports(listing) else { return [] }
+        return verified(items, for: listing, now: now, limit: recentLimit)
     }
 
     private static func verified(_ items: [OwnerFilingWatch.Item], for listing: SECListing, now: Date,
                                  limit: Int) -> [OwnerFilingWatch.Item] {
-        guard supports(listing), listing.valid, (1...limit).contains(items.count),
+        guard listing.valid, (1...limit).contains(items.count),
               Set(items.map(\.eventId)).count == items.count else { return [] }
         return items.filter { item in
             let accession = String(item.eventId.suffix(20))

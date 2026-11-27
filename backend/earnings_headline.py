@@ -116,6 +116,7 @@ _TENTH_OF_A_MILLION = re.compile(r"(?:0|[1-9][0-9]{0,2}(?:,[0-9]{3}){0,4})\.[0-9
 _UNITS = re.compile(
     r"\(In millions(?P<usd> of (?:U\.S\. dollars|US dollars|USD))?, "
     r"(?P<exception>except number of shares, which are reflected in thousands, and per-share amounts"
+    r"|except number of shares which are reflected in thousands and per share amounts"
     r"|except per share amounts(?:, unaudited)?)\)\Z",
     re.ASCII,
 )
@@ -786,7 +787,7 @@ def _apple_sales_breakdown(response, filename, sequence, footnote, fields, *, fo
     )
 
 
-def _nvidia_periods(group, month_days, years):
+def _nvidia_periods(group, month_days, years=None):
     quarter = "Three Months Ended"
     cumulative = group.cells.get(_NVIDIA_TOTALS_GROUP)
     groups = {_NVIDIA_QUARTER_GROUP: quarter}
@@ -797,19 +798,28 @@ def _nvidia_periods(group, month_days, years):
             or group.width != (24 if cumulative is None else _NVIDIA_TABLE_WIDTH)):
         raise _UnprovedHeadline("NVIDIA's quarter and cumulative headers are ambiguous.")
     columns = _NVIDIA_PERIOD_COLUMNS[:2] if cumulative is None else _NVIDIA_PERIOD_COLUMNS
-    if any(row.width != _NVIDIA_TABLE_WIDTH or set(row.cells) != set(columns) for row in (month_days, years)):
-        raise _UnprovedHeadline("NVIDIA's printed month/day and year rows must identify the same columns.")
+    date_rows = (month_days,) if years is None else (month_days, years)
+    if any(row.width != _NVIDIA_TABLE_WIDTH or set(row.cells) != set(columns) for row in date_rows):
+        raise _UnprovedHeadline("NVIDIA's printed dates must identify the same columns.")
 
     dates = []
     for column in columns:
-        month_day = _MONTH_DAY.fullmatch(month_days.cells[column])
-        year = years.cells[column]
-        if month_day is None or not _YEAR.fullmatch(year):
+        printed = month_days.cells[column]
+        full_date = printed if years is None else f"{printed} {years.cells[column]}"
+        parsed = _FULL_DATE.fullmatch(full_date)
+        if parsed is None:
             raise _UnprovedHeadline("NVIDIA's full printed quarter dates are required.")
-        dates.append(date(int(year), _MONTHS.index(month_day[1]) + 1, int(month_day[2])))
+        dates.append(date(int(parsed[3]), _MONTHS.index(parsed[1]) + 1, int(parsed[2])))
     if cumulative is not None and dates[:2] != dates[2:]:
         raise _UnprovedHeadline("NVIDIA's cumulative dates do not match its quarterly dates.")
     return quarter, tuple(dates[:2]), len(columns)
+
+
+def _nvidia_revenue_index(rows):
+    matches = [index for index, row in enumerate(rows) if "Revenue" in row.cells.values()]
+    if len(matches) != 1 or matches[0] not in {2, 3} or len(rows) < matches[0] + 3:
+        raise _UnprovedHeadline("The consolidated statement must have one revenue row after its period headers.")
+    return matches[0]
 
 
 def _extract_nvidia_table(parser):
@@ -819,14 +829,12 @@ def _extract_nvidia_table(parser):
     if units is None:
         raise _UnprovedHeadline("The NVIDIA consolidated income statement's unit is required.")
     rows = [row for row in parser.rows if row.cells]
-    matches = [index for index, row in enumerate(rows) if "Revenue" in row.cells.values()]
-    if len(rows) < 6 or matches != [3]:
-        raise _UnprovedHeadline("The consolidated statement must have one revenue row after its three headers.")
-    label, ends, count = _nvidia_periods(*rows[:3])
+    index = _nvidia_revenue_index(rows)
+    label, ends, count = _nvidia_periods(*rows[:index])
     geometry = {"width": _NVIDIA_TABLE_WIDTH, "period_columns": _NVIDIA_PERIOD_COLUMNS}
-    amounts = _amounts(rows[3], "Revenue", count, dollars=True, **geometry)
-    costs = _amounts(rows[4], "Cost of revenue", count, dollars=False, **geometry)
-    profits = _amounts(rows[5], "Gross profit", count, dollars=False, **geometry)
+    amounts = _amounts(rows[index], "Revenue", count, dollars=True, **geometry)
+    costs = _amounts(rows[index + 1], "Cost of revenue", count, dollars=False, **geometry)
+    profits = _amounts(rows[index + 2], "Gross profit", count, dollars=False, **geometry)
     if any(revenue - cost != profit for revenue, cost, profit in zip(amounts, costs, profits)):
         raise _UnprovedHeadline("NVIDIA's reported revenue, cost and gross profit do not reconcile.")
     current, prior = _quarter_pair(ends, amounts, current_index=0)
@@ -884,7 +892,7 @@ def _nvidia_diluted_eps(parser, currency):
     if sum(row.cells.get((3, 9)) == "Diluted" for row in rows) != 2:
         return None
     try:
-        _, ends, count = _nvidia_periods(*rows[:3])
+        _, ends, count = _nvidia_periods(*rows[:_nvidia_revenue_index(rows)])
         shares_header = {(0, 18 if count == 2 else 30): "Weighted average shares used in per share computation:"}
         if rows[i + 3].cells != shares_header:
             return None

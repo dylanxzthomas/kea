@@ -6,16 +6,21 @@ import os
 from pathlib import Path
 
 from .documents import DocumentClient, DocumentError
-from .earnings_headline import LISTED_EARNINGS_ISSUERS
+from .earnings_headline import EARNINGS_ARCHIVE_SYMBOLS, LISTED_EARNINGS_ISSUERS
 from .owner_annual_report import _private_directory
 from .owner_earnings_archive import RECENT_RELEASE_LIMIT, RESEARCH_RELEASE_LIMIT, OwnerEarningsArchive, _acquire
 from .owner_listings import OwnerSECListings, _filed_records
-from .research_api import MAX_LISTING_SUBMISSIONS_BYTES, ResearchError, SECClient
+from .research_api import COMPANY_BY_SYMBOL, MAX_LISTING_SUBMISSIONS_BYTES, ResearchError, SECClient
 from .source_documents import FilingIdentity
+
+EARNINGS_EXPORT_LISTINGS = {
+    **LISTED_EARNINGS_ISSUERS,
+    **{symbol: (COMPANY_BY_SYMBOL[symbol]["cik"], "Nasdaq") for symbol in EARNINGS_ARCHIVE_SYMBOLS},
+}
 
 
 def refresh_listed_earnings(archive, sec, documents, symbol, *, history_depth=RECENT_RELEASE_LIMIT):
-    cik, exchange = LISTED_EARNINGS_ISSUERS[symbol]
+    cik, exchange = EARNINGS_EXPORT_LISTINGS[symbol]
     if not 1 <= history_depth <= RESEARCH_RELEASE_LIMIT:
         raise ValueError("Choose a bounded number of earnings exhibits.")
     if documents.throttle is not sec.throttle:
@@ -46,10 +51,15 @@ def main():
     parser.add_argument("--archive", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--refresh", action="store_true", help="Check the original SEC filings first.")
+    parser.add_argument("--symbol", action="append", choices=sorted(EARNINGS_EXPORT_LISTINGS),
+                        help="Choose an exact supported stock. Repeat for multiple stocks.")
+    parser.add_argument("--export-history", action="store_true", help="Export the full verified history for the chosen stocks.")
     parser.add_argument("--history-depth", default=RECENT_RELEASE_LIMIT, type=int,
                         choices=range(1, RESEARCH_RELEASE_LIMIT + 1), metavar="1–16",
                         help="Maximum original releases to check per issuer when refreshing.")
     args = parser.parse_args()
+    if args.export_history and not args.symbol:
+        parser.error("Choose at least one exact stock with --symbol for a history export.")
     if any(args.output.resolve().is_relative_to(path.resolve()) for path in (args.sec_cache, args.archive)):
         parser.error("Choose an export path outside the source archives.")
     directory = args.archive.absolute()
@@ -65,13 +75,14 @@ def main():
         user_agent = os.environ.get("SEC_USER_AGENT", "")
         sec = SECClient(user_agent, cache_dir=args.sec_cache)
         documents = DocumentClient(user_agent, throttle=sec.throttle)
-    for symbol, (cik, exchange) in LISTED_EARNINGS_ISSUERS.items():
+    for symbol in dict.fromkeys(args.symbol or LISTED_EARNINGS_ISSUERS):
+        cik, exchange = EARNINGS_EXPORT_LISTINGS[symbol]
         if args.refresh:
             try:
                 refresh_listed_earnings(archive, sec, documents, symbol, history_depth=args.history_depth)
             except (OSError, ResearchError, ValueError):
                 pass
-        reports = archive.releases(cik)
+        reports = archive.history(cik) if args.export_history else archive.releases(cik)
         if not reports:
             parser.error(f"No verified earnings exhibit is retained for {symbol}.")
         exported[f"{cik}:{symbol}:{exchange}"] = reports

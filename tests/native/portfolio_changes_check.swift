@@ -344,6 +344,18 @@
               && IncludedListedEarnings.verifiedHistory(historic.reversed(), for: lam, now: checkedAt).isEmpty
               && IncludedListedEarnings.verifiedHistory(historic + historic.prefix(1), for: lam, now: checkedAt).isEmpty,
               "the historical reader rejects a crossed identity, reordered receipt, and oversized duplicate")
+        let archives = IncludedListedEarnings.decode(lamHistoryBytes)
+        for (symbol, cik, oldest) in [("AAPL", "0000320193", "2022-12-31"), ("NVDA", "0001045810", "2023-01-29")] {
+            let listing = SECListing(symbol: symbol, name: symbol, cik: cik, exchange: "Nasdaq")
+            let items = archives[listing.id] ?? []
+            let verified = IncludedListedEarnings.verifiedHistory(items, for: listing, now: checkedAt)
+            let wrongMarket = SECListing(symbol: symbol, name: symbol, cik: cik, exchange: "NYSE")
+            check(verified.count == 16 && verified.last?.verifiedRevenue(now: checkedAt)?.current.periodEnd == oldest,
+                  "\(symbol)'s exact offline listing exposes sixteen verified quarters")
+            check(IncludedListedEarnings.verifiedHistory(items, for: wrongMarket, now: checkedAt).isEmpty
+                  && IncludedListedEarnings.verified(Array(items.prefix(4)), for: listing, now: checkedAt).isEmpty,
+                  "curated \(symbol) history cannot impersonate another market or enter the wider recent feed")
+        }
         let knownDELL = HeldSECListing(symbol: dell.symbol, exchange: dell.exchange)
         let wrongDELL = HeldSECListing(symbol: dell.symbol, exchange: "Nasdaq")
         let data = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/Listed-earnings.json"))

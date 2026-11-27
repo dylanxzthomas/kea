@@ -92,12 +92,19 @@ def _alphabet_statement(unit=_ALPHABET_UNIT):
             f"<div>{unit}</div><table>{''.join(rows)}</table>")
 
 
-def _nvidia_statement(*, current="12,000", gross="9,000"):
+def _nvidia_statement(*, current="12,000", gross="9,000", dates_on_one_row=False):
+    if dates_on_one_row:
+        dates = (_row((9, 12, "October 25, 2026"), (15, 18, "October 26, 2025"),
+                      (21, 24, "October 25, 2026"), (27, 30, "October 26, 2025"), width=30),)
+    else:
+        dates = (
+            _row((9, 12, "October 25,"), (15, 18, "October 26,"),
+                 (21, 24, "October 25,"), (27, 30, "October 26,"), width=30),
+            _row((9, 12, "2026"), (15, 18, "2025"), (21, 24, "2026"), (27, 30, "2025"), width=30),
+        )
     rows = (
         _row((9, 18, "Three Months Ended"), (21, 30, "Nine Months Ended"), width=30),
-        _row((9, 12, "October 25,"), (15, 18, "October 26,"),
-             (21, 24, "October 25,"), (27, 30, "October 26,"), width=30),
-        _row((9, 12, "2026"), (15, 18, "2025"), (21, 24, "2026"), (27, 30, "2025"), width=30),
+        *dates,
         _amount_row("Revenue", (current, "10,000", "46,000", "42,000"), dollars=True, first_column=9, width=30),
         _amount_row("Cost of revenue", ("3,000", "2,000", "12,000", "9,000"), dollars=False, first_column=9, width=30),
         _amount_row("Gross profit", (gross, "8,000", "34,000", "33,000"), dollars=False, first_column=9, width=30),
@@ -904,6 +911,18 @@ class EarningsHeadlineTests(unittest.TestCase):
         for index, variant in enumerate(variants):
             with self.subTest(variant=index):
                 self.assertIsNone(extract_earnings_headline(source, _response(source, variant), retrieved_at=_ACQUIRED))
+
+    def test_older_apple_and_nvidia_exhibit_layouts_preserve_source_units_and_dates(self):
+        apple = _source(_APPLE)
+        units = "(In millions, except number of shares which are reflected in thousands and per share amounts)"
+        self.assertIsNotNone(extract_earnings_headline(apple, _response(apple, _apple_statement(units)), retrieved_at=_ACQUIRED))
+        self.assertIsNone(extract_earnings_headline(apple, _response(apple, _apple_statement(units.replace("thousands", "millions"))),
+                                                   retrieved_at=_ACQUIRED))
+        nvidia = _source(_NVIDIA)
+        statement = _nvidia_statement(dates_on_one_row=True)
+        self.assertIsNotNone(extract_earnings_headline(nvidia, _response(nvidia, statement), retrieved_at=_ACQUIRED))
+        mismatched = statement.replace("October 25, 2026", "October 24, 2026", 1)
+        self.assertIsNone(extract_earnings_headline(nvidia, _response(nvidia, mismatched), retrieved_at=_ACQUIRED))
 
     @unittest.skipUnless(_PUBLIC_CAPTURES, "Supply retained public SEC exhibits to replay all eight real cases.")
     def test_retained_public_sec_exhibits(self):
