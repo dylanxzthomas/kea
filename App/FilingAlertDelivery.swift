@@ -135,6 +135,17 @@ enum FilingAlert {
             .init(form: form, accession: accession, filedAt: filedAt, documentUrl: documentURL)
         }
 
+        func matches(_ item: OwnerFilingWatch.Item, now: Date) -> Bool {
+            canOpen && item.eventId == eventID && item.symbol == listing.symbol && item.form == form
+                && item.sourceUrl == documentURL && item.filedDay == filedAt
+                && OwnerFilingCheckValidator.timestamp(item.publishedAt, dateAllowed: true).map { $0 <= now } == true
+        }
+
+        func verifiedIssuerItem(in watch: OwnerFilingWatch?, now: Date) -> OwnerFilingWatch.Item? {
+            guard let item = watch?.filingUpdate(symbol: listing.symbol, eventID: eventID, now: now), matches(item, now: now) else { return nil }
+            return item
+        }
+
         func monthlyRevenue(in watch: OwnerFilingWatch?, now: Date) -> OwnerFilingWatch.VerifiedMonthlyRevenue? {
             guard valid, isTSMMonthlyDocument, let watch, watch.status == .active,
                   watch.issuers.contains(where: { $0.cik == listing.cik && $0.symbols.contains(listing.symbol) }),
@@ -146,11 +157,8 @@ enum FilingAlert {
         }
 
         func readyBrief(in watch: OwnerFilingWatch?, now: Date) -> OwnerFilingWatch.Item? {
-            guard canOpen, let watch, let item = watch.filingUpdate(symbol: listing.symbol, eventID: eventID, now: now),
-                  item.status == .ready, item.form == form, item.sourceUrl == documentURL,
-                  let version = item.versionId, OwnerResearchValidator.versionID(version),
-                  let published = OwnerFilingCheckValidator.timestamp(item.publishedAt, dateAllowed: true), published <= now,
-                  item.filedDay == filedAt else { return nil }
+            guard let item = verifiedIssuerItem(in: watch, now: now), item.status == .ready,
+                  let version = item.versionId, OwnerResearchValidator.versionID(version) else { return nil }
             return item
         }
 
@@ -208,7 +216,7 @@ enum FilingAlert {
         return Notice(identifier: identifier(eventID: entry.eventID),
                       title: "\(entry.symbol) · \(label) (\(entry.form))",
                       body: "Filed with the SEC \(day). Kea found it when it checked your filing monitor.",
-                      userInfo: entry.listedReport?.userInfo ?? routing(symbol: entry.symbol, eventID: entry.eventID),
+                      userInfo: entry.originalReport?.userInfo ?? routing(symbol: entry.symbol, eventID: entry.eventID),
                       eventID: entry.eventID)
     }
 
@@ -217,12 +225,27 @@ enum FilingAlert {
     struct Scope: Equatable {
         let origin: String
         let issuers: Set<String>
+        let listings: [String: SECListing]
 
         static func make(origin: String?, connected: Bool, sampleMode: Bool, setupComplete: Bool,
-                         followed: [ResearchCompany]) -> Self? {
+                         followed: [ResearchCompany], listingDirectory: [SECListing]? = nil) -> Self? {
             guard connected, !sampleMode, setupComplete, let origin, !origin.isEmpty else { return nil }
             let issuers = Set(followed.map(\.cik).filter { $0.range(of: #"\A[0-9]{10}\z"#, options: .regularExpression) != nil })
-            return .init(origin: origin, issuers: issuers)
+            let candidates = listingDirectory ?? followed.compactMap {
+                IncludedReportedScreens.comparisonListing(symbol: $0.symbol, cik: $0.cik)
+            }
+            let exact = candidates.filter { listing in
+                listing.valid && followed.contains { $0.symbol == listing.symbol && $0.cik == listing.cik }
+            }
+            let listings = Dictionary(grouping: exact, by: \.symbol).compactMapValues { $0.count == 1 ? $0.first : nil }
+            return .init(origin: origin, issuers: issuers, listings: listings)
+        }
+
+        func original(_ item: OwnerFilingWatch.Item, now: Date) -> ListedReport? {
+            guard let listing = listings[item.symbol], issuer(of: item.eventId) == listing.cik, let filed = item.filedDay else { return nil }
+            let report = ListedReport(listing: listing, accession: String(item.eventId.suffix(20)), form: item.form,
+                                      filedAt: filed, documentURL: item.sourceUrl)
+            return report.valid && report.matches(item, now: now) ? report : nil
         }
     }
 
@@ -239,6 +262,13 @@ enum FilingAlert {
             var state: State
             var listedReport: ListedReport? = nil
             var listedSubscription: String? = nil
+            var issuerReport: ListedReport? = nil
+
+            var originalReport: ListedReport? {
+                guard let report = listedReport ?? issuerReport, report.valid, report.eventID == eventID,
+                      report.listing.symbol == symbol, report.form == form else { return nil }
+                return report
+            }
         }
         var version = 1
         let origin: String
@@ -295,6 +325,11 @@ enum FilingAlert {
             if kind == nil, awaitsLeadershipEvidence(issuer: issuer, form: item.form, notice: item.noticeKind),
                deliver, baselined.contains(issuer), topics.contains(.leadershipChange), fresh(item.publishedAt, now: now) { continue }
             if let index = next.entries.firstIndex(where: { $0.eventID == item.eventId }) {
+                if next.entries[index].listedReport == nil && next.entries[index].issuerReport == nil
+                    && next.entries[index].state != .seen && next.entries[index].symbol == item.symbol
+                    && next.entries[index].form == item.form && next.entries[index].publishedAt == item.publishedAt {
+                    next.entries[index].issuerReport = scope.original(item, now: now)
+                }
                 // A delivery that didn't complete is retried with the same identifier while still fresh.
                 if next.entries[index].state == .queued && next.entries[index].listedReport == nil {
                     if deliver && fresh(next.entries[index].publishedAt, now: now) && wanted(next.entries[index].kind) { due.append(next.entries[index]) }
@@ -304,7 +339,8 @@ enum FilingAlert {
             }
             let announce = deliver && baselined.contains(issuer) && wanted(kind) && fresh(item.publishedAt, now: now)
             let entry = Baseline.Entry(eventID: item.eventId, issuer: issuer, symbol: item.symbol, form: item.form,
-                                       publishedAt: item.publishedAt, kind: kind, state: announce ? .queued : .seen)
+                                       publishedAt: item.publishedAt, kind: kind, state: announce ? .queued : .seen,
+                                       issuerReport: announce ? scope.original(item, now: now) : nil)
             next.entries.append(entry)
             if announce { due.append(entry) }
         }
@@ -698,8 +734,8 @@ struct FilingNotificationsView: View {
     }
 
     private func destination(_ entry: FilingAlert.Baseline.Entry) -> Route? {
-        if let report = entry.listedReport {
-            guard report.valid, report.eventID == entry.eventID, report.listing.symbol == entry.symbol else { return nil }
+        if entry.listedReport != nil || entry.issuerReport != nil {
+            guard let report = entry.originalReport else { return nil }
             return .listedFilingNotice(report)
         }
         guard let event = FilingAlert.route(from: FilingAlert.routing(symbol: entry.symbol, eventID: entry.eventID)),
@@ -756,6 +792,8 @@ struct ListedFilingNotificationPage: View {
     var body: some View {
         if report.canOpen, let source = report.source {
             let now = Date.now
+            let earnings = exactEarnings(now: now)
+            let reportedEvent = report.verifiedIssuerItem(in: issuerWatch, now: now)?.verifiedCurrentEvent(now: now)
             let connectedFigures = verifiedFigures(source: source, now: now)
             let includedFigures = connectedFigures == nil && readsStatement && reader.mode != .demo
                 ? IncludedListedFinancialHistory.exactComparison(for: report.listing, filing: report.filing, now: now)
@@ -766,15 +804,21 @@ struct ListedFilingNotificationPage: View {
                     SectionHeader(title: report.listing.name, detail: "\(report.listing.symbol) · \(report.listing.exchange)")
                     Text("Form \(report.form) · Filed \(ResearchDate.display(report.filedAt))")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                    if let figures = connectedFigures ?? includedFigures {
-                        if includedFigures != nil {
+                    if let reportedEvent {
+                        SectionHeader(title: reportedEvent.title, detail: "Reported in the SEC filing")
+                        Text(reportedEvent.detail(locale: locale)).font(.kea(.subheadline))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("listedFilingAlert.currentEvent")
+                    }
+                    if let figures = earnings?.figures ?? connectedFigures ?? includedFigures {
+                        if includedFigures != nil || earnings?.included == true {
                             IncludedSECSourceLabel().accessibilityIdentifier("listedFilingAlert.includedFigures")
                         }
                         reportedFigures(figures)
                         if figures.isEarningsExhibit {
                             CompactSECFilingLink(title: "Read earnings exhibit", url: figures.source)
                         }
-                    } else if readingSession != nil && readingSession == evidenceSession {
+                    } else if reportedEvent == nil && readingSession != nil && readingSession == evidenceSession {
                         ProgressView("Checking for reported figures").font(.kea(.footnote))
                     } else if readsStatement, let session = evidenceSession {
                         if statementFailed == session {
@@ -791,6 +835,17 @@ struct ListedFilingNotificationPage: View {
                     }
                     CompactSECFilingLink(title: "Open original SEC filing", url: source)
                         .accessibilityIdentifier("listedFilingAlert.original")
+                    if let earnings {
+                        NavigationLink {
+                            ListedEarningsHistoryReader(listing: report.listing, openingReleaseID: report.eventID,
+                                                        retainedReleases: [earnings.item], embedded: true)
+                        } label: {
+                            Label("Read this quarter", systemImage: "chart.bar.xaxis")
+                                .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityIdentifier("listedFilingAlert.quarter")
+                    }
                     if let note = checkedStatement?.verifiedManagementNotes(now: now).first
                         ?? watched?.verifiedManagementNotes(for: report.filing, now: now).first {
                         FilingManagementExcerpt(note: note)
@@ -831,11 +886,21 @@ struct ListedFilingNotificationPage: View {
         if let statement = checkedStatement?.comparison ?? watched?.verifiedStatementPreview(for: report.filing, now: now) {
             return .statement(statement, source: source, locale: locale)
         }
-        if let release = watched?.verifiedEarningsRelease(for: report.filing, now: now),
-           let figures = EarningsCalendarResult.from(release, now: now), let revenue = figures.revenue {
-            return .release(revenue, eps: figures.eps, locale: locale, dilutedEPSLabel: "GAAP diluted EPS")
-        }
         return nil
+    }
+
+    private func exactEarnings(now: Date) -> (item: OwnerFilingWatch.Item, figures: DigestReportedFigures, included: Bool)? {
+        guard report.form == "8-K", reader.mode != .demo else { return nil }
+        let checked = [watched?.verifiedEarningsRelease(for: report.filing, now: now), report.verifiedIssuerItem(in: issuerWatch, now: now)]
+            .compactMap { $0 }.filter { report.matches($0, now: now) }
+        let bundled = (IncludedListedEarnings.forListing(report.listing, now: now) + IncludedListedEarnings.history(for: report.listing, now: now))
+            .filter { report.matches($0, now: now) }
+        let company = ResearchCompany(symbol: report.listing.symbol, name: report.listing.name, cik: report.listing.cik)
+        guard let event = EarningsCalendarEvent.releases(nil, archived: checked, bundled: bundled, companies: [company], now: now).first,
+              let result = event.result, let revenue = result.revenue,
+              let item = (checked + bundled).first(where: { EarningsCalendarResult.from($0, now: now) == result }) else { return nil }
+        let figures = DigestReportedFigures.release(revenue, eps: result.eps, locale: locale, dilutedEPSLabel: "GAAP diluted EPS")
+        return (item, figures, event.includedReport)
     }
 
     @MainActor private func refreshEvidence(session: UUID) async {

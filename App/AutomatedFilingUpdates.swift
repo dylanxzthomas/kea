@@ -286,6 +286,16 @@ struct AutomatedFilingUpdates: View {
                 HStack(spacing: 12) { actions(item, release: release) }
                 VStack(alignment: .leading, spacing: 2) { actions(item, release: release) }
             }
+            if focus != nil, release != nil, let company, IssuerEarningsRelease.supports(company) {
+                NavigationLink {
+                    EarningsDocumentReader(company: company, openingReleaseID: item.eventId, embedded: true, retainedIssuerReleases: [item])
+                } label: {
+                    Label("Read this quarter", systemImage: "chart.bar.xaxis")
+                        .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityIdentifier("updates.automatic.quarter")
+            }
             if let readable {
                 if let finding = readable.draft.updateFinding {
                     Text(finding)

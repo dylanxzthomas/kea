@@ -70,11 +70,13 @@ import Foundation
     }
 
     static func scope(_ symbols: [String], origin: String = "https://desk.example.test") -> FilingAlert.Scope {
-        FilingAlert.Scope.make(origin: origin, connected: true, sampleMode: false, setupComplete: true, followed: symbols.map(company))!
+        FilingAlert.Scope.make(origin: origin, connected: true, sampleMode: false, setupComplete: true,
+                               followed: symbols.map(company), listingDirectory: [])!
     }
 
     @MainActor static func main() async {
         leadershipTopicChecks()
+        retainedIssuerSourceChecks()
         // Designated types only.
         let probe = receipt([item("AAPL", apple, 1, form: "8-K", notice: "earnings_release"), item("AAPL", apple, 2, form: "8-K", notice: "director_or_officer_notice"),
                              item("AAPL", apple, 3, form: "8-K"), item("AAPL", apple, 4), item("AAPL", apple, 5, form: "10-K"),
@@ -331,6 +333,44 @@ import Foundation
               "source verification preserves the first check's quiet baseline")
     }
 
+    private static func retainedIssuerSourceChecks() {
+        let nvidia = company("NVDA")
+        let listing = SECListing(symbol: "NVDA", name: nvidia.name, cik: nvidia.cik, exchange: "Nasdaq")
+        func followed(_ directory: [SECListing]) -> FilingAlert.Scope {
+            FilingAlert.Scope.make(origin: "https://desk.example.test", connected: true, sampleMode: false,
+                                   setupComplete: true, followed: [nvidia], listingDirectory: directory)!
+        }
+        let exact = followed([listing])
+        let scope = [nvidia.cik: [nvidia.symbol]]
+        let initial = FilingAlert.plan(receipt([], symbols: scope), scope: exact, baseline: nil, now: now)
+        let earnings = item(nvidia.symbol, nvidia.cik, 41, form: "8-K", published: "2026-11-23T10:05:00Z", notice: "earnings_release")
+        let updated = receipt([earnings], symbols: scope)
+        let next = FilingAlert.plan(updated, scope: exact, baseline: initial.baseline, now: now)
+        let entry = next.deliver.first!
+        let original = entry.originalReport!
+        check(next.deliver.count == 1 && entry.listedReport == nil && entry.issuerReport == original, "retaining a source keeps issuer delivery and deduplication")
+        check(original.verifiedIssuerItem(in: updated, now: now) == updated.items[0], "issuer evidence must name the saved filing")
+        let wrongDay = FilingAlert.ListedReport(listing: listing, accession: original.accession, form: original.form,
+                                                filedAt: "2026-11-22", documentURL: original.documentURL)
+        check(wrongDay.verifiedIssuerItem(in: updated, now: now) == nil, "a filing on another SEC day cannot provide evidence")
+        let copiedURL = FilingAlert.ListedReport(listing: listing, accession: original.accession, form: original.form,
+                                                filedAt: original.filedAt, documentURL: original.documentURL.replacingOccurrences(of: "filing.htm", with: "other.htm"))
+        check(copiedURL.verifiedIssuerItem(in: updated, now: now) == nil, "another document in the same accession cannot provide evidence")
+        let restored = try! JSONDecoder().decode(FilingAlert.Baseline.self, from: JSONEncoder().encode(next.baseline))
+        let missing = receipt([], symbols: scope)
+        let retry = FilingAlert.plan(missing, scope: exact, baseline: restored, now: now)
+        check(retry.deliver.count == 1 && FilingAlert.listedReport(from: FilingAlert.notice(for: retry.deliver[0]).userInfo) == original,
+              "a restored queued alert opens its original even after leaving the feed")
+        check(original.verifiedIssuerItem(in: missing, now: now) == nil, "source continuity does not recover absent facts")
+        let wrong = SECListing(symbol: "NVDA", name: nvidia.name, cik: apple, exchange: "Nasdaq")
+        let anotherVenue = SECListing(symbol: "NVDA", name: nvidia.name, cik: nvidia.cik, exchange: "NYSE")
+        for unresolved in [followed([wrong]), followed([listing, anotherVenue])] {
+            let next = FilingAlert.plan(updated, scope: unresolved, baseline: initial.baseline, now: now)
+            check(next.deliver.first?.originalReport == nil && next.deliver.count == 1,
+                  "unverified or ambiguous venue preserves the original issuer route")
+        }
+    }
+
     @MainActor private static func checkListedAlerts() async {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("kea-listed-alerts-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -508,7 +548,8 @@ import Foundation
 
         let tsm = company("TSM").cik
         let tsmIssuer = [tsm: ["TSM"]]
-        let tsmScope = scope(["TSM"])
+        let tsmScope = FilingAlert.Scope.make(origin: "https://desk.example.test", connected: true, sampleMode: false,
+                                              setupComplete: true, followed: [company("TSM")])!
         await store.observe(receipt([], symbols: tsmIssuer), scope: tsmScope)
         store.setTopic(.monthlyRevenue, on: true)
         var monthly = item("TSM", tsm, 51, form: "6-K", published: "2026-11-22T15:00:00Z")
@@ -520,7 +561,7 @@ import Foundation
         let unclassified = item("TSM", tsm, 52, form: "6-K", published: "2026-11-22T15:00:00Z")
         await store.observe(receipt([monthly, unclassified], symbols: tsmIssuer), scope: tsmScope)
         check(center.added.count == 2 && center.added.last?.title == "TSM · Monthly revenue report (6-K)", "the monthly topic delivers only a verified monthly filing")
-        check(center.added.last.flatMap { FilingAlert.route(from: $0.userInfo) }?.eventID == monthly["event_id"] as? String,
+        check(center.added.last.flatMap { FilingAlert.listedReport(from: $0.userInfo) }?.eventID == monthly["event_id"] as? String,
               "the monthly notification opens the exact 6-K")
 
         let listing = SECListing(symbol: "TSM", name: company("TSM").name, cik: tsm, exchange: "NYSE")

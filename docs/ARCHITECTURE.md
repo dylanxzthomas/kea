@@ -563,6 +563,7 @@ flowchart TD
     Portfolio --> ListedFilingNotice
     ListedFilingNotice --> ReportedChanges
     ListedFilingNotice --> IncludedExactReport["Included comparison for the same accession and original filing"]
+    ListedFilingNotice --> AlertQuarter["Verified earnings exhibit for the same accession · quarter and peer comparison"]
     ListedFilingNotice --> Desk
     ListedFilingNotice --> Evidence
     UpdatesNow --> Digest["Watchlist digest · followed companies, filing changes and issuer headlines by day"]

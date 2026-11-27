@@ -32,6 +32,8 @@ Once filing notifications are enabled, a connected Kea checks both retained watc
 
 Kea can request an iOS background refresh using the active private connection. It uses the same two read-only routes and opt-in rules. iOS sets execution times, and an app process launched without an active connection skips the check. The in-app route and a foreground notification were exercised in the simulator. Background execution on a physical phone remains unverified. [Apple background tasks](https://developer.apple.com/documentation/uikit/using-background-tasks-to-update-your-app)
 
+New alerts from the issuer watch retain the original public SEC document when the issuer and symbol identify one verified listing. The alert can reopen that document after the filing leaves the recent feed. A retained report can show material facts from a verified receipt for that exact filing. When an earnings exhibit is verified, **Read this quarter** opens the dated report and its peer comparison. Earlier notifications with just a symbol and accession use the issuer filing view.
+
 ## Linked portfolio updates
 
 **Follow portfolio filings** appears in the linked account’s **What changed** section and before the filing cards in **Updates → Linked holdings**. The row shows the companies covered by the built-in issuer monitor and the held stocks you explicitly follow. It also shows checks still pending or due. The picker identifies which held companies already have issuer coverage. When covered and uncovered stocks are mixed, **Select unmonitored stocks** chooses all eligible uncovered stocks when they fit within the watch limit. Confirm the selection to follow. **See followed filings** opens the watch and its exact company pages from the picker.
