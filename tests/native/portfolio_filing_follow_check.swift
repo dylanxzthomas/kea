@@ -127,6 +127,11 @@ import Foundation
         precondition(Follow.followedHoldings(companies: [], listings: [acme], expectedIssuers: [:], watch: ambiguous).isEmpty)
         precondition(Follow.followedHoldings(companies: [], listings: [acme], expectedIssuers: [acme.id: "0000000101"],
                                              watch: ambiguous).map(\.listing.cik) == ["0000000101"])
+        precondition(Follow.existingFollow(acme, expectedIssuer: "0000000101", watch: ambiguous)?.listing == acmeListing)
+        precondition(Follow.existingFollow(acme, expectedIssuer: nil, watch: followed) == nil)
+        precondition(Follow.existingFollow(acme, expectedIssuer: "0000000102", watch: followed) == nil, "a followed ticker on another venue cannot stand in for this holding")
+        precondition(Follow.existingFollow(HeldSECListing(symbol: "GOOGL", exchange: "Nasdaq"), expectedIssuer: "0001652044", watch: followed) == nil)
+        precondition(Follow.existingFollow(brk, expectedIssuer: "0001067983", watch: followed)?.listing.symbol == "BRK-B")
 
         // Failures: older service, capacity, retry and mismatch stay distinct.
         precondition(Follow.failure(SECListingWatchError.unsupported) == .olderService)

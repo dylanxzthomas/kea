@@ -2375,6 +2375,12 @@ enum PortfolioFilingFollow {
         }
     }
 
+    /// An existing subscription can establish identity when the holding carries the exact expected issuer.
+    static func existingFollow(_ held: HeldSECListing, expectedIssuer: String?, watch: SECListingWatchReceipt) -> SECListingWatchReceipt.Entry? {
+        guard let expectedIssuer else { return nil }
+        return held.exactListing(in: watch.results.map(\.listing).filter { $0.cik == expectedIssuer }).flatMap { watch.entry(for: $0) }
+    }
+
     /// One row per exact ticker, CIK and venue, marked when the whole watch already follows it.
     static func plan(_ lookups: [Lookup], holdings: Int, watch: SECListingWatchReceipt, now: Date = .now) -> Plan {
         var seen = Set<String>()
@@ -2936,6 +2942,7 @@ struct PortfolioFilingFollowEntry: View {
     let scope: PortfolioChangesScope
     /// Distinct held rows in view, so coverage can say how many were identified.
     let holdings: Int
+    var symbol: String? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
     @State private var presented = false
 
@@ -2945,25 +2952,14 @@ struct PortfolioFilingFollowEntry: View {
                 if owner.listingWatchUnsupported {
                     Text("Automatic SEC filing checks are unavailable on this connection.")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                } else if let symbol {
+                    NavigationLink {
+                        PortfolioFilingFollowSheet(scope: scope, holdings: holdings, symbol: symbol)
+                    } label: { row("Follow \(symbol) filings") }
+                        .buttonStyle(RowPressStyle())
+                        .accessibilityIdentifier("portfolio.holding.followFilings.\(symbol)")
                 } else {
-                    Button { presented = true } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "bell")
-                                .font(.kea(.subheadline, weight: .semibold))
-                                .foregroundStyle(Palette.focus)
-                                .accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Follow portfolio filings").font(.kea(.subheadline, weight: .semibold))
-                                Text(coverage).font(.kea(.caption)).foregroundStyle(Palette.muted)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold))
-                                .foregroundStyle(Palette.muted).accessibilityHidden(true)
-                        }
-                        .frame(minHeight: 48)
-                        .contentShape(Rectangle())
-                    }
+                    Button { presented = true } label: { row("Follow portfolio filings") }
                     .buttonStyle(RowPressStyle())
                     .accessibilityIdentifier("portfolio.followFilings")
                 }
@@ -2977,8 +2973,39 @@ struct PortfolioFilingFollowEntry: View {
         }
     }
 
+    private func row(_ title: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "bell").font(.kea(.subheadline, weight: .semibold))
+                .foregroundStyle(Palette.focus).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.kea(.subheadline, weight: .semibold))
+                Text(coverage).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold))
+                .foregroundStyle(Palette.muted).accessibilityHidden(true)
+        }
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
+    }
+
     private var coverage: String {
-        guard let watch = owner.currentListingWatch else { return "Choose holdings for automatic SEC filing checks." }
+        guard let watch = owner.currentListingWatch else {
+            return symbol == nil ? "Choose holdings for automatic SEC filing checks." : "Automatic SEC filing checks"
+        }
+        if symbol != nil {
+            let knownCompanies = scope.companies.compactMap { company in
+                IncludedReportedScreens.comparisonListing(symbol: company.symbol, cik: company.cik).flatMap { watch.entry(for: $0) }
+            }
+            let knownHoldings = scope.listings.compactMap { holding in
+                PortfolioFilingFollow.existingFollow(holding, expectedIssuer: scope.expectedIssuers[holding.id], watch: watch)
+            }
+            guard let entry = (knownCompanies + knownHoldings).first else {
+                return "Automatic SEC filing checks"
+            }
+            return "Following · \(PortfolioFilingFollow.Check(entry, now: .now).title)"
+        }
         let followed = PortfolioFilingFollow.followedHoldings(companies: scope.companies, listings: scope.listings,
                                                             expectedIssuers: scope.expectedIssuers, watch: watch)
         guard !followed.isEmpty else { return "No holdings followed for automatic SEC filings." }
@@ -2995,6 +3022,7 @@ struct PortfolioFilingFollowEntry: View {
 private struct PortfolioFilingFollowSheet: View {
     let scope: PortfolioChangesScope
     let holdings: Int
+    var symbol: String? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @Environment(\.dismiss) private var dismiss
@@ -3012,16 +3040,9 @@ private struct PortfolioFilingFollowSheet: View {
     @State private var checksFailed = false
 
     var body: some View {
-        NavigationStack {
-            List { content }
-                .navigationTitle("Follow portfolio filings")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if let plan, session == owner.sessionID, !plan.followable.isEmpty, plan.room > 0 {
-                        confirm(plan)
-                    }
-                }
+        Group {
+            if symbol != nil { page }
+            else { NavigationStack { page } }
         }
         .task(id: owner.sessionID) {
             let requested = owner.sessionID
@@ -3035,9 +3056,22 @@ private struct PortfolioFilingFollowSheet: View {
         .onChange(of: owner.sessionID) { reset(nil) }
     }
 
+    private var page: some View {
+        List { content }
+            .navigationTitle(symbol.map { "Follow \($0) filings" } ?? "Follow portfolio filings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if symbol == nil { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let plan, session == owner.sessionID, !plan.followable.isEmpty, plan.room > 0 { confirm(plan) }
+            }
+    }
+
     @ViewBuilder private var content: some View {
         Section {
-            Text("Choose the stocks you want Kea to watch for SEC filings. The watch uses each stock’s ticker, issuer and exchange.")
+            Text(symbol.map { "Follow \($0) to see its SEC filings in Updates. Kea checks filings while your private server is running." }
+                ?? "Choose the stocks you want Kea to watch for SEC filings. The watch uses each stock’s ticker, issuer and exchange.")
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
         switch phase {
@@ -3102,9 +3136,11 @@ private struct PortfolioFilingFollowSheet: View {
                     .accessibilityIdentifier("portfolio.followFilings.done")
                 NavigationLink("See followed filings") { FollowedListingFilingsView() }
                     .accessibilityIdentifier("portfolio.followFilings.seeFollowed")
-                Button("Open Updates") {
-                    dismiss()
-                    router.tab = .updates
+                if symbol == nil {
+                    Button("Open Updates") {
+                        dismiss()
+                        router.tab = .updates
+                    }
                 }
             }
             if let failure {
@@ -3212,7 +3248,7 @@ private struct PortfolioFilingFollowSheet: View {
         }
     }
 
-    /// The whole watch first, then each curated company by exact symbol and CIK, then wider holdings in batches.
+    /// Keep exact subscriptions from the server's watch. Check unmatched holdings in the SEC directory.
     @MainActor private func load() async {
         let requested = owner.sessionID
         reset(requested)
@@ -3227,11 +3263,24 @@ private struct PortfolioFilingFollowSheet: View {
         guard let watch else { phase = .unsupported; return }
         var found: [PortfolioFilingFollow.Lookup] = []
         for company in scope.companies {
+            if let listing = IncludedReportedScreens.comparisonListing(symbol: company.symbol, cik: company.cik),
+               let existing = watch.entry(for: listing) {
+                found.append(.identified(existing.listing))
+                continue
+            }
             do { found.append(PortfolioFilingFollow.curated(company, search: try await owner.searchSECListings(company.symbol))) }
             catch is CancellationError { return }
             catch { found.append(.unchecked) }
         }
-        for batch in LinkedAccountPricing.batches(scope.listings) {
+        var unverified: [HeldSECListing] = []
+        for holding in scope.listings {
+            if let existing = PortfolioFilingFollow.existingFollow(holding, expectedIssuer: scope.expectedIssuers[holding.id], watch: watch) {
+                found.append(.identified(existing.listing))
+            } else {
+                unverified.append(holding)
+            }
+        }
+        for batch in LinkedAccountPricing.batches(unverified) {
             do {
                 let receipt = try await owner.readHeldSECFilings(batch)
                 found += batch.map { PortfolioFilingFollow.listed($0, receipt: receipt, expectedIssuer: scope.expectedIssuers[$0.id]) }
@@ -3409,6 +3458,7 @@ private struct HoldingUpdatesEntry: View {
                 .frame(minHeight: 44, alignment: .leading)
             }
             .accessibilityIdentifier("portfolio.holding.updates.\(symbol)")
+            PortfolioFilingFollowEntry(scope: holdings, holdings: 1, symbol: symbol)
         }
     }
 }

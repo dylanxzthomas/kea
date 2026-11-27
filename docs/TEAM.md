@@ -10,6 +10,8 @@ Claude’s independent analyst branch tested rolling forward reported earnings i
 
 Claude Fable 5.2 updated the development memo exports in `04fa17e` with implied returns, ranked labels and target-price fields. Codex worked in parallel on the first linked balance chart. The memo exports are on the separate analyst branch.
 
+Claude Fable 5.2 then evaluated conviction labels against stored analyst outputs in `b2debe3`. Codex separately verified the individual holding's filing watch and the existing bulk follow workflow on iPhone simulator. The analyst prototype still uses its own branch and is outside the staged phone package.
+
 ## November 25 work in progress
 
 The user sent Claude the separate signed-out listing Overview assignment in the evening. The worktree still contained the assignment commit `52b046b` at the 11:43 PM Pacific checkpoint. Codex verified and staged build 26 from its separate Portfolio, brokerage, issuer-source and release lane.

@@ -295,6 +295,7 @@ flowchart TD
     LinkedFilingGlance --> RetainedHoldingFilings["Last verified exact SEC listing read · current private session"]
     RetainedHoldingFilings --> HoldingsDigest
     LinkedAccounts --> HeldFilingEnrollment["Follow portfolio filings · exact holding coverage and explicit selection"]
+    HeldPosition --> HeldFilingEnrollment
     Updates --> HeldFilingEnrollment
     HeldFilingEnrollment --> ExactHoldingWatch["Private exact listing watch · SEC checks while the service runs"]
     HeldFilingEnrollment --> HoldingWatchStatus["Per-listing check state and last verified check time"]
