@@ -35,8 +35,12 @@ struct MarketDecimal: Decodable, Equatable, Sendable {
     let scale: Int
 
     fileprivate init(cents: Int) {
-        value = Decimal(cents) / 100
-        scale = 2
+        self.init(value: Decimal(cents) / 100, scale: 2)
+    }
+
+    fileprivate init(value: Decimal, scale: Int) {
+        self.value = value
+        self.scale = scale
     }
 
     init(_ text: String) throws {
@@ -124,12 +128,21 @@ struct MarketSnapshot: Equatable, Sendable {
         return price != nil || !points.isEmpty
     }
 
-    /// Price change between the first and last received bars, in percent units.
-    var chartChangePercent: Decimal? {
-        guard availability == .available, let first = points.first, let last = points.last,
-              first.time < last.time, first.price.value > 0, last.price.value > 0 else { return nil }
-        let change = (last.price.value / first.price.value - 1) * 100
-        return change.isNaN ? nil : change
+    struct ChartMove: Equatable {
+        let amount: MarketDecimal
+        /// Percent units, measured from the first available bar for this range.
+        let percent: Decimal
+    }
+
+    func chartMove(through index: Int) -> ChartMove? {
+        guard availability == .available, points.count >= 2, points.indices.contains(index),
+              let first = points.first else { return nil }
+        let selected = points[index]
+        guard first.price.value > 0, selected.price.value > 0 else { return nil }
+        let amount = selected.price.value - first.price.value
+        let percent = amount / first.price.value * 100
+        guard !amount.isNaN, !percent.isNaN else { return nil }
+        return ChartMove(amount: .init(value: amount, scale: max(first.price.scale, selected.price.scale)), percent: percent)
     }
 }
 
@@ -423,7 +436,7 @@ enum MarketFormat {
     }
 
     static func percent(_ amount: Decimal, locale: Locale = .current) -> String {
-        let style = Decimal.FormatStyle(locale: locale).precision(.fractionLength(2)).sign(strategy: .always())
+        let style = Decimal.FormatStyle(locale: locale).precision(.fractionLength(2)).sign(strategy: .always(includingZero: false))
         return amount.formatted(style) + "%"
     }
 

@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+The company price chart now shows the selected price with both its currency and percentage change from the first observed point in the range. It shows the comparison date and speaks the move while stepping through points. Latest restores the verified trade and its separate previous-close comparison. The simulator tapped and dragged across fictional intraday prices, checked the changing readout beside the price, returned to Latest, and switched to the monthly range. All 82 native market checks passed. This follows build 65.
+
 Combined iPhone build 65 compiled from `1e407ce`. It includes Kea’s signed change hues on revenue contributions and funding, additional filed cash-flow comparisons, and exact filing continuity from linked positions and Updates. The app identifier, build number, arm64 executable, privacy manifest and bundled earnings archive passed verification. The unsigned package is staged at `.cache/kea-device-build-65-ready/derived/Build/Products/Release-iphoneos/Kea.app`. The paired iPhone's developer connection was unavailable.
 
 The simulator verified distinct dollar and percentage hues on the main Portfolio in dark and light appearance with fictional balances. It opened Apple’s SEC-linked geographic revenue breakdown with matching signed dollars and contribution bars, and verified the linked balance change after funding. Native checks covered hue separation, contrast, change magnitude and combined history.

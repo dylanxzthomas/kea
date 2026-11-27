@@ -412,7 +412,7 @@ private struct MarketPriceChart: View {
             } else if points.count >= 2 {
                 chart
                 ranges
-                if let change = snapshot.chartChangePercent, let first = points.first, let last = points.last {
+                if let change = snapshot.chartMove(through: points.count - 1), let first = points.first, let last = points.last {
                     chartChange(change, from: first.time, through: last.time)
                 }
             } else {
@@ -454,12 +454,26 @@ private struct MarketPriceChart: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let selected {
-                priceText(selected.price, context: "scrub-\(selectedIndex ?? -1)")
+            if let selected, let index = selectedIndex {
+                priceAndMovement(selected.price, context: "scrub-\(index)") {
+                    if let move = snapshot.chartMove(through: index) {
+                        chartMovementText(move)
+                            .font(.mono(.subheadline, weight: .semibold))
+                            .accessibilityLabel("Change from first chart point, \(chartAmount(move)), \(MarketFormat.percent(move.percent))")
+                            .accessibilityIdentifier("company.market.selectedMove")
+                    }
+                }
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(MarketFormat.point(selected.time, range: snapshot.range))
-                        .font(.kea(.subheadline)).foregroundStyle(Palette.muted).monospacedDigit()
-                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(MarketFormat.point(selected.time, range: snapshot.range))
+                            .font(.kea(.subheadline))
+                        if let first = points.first {
+                            Text(index == 0 ? "Start of chart" : "Compared with \(MarketFormat.point(first.time, range: snapshot.range))")
+                                .font(.kea(.caption))
+                        }
+                    }
+                    .foregroundStyle(Palette.muted).monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Button("Latest") { scrubDate = nil; voiceIndex = nil }
                         .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.focus)
@@ -470,7 +484,7 @@ private struct MarketPriceChart: View {
                 }
             } else if let headline {
                 if !headline.isLastPoint, let change = snapshot.change ?? snapshot.changePercent {
-                    latestPrice(headline.amount, change: change)
+                    priceAndMovement(headline.amount, context: "current") { changeText(change) }
                     Text("vs. previous close").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         .frame(minHeight: 44, alignment: .leading)
                 } else {
@@ -487,15 +501,16 @@ private struct MarketPriceChart: View {
         .accessibilityAddTraits(.updatesFrequently)
     }
 
-    private func latestPrice(_ amount: MarketDecimal, change: MarketDecimal) -> some View {
+    private func priceAndMovement<Movement: View>(_ amount: MarketDecimal, context: String,
+                                                  @ViewBuilder movement: () -> Movement) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                priceText(amount, context: "current").fixedSize(horizontal: true, vertical: false)
-                changeText(change).fixedSize(horizontal: true, vertical: false)
+                priceText(amount, context: context).fixedSize(horizontal: true, vertical: false)
+                movement().fixedSize(horizontal: true, vertical: false)
             }
             VStack(alignment: .leading, spacing: 4) {
-                priceText(amount, context: "current")
-                changeText(change).fixedSize(horizontal: false, vertical: true)
+                priceText(amount, context: context)
+                movement().fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -539,10 +554,19 @@ private struct MarketPriceChart: View {
 
     // MARK: Chart
 
-    private func chartChange(_ change: Decimal, from start: Date, through end: Date) -> some View {
+    private func chartAmount(_ move: MarketSnapshot.ChartMove) -> String {
+        MarketFormat.money(move.amount, currency: snapshot.currency, signed: move.amount.value != 0)
+    }
+
+    private func chartMovementText(_ move: MarketSnapshot.ChartMove) -> Text {
+        ChangeTint.paired(amount: chartAmount(move), percent: MarketFormat.percent(move.percent),
+                          amountChange: move.amount.value, percentChange: move.percent)
+    }
+
+    private func chartChange(_ change: MarketSnapshot.ChartMove, from start: Date, through end: Date) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("Chart change \(MarketFormat.percent(change))")
-                .font(.kea(.footnote, weight: .semibold)).foregroundStyle(ChangeTint.forPercent(change)).monospacedDigit()
+            (Text("Full chart ").foregroundStyle(Palette.muted) + chartMovementText(change))
+                .font(.kea(.footnote, weight: .semibold)).monospacedDigit()
             Text("\(MarketFormat.point(start, range: snapshot.range)) to \(MarketFormat.point(end, range: snapshot.range))")
                 .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
         }
@@ -555,12 +579,8 @@ private struct MarketPriceChart: View {
         let low = extremes?.low.price.double ?? 0, high = extremes?.high.price.double ?? 1
         let pad = max((high - low) * 0.12, high * 0.001)
         let split = selectedIndex
-        let end = selected ?? points.last
-        let tint = points.first.flatMap { start in
-            end.map {
-                let move = $0.price.value - start.price.value
-                return ChangeTint.forAmount(move, relativePercent: ChangeMagnitude.relativePercent(change: move, baseline: start.price.value))
-            }
+        let tint = snapshot.chartMove(through: split ?? points.count - 1).map {
+            ChangeTint.forAmount($0.amount.value, relativePercent: $0.percent)
         } ?? Palette.muted
         return Chart {
             ForEach(points) { point in
@@ -650,8 +670,11 @@ private struct MarketPriceChart: View {
 
     private func spokenValue(_ extremes: (low: MarketSnapshot.Point, high: MarketSnapshot.Point)?) -> String {
         let money = { (amount: MarketDecimal) in MarketFormat.money(amount, currency: snapshot.currency) }
-        if let selected {
-            return "\(money(selected.price)), \(MarketFormat.point(selected.time, range: snapshot.range))"
+        if let selected, let index = selectedIndex {
+            let price = "\(money(selected.price)), \(MarketFormat.point(selected.time, range: snapshot.range))"
+            guard let move = snapshot.chartMove(through: index), let first = points.first else { return price }
+            if index == 0 { return price + ". Start of chart." }
+            return "\(price). Change \(chartAmount(move)), \(MarketFormat.percent(move.percent)) from \(MarketFormat.point(first.time, range: snapshot.range))."
         }
         guard let first = points.first, let last = points.last, let extremes else { return "" }
         return "From \(money(first.price)), \(MarketFormat.point(first.time, range: snapshot.range)), to \(money(last.price)), \(MarketFormat.point(last.time, range: snapshot.range)). Low \(money(extremes.low.price)), high \(money(extremes.high.price))."

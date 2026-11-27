@@ -53,8 +53,19 @@ struct CompanyMarketCheck {
         check(full?.session == nil, "null session stays absent, nothing inferred")
         check(full?.points.count == 3 && full?.points[2].price.value == Decimal(string: "99.875"), "points exact")
         check(full?.hasDisplayablePrice == true, "available response is displayable")
-        check(full?.chartChangePercent.map { MarketFormat.percent($0, locale: us) } == "-0.22%",
+        let fullMove = full?.chartMove(through: 2)
+        check(fullMove.map { MarketFormat.percent($0.percent, locale: us) } == "-0.22%",
               "chart change uses displayed bars even when the latest trade rose")
+        check(fullMove.map { MarketFormat.money($0.amount, currency: "USD", signed: true, locale: us) } == "-$0.225",
+              "full chart preserves the price precision of its two observations")
+        let selectedMove = full?.chartMove(through: 1)
+        check(selectedMove?.amount.value == Decimal(string: "1.4")
+              && selectedMove.map { MarketFormat.percent($0.percent, locale: us) } == "+1.40%",
+              "a selected observation compares with the same chart start, independent of the latest quote")
+        let startMove = full?.chartMove(through: 0)
+        check(startMove?.amount.value == 0 && startMove.map { MarketFormat.percent($0.percent, locale: us) } == "0.00%",
+              "the first observation has neutral zero movement")
+        check(full?.chartMove(through: -1) == nil && full?.chartMove(through: 3) == nil, "invalid selections have no move")
         check(full.map { MarketFormat.money($0.price!, currency: "USD", locale: us) } == "$104.50", "money shows two decimals")
         check(MarketFormat.money(try! MarketDecimal("99.875"), currency: "USD", locale: us) == "$99.875", "money keeps delivered precision")
         check(full.map { MarketFormat.money($0.change!, currency: "USD", signed: true, locale: us) } == "+$4.50", "signed positive change")
@@ -70,10 +81,10 @@ struct CompanyMarketCheck {
         // Chart without a latest trade, and a latest trade without chart points.
         let chartOnly = decodes(payload(#"\#(head),"status":"available",\#(feed),\#(noSnapshot),\#(points)"#))
         check(chartOnly?.price == nil && chartOnly?.points.count == 3 && chartOnly?.hasDisplayablePrice == true, "chart alone is displayable")
-        check(chartOnly?.chartChangePercent == full?.chartChangePercent, "chart change does not depend on a latest trade")
+        check(chartOnly?.chartMove(through: 2) == fullMove, "chart change does not depend on a latest trade")
         let snapshotOnly = decodes(payload(#"\#(head),"status":"available",\#(feed),\#(snapshot),"points":[]"#))
         check(snapshotOnly?.price != nil && snapshotOnly?.points.isEmpty == true && snapshotOnly?.hasDisplayablePrice == true, "latest trade alone is displayable")
-        check(snapshotOnly?.chartChangePercent == nil, "latest trade alone does not imply a chart change")
+        check(snapshotOnly?.chartMove(through: 0) == nil, "latest trade alone does not imply a chart change")
         let empty = decodes(payload(#"\#(head),"status":"available",\#(feed),\#(noSnapshot),"points":[]"#))
         check(empty?.hasDisplayablePrice == false, "nothing priced is not displayable")
 
