@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Combined iPhone build 70 compiled from `33b6a7a`. It adds paired dollar and percentage hues for linked-account totals and saved valuation cases, direct peer comparison from Position details, and optional executive filing notifications. Verification matched all 138 frozen app, build project and script files, the Kea iPhoneOS 17 arm64 bundle, privacy manifest and included earnings archive. The unsigned app is staged at `.cache/kea-device-build-70-ready/derived/Build/Products/Release-iphoneos/Kea.app`. The confirmed iPhone was unavailable when checked.
+
 The linked-account summary and saved valuation cases use Kea’s paired dollar and percent hues. The simulator verified the primary Portfolio gain and loss, the unrealized change in two separate account scopes, and both saved valuation cases against Base. Fictional balances, holdings and assumptions supplied the figures. Native checks covered palette contrast in both appearances, priced holding coverage, gross long and short cost, mixed dates, and comparable scenario basis. The change follows build 69.
 
 Compare from a position starts with the held listing and eligible stocks from the exact brokerage account or selected manual portfolio scope. The simulator chose Dell from Alphabet’s brokerage account without showing the other Alphabet share class or another account’s Apple holding. It opened Dell’s original SEC document, returned to the pair and the picker, then reopened the general stock search. A separate manual-portfolio walkthrough passed. These checks used fictional holdings and Kea’s included SEC archive. The change follows build 69.
