@@ -394,6 +394,12 @@ enum SECPeerComparison {
         var id: String { (first?.periodEnd ?? "-") + "|" + (second?.periodEnd ?? "-") }
     }
 
+    /// Only the first issuer's exact fiscal end can satisfy the quarter opened from its earnings exhibit.
+    static func valueForOpenedQuarter<Value>(_ end: String?, in values: [Value], firstEnd: (Value) -> String?) -> Value? {
+        guard let end else { return nil }
+        return values.first { firstEnd($0) == end }
+    }
+
     static func selectedRow(in rows: [Row], near target: Date?) -> Row? {
         guard let target else { return rows.first }
         func distance(_ row: Row) -> TimeInterval {
@@ -2985,10 +2991,15 @@ private struct SECPeerComparisonSection: View {
                                                          firstListing: first, secondListing: peer, period: period)
         let hasSeparateLatest = latest != nil && latest?.id != aligned?.id
         let byDate = selectedEnd.flatMap { SECPeerComparison.selectedRow(in: rows, near: $0) }
-        let opened = period == .quarterly ? openingQuarter?.revenue.current.periodEnd : nil
-        let openedPeriod = opened.flatMap { end in rows.first { $0.first?.periodEnd == end } }
+        let opened = openedQuarterEnd(for: period)
+        let openedPeriod = SECPeerComparison.valueForOpenedQuarter(opened, in: rows) { $0.first?.periodEnd }
         let active = (showsLatestReports ? latest : nil) ?? byDate ?? openedPeriod ?? aligned ?? latest ?? rows.first
         if let active {
+            openedQuarterContext(opened, available: openedPeriod != nil, selected: active.first?.periodEnd,
+                                 measure: "filed \(firstMetric.displayLabel.lowercased())") {
+                showsLatestReports = false
+                selectedEnd = nil
+            }
             if rows.count > 1 || hasSeparateLatest && active.id != rows.first?.id {
                 Picker(asOf ? "Statement date shown" : "Fiscal period shown", selection: Binding(get: { active.id }, set: { id in
                     showsLatestReports = hasSeparateLatest && id == latest?.id
@@ -3005,11 +3016,39 @@ private struct SECPeerComparisonSection: View {
                 .accessibilityIdentifier(firstMetric.unit == "%" ? "sec.peer.marginPeriod" : "sec.peer.reportedPeriod")
             }
             pair(active, firstMetric, peerMetric, peer: peer, period: period, histories: histories)
-            if showsChart { chart(firstMetric, peerMetric, peer: peer) }
+            if showsChart {
+                let anchorDates: [Date] = if let openedPeriod, openedPeriod.id == active.id {
+                    [active.first?.periodEnd, active.second?.periodEnd].compactMap { $0.flatMap(OwnerFinancialHistory.calendarDay) }
+                } else { [] }
+                chart(firstMetric, peerMetric, peer: peer, anchorDates: anchorDates)
+            }
             exportButton(period: period, mode: .reported, figures: [
                 .init(listing: first, metric: firstMetric, current: active.first),
                 .init(listing: peer, metric: peerMetric, current: active.second),
             ])
+        }
+    }
+
+    private func openedQuarterEnd(for period: ReportedScreenPeriod) -> String? {
+        period == .quarterly ? openingQuarter?.revenue.current.periodEnd : nil
+    }
+
+    @ViewBuilder private func openedQuarterContext(_ end: String?, available: Bool, selected: String?,
+                                                   measure: String, reset: @escaping () -> Void) -> some View {
+        if let end {
+            if !available {
+                Text("No \(measure) for \(first.symbol)’s quarter ended \(ResearchDate.display(end)). The dates below show the available figures.")
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("sec.peer.openedQuarterCoverage")
+            } else if selected != end {
+                Button(action: reset) {
+                    Label("Return to quarter ended \(ResearchDate.display(end))", systemImage: "arrow.uturn.backward")
+                        .frame(minHeight: 44)
+                }
+                .font(.kea(.footnote, weight: .medium)).foregroundStyle(Palette.focus)
+                .accessibilityIdentifier("sec.peer.returnToOpenedQuarter")
+            }
         }
     }
 
@@ -3053,7 +3092,8 @@ private struct SECPeerComparisonSection: View {
         return SECListingSeries.amountText(amount, unit: metric.unit, locale: locale)
     }
 
-    private func chart(_ a: SECListingDetailReceipt.Metric, _ b: SECListingDetailReceipt.Metric, peer: SECListing) -> some View {
+    private func chart(_ a: SECListingDetailReceipt.Metric, _ b: SECListingDetailReceipt.Metric, peer: SECListing,
+                       anchorDates: [Date]) -> some View {
         struct Mark: Identifiable { let ticker: String; let end: Date; let value: Double; var id: String { ticker + "\(end)" } }
         let marks = [(first.symbol, a), (peer.symbol, b)].flatMap { ticker, metric in
             metric.points.compactMap { point -> Mark? in
@@ -3069,7 +3109,9 @@ private struct SECPeerComparisonSection: View {
                 PointMark(x: .value("Fiscal period ended", mark.end), y: .value(a.label, mark.value))
                     .foregroundStyle(by: .value("Company", mark.ticker))
             }
-            if let selectedEnd { RuleMark(x: .value("Selected", selectedEnd)).foregroundStyle(Palette.faint) }
+            ForEach(selectedEnd.map { [$0] } ?? Array(Set(anchorDates)).sorted(), id: \.self) { date in
+                RuleMark(x: .value("Selected", date)).foregroundStyle(Palette.faint)
+            }
         }
         .chartForegroundStyleScale(domain: [first.symbol, peer.symbol], range: [Palette.focus, Palette.caution])
         .chartXAxis {
@@ -3102,10 +3144,14 @@ private struct SECPeerComparisonSection: View {
     private func growthChart(_ growth: [SECPeerComparison.RevenueGrowth], _ a: SECListingDetailReceipt.Metric,
                              _ b: SECListingDetailReceipt.Metric, peer: SECListing, period: ReportedScreenPeriod,
                              histories: PairHistory) -> some View {
+        let opened = openedQuarterEnd(for: period)
+        let openedGrowth = SECPeerComparison.valueForOpenedQuarter(opened, in: growth) { $0.first.periodEnd }
         let selection = selectedEnd.flatMap { target in
             growth.min { abs($0.date.timeIntervalSince(target)) < abs($1.date.timeIntervalSince(target)) }
-        } ?? growth.last
+        } ?? openedGrowth ?? growth.last
         return VStack(alignment: .leading, spacing: 10) {
+            openedQuarterContext(opened, available: openedGrowth != nil, selected: selection?.first.periodEnd,
+                                 measure: "matched revenue growth reading") { selectedEnd = nil }
             if let baseline = growth.first {
                 Text("Change from the first matched \(period == .annual ? "year" : "quarter") ending \(ResearchDate.display(baseline.first.periodEnd)).")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
@@ -3177,16 +3223,21 @@ private struct SECPeerComparisonSection: View {
                                    histories: PairHistory) -> some View {
         let periods = SECPeerComparison.yearOverYearPairs(in: rows, first: firstRates, second: peerRates)
         let options = (periods.latest.map { [$0] } ?? []) + periods.history.filter { $0.id != periods.latest?.id }
+        let opened = openedQuarterEnd(for: period)
+        let openedRate = SECPeerComparison.valueForOpenedQuarter(opened, in: periods.history) { $0.first?.current.periodEnd }
+        let initial = openedRate ?? options.first
         let selected: SECPeerComparison.RevenueRatePair? = switch revenueRateSelection {
-        case .pair(let id): options.first { $0.id == id } ?? options.first
-        case .cursor(let date): SECPeerComparison.yearOverYearPair(in: periods.history, near: date) ?? options.first
-        case nil: options.first
+        case .pair(let id): options.first { $0.id == id } ?? initial
+        case .cursor(let date): SECPeerComparison.yearOverYearPair(in: periods.history, near: date) ?? initial
+        case nil: initial
         }
         let cursor = Binding<Date?>(get: {
             if case .cursor(let date) = revenueRateSelection { return date }
             return nil
         }, set: { if let date = $0 { revenueRateSelection = .cursor(date) } })
         return VStack(alignment: .leading, spacing: 10) {
+            openedQuarterContext(opened, available: openedRate != nil, selected: selected?.first?.current.periodEnd,
+                                 measure: "filed year-over-year revenue reading") { revenueRateSelection = nil }
             Text("Each company compared with the same fiscal period one year earlier, in its reported currency.")
                 .font(.kea(.caption)).foregroundStyle(Palette.muted)
             Chart {

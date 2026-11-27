@@ -183,7 +183,9 @@ flowchart TD
     PeerEarnings --> ListedExhibits
     ExactQuarter --> PinnedPeerQuarter
     PinnedPeerQuarter --> PeerQuarterEvidence["Peer’s closest verified standalone quarter within 45 days · separate fiscal ends and sources"]
-    PinnedPeerQuarter --> PeerReportDates
+    PinnedPeerQuarter --> PinnedStatementHistory["Statement history · exact anchor fiscal end, with dated coverage explanation when missing"]
+    PinnedStatementHistory --> PeerReportDates
+    PinnedStatementHistory --> RevenueGrowth
     PeerQuarterEvidence --> Evidence
     PeerMargins --> Evidence
     Directory --> ScreenDesk["Screen & compare · trailing-edge panel"]

@@ -440,6 +440,12 @@
         let sameQuarterB = metric("revenue", [point("500", "2026-06-28", "2026-09-26", issuer: "2488", form: "10-Q")])
         let quarter = SECPeerComparison.rows(first: sameQuarterA, second: sameQuarterB, firstListing: nvda, secondListing: amd, period: .quarterly)
         precondition(quarter.first?.status == .comparable(difference: 200, higher: nvda))
+        let peerOnly = SECPeerComparison.Row(first: nil, second: quarter[0].first, status: .onlySecond)
+        let openedRows = [peerOnly] + quarter
+        precondition(SECPeerComparison.valueForOpenedQuarter("2026-09-30", in: openedRows) { $0.first?.periodEnd }?.id == quarter[0].id)
+        precondition(SECPeerComparison.valueForOpenedQuarter("2026-09-30", in: [peerOnly]) { $0.first?.periodEnd } == nil)
+        precondition(SECPeerComparison.valueForOpenedQuarter("2026-09-26", in: openedRows) { $0.first?.periodEnd } == nil)
+        precondition(SECPeerComparison.valueForOpenedQuarter(nil, in: openedRows) { $0.first?.periodEnd } == nil)
         let cumulative = metric("revenue", [point("1600", "2026-01-01", "2026-09-30", issuer: "2488", form: "10-Q")])
         let unmatched = metric("revenue", sameQuarterB.points + [point("250", "2025-01-01", "2025-09-26", issuer: "2488", form: "10-Q")])
         precondition(SECPeerComparison.yearOverYearRevenue(unmatched, listing: amd, period: .quarterly).isEmpty)
