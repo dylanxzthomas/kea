@@ -6229,6 +6229,7 @@ private struct PortfolioHeadlineValue: View {
 }
 
 private struct PortfolioPriceChangesOverview: View {
+    @Environment(\.locale) private var locale
     let change: PortfolioPriceChanges
     let reportedCount: Int
     var unreadableAccounts: Int = 0
@@ -6268,7 +6269,8 @@ private struct PortfolioPriceChangesOverview: View {
     }
 
     private func amount(_ value: Decimal) -> String {
-        value.formatted(.currency(code: "USD").precision(.fractionLength(2)).sign(strategy: .always(includingZero: false)))
+        let text = value.formatted(.currency(code: "USD").precision(.fractionLength(2)).locale(locale))
+        return (value > 0 ? "+" : "") + text
     }
 }
 
