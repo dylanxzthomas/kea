@@ -1,5 +1,15 @@
 # Kea build status
 
+## November 27 development
+
+Currency gains use jade and percentage gains use leaf green in dark mode. Currency losses use rose red and percentage losses use a warmer red. Light mode has matching darker tones. The iPhone simulator captured both pairs on the primary linked Portfolio chart using the existing Robinhood connection. Each value keeps its sign and the accompanying dates. The four tones meet 4.5:1 contrast on the standard reading surfaces and their change badges in both appearances. The same styling covers stock moves, watchlists, earnings, financial comparisons and research briefs. The cash-flow comparison passed 73 native assertions, and the watchlist, filing hero and company-market checks also passed.
+
+The live iPhone simulator opened Updates → Linked holdings, followed a filing to its original SEC address and returned to the selected holdings scope. The route check used the existing private connection. No model call was required.
+
+The final simulator build also passed the selected-period financial chart and reported cash-flow comparison flows. It opened the underlying filings and kept the chosen comparison. The dedicated simulator was returned to linked Portfolio after the tests.
+
+Combined iPhone build 51 compiled from `09370f8` for arm64 and passed the app privacy manifest and strict development signature checks. It includes the signed change palette, company shortcuts, and watchlist filings outside the monitor roster. The combined signed package is at `.cache/kea-device-build-51-ready/signed/Kea.app`. Physical-device installation is pending.
+
 ## November 26 development
 
 The requested overnight development window extends through Saturday, November 28, 2026 at 8:48 AM Pacific. The current goal tracker still lists 1:35 AM Pacific on November 28 and declined to replace the unfinished goal.
