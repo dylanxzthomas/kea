@@ -118,7 +118,7 @@ enum FilingAlert {
 
         var eventID: String { "sec:\(listing.cik):\(accession)" }
         var source: URL? { listing.originalURL(documentURL, accession: accession) }
-        private var isTSMMonthlyDocument: Bool {
+        fileprivate var isTSMMonthlyDocument: Bool {
             form == "6-K" && FilingAlert.isTSMCListing(listing)
                 && source?.lastPathComponent == "tsm-revenue\(filedAt.replacingOccurrences(of: "-", with: "")).htm"
         }
@@ -128,9 +128,7 @@ enum FilingAlert {
         var valid: Bool {
             validIdentity && (["8-K", "10-Q", "10-K", "20-F", "40-F"].contains(form) || isTSMMonthlyDocument)
         }
-        var canOpen: Bool {
-            valid || (validIdentity && SECListingStatementReceipt.comparisonPeriod(form) != nil)
-        }
+        var canOpen: Bool { validIdentity && SECListingWatchReceipt.forms.contains(form) }
         var filing: SECListingDetailReceipt.Filing {
             .init(form: form, accession: accession, filedAt: filedAt, documentUrl: documentURL)
         }
@@ -836,7 +834,7 @@ struct ListedFilingNotificationPage: View {
                             CompactSECFilingLink(title: "Read earnings exhibit", url: figures.source)
                         }
                     } else if reportedEvent == nil && ((readingSession != nil && readingSession == evidenceSession)
-                                || (report.form == "6-K" && issuerLoading?.session != nil && issuerLoading?.session == evidenceSession)) {
+                                || (report.isTSMMonthlyDocument && issuerLoading?.session != nil && issuerLoading?.session == evidenceSession)) {
                         ProgressView("Checking for reported figures").font(.kea(.footnote))
                     } else if readsStatement, let session = evidenceSession {
                         if statementFailed == session {
@@ -847,7 +845,7 @@ struct ListedFilingNotificationPage: View {
                             Text("The available SEC data has no comparable prior-year figures for this filing.")
                                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         }
-                    } else if report.form == "6-K" {
+                    } else if report.isTSMMonthlyDocument {
                         Text("Verified figures for this month are unavailable here. The original report is available below.")
                             .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                     }
@@ -897,7 +895,7 @@ struct ListedFilingNotificationPage: View {
     }
 
     private func verifiedFigures(source: URL, now: Date) -> DigestReportedFigures? {
-        if report.form == "6-K" {
+        if report.isTSMMonthlyDocument {
             return report.monthlyRevenue(in: issuerWatch, now: now).map { .monthly($0, locale: locale) }
         }
         if let statement = checkedStatement?.comparison ?? watched?.verifiedStatementPreview(for: report.filing, now: now) {

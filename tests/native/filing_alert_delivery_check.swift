@@ -636,6 +636,16 @@ import Foundation
         let invalidAmendment = FilingAlert.ListedReport(listing: statement.listing, accession: statement.accession, form: "10-Q/A",
             filedAt: statement.filedAt, documentURL: statement.documentURL.replacingOccurrences(of: "/320193/", with: "/123456/"))
         check(!invalidAmendment.canOpen, "an amendment from a different issuer cannot open")
+        let foreign = FilingAlert.ListedReport(listing: .init(symbol: "TSM", name: "Taiwan Semiconductor", cik: "0001046179", exchange: "NYSE"),
+            accession: "0001046179-26-000073", form: "6-K", filedAt: "2026-11-21",
+            documentURL: "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000073/filing.htm")
+        check(foreign.canOpen && !foreign.valid && FilingAlert.listedReport(from: foreign.userInfo) == nil,
+              "a general 6-K opens from followed filings without enabling 6-K notifications")
+        check(foreign.monthlyRevenue(in: archived(historyOnly), now: now) == nil,
+              "a general 6-K cannot display another filing’s monthly revenue")
+        let unrelatedForm = FilingAlert.ListedReport(listing: foreign.listing, accession: foreign.accession, form: "S-1",
+            filedAt: foreign.filedAt, documentURL: foreign.documentURL)
+        check(!unrelatedForm.canOpen, "a form outside the followed watch cannot use the watched filing route")
         func observed(source: String, status: OwnerFilingWatch.Item.Status = .filingAvailable) -> OwnerFilingWatch.Item {
             .init(symbol: "AAPL", eventId: statement.eventID, form: statement.form, publishedAt: "2026-11-22T02:10:00Z",
                   sourceUrl: source, status: status, versionId: nil)

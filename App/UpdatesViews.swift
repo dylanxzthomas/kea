@@ -1167,14 +1167,25 @@ struct FollowedListingFilingsView: View {
         .canvasBackground()
         .navigationTitle("Followed stock filings")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let session = activeSession, !owner.listingWatchUnsupported {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { Task { await refresh() } } label: { Image(systemName: "arrow.clockwise") }
+                        .accessibilityLabel("Refresh followed filings")
+                        .disabled(refreshingSession == session)
+                }
+            }
+        }
         .refreshable { await refresh() }
         .task(id: activeSession) {
             guard let session = activeSession else { return }
             while !Task.isCancelled, activeSession == session {
                 await refresh()
-                guard !owner.listingWatchUnsupported,
-                      owner.currentListingWatch?.results.contains(where: { $0.status == .starting }) == true else { return }
-                do { try await Task.sleep(for: .seconds(20)) }
+                guard !owner.listingWatchUnsupported else { return }
+                let entries = owner.currentListingWatch?.results ?? []
+                guard failed || !entries.isEmpty else { return }
+                let delay = entries.contains { $0.status == .starting } ? 20 : 120
+                do { try await Task.sleep(for: .seconds(delay)) }
                 catch { return }
             }
         }
@@ -1237,7 +1248,27 @@ struct FollowedListingFilingsView: View {
     @ViewBuilder private func row(_ filing: SECListingDetailReceipt.Filing, entry: SECListingWatchReceipt.Entry) -> some View {
         if let url = entry.listing.originalURL(filing.documentUrl, accession: filing.accession) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(SECListingWatchText.label(filing)).font(.kea(.subheadline, weight: .semibold))
+                let report = FilingAlert.ListedReport(listing: entry.listing, accession: filing.accession, form: filing.form,
+                                                      filedAt: filing.filedAt, documentURL: filing.documentUrl)
+                if report.canOpen {
+                    NavigationLink {
+                        ListedFilingNotificationPage(report: report, origin: router.tab)
+                    } label: {
+                        HStack {
+                            Text(SECListingWatchText.label(filing)).font(.kea(.subheadline, weight: .semibold))
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                                .accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                        .foregroundStyle(Palette.ink)
+                    }
+                    .buttonStyle(RowPressStyle())
+                    .accessibilityHint("Opens this filing in Kea")
+                    .accessibilityIdentifier("updates.followed.filing.\(report.listing.id).\(report.accession)")
+                } else {
+                    Text(SECListingWatchText.label(filing)).font(.kea(.subheadline, weight: .semibold))
+                }
                 let relation = SECListingWatchText.relation(filedAt: filing.filedAt, followedAt: entry.followedAt)
                 Text("Filed \(ResearchDate.display(filing.filedAt))\(relation.map { " · " + SECListingWatchText.relationText($0) } ?? "")")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)

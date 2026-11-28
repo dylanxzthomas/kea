@@ -562,7 +562,9 @@ flowchart TD
     UpdatesNow --> Events["Automatic SEC filing changes"]
     Events --> OnDeviceFilingAlerts["Opt-in notification checks across all foreground tabs · retained monitor receipts"]
     OnDeviceFilingAlerts --> TSMRevenueNotice["Monthly TSMC alert · exact NYSE subscription and verified 6-K receipt"]
-    UpdatesNow --> FollowedStockReader["Followed stock filings · refresh pending first checks while visible"]
+    UpdatesNow --> FollowedStockReader["Followed stock filings · refresh while visible and show the last verified list through outages"]
+    FollowedStockReader --> FollowedExactReport["Filing update · exact listing, form, accession and verified original source"]
+    FollowedExactReport --> FilingEvidence["Matching statement or earnings figures when available · original SEC document"]
     FollowedStockReader --> Events
     UpdatesNow --> PriceAlerts
     UpdatesNow --> IncludedRecentFilings["Recent included filings · exact followed issuers · original SEC documents"]
