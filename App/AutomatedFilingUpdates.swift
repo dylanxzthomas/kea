@@ -22,7 +22,7 @@ struct FilingUpdatePage: View {
                     }.id(owner.sessionID)
                 } else {
                     if let source { OriginalFilingSource(report: source) }
-                    UpdatesConnectionPrompt(filingSymbol: symbol)
+                    UpdatesConnectionPrompt(filingSymbol: source == nil ? symbol : nil)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
         }
