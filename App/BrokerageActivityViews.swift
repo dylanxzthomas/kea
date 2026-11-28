@@ -4,16 +4,22 @@ struct BrokerageActivityView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.locale) private var locale
 
-    let accountName: String
-    let accountID: String
     let isSample: Bool
-    var holdingTicker: String? = nil
-    var balance: BalanceContext? = nil
-    var accountInterval: AccountInterval? = nil
 
-    struct AccountInterval {
+    private struct OpenedAccount {
+        let name: String
+        let id: String
         let session: UUID
-        let interval: BrokerageActivity.BalanceInterval
+        let holdingTicker: String?
+        let balance: BalanceContext?
+        let interval: BrokerageActivity.BalanceInterval?
+    }
+
+    init(accountName: String, accountID: String, session: UUID, isSample: Bool, holdingTicker: String? = nil,
+         balance: BalanceContext? = nil, accountInterval: BrokerageActivity.BalanceInterval? = nil) {
+        _account = State(initialValue: .init(name: accountName, id: accountID, session: session,
+                                             holdingTicker: holdingTicker, balance: balance, interval: accountInterval))
+        self.isSample = isSample
     }
 
     struct BalanceContext {
@@ -54,6 +60,7 @@ struct BrokerageActivityView: View {
         }
     }
 
+    @State private var account: OpenedAccount
     @State private var attempt = 0
     @State private var selectedWindow: BrokerageActivity.Window?
     @State private var result: (Request, Phase)?
@@ -64,29 +71,32 @@ struct BrokerageActivityView: View {
     @State private var fundingAttempt: FundingAttempt?
     @State private var fundingOutcome: BrokerageActivity.BalanceFundingReview.Outcome?
 
-    private var interval: BrokerageActivity.BalanceInterval? { balance?.interval ?? accountInterval?.interval }
+    private var accountID: String { account.id }
+    private var balance: BalanceContext? { account.balance }
+    private var interval: BrokerageActivity.BalanceInterval? { balance?.interval ?? account.interval }
     private var window: BrokerageActivity.Window { selectedWindow ?? interval?.window ?? .latest }
+    private var sameSession: Bool { owner.isConnected && owner.sessionID == account.session }
+    private var accountAvailable: Bool { sameSession && owner.hasBrokerageAccounts([accountID]) }
 
     private var request: Request? {
-        let session = balance?.session ?? accountInterval?.session
-        guard !isSample, owner.isConnected, session == nil || session == owner.sessionID else { return nil }
-        return .init(session: owner.sessionID, account: accountID, attempt: attempt, window: window)
+        guard !isSample, accountAvailable else { return nil }
+        return .init(session: account.session, account: accountID, attempt: attempt, window: window)
     }
 
-    private var scopedTicker: String? { request != nil && !showsWholeAccount ? holdingTicker : nil }
+    private var scopedTicker: String? { request != nil && !showsWholeAccount ? account.holdingTicker : nil }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if isSample || request != nil {
-                    Text(accountName).font(.display(.title2, weight: .semibold)).foregroundStyle(Palette.ink)
+                    Text(account.name).font(.display(.title2, weight: .semibold)).foregroundStyle(Palette.ink)
                         .accessibilityAddTraits(.isHeader)
                 }
                 if request != nil, let balance {
                     BrokerageBalanceActivitySummary(context: balance)
                     fundingReview(balance)
-                } else if request != nil, let accountInterval {
-                    Text(BrokerageBalanceActivitySummary.dateLabel(accountInterval.interval))
+                } else if request != nil, let accountInterval = account.interval {
+                    Text(BrokerageBalanceActivitySummary.dateLabel(accountInterval))
                         .font(.kea(.footnote, weight: .semibold))
                         .accessibilityIdentifier("brokerage.activity.balanceInterval")
                 }
@@ -118,9 +128,10 @@ struct BrokerageActivityView: View {
                         ProgressView("Reading account activity").tint(Palette.focus)
                     }
                 } else {
-                    Text(interval == nil ? "Connect your private service to view activity for this account."
+                    Text(sameSession ? "This brokerage account is no longer available. Return to Portfolio to check your linked accounts."
                          : "Return to Portfolio to open activity for the current connection.")
                         .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                        .accessibilityIdentifier("brokerage.activity.accountUnavailable")
                 }
             }
             .padding(20).readableWidth()
@@ -147,7 +158,8 @@ struct BrokerageActivityView: View {
             if let attempt = fundingAttempt, let balance { await loadFunding(balance, attempt: attempt) }
         }
         .refreshable { if let request { await load(request, keepEarlier: true) } }
-        .onChange(of: owner.sessionID) { _, _ in
+        .onChange(of: accountAvailable) { _, available in
+            guard !available else { return }
             selectedWindow = nil
             filter = .all
             showsWholeAccount = false
@@ -161,6 +173,10 @@ struct BrokerageActivityView: View {
     @MainActor private func load(_ requested: Request, keepEarlier: Bool = false) async {
         let read = UUID()
         loadID = read
+        if keepEarlier || requested.attempt > 0 {
+            _ = try? await owner.readBrokeragePortfolio()
+            guard !Task.isCancelled, request == requested, loadID == read else { return }
+        }
         let phase: Phase
         do {
             if let receipt = try await owner.readBrokerageActivity(account: requested.account, window: requested.window) {
@@ -205,7 +221,7 @@ struct BrokerageActivityView: View {
         } catch {
             outcome = .unavailable(.missingActivity)
         }
-        guard !Task.isCancelled, owner.isConnected, owner.sessionID == context.session, fundingAttempt == attempt else { return }
+        guard !Task.isCancelled, accountAvailable, owner.sessionID == context.session, fundingAttempt == attempt else { return }
         fundingOutcome = outcome
         owner.recordBrokerageFunding([accountID: outcome], interval: context.interval, currency: context.currency, session: context.session)
     }
@@ -652,15 +668,23 @@ extension BrokerageActivity.BalanceFundingReview.Unavailable {
 
 struct CombinedBrokerageFundingView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
-    let accounts: [CombinedBrokerageHistory.Account]
-    let linkedCount: Int
-    let context: BrokerageActivityView.BalanceContext
+
+    @State private var accounts: [CombinedBrokerageHistory.Account]
+    @State private var linkedCount: Int
+    @State private var context: BrokerageActivityView.BalanceContext
+
+    init(accounts: [CombinedBrokerageHistory.Account], linkedCount: Int, context: BrokerageActivityView.BalanceContext) {
+        _accounts = State(initialValue: accounts)
+        _linkedCount = State(initialValue: linkedCount)
+        _context = State(initialValue: context)
+    }
 
     private typealias Review = BrokerageActivity.BalanceFundingReview
     @State private var outcomes: [String: Review.Outcome] = [:]
     @State private var attempt = 0
     @State private var completedAttempt: Int?
-    private var active: Bool { owner.isConnected && owner.sessionID == context.session }
+    private var sameSession: Bool { owner.isConnected && owner.sessionID == context.session }
+    private var active: Bool { sameSession && owner.hasBrokerageAccounts(accounts.map(\.id)) }
 
     var body: some View {
         ScrollView {
@@ -691,8 +715,8 @@ struct CombinedBrokerageFundingView: View {
                     SectionHeader(title: "Activity by account")
                     ForEach(accounts) { account in
                         NavigationLink {
-                            BrokerageActivityView(accountName: account.name, accountID: account.id, isSample: false,
-                                                  accountInterval: .init(session: context.session, interval: context.interval))
+                            BrokerageActivityView(accountName: account.name, accountID: account.id, session: context.session,
+                                                  isSample: false, accountInterval: context.interval)
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
@@ -717,8 +741,10 @@ struct CombinedBrokerageFundingView: View {
                         Hairline()
                     }
                 } else {
-                    Text("Return to Portfolio to open activity for the current connection.")
+                    Text(sameSession ? "A brokerage account in this chart is no longer available. Return to Portfolio to open the current chart."
+                         : "Return to Portfolio to open activity for the current connection.")
                         .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                        .accessibilityIdentifier("brokerage.activity.combinedUnavailable")
                 }
             }
             .padding(20).readableWidth()
@@ -726,11 +752,18 @@ struct CombinedBrokerageFundingView: View {
         .canvasBackground().privacySensitive()
         .navigationTitle("Balance activity")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: attempt) { await review(attempt) }
+        .task(id: active ? attempt : nil) { if active { await review(attempt) } }
+        .onChange(of: active) { _, enabled in
+            if !enabled { outcomes = [:]; completedAttempt = nil }
+        }
     }
 
     @MainActor private func review(_ current: Int) async {
         guard active, completedAttempt != current else { return }
+        if current > 0 {
+            _ = try? await owner.readBrokeragePortfolio()
+            guard !Task.isCancelled, active, current == attempt else { return }
+        }
         let remaining = accounts.map(\.id).filter {
             if case .reported = outcomes[$0] { return false }
             return true

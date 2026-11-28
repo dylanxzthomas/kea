@@ -1722,7 +1722,7 @@ private struct BalanceActivityLink: View {
         if owner.isConnected, let baseline,
            let interval = BrokerageActivity.BalanceInterval(after: baseline.date, through: selected.date) {
             NavigationLink {
-                BrokerageActivityView(accountName: account.name, accountID: account.id, isSample: false,
+                BrokerageActivityView(accountName: account.name, accountID: account.id, session: owner.sessionID, isSample: false,
                                       balance: .init(session: owner.sessionID, interval: interval, opening: baseline.amount,
                                                      closing: selected.amount, currency: currency,
                                                      closingIsBrokerageSnapshot: closingIsBrokerageSnapshot))

@@ -328,7 +328,9 @@ flowchart TD
     LinkedAccounts --> AccountActivity["Activity · recent transactions for the selected account"]
     AccountActivity --> BrokerAdapter
     AccountActivity --> ActivityCash["Cash and dividends · signed subtotals by category and reported currency for the current page"]
-    AccountActivity --> ActivityRefresh["Refresh activity · exact account, date window and page · retain earlier receipt through temporary failures"]
+    AccountActivity --> ActivityRefresh["Refresh activity · opened connection and account · exact date window, filter and page"]
+    SharedBrokerageRead --> ActivityRefresh
+    ActivityRefresh --> ActivityScope["Keep dated rows through a temporary failure · clear on confirmed account removal"]
     ValueHistory --> CombinedValue["All accounts · combine shared dates within each reported currency"]
     ValueHistory --> PortfolioHomeChart["Portfolio home chart · selected scope, dates and currency"]
     PortfolioHomeChart --> LinkedHistoryDetail["Account or Total value · carry source, range, currency and selected date"]
@@ -340,6 +342,7 @@ flowchart TD
     BalanceActivity --> AccountActivity
     BalanceActivity --> LinkedFundingReview["Automatic interval funding review · deposits and withdrawals from confirmed complete pages"]
     BalanceActivity --> CombinedFundingReview["All accounts funding · chart currency, shared dates and verified account coverage"]
+    SharedBrokerageRead --> CombinedFundingReview
     LinkedFundingReview --> ReviewedFunding["Verified funding summaries · memory only, per account, dates and currency"]
     CombinedFundingReview --> ReviewedFunding
     ReviewedFunding --> PortfolioHomeChart

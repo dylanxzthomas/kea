@@ -2250,13 +2250,15 @@ private struct BrokerageStockExposureReader<StockTitle: View>: View {
 }
 
 private struct LinkedTickerActivityLink: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
     let account: BrokeragePortfolioReceipt.Account
     let ticker: String
 
     var body: some View {
         if account.positions?.filter({ $0.ticker == ticker }).count == 1 {
             NavigationLink {
-                BrokerageActivityView(accountName: account.name, accountID: account.id, isSample: false, holdingTicker: ticker)
+                BrokerageActivityView(accountName: account.name, accountID: account.id, session: owner.sessionID,
+                                      isSample: false, holdingTicker: ticker)
             } label: {
                 Label("\(ticker) activity", systemImage: "clock.arrow.circlepath").frame(minHeight: 44)
             }
@@ -8323,7 +8325,7 @@ private struct LinkedBrokerageAccounts: View {
 
     private func accountActivity(_ account: BrokeragePortfolioReceipt.Account) -> some View {
         NavigationLink {
-            BrokerageActivityView(accountName: account.name, accountID: account.id, isSample: sample != nil)
+            BrokerageActivityView(accountName: account.name, accountID: account.id, session: owner.sessionID, isSample: sample != nil)
         } label: {
             Label("Activity", systemImage: "clock.arrow.circlepath")
                 .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)

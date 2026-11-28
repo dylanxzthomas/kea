@@ -1353,10 +1353,11 @@ final class OwnerResearchStore: ObservableObject {
     func readBrokerageActivity(account: String, window: BrokerageActivity.Window = .latest) async throws -> BrokerageActivity? {
         try Task.checkCancellation()
         guard BrokerageValueHistory.validAccount(account), isConnected, let loader = loaders?.brokerageActivity else { return nil }
+        guard hasBrokerageAccounts([account]) else { throw CancellationError() }
         let session = sessionID
-        let receipt = try await loader(account, window)
+        let receipt = try await loadBrokerageData(session: session) { try await loader(account, window) }
         try Task.checkCancellation()
-        guard isConnected, session == sessionID else { throw CancellationError() }
+        guard session == sessionID, hasBrokerageAccounts([account]) else { throw CancellationError() }
         try receipt?.validate(account: account, now: now(), window: window)
         return receipt
     }

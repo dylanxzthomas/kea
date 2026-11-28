@@ -418,9 +418,9 @@ struct AutomatedFilingUpdates: View {
                        accessibility: "\(text) billion New Taiwan dollars")
             note("Revenue · month ended \(ResearchDate.display(report.currentEnd))")
             if let change = report.change {
-                let percent = change.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
-                Text("\(percent) year over year").font(.kea(.subheadline, weight: .semibold))
-                    .foregroundStyle(ChangeTint.forFraction(change))
+                let move = DigestReportedFigures.signedAmount(report.currentTWD - report.priorTWD, currency: "TWD", locale: locale)
+                (movementText(move, change * 100) + Text(" year over year").foregroundStyle(Palette.muted))
+                    .font(.kea(.subheadline, weight: .semibold))
             }
             DisclosureGroup("Exact reported amounts") {
                 VStack(alignment: .leading, spacing: 6) {
@@ -482,6 +482,10 @@ struct AutomatedFilingUpdates: View {
         value.formatted(.percent.scale(1).precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(locale))
     }
 
+    private func movementText(_ move: DigestReportedFigures.AmountMove?, _ percent: Decimal) -> Text {
+        ChangeTint.paired(amount: move?.text, percent: percentText(percent), amountChange: move?.value, percentChange: percent)
+    }
+
     /// "USD 94.93B", or "94.93B reported" when the release text didn't prove a currency.
     private func millions(_ amount: Decimal, currency: String?) -> String {
         ReportedAmountText.compact(amount * 1_000_000, currency: currency, locale: locale)
@@ -494,9 +498,15 @@ struct AutomatedFilingUpdates: View {
 
     private func releaseRevenue(_ revenue: OwnerFilingWatch.VerifiedRevenue, item: OwnerFilingWatch.Item) -> some View {
         let percent = percentText(revenue.changePercent)
+        let change = releaseRevenueMove(revenue)
         return VStack(alignment: .leading, spacing: 5) {
             heroNumber(percent, value: revenue.changePercent, contextID: revenueContext(revenue, item: item),
                        accessibility: "\(percent) reported revenue year over year", tint: ChangeTint.forPercent(revenue.changePercent))
+            if let change {
+                Text(change.text).font(.mono(.subheadline, weight: .semibold))
+                    .foregroundStyle(ChangeTint.forAmount(change.value, relativePercent: revenue.changePercent))
+                    .accessibilityLabel("\(change.text) reported revenue year over year")
+            }
             note("Reported revenue · year over year")
             note("Quarter ended \(ResearchDate.display(revenue.current.periodEnd)) vs. quarter ended \(ResearchDate.display(revenue.prior.periodEnd))")
             VStack(alignment: .leading, spacing: 2) {
@@ -506,6 +516,11 @@ struct AutomatedFilingUpdates: View {
             }
             .accessibilityElement(children: .combine)
         }
+    }
+
+    private func releaseRevenueMove(_ revenue: OwnerFilingWatch.VerifiedRevenue) -> DigestReportedFigures.AmountMove? {
+        DigestReportedFigures.signedAmount((revenue.current.amountMillions - revenue.prior.amountMillions) * 1_000_000,
+                                           currency: revenue.currency, locale: locale)
     }
 
     private func releaseEPS(_ eps: OwnerFilingWatch.VerifiedEPS, item: OwnerFilingWatch.Item, sourceHash: String,
@@ -528,23 +543,17 @@ struct AutomatedFilingUpdates: View {
         .accessibilityIdentifier("updates.release.dilutedEPS")
     }
 
-    @ViewBuilder private func compactRevenueParts(_ revenue: OwnerFilingWatch.VerifiedRevenue, item: OwnerFilingWatch.Item, percent: String) -> some View {
-        FinancialNumberText(text: percent, value: revenue.changePercent, contextID: revenueContext(revenue, item: item))
-            .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(ChangeTint.forPercent(revenue.changePercent))
-        Text("revenue year over year · quarter ended \(ResearchDate.display(revenue.current.periodEnd))")
-            .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-    }
-
     private func compactRevenue(_ revenue: OwnerFilingWatch.VerifiedRevenue, item: OwnerFilingWatch.Item) -> some View {
-        let percent = percentText(revenue.changePercent)
-        return VStack(alignment: .leading, spacing: 0) {
-            // Side by side when it fits; stacked (never clipped) at large text sizes.
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) { compactRevenueParts(revenue, item: item, percent: percent) }
-                VStack(alignment: .leading, spacing: 2) { compactRevenueParts(revenue, item: item, percent: percent) }
+        let move = releaseRevenueMove(revenue)
+        return VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 2) {
+                movementText(move, revenue.changePercent).font(.kea(.subheadline, weight: .semibold)).monospacedDigit()
+                Text("Revenue year over year · quarter ended \(ResearchDate.display(revenue.current.periodEnd))")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Reported revenue \(percent) year over year, quarter ended \(ResearchDate.display(revenue.current.periodEnd)) versus \(ResearchDate.display(revenue.prior.periodEnd))")
+            .accessibilityLabel("Reported revenue \([move?.text, percentText(revenue.changePercent)].compactMap { $0 }.joined(separator: ", ")) year over year, quarter ended \(ResearchDate.display(revenue.current.periodEnd)) versus \(ResearchDate.display(revenue.prior.periodEnd))")
+            .accessibilityIdentifier("updates.release.revenueMovement")
             if let eps = item.verifiedDilutedEPS(now: receiptReadAt) {
                 releaseEPS(eps, item: item, sourceHash: revenue.sourceSHA256, showPeriods: false).padding(.top, 5)
             }

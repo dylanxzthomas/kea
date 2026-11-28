@@ -1541,6 +1541,7 @@ struct EarningsDocumentReader: View {
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
                 .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("earnings.reported.revenueMovement")
                 Text("Quarter ended \(ResearchDate.display(revenue.current.periodEnd))")
                     .font(.kea(.caption)).foregroundStyle(Palette.muted)
                 if showsChart { quarterChart(chartReports, selected: selected) }
@@ -1550,7 +1551,7 @@ struct EarningsDocumentReader: View {
             if let eps = selected.eps {
                 let metric = filedListing == nil ? "Diluted EPS" : "GAAP diluted EPS"
                 reportedPair("\(metric) · \(eps.currency ?? "reported dollars") per share", current: eps.current.amount,
-                             prior: eps.prior.amount, priorEnd: eps.prior.end, digits: 2...8)
+                             prior: eps.prior.amount, priorEnd: eps.prior.end, currency: eps.currency, digits: 2...8)
             }
             if let margin = revenue.grossMargin {
                 let percent = Decimal.FormatStyle.Percent.percent.precision(.fractionLength(1)).locale(locale)
@@ -1643,14 +1644,18 @@ struct EarningsDocumentReader: View {
     }
 
     @ViewBuilder private func revenueHeadline(_ revenue: OwnerFilingWatch.VerifiedRevenue, id: String) -> some View {
-        let change = EarningsCalendarResult.percentText(revenue.changePercent, locale: locale)
+        let move = DigestReportedFigures.signedAmount((revenue.current.amountMillions - revenue.prior.amountMillions) * 1_000_000,
+                                                      currency: revenue.currency, locale: locale)
+        let percent = EarningsCalendarResult.percentText(revenue.changePercent, locale: locale)
         FinancialNumberText(text: revenue.current.amountMillions.formatted(revenueFormat),
                             value: revenue.current.amountMillions, contextID: id)
             .font(.display(size: figureSize, weight: .light)).foregroundStyle(Palette.ink)
             .minimumScaleFactor(0.64).lineLimit(1)
-        Text("\(change) YoY").font(.mono(.footnote, weight: .semibold))
-            .foregroundStyle(ChangeTint.forPercent(revenue.changePercent))
-            .fixedSize().accessibilityLabel("\(change) year over year")
+        (ChangeTint.paired(amount: move?.text, percent: percent, amountChange: move?.value, percentChange: revenue.changePercent)
+         + Text(" YoY").foregroundStyle(Palette.muted))
+            .font(.mono(.footnote, weight: .semibold))
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel([move?.text, "\(percent) year over year"].compactMap { $0 }.joined(separator: ", "))
     }
 
     private var revenueFormat: Decimal.FormatStyle {
@@ -1754,11 +1759,19 @@ struct EarningsDocumentReader: View {
         return OwnerFinancialHistory.calendarDay(period)?.formatted(format) ?? period
     }
 
-    private func reportedPair(_ title: String, current: Decimal, prior: Decimal, priorEnd: String, digits: ClosedRange<Int>) -> some View {
+    private func reportedPair(_ title: String, current: Decimal, prior: Decimal, priorEnd: String, currency: String?, digits: ClosedRange<Int>) -> some View {
         let format = Decimal.FormatStyle.number.precision(.fractionLength(digits)).locale(locale)
+        let delta = current - prior
+        let rate = ChangeMagnitude.relativePercent(change: delta, baseline: prior)
+        let signed = delta.formatted(format.sign(strategy: .always(includingZero: false)))
         return VStack(alignment: .leading, spacing: 3) {
             Text(title).font(.kea(.caption)).foregroundStyle(Palette.muted)
             Text(current.formatted(format)).font(.display(.title3, weight: .semibold)).monospacedDigit()
+            if currency != nil {
+                (ChangeTint.amountAndRate(signed, change: delta, relativePercent: rate, locale: locale)
+                 + Text(" YoY").foregroundStyle(Palette.muted))
+                    .font(.mono(.footnote, weight: .semibold))
+            }
             Text("\(prior.formatted(format)) · prior-year quarter ended \(ResearchDate.display(priorEnd))")
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
         }
