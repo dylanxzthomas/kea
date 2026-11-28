@@ -188,6 +188,8 @@ struct ReportedStockScreenView: View {
     @State private var shown: (request: Request, id: UUID, phase: Phase)?
     @State private var previousResults = ScreenResultHistory()
     @State private var industries: (session: UUID, value: ReportedScreenIndustries?)?
+    @State private var included: (selection: ScreenResultHistory.Selection, receipt: ReportedStockScreenReceipt?)?
+    @State private var includedIndustries: [ReportedScreenIndustries.Option]?
     @State private var filterSheet: FilterSheet?
     @State private var showsFilter = false
     @State private var scopedIndustry: String?
@@ -234,7 +236,7 @@ struct ReportedStockScreenView: View {
 
     private var industryOptions: [ReportedScreenIndustries.Option] {
         let connectedCodes = Set(connectedIndustries.map(\.code))
-        return (connectedIndustries + IncludedReportedScreens.industryOptions.filter { !connectedCodes.contains($0.code) })
+        return (connectedIndustries + (includedIndustries ?? []).filter { !connectedCodes.contains($0.code) })
             .sorted { ($0.name.lowercased(), $0.code) < ($1.name.lowercased(), $1.code) }
     }
 
@@ -283,6 +285,7 @@ struct ReportedStockScreenView: View {
         }
         .refreshable { await refreshScreen() }
         .toolbar(showsFilter || showsComparison ? .hidden : .visible, for: .navigationBar)
+        .task(id: key.selection) { await loadIncluded(key.selection) }
         .task(id: owner.sessionID) { await loadIndustries(for: owner.sessionID) }
         .task(id: request) { await fetch(request) }
         .keaSidePanel(isPresented: $showsFilter, onDismiss: { filterSheet = nil }) { close in
@@ -319,12 +322,15 @@ struct ReportedStockScreenView: View {
         let key = request
         let screen = visibleScreen
         return ScrollView {
-            // The bounded list redraws its exact rows when the archive is refreshed.
-            VStack(alignment: .leading, spacing: 10) {
+            LazyVStack(alignment: .leading, spacing: 10) {
                 screenControls
                 if key.connected { connectionStatus(for: key, hasResults: screen != nil) }
                 if let screen {
                     results(screen.receipt, source: screen.source)
+                } else if included?.selection != key.selection {
+                    if !key.connected || (!resolvingIndustry && (!key.industryReady || !isLoadingScreen)) {
+                        ProgressView("Reading included rankings").font(.kea(.footnote))
+                    }
                 } else if !key.connected || (!resolvingIndustry && (!key.industryReady || !isLoadingScreen)) {
                     screenUnavailable
                 }
@@ -461,7 +467,9 @@ struct ReportedStockScreenView: View {
     private var comparisonBar: some View {
         let screen = visibleScreen
         let rows = screen.map { comparison.rows(in: $0.receipt) } ?? []
-        let history = rows.map(\.listing).filter { IncludedReportedScreens.hasFigures($0, period: effectivePeriod) }
+        let history = includedIndustries == nil ? [] : rows.map(\.listing).filter {
+            IncludedReportedScreens.hasFigures($0, period: effectivePeriod)
+        }
         return VStack(alignment: .leading, spacing: 8) {
             Text(ScreenResultPresentation.chosenLine(count: rows.count, period: effectivePeriod))
                 .font(.kea(.footnote, weight: .semibold)).foregroundStyle(Palette.muted)
@@ -518,11 +526,6 @@ struct ReportedStockScreenView: View {
         router.push(route, in: originTab)
     }
 
-    private var includedScreen: ReportedStockScreenReceipt? {
-        IncludedReportedScreens.screen(metric: metric, period: effectivePeriod, criteria: criteria,
-                                       industry: industryCode.isEmpty ? nil : industryCode)
-    }
-
     private var screenPhase: Phase {
         shown?.request == request ? shown?.phase ?? .checking : .checking
     }
@@ -542,7 +545,8 @@ struct ReportedStockScreenView: View {
                 return (previous, .previous)
             }
         }
-        return includedScreen.map { ($0, .included) }
+        guard let included, included.selection == key.selection else { return nil }
+        return included.receipt.map { ($0, .included) }
     }
 
     @ViewBuilder private var screenUnavailable: some View {
@@ -625,6 +629,18 @@ struct ReportedStockScreenView: View {
         await loadIndustries(for: session)
         guard owner.sessionID == session else { return }
         await fetch(request)
+    }
+
+    @MainActor private func loadIncluded(_ selection: ScreenResultHistory.Selection) async {
+        guard included?.selection != selection else { return }
+        let result = await Task.detached(priority: .userInitiated) {
+            let receipt = IncludedReportedScreens.screen(metric: selection.metric, period: selection.period,
+                                                        criteria: selection.criteria, industry: selection.industry)
+            return (receipt, IncludedReportedScreens.industryOptions)
+        }.value
+        guard !Task.isCancelled, request.selection == selection else { return }
+        included = (selection, result.0)
+        includedIndustries = result.1
     }
 
     @MainActor private func fetch(_ key: Request) async {

@@ -12,6 +12,7 @@ struct UpdatesView: View {
     @State private var workspace: OwnerWorkspaceStart?
     @State private var listingReadFailed = false
     @State private var linkedFilingAccount: String?
+    @State private var signedOutReports: (query: UpdatesArchiveQuery, entries: [InvestorDigest.Entry])?
     /// Now or Upcoming, kept for this window so returning to Updates reopens the same view.
     /// App storage, so Today's "Upcoming reports" shortcut can open this tab on Upcoming.
     @AppStorage(UpdatesSection.storageKey) private var sectionRaw = UpdatesSection.now.rawValue
@@ -58,9 +59,21 @@ struct UpdatesView: View {
     }
 
     private var listingReadSession: UUID? {
-        guard owner.isConnected, router.tab == .updates, router.updates.isEmpty, section.wrappedValue == .now,
-              scenePhase == .active, store.mode != .demo else { return nil }
+        guard owner.isConnected, showsNow else { return nil }
         return owner.sessionID
+    }
+
+    private var showsNow: Bool {
+        router.tab == .updates && router.updates.isEmpty && section.wrappedValue == .now
+            && scenePhase == .active && store.mode != .demo
+    }
+
+    private func signedOutQuery(now: Date) -> UpdatesArchiveQuery? {
+        guard !owner.isConnected, store.mode != .demo else { return nil }
+        let companies = store.followedCompanies
+        let listings = exactWatchlist
+        guard !companies.isEmpty || !listings.isEmpty else { return nil }
+        return .init(companies: companies, listings: listings, day: InvestorDigest.day(now))
     }
 
     private var feedItems: [ResearchBrief] {
@@ -69,7 +82,9 @@ struct UpdatesView: View {
     }
 
     var body: some View {
-        ScrollView {
+        let requestedAt = Date.now
+        let query = showsNow ? signedOutQuery(now: requestedAt) : nil
+        return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                 Section {
                     Group {
@@ -96,6 +111,12 @@ struct UpdatesView: View {
         .task(id: listingReadSession) {
             guard let session = listingReadSession else { return }
             await readFollowedFilings(session: session)
+        }
+        .task(id: query) {
+            guard let query, signedOutReports?.query != query else { return }
+            let entries = await Task.detached(priority: .userInitiated) { query.read(now: requestedAt) }.value
+            guard !Task.isCancelled else { return }
+            signedOutReports = (query, entries)
         }
         .onChange(of: owner.sessionID) { _, _ in
             if case .draft? = workspace?.route { workspace = nil }
@@ -262,18 +283,23 @@ struct UpdatesView: View {
                         companyNews(transactionScope, detail: "From issuers on your watchlist")
                     }
                 case .connecting, .disconnected, .failed:
-                    let lead = signedOutLead(transactionScope)
+                    let now = Date.now
+                    let reports = signedOutReports.flatMap { $0.query == signedOutQuery(now: now) ? $0.entries : nil }
+                    let lead = signedOutLead(transactionScope, filings: reports?.count, now: now)
                     SectionHeader(title: "What changed", detail: lead == .discover ? nil : "Companies you follow")
                     switch lead {
                     case .discover:
                         discoverCompanies
+                    case .reading:
+                        ProgressView("Reading included filings").font(.kea(.footnote))
+                            .accessibilityIdentifier("updates.now.reading")
                     case .quiet:
                         Text("No included SEC filings or company announcements in the past 30 days for the companies you follow.")
                             .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("updates.now.quiet")
                     case .results:
                         CorporateTransactionEntry(issuers: transactionScope)
-                        IncludedFilingUpdates(companies: store.followedCompanies, listings: exactWatchlist, companyScope: .followed)
+                        IncludedFilingUpdates(entries: reports ?? [], listings: exactWatchlist, companyScope: .followed)
                         companyNews(transactionScope, detail: "From companies you follow")
                     }
                 }
@@ -288,14 +314,14 @@ struct UpdatesView: View {
             .accessibilityIdentifier("updates.includedHeadlines")
     }
 
-    private func signedOutLead(_ transactionScope: Set<String>?) -> UpdatesNowLead {
-        let now = Date.now
+    private func signedOutLead(_ transactionScope: Set<String>?, filings: Int?, now: Date) -> UpdatesNowLead {
+        let transactions = CorporateTransaction.recent(in: transactionScope, now: now)
         return UpdatesNowLead.state(
             followed: store.followedCompanies.count, listings: exactWatchlist.count,
-            filings: InvestorDigest.recentIncluded(companies: store.followedCompanies, listings: exactWatchlist, now: now).count,
+            filings: filings,
             news: IncludedIssuerNews.recent(watched: watchedSymbols, now: now, transactions: CorporateTransaction.included,
-                                            excludingTransactions: Set(CorporateTransaction.recent(in: transactionScope).map(\.id))).count,
-            transactions: CorporateTransaction.recent(in: transactionScope, now: now).count)
+                                            excludingTransactions: Set(transactions.map(\.id))).count,
+            transactions: transactions.count)
     }
 
     /// Nothing followed yet: one direct way to the company directory.
@@ -532,13 +558,27 @@ private struct LinkedHoldingsFilingUpdates: View {
     }
 }
 
-struct IncludedFilingUpdates: View {
+struct UpdatesArchiveQuery: Equatable {
     let companies: [ResearchCompany]
+    let listings: [SECListing]
+    let day: String
+
+    nonisolated func read(watch: SECListingWatchReceipt? = nil, excluding: Set<String> = [], now: Date) -> [InvestorDigest.Entry] {
+        if let watch {
+            return InvestorDigest.recentFollowedFilings(companies: companies, listings: listings,
+                                                       watch: watch, excluding: excluding, now: now)
+        }
+        return InvestorDigest.recentIncluded(companies: companies, listings: listings, now: now)
+            .filter { !excluding.contains($0.id) }
+    }
+}
+
+struct IncludedFilingUpdates: View {
+    let entries: [InvestorDigest.Entry]
     let listings: [SECListing]
     /// Why these companies are here (Robinhood B9); listings always say "You follow".
     var companyScope: UpdatesWhy.CompanyScope = .none
     var watch: SECListingWatchReceipt? = nil
-    var excluding: Set<String> = []
     var featuresLead = true
     @EnvironmentObject private var router: AppRouter
     @Environment(\.locale) private var locale
@@ -547,7 +587,8 @@ struct IncludedFilingUpdates: View {
     private struct Source: Identifiable { let url: URL; var id: URL { url } }
 
     var body: some View {
-        let entries = leadingReports()
+        var seen = Set<String>()
+        let entries = Array(self.entries.filter { seen.insert($0.company.cik).inserted }.prefix(5))
         if !entries.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 Text(watch == nil ? "Included SEC filings · past 30 days" : "Followed stock filings · past 30 days")
@@ -559,17 +600,6 @@ struct IncludedFilingUpdates: View {
             }
             .fullScreenCover(item: $showing) { SafariView(url: $0.url).ignoresSafeArea() }
         }
-    }
-
-    private func leadingReports() -> [InvestorDigest.Entry] {
-        let now = Date.now
-        let entries = if let watch {
-            InvestorDigest.recentFollowedFilings(companies: companies, listings: listings, watch: watch, excluding: excluding, now: now)
-        } else {
-            InvestorDigest.recentIncluded(companies: companies, listings: listings, now: now).filter { !excluding.contains($0.id) }
-        }
-        var seen = Set<String>()
-        return Array(entries.filter { seen.insert($0.company.cik).inserted }.prefix(5))
     }
 
     private func watchedReport(_ entry: InvestorDigest.Entry) -> (SECListingWatchReceipt.Entry, SECListingDetailReceipt.Filing)? {
@@ -1084,14 +1114,16 @@ struct UpdatesConnectionPrompt: View {
 enum UpdatesNowLead: Equatable {
     /// Nothing followed: one direct way to find a company.
     case discover
+    case reading
     /// Companies followed, but nothing included from the past 30 days.
     case quiet
     /// Original filings, transactions or announcements from followed companies.
     case results
 
-    static func state(followed: Int, listings: Int, filings: Int, news: Int, transactions: Int) -> Self {
+    static func state(followed: Int, listings: Int, filings: Int?, news: Int, transactions: Int) -> Self {
         guard followed + listings > 0 else { return .discover }
-        return filings + news + transactions > 0 ? .results : .quiet
+        if (filings ?? 0) + news + transactions > 0 { return .results }
+        return filings == nil ? .reading : .quiet
     }
 }
 // END FOUNDATION UPDATES NOW LEAD

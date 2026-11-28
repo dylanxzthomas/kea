@@ -870,6 +870,7 @@ final class OwnerResearchStore: ObservableObject {
         let session: UUID
         let receipt: SECListingWatchReceipt
         let revision: Int
+        let readID = UUID()
     }
     @Published private(set) var listingWatchState: ListingWatchState?
     /// false once this session's server said it doesn't support following; nil until known.

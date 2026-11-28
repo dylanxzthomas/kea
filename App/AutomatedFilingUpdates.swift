@@ -74,6 +74,7 @@ struct AutomatedFilingUpdates: View {
     @State private var lead: OwnerDraft?
     @State private var reportedFigure: (request: AutomatedFilingFigure.Request, value: AutomatedFilingFigure)?
     @State private var showAllFilings = false
+    @State private var followedRows: (query: FollowedRead, entries: [InvestorDigest.Entry])?
     /// The featured change's one focal figure: large and light, after the Cosmos board.
     @ScaledMetric(relativeTo: .largeTitle) private var heroSize: CGFloat = 56
 
@@ -87,6 +88,21 @@ struct AutomatedFilingUpdates: View {
     let open: (OwnerRoute) -> Void
 
     private enum Phase { case loading, loaded, unavailable, failed }
+
+    private struct FollowedRead: Equatable {
+        let archive: UpdatesArchiveQuery
+        let watch: SECListingWatchReceipt?
+        let readID: UUID?
+        let excluding: Set<String>
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.archive == rhs.archive && lhs.readID == rhs.readID && lhs.excluding == rhs.excluding
+        }
+
+        nonisolated func entries(now: Date) -> [InvestorDigest.Entry] {
+            archive.read(watch: watch, excluding: excluding, now: now)
+        }
+    }
     private var isVisible: Bool {
         let tab = focus?.origin ?? .updates
         guard router.tab == tab, scenePhase == .active else { return false }
@@ -106,6 +122,8 @@ struct AutomatedFilingUpdates: View {
 
     var body: some View {
         let request = figureRequest
+        let now = Date.now
+        let followed = focus == nil ? followedQuery(directory: receipt, now: now) : nil
         return VStack(alignment: .leading, spacing: 12) {
             if let receipt {
                 let selected = featured(in: receipt)
@@ -124,7 +142,7 @@ struct AutomatedFilingUpdates: View {
                         .buttonStyle(SecondaryButtonStyle())
                 }
                 if focus == nil {
-                    followedReports(directory: receipt, featuresLead: selected == nil)
+                    followedReports(followed, featuresLead: selected == nil)
                     if issuerScope != nil && coveredIssuers(in: receipt).isEmpty && followedWatch == nil {
                         note("Automatic checks aren’t set up for these companies. Choose All monitored to see the desk’s coverage.")
                     } else {
@@ -134,7 +152,7 @@ struct AutomatedFilingUpdates: View {
                     coverage(receipt)
                 }
             } else {
-                if focus == nil { followedReports(directory: nil, featuresLead: true) }
+                if focus == nil { followedReports(followed, featuresLead: true) }
                 if let original = focus?.original { OriginalFilingSource(report: original) }
                 switch phase {
                 case .loading:
@@ -154,6 +172,12 @@ struct AutomatedFilingUpdates: View {
             guard isVisible else { return }
             await watchWhileVisible(session: owner.sessionID)
         }
+        .task(id: isVisible ? followed : nil) {
+            guard isVisible, let followed, followedRows?.query != followed else { return }
+            let entries = await Task.detached(priority: .userInitiated) { followed.entries(now: now) }.value
+            guard !Task.isCancelled else { return }
+            followedRows = (followed, entries)
+        }
         .task(id: request) {
             guard let request, reportedFigure?.request != request,
                   let figure = try? await request.read(using: owner),
@@ -170,18 +194,30 @@ struct AutomatedFilingUpdates: View {
         return results.isEmpty ? nil : .init(schemaVersion: watch.schemaVersion, results: results)
     }
 
-    @ViewBuilder private func followedReports(directory: OwnerFilingWatch?, featuresLead: Bool) -> some View {
+    private func followedQuery(directory: OwnerFilingWatch?, now: Date) -> FollowedRead? {
         let monitored = Set(directory?.issuers.map(\.cik) ?? [])
         let listings = archiveListings.filter { !monitored.contains($0.cik) }
         // The desk roster is independent of the watchlist. A partial monitor must not hide public reports for other follows.
         let companies = directory != nil && issuerScope == nil ? [] : archiveCompanies.filter { !monitored.contains($0.cik) }
         let events = Set(directory?.items.filter(includes).map(\.eventId) ?? [])
         let watch = followedWatch
-        if listingReadFailed && (watch != nil || !listings.isEmpty) {
-            note("Followed stock filings couldn’t refresh. Earlier reports are still available.")
+        guard !companies.isEmpty || !listings.isEmpty || watch != nil else { return nil }
+        return .init(archive: .init(companies: companies, listings: listings, day: InvestorDigest.day(now)),
+                     watch: watch, readID: watch == nil ? nil : owner.listingWatchState?.readID, excluding: events)
+    }
+
+    @ViewBuilder private func followedReports(_ query: FollowedRead?, featuresLead: Bool) -> some View {
+        if let query {
+            if listingReadFailed && (query.watch != nil || !query.archive.listings.isEmpty) {
+                note("Followed stock filings couldn’t refresh. Earlier reports are still available.")
+            }
+            if let followedRows, followedRows.query == query {
+                IncludedFilingUpdates(entries: followedRows.entries, listings: query.archive.listings, companyScope: archiveScope,
+                                      watch: query.watch, featuresLead: featuresLead)
+            } else {
+                ProgressView("Reading followed filings").font(.kea(.footnote))
+            }
         }
-        IncludedFilingUpdates(companies: companies, listings: listings, companyScope: archiveScope,
-                              watch: watch, excluding: events, featuresLead: featuresLead)
     }
 
     private func featured(in receipt: OwnerFilingWatch) -> OwnerFilingWatch.Item? {
