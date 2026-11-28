@@ -1,5 +1,9 @@
 # Kea build status
 
+## November 28 development
+
+The combined portfolio chart uses balances and dates parsed during its history validation. For five fictional accounts sharing 366 dates per account, the Mac preparation median fell from 22.45 ms to 16.55 ms over nine runs each. Every combined date, balance, account scope and retrieval timestamp matched. The native brokerage history suite passed again. The private filing monitor completed at 12:00:28 AM Pacific with $18.852268 in remaining AI allowance.
+
 ## November 27 development
 
 Recorded and statement balance histories compare the checked UTC timestamps directly. Kea allocates new display dates when it prepares chart points and keeps the newest reported timestamp for each date. A Mac fixture with five recorded accounts and 366 daily balances each prepared its combined series in a median 24 ms, down from 37 ms over seven runs each. The combined brokerage suite passed, including the 365-day floor, the same-day clock tolerance and the UTC midnight boundary. This change follows build 91.

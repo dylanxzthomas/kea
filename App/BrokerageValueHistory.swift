@@ -35,6 +35,10 @@ struct BrokerageValueHistory: Decodable {
     }
 
     func validate(account: String, now: Date) throws {
+        _ = try checkedPoints(account: account, now: now)
+    }
+
+    fileprivate func checkedPoints(account: String, now: Date) throws -> [CombinedBrokerageHistory.Point] {
         guard schemaVersion == "brokerage-value-history-v1", Self.validAccount(account), account == accountId else {
             throw OwnerResearchError.invalidResponse
         }
@@ -51,14 +55,17 @@ struct BrokerageValueHistory: Decodable {
             utc.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
             let latest = utc.startOfDay(for: at)
             let earliest = latest.addingTimeInterval(-365 * 86_400)
-            guard points.allSatisfy({ point in
-                guard let day = point.day else { return false }
-                return (earliest...latest).contains(day) && point.amount != nil
-            }) else { throw OwnerResearchError.invalidResponse }
+            return try points.map { point in
+                guard let day = point.day, (earliest...latest).contains(day), let amount = point.amount else {
+                    throw OwnerResearchError.invalidResponse
+                }
+                return .init(date: point.date, day: day, amount: amount)
+            }
         case .unavailable, .accountUnavailable, .notConfigured:
             guard source == (status == .notConfigured ? nil : "SnapTrade"), retrievedAt == nil, currency == nil, points.isEmpty else {
                 throw OwnerResearchError.invalidResponse
             }
+            return []
         }
     }
 }
@@ -223,7 +230,7 @@ struct CombinedBrokerageHistory: Equatable {
 
     fileprivate struct Member {
         let account: Account
-        let points: [BrokerageValueHistory.Point]
+        let points: [Point]
         let stamp: String
     }
 
@@ -242,7 +249,7 @@ struct CombinedBrokerageHistory: Equatable {
                 unsupported += 1
                 omitted.append(.init(account: account, reason: .unsupported))
             case .receipt(let receipt):
-                guard (try? receipt.validate(account: account.id, now: now)) != nil else {
+                guard let points = try? receipt.checkedPoints(account: account.id, now: now) else {
                     omitted.append(.init(account: account, reason: .failed))
                     continue
                 }
@@ -252,7 +259,7 @@ struct CombinedBrokerageHistory: Equatable {
                         omitted.append(.init(account: account, reason: .unknownCurrency))
                         continue
                     }
-                    byCurrency[currency, default: []].append(.init(account: account, points: receipt.points,
+                    byCurrency[currency, default: []].append(.init(account: account, points: points,
                                                                    stamp: receipt.retrievedAt ?? ""))
                 case .empty: omitted.append(.init(account: account, reason: .noHistory))
                 case .accountUnavailable: omitted.append(.init(account: account, reason: .accountUnavailable))
@@ -272,8 +279,8 @@ struct CombinedBrokerageHistory: Equatable {
             for points in daily.dropFirst() { shared.formIntersection(points.keys) }
             let points = shared.sorted().compactMap { date -> Point? in
                 let amounts = daily.compactMap { $0[date]?.amount }
-                guard amounts.count == members.count, let day = daily[0][date]?.day else { return nil }
-                return Point(date: date, day: day, amount: amounts.reduce(0, +))
+                guard let datePoint = daily[0][date] else { return nil }
+                return Point(date: date, day: datePoint.day, amount: amounts.reduce(0, +))
             }
             let stamps = members.map(\.stamp).sorted {
                 (OwnerFilingCheckValidator.timestamp($0) ?? .distantPast) < (OwnerFilingCheckValidator.timestamp($1) ?? .distantPast)
@@ -545,7 +552,11 @@ struct RecordedBrokerageBalances {
                     omitted.append(.init(account: account, reason: .unknownCurrency))
                     continue
                 }
-                let points = snapshots.filter { $0.currency == latest.currency }.map(\.point)
+                let points = snapshots.compactMap { snapshot -> CombinedBrokerageHistory.Point? in
+                    guard snapshot.currency == latest.currency,
+                          let amount = BrokerageValueHistory.Point.decimalAmount(snapshot.amount) else { return nil }
+                    return .init(date: snapshot.day, day: snapshot.utcDay, amount: amount)
+                }
                 members[latest.currency, default: []].append(.init(account: account, points: points,
                                                                   stamp: latest.asOf.formatted(.iso8601)))
             } catch {
