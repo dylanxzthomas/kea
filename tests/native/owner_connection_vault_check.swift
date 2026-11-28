@@ -253,6 +253,24 @@ import Foundation
             check(!pending.isReadingRememberedConnection && pendingDirectory.factories == 0 && pendingVault.bytes == nil,
                   "Forgetting during a deferred reconnect prevents all credential use")
         }
+        pendingVault.bytes = savedBytes
+        delayedStatus = nil
+        let replacedReconnect = Task { try await pending.reconnectRemembered(expectedOrigin: remote) }
+        await settle()
+        check(pending.isReadingRememberedConnection && delayedStatus != nil,
+              "A remembered reconnect can be pending when the reader chooses another connection")
+        try pending.connect(address: local, sessionToken: token)
+        await settle()
+        let replacementSession = pending.sessionID
+        delayedStatus?.resume(returning: savedBytes)
+        do {
+            try await replacedReconnect.value
+            preconditionFailure("A replaced reconnect must not start another session")
+        } catch is CancellationError {
+            check(pending.isConnected && pending.sessionID == replacementSession && pending.server == local &&
+                  pendingDirectory.factories == 1 && pendingDirectory.approvedOrigins.isEmpty,
+                  "A late remembered credential cannot replace the newly approved connection")
+        }
         let opaque = try OwnerConnectionImport(data: savedBytes).rememberingIntent()
         check(!String(describing: opaque).contains(token) && !String(reflecting: opaque).contains(token), "Pending remembered payload has redacted descriptions")
         opaque.discard(); rejects("Discarded pending opt-in cannot be stored") { try opaque.store(in: vault.adapter) }
