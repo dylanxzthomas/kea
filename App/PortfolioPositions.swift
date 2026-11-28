@@ -6778,6 +6778,7 @@ private struct PositionStockSearch: View {
     @FocusState private var focused: Bool
     @State private var text = ""
     @State private var response: (request: Query, listings: [SECListing], available: Bool)?
+    @State private var includedSearch: IncludedListingSearch.Prepared?
 
     private struct Query: Hashable {
         let text: String
@@ -6792,8 +6793,7 @@ private struct PositionStockSearch: View {
     private var matchingResponse: (request: Query, listings: [SECListing], available: Bool)? {
         response.flatMap { $0.request == request ? $0 : nil }
     }
-    private var results: [SECListing] {
-        let included = IncludedReportedScreens.listings(matching: query)
+    private func results(included: [SECListing], query: String) -> [SECListing] {
         var seen = Set<String>()
         let exact = query.uppercased()
         let merged = (included + (matchingResponse?.listings ?? []))
@@ -6805,6 +6805,12 @@ private struct PositionStockSearch: View {
     }
 
     var body: some View {
+        let query = query
+        let valid = SECListing.validQuery(query)
+        let phase = valid ? IncludedListingSearch.phase(for: query, prepared: includedSearch) : .ready([])
+        let included: [SECListing] = if case .ready(let matches) = phase { matches } else { [] }
+        let results = results(included: included, query: query)
+        let preparingQuery = phase == .preparing ? query : nil
         List {
             TextField("Ticker or company name", text: $text)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -6828,10 +6834,12 @@ private struct PositionStockSearch: View {
                 .accessibilityIdentifier("portfolio.add.stock.\(listing.id)")
             }
             if !query.isEmpty {
-                if !SECListing.validQuery(query) {
+                if !valid {
                     Text("Enter a ticker or company name using up to 96 characters.").foregroundStyle(Palette.muted)
                 } else if request != nil && matchingResponse == nil {
                     ProgressView("Checking SEC listings")
+                } else if preparingQuery != nil && results.isEmpty {
+                    ProgressView("Searching included SEC listings")
                 } else if results.isEmpty {
                     Text(matchingResponse?.available == true ? "No SEC listings match your search."
                          : "No listings in the included archive match your search.")
@@ -6841,6 +6849,12 @@ private struct PositionStockSearch: View {
         }
         .navigationTitle("Find a stock").navigationBarTitleDisplayMode(.inline)
         .onAppear { focused = true }
+        .task(id: preparingQuery) {
+            guard let preparingQuery else { return }
+            let result = await IncludedListingSearch.prepare(preparingQuery)
+            guard !Task.isCancelled, result.query == self.query else { return }
+            includedSearch = result
+        }
         .task(id: request) {
             guard let key = request else { response = nil; return }
             do {
