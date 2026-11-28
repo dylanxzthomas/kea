@@ -830,7 +830,11 @@ final class OwnerResearchStore: ObservableObject {
             try Task.checkCancellation()
             guard let self, isConnected, sessionID == session else { throw CancellationError() }
             let checkedAt = now()
-            try response.validate(for: key.company, now: checkedAt, depth: key.depth)
+            try await Task.detached(priority: .userInitiated) {
+                try response.validate(for: key.company, now: checkedAt, depth: key.depth)
+            }.value
+            try Task.checkCancellation()
+            guard isConnected, sessionID == session else { throw CancellationError() }
             if let retrieved = response.retrievedAt.flatMap({ OwnerFilingCheckValidator.timestamp($0) }) {
                 let expiresAt = min(retrieved, checkedAt).addingTimeInterval(5 * 60)
                 if expiresAt > checkedAt { financialHistoryCache[key] = (response, expiresAt) }

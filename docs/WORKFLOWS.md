@@ -6,6 +6,8 @@ Updated November 25, 2026. The table below describes the current development che
 
 Opening Portfolio shows the balance, chart and holdings while the included SEC filing preview loads. If you switch accounts or portfolios during that read, the preview follows the new selection and only shows filings for its holdings.
 
+Opening a supported holding shows the company name and its research sections while Kea prepares the bundled figures. Available included figures can appear while a connected financial-history read is pending. The figure keeps its original filing and period. Returning to Portfolio keeps the linked or manual account selection.
+
 Switching from Manual portfolios back to Linked accounts can show the same account and chart from the current session while the brokerage refresh runs. The new verified balance and chart replace the earlier read as they arrive. A temporary outage leaves dates and retry visible. A removed account or rejected authorization clears the affected snapshot.
 
 Opening Updates shows the tabs and available issuer news while the included filings load. The quiet state appears after the selected archive finishes. Changing between My watchlist and All monitored applies the new filing scope immediately. Screener controls respond while the included archive loads, and the displayed rows and comparisons follow the selected period and filters.

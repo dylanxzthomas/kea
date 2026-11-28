@@ -19,6 +19,21 @@ struct CompanyLatestReportSection: View {
         let session: UUID
     }
 
+    private struct IncludedReport {
+        let company: ResearchCompany
+        let report: CompanyLatestReport?
+        let earnings: CompanyLatestReport.Earnings?
+
+        static func read(_ company: ResearchCompany, now: Date) -> Self {
+            let history = IncludedFinancialHistory.recent(for: company)
+            let report = CompanyLatestReport.includedSupplemental(for: company)
+                ?? history.flatMap { CompanyLatestReport.from($0, for: company) }
+            let earnings = CompanyLatestReport.latestEarnings(in: history?.earningsReleases ?? [], for: company, now: now)
+            return .init(company: company, report: report, earnings: earnings)
+        }
+    }
+
+    @State private var included: IncludedReport?
     @State private var result: (request: Request, report: CompanyLatestReport, exact: Bool)?
     @State private var release: (request: Request, earnings: CompanyLatestReport.Earnings)?
 
@@ -31,9 +46,9 @@ struct CompanyLatestReportSection: View {
         let current = request
         let liveReport = result?.request == current ? result?.report : nil
         let liveRelease = release?.request == current ? release?.earnings : nil
-        let bundled = includedReport
-        let bundledReleases = IncludedFinancialHistory.recent(for: company)?.earningsReleases ?? []
-        let bundledRelease = CompanyLatestReport.latestEarnings(in: bundledReleases, for: company, now: .now)
+        let archived = included?.company == company ? included : nil
+        let bundled = archived?.report
+        let bundledRelease = archived?.earnings
         let useBundledReport = (bundled?.current.end ?? "") > (liveReport?.current.end ?? "")
         let useBundledRelease = bundledRelease.map { bundled in liveRelease.map { bundled.isPreferred(to: $0) } ?? true } ?? false
         let report = useBundledReport ? bundled : liveReport
@@ -46,7 +61,18 @@ struct CompanyLatestReportSection: View {
                     report.current.end == candidate.revenue.current.periodEnd ? (candidate, useBundledRelease) : nil
                 }
                 content(report, included: useBundledReport, earnings: sameEnd)
+            } else if archived == nil && !company.cik.isEmpty {
+                ProgressView("Reading included reports").font(.kea(.footnote))
             }
+        }
+        .task(id: company) {
+            guard included?.company != company, !company.cik.isEmpty else { return }
+            let requested = company
+            let archived = await Task.detached(priority: .userInitiated) {
+                IncludedReport.read(requested, now: .now)
+            }.value
+            guard !Task.isCancelled else { return }
+            included = archived
         }
         .task(id: current) {
             guard let current else { return }
@@ -55,11 +81,6 @@ struct CompanyLatestReportSection: View {
     }
 
     private var figureFont: Font { lead ? .display(size: leadSize, weight: .light) : .display(.title3, weight: .regular) }
-
-    private var includedReport: CompanyLatestReport? {
-        CompanyLatestReport.includedSupplemental(for: company)
-            ?? IncludedFinancialHistory.recent(for: company).flatMap { CompanyLatestReport.from($0, for: company) }
-    }
 
     private func earningsRelease(_ earnings: CompanyLatestReport.Earnings, included: Bool = false) -> some View {
         let figure = earnings.revenue
@@ -288,19 +309,25 @@ struct CompanyLatestReportSection: View {
 
     @MainActor private func loadHistory(_ current: Request, for company: ResearchCompany) async {
         guard let receipt = try? await owner.readFinancialHistory(for: company) else { return }
-        showEarnings(receipt.earningsReleases ?? [], for: current)
-        if let report = CompanyLatestReport.from(receipt, for: company) { show(report, for: current, exact: false) }
+        let figures = await Task.detached(priority: .userInitiated) {
+            let earnings = CompanyLatestReport.latestEarnings(in: receipt.earningsReleases ?? [], for: company, now: .now)
+            return (earnings, CompanyLatestReport.from(receipt, for: company))
+        }.value
+        if let candidate = figures.0 { showEarnings(candidate, for: current) }
+        if let report = figures.1 { show(report, for: current, exact: false) }
     }
 
     @MainActor private func loadEarnings(_ current: Request, for company: ResearchCompany) async {
         guard OwnerFilingWatch.reportedRevenueIssuers[company.symbol] == company.cik,
               let watch = try? await owner.readFilingWatch(), !Task.isCancelled, current == request else { return }
-        showEarnings(watch.items, for: current)
+        let candidate = await Task.detached(priority: .userInitiated) {
+            CompanyLatestReport.latestEarnings(in: watch.items, for: company, now: .now)
+        }.value
+        if let candidate { showEarnings(candidate, for: current) }
     }
 
-    @MainActor private func showEarnings(_ items: [OwnerFilingWatch.Item], for current: Request) {
-        guard !Task.isCancelled, current == request,
-              let candidate = CompanyLatestReport.latestEarnings(in: items, for: company, now: .now) else { return }
+    @MainActor private func showEarnings(_ candidate: CompanyLatestReport.Earnings, for current: Request) {
+        guard !Task.isCancelled, current == request else { return }
         if let release, release.request == current, !candidate.isPreferred(to: release.earnings) { return }
         release = (current, candidate)
     }
