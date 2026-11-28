@@ -3448,7 +3448,8 @@ struct PortfolioChangesSection: View {
             handledRefresh = refreshAttempt
             await read(explicit: explicit)
             while !Task.isCancelled, requested == key, visible, owner.isConnected, !scope.isEmpty {
-                do { try await Task.sleep(for: .seconds(TodayFilingReadPolicy.spacing)) }
+                let delay = policy.delay(session: requested.session, now: .now)
+                do { try await Task.sleep(for: .seconds(delay)) }
                 catch { return }
                 await read()
             }
@@ -3815,25 +3816,39 @@ struct PortfolioChangesSection: View {
         }
         let freshArchive = await archiveRead
         guard !Task.isCancelled, owner.isConnected, requested == key else { return }
-        // A follow change or a newer watch read can arrive while other holdings are resolving.
-        let latestWatch = owner.currentListingWatch
-        let archive = freshArchive ?? owner.currentListedEarningsArchive
-        let at = Date.now
-        let retained = owner.retainedHeldSECFilings(for: holdings.listings, expectedIssuers: holdings.expectedIssuers)
-        let rejected = owner.rejectedHeldSECFilings(for: holdings.listings, expectedIssuers: holdings.expectedIssuers)
-        let rejectedIDs = Set(rejected.map(\.id))
-        let listingReads = rejected + listed.filter { !rejectedIDs.contains($0.id) }
-        let changes = PortfolioChanges.select(watch: freshWatch ?? owner.currentFilingWatch, directory: owner.companies, scope: holdings,
-                                              listed: listingReads, listingWatch: latestWatch, retained: retained, archive: archive,
-                                              archiveListings: archiveListings, session: requested.session, readAt: at,
-                                              latestMaterialFirst: linkedFilingsNewestFirst)
-        let coverage = PortfolioChanges.filingCoverage(watch: freshWatch, scope: holdings, listed: listingReads,
-                                                       listingWatch: latestWatch, now: at)
-        let showingEarlierMonitor = freshWatch == nil && changes.contains {
-            if case .watch = $0.source { return true }
-            return false
+        let directory = owner.companies
+        let newestFirst = linkedFilingsNewestFirst
+        // A follow change or newer monitor read can arrive while a projection is being prepared.
+        while !Task.isCancelled, owner.isConnected, requested == key, activeRead == readID {
+            let latestWatch = owner.currentListingWatch
+            let currentWatch = owner.currentFilingWatch
+            let listingReadID = owner.listingWatchState?.readID
+            let archive = freshArchive ?? owner.currentListedEarningsArchive
+            let at = Date.now
+            let retained = owner.retainedHeldSECFilings(for: holdings.listings, expectedIssuers: holdings.expectedIssuers)
+            let rejected = owner.rejectedHeldSECFilings(for: holdings.listings, expectedIssuers: holdings.expectedIssuers)
+            let rejectedIDs = Set(rejected.map(\.id))
+            let listingReads = rejected + listed.filter { !rejectedIDs.contains($0.id) }
+            let (changes, coverage) = await Task.detached(priority: .userInitiated) {
+                let changes = PortfolioChanges.select(watch: currentWatch, directory: directory, scope: holdings,
+                                                      listed: listingReads, listingWatch: latestWatch, retained: retained, archive: archive,
+                                                      archiveListings: archiveListings, session: requested.session, readAt: at,
+                                                      latestMaterialFirst: newestFirst)
+                let coverage = PortfolioChanges.filingCoverage(watch: freshWatch == nil ? nil : currentWatch, scope: holdings,
+                                                               listed: listingReads, listingWatch: latestWatch, now: at)
+                return (changes, coverage)
+            }.value
+            guard !Task.isCancelled, owner.isConnected, requested == key, activeRead == readID else { return }
+            guard owner.currentFilingWatch == currentWatch, owner.listingWatchState?.readID == listingReadID,
+                  Set(owner.rejectedHeldSECFilings(for: holdings.listings, expectedIssuers: holdings.expectedIssuers).map(\.id)) == rejectedIDs
+            else { continue }
+            let showingEarlierMonitor = freshWatch == nil && changes.contains {
+                if case .watch = $0.source { return true }
+                return false
+            }
+            result = (requested, changes, coverage.checkedThrough, false, showingEarlierMonitor, rejectedIDs, coverage.missingSymbols)
+            return
         }
-        result = (requested, changes, coverage.checkedThrough, false, showingEarlierMonitor, rejectedIDs, coverage.missingSymbols)
     }
 }
 

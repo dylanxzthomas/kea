@@ -1044,10 +1044,14 @@ struct TodayFilingReadPolicy: Equatable {
     func shouldRead(visible: Bool, connected: Bool, session: UUID, now: Date, explicit: Bool = false) -> Bool {
         guard connected else { return false }
         if explicit { return true }
-        guard visible else { return false }
-        guard self.session == session, let attemptedAt else { return true }
+        return visible && delay(session: session, now: now) == 0
+    }
+
+    func delay(session: UUID, now: Date) -> TimeInterval {
+        guard self.session == session, let attemptedAt else { return 0 }
         // A clock set backwards must not hold the next read forever.
-        return now < attemptedAt || now.timeIntervalSince(attemptedAt) >= Self.spacing
+        let elapsed = now.timeIntervalSince(attemptedAt)
+        return elapsed < 0 ? 0 : max(0, Self.spacing - elapsed)
     }
 
     mutating func began(session: UUID, at now: Date) { self.session = session; attemptedAt = now }
