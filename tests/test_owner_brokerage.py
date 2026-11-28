@@ -293,8 +293,7 @@ class BrokerReadChecks(unittest.TestCase):
         reader = Mock()
         reader.account_id = SnapTradePersonalReader("test-client", SIGNING_KEY).account_id
         reader.accounts.return_value = [account(ACCOUNT, "Brokerage", connection_id=CONNECTION)]
-        reader.connections.return_value = [{"id": CONNECTION, "disabled": False}]
-        barrier = Barrier(2, timeout=3)
+        barrier = Barrier(3, timeout=3)
 
         def positions(raw_id, *, deadline):
             self.assertEqual((raw_id, deadline), (ACCOUNT, 11))
@@ -306,8 +305,14 @@ class BrokerReadChecks(unittest.TestCase):
             barrier.wait()
             raise ValueError("Cash temporarily unavailable.")
 
+        def connections(*, deadline):
+            self.assertEqual(deadline, 2.5)
+            barrier.wait()
+            return [{"id": CONNECTION, "disabled": False}]
+
         reader.positions.side_effect = positions
         reader.cash.side_effect = cash
+        reader.connections.side_effect = connections
         service = OwnerBrokerage(reader, monotonic=lambda: 1, now=lambda: NOW)
         result = service.read()
         self.assertEqual(result["status"], "available")
@@ -320,6 +325,7 @@ class BrokerReadChecks(unittest.TestCase):
         self.assertEqual(service.read(), result)
         reader.positions.assert_called_once()
         reader.cash.assert_called_once()
+        reader.connections.assert_called_once()
 
     def test_connection_health_is_bound_to_the_exact_account_and_optional(self):
         reader = Mock()

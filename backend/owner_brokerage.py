@@ -46,6 +46,7 @@ _SNAPSHOT_TTL_SECONDS = 600
 _EMPTY_SNAPSHOT_TTL_SECONDS = 15
 _FAILURE_TTL_SECONDS = 30
 _READ_DEADLINE_SECONDS = 10
+_CONNECTION_STATUS_DEADLINE_SECONDS = 1.5
 _HISTORY_CONCURRENT_READS = 6
 _HISTORY_CACHE_ENTRIES = 24
 _ACTIVITY_DAYS = 90
@@ -586,13 +587,16 @@ class OwnerBrokerage:
     def _snapshot(self, deadline):
         now = datetime.fromisoformat(self._now().replace("Z", "+00:00"))
         accounts = self._investment_accounts(now, deadline)
-        # Read one account at a time. Positions and cash are independent provider GETs
-        # with the same overall deadline and separate failure handling.
-        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="brokerage-snapshot") as reads:
-            snapshots = [self._account(*entry, now, deadline, reads) for entry in accounts.values()]
         connection_ids = [_uuid(item.get("connection_id")) for _, _, item in accounts.values()]
-        if any(connection_ids) and self._monotonic() < deadline:
-            connections = self._connections_by_id(min(deadline, self._monotonic() + 1.5))
+        # Read one account at a time. Connection status is independent of the account-field reads.
+        connection_read = None
+        with ThreadPoolExecutor(max_workers=3, thread_name_prefix="brokerage-snapshot") as reads:
+            if any(connection_ids) and self._monotonic() < deadline:
+                status_deadline = min(deadline, self._monotonic() + _CONNECTION_STATUS_DEADLINE_SECONDS)
+                connection_read = reads.submit(self._connections_by_id, status_deadline)
+            snapshots = [self._account(*entry, now, deadline, reads) for entry in accounts.values()]
+        if connection_read is not None:
+            connections = connection_read.result()
             for account, identifier in zip(snapshots, connection_ids):
                 if (connection := connections.get(identifier)) is not None:
                     if not connection["disabled"]:
