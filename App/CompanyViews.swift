@@ -1511,6 +1511,7 @@ private struct IncludedSECListingReader: View {
 private struct ScreenPresetsRail: View {
     @EnvironmentObject private var router: AppRouter
     @Environment(\.locale) private var locale
+    @State private var previews: [ReportedScreenPreset: ReportedStockScreenReceipt]?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1522,11 +1523,23 @@ private struct ScreenPresetsRail: View {
             }
             .scrollClipDisabled()
         }
+        .task {
+            guard previews == nil else { return }
+            let results = await Task.detached(priority: .userInitiated) {
+                var receipts: [ReportedScreenPreset: ReportedStockScreenReceipt] = [:]
+                for preset in ReportedScreenPreset.allCases {
+                    receipts[preset] = IncludedReportedScreens.screen(metric: preset.metric, period: preset.period,
+                                                                      criteria: preset.criteria)
+                }
+                return receipts
+            }.value
+            guard !Task.isCancelled else { return }
+            previews = results
+        }
     }
 
     private func card(_ preset: ReportedScreenPreset) -> some View {
-        let top = ReportedScreenPreset.top(IncludedReportedScreens.screen(metric: preset.metric, period: preset.period,
-                                                                          criteria: preset.criteria), locale: locale)
+        let top = ReportedScreenPreset.top(previews?[preset], locale: locale)
         return Button {
             preset.apply(to: .standard)
             router.push(.reportedStockScreen, in: .companies)
@@ -1545,7 +1558,10 @@ private struct ScreenPresetsRail: View {
                                 .foregroundStyle(ReportedScreenPreset.figureTint(item.rate, metric: preset.metric))
                         }
                     }
-                    if top.isEmpty {
+                    if previews == nil {
+                        ProgressView("Reading included rankings").font(.kea(.caption))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else if top.isEmpty {
                         Text("Open to rank with the connected archive").font(.kea(.caption)).foregroundStyle(Palette.muted)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
