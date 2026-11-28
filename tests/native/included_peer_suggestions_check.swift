@@ -21,12 +21,12 @@
     static let asml = SECListing(symbol: "ASML", name: "ASML Holding", cik: "0000937966", exchange: "Nasdaq")
     static let klac = SECListing(symbol: "KLAC", name: "KLA", cik: "0000319201", exchange: "Nasdaq")
 
-    static func main() async {
+    @MainActor static func main() async {
         let clock = ContinuousClock()
         if CommandLine.arguments.contains("--before") {
             // The replaced first entry: the empty-query body derived suggestions on the main thread, then the first
             // typed query matched in the body too.
-            check(Thread.isMainThread)
+            MainActor.preconditionIsolated()
             var suggestions: IncludedPeerSuggestions.Suggestions?
             let empty = clock.measure { suggestions = SECPeerComparison.suggestedPeers(for: asml, in: IncludedListedFinancialHistory.listings) }
             let typed = clock.measure { _ = IncludedReportedScreens.listings(matching: "AMAT") }
