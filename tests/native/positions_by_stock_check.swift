@@ -59,6 +59,17 @@ import Foundation
         precondition(nvidia?.netShares == 22 && nvidia?.pricedLots == 0 && nvidia?.marketValue == nil, "no guessed price")
         precondition(summary.rows.map(\.ticker) == ["AAPL", "GOOGL", "GOOG", "NVDA"], "valued rows first, largest first: \(summary.rows.map(\.ticker))")
         precondition(summary.separate == 0)
+        precondition(summary.hasCompleteHoldings && summary.reportedAccounts == 2 && summary.totalAccounts == 2)
+        let missingHoldings = BrokeragePortfolioReceipt.Account(id: first[1].id, name: first[1].name,
+            positionsAsOf: nil, cashAsOf: nil, positions: nil, cash: nil, unsupportedPositions: 0)
+        let partialAccounts = PositionsByStock.make(accounts: [first[0], missingHoldings], directory: directory, mark: mark)
+        precondition(!partialAccounts.hasCompleteHoldings && partialAccounts.reportedAccounts == 1 && partialAccounts.totalAccounts == 2)
+        precondition(row(partialAccounts, "AAPL")?.netShares == 12 && row(partialAccounts, "GOOGL") == nil)
+        precondition(LinkedStockExposure.make(partialAccounts) == nil && LinkedStockExposure.brokerage(partialAccounts) == nil)
+        let confirmedEmpty = BrokeragePortfolioReceipt.Account(id: first[1].id, name: first[1].name,
+            positionsAsOf: first[1].positionsAsOf, cashAsOf: nil, positions: [], cash: nil, unsupportedPositions: 0)
+        let synced = PositionsByStock.make(accounts: [first[0], confirmedEmpty], directory: directory, mark: mark)
+        precondition(synced.hasCompleteHoldings && synced.reportedAccounts == 2 && LinkedStockExposure.make(synced) != nil)
         let exposure = LinkedStockExposure.make(summary)!
         precondition(exposure.priced == 3 && exposure.known == 4 && exposure.long == 2454 && exposure.short == 0)
         precondition(exposure.holdings.map(\.stock.ticker) == ["AAPL", "GOOGL", "GOOG"])

@@ -1332,6 +1332,10 @@ struct PositionsByStock {
     let rows: [Row]
     /// Positions shown only in their own accounts.
     let separate: Int
+    let reportedAccounts: Int
+    let totalAccounts: Int
+
+    var hasCompleteHoldings: Bool { reportedAccounts == totalAccounts }
 
     static func make(accounts: [BrokeragePortfolioReceipt.Account], directory: [ResearchCompany], now: Date = .now,
                      mark: (BrokeragePortfolioReceipt.Position) -> LinkedPositionMark?) -> Self {
@@ -1389,7 +1393,8 @@ struct PositionsByStock {
             default: return left.ticker < right.ticker
             }
         }
-        return Self(rows: rows, separate: separate)
+        return Self(rows: rows, separate: separate, reportedAccounts: accounts.filter { $0.positions != nil }.count,
+                    totalAccounts: accounts.count)
     }
 }
 
@@ -1562,6 +1567,7 @@ struct LinkedStockExposure {
     let brokerageDay: String?
 
     static func make(_ positions: PositionsByStock) -> Self? {
+        guard positions.hasCompleteHoldings else { return nil }
         let priced = positions.rows.compactMap { row -> (stock: PositionsByStock.Row, value: Decimal)? in
             guard let value = row.marketValue, !value.isNaN else { return nil }
             return (row, value)
@@ -1570,6 +1576,7 @@ struct LinkedStockExposure {
     }
 
     static func brokerage(_ positions: PositionsByStock) -> Self? {
+        guard positions.hasCompleteHoldings else { return nil }
         let estimated = positions.rows.compactMap { row -> (PositionsByStock.Row, BrokerageHoldingEstimate)? in
             row.brokerageValue.map { (row, $0) }
         }
@@ -2105,10 +2112,24 @@ private struct StockExposureScope: Hashable {
     let lastReported: Bool
 }
 
+private struct BrokerageQuoteLookup {
+    let directory: [ResearchCompany]
+    let known: [String: MarketSnapshot]
+    let listed: [String: SECListingQuoteReceipt.Quote]
+
+    func quote(_ position: BrokeragePortfolioReceipt.Position) -> MarketSnapshot? {
+        LinkedAccountPricing.quote(for: position, directory: directory, known: known, listed: listed)
+    }
+
+    func mark(_ position: BrokeragePortfolioReceipt.Position) -> LinkedPositionMark? {
+        LinkedPositionMark(position: position, quote: quote(position))
+    }
+}
+
 private struct BrokerageStockExposureReader<StockTitle: View>: View {
     let scope: StockExposureScope
     let sample: BrokerageSample?
-    let mark: (BrokeragePortfolioReceipt.Position) -> LinkedPositionMark?
+    let readQuotes: () -> BrokerageQuoteLookup
     @ViewBuilder let stockTitle: (PositionsByStock.Row) -> StockTitle
 
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -2117,11 +2138,11 @@ private struct BrokerageStockExposureReader<StockTitle: View>: View {
     @State private var lastReported: Bool
     @State private var refreshing = false
 
-    init(scope: StockExposureScope, sample: BrokerageSample?, mark: @escaping (BrokeragePortfolioReceipt.Position) -> LinkedPositionMark?,
+    init(scope: StockExposureScope, sample: BrokerageSample?, readQuotes: @escaping () -> BrokerageQuoteLookup,
          @ViewBuilder stockTitle: @escaping (PositionsByStock.Row) -> StockTitle) {
         self.scope = scope
         self.sample = sample
-        self.mark = mark
+        self.readQuotes = readQuotes
         self.stockTitle = stockTitle
         _lastReported = State(initialValue: scope.lastReported)
     }
@@ -2182,7 +2203,8 @@ private struct BrokerageStockExposureReader<StockTitle: View>: View {
 
     @ViewBuilder private func exposure(_ accounts: [BrokeragePortfolioReceipt.Account], containsOtherAccounts: Bool) -> some View {
         let directory = sample == nil ? owner.companies : ResearchCompany.initial
-        let positions = PositionsByStock.make(accounts: accounts, directory: directory) { lastReported ? nil : mark($0) }
+        let quotes = readQuotes()
+        let positions = PositionsByStock.make(accounts: accounts, directory: directory) { lastReported ? nil : quotes.mark($0) }
         let exposure = LinkedStockExposure.make(positions) ?? LinkedStockExposure.brokerage(positions)
         let name = accounts.count == 1 ? accounts[0].name : containsOtherAccounts ? "\(accounts.count) selected accounts" : "All accounts"
         if let exposure {
@@ -7430,6 +7452,9 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     var body: some View {
+        let quoteRead = quoteRequest
+        let listingRead = listedQuoteRequest
+        let pricing = quoteLookup(known: quoteRead, listed: listingRead)
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if sample != nil {
@@ -7484,7 +7509,7 @@ private struct LinkedBrokerageAccounts: View {
                                     .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
                             }
                         }
-                        accounts(receipt)
+                        accounts(receipt, pricing: pricing)
                     case .received:
                         ProgressView("Reading linked accounts")
                     }
@@ -7537,7 +7562,7 @@ private struct LinkedBrokerageAccounts: View {
             holdingComparison = nil
         }) { close in
             if let selection = detailedHolding {
-                linkedHoldingDetails(selection, close: close)
+                linkedHoldingDetails(selection, pricing: pricing, close: close)
             }
         }
         .keaSidePanel(isPresented: $choosingBroker, onDismiss: {
@@ -7560,7 +7585,9 @@ private struct LinkedBrokerageAccounts: View {
         }
         .privacySensitive()
         .navigationDestination(item: $openedExposure) { scope in
-            BrokerageStockExposureReader(scope: scope, sample: sample, mark: mark, stockTitle: stockTitle)
+            BrokerageStockExposureReader(scope: scope, sample: sample, readQuotes: {
+                quoteLookup(known: quoteRequest, listed: listedQuoteRequest)
+            }, stockTitle: stockTitle)
         }
         .navigationDestination(item: $openedComparison) { $0.reader }
         .task(id: accountRead) { await refreshAccounts() }
@@ -7575,12 +7602,12 @@ private struct LinkedBrokerageAccounts: View {
             await openPortal()
             if portalAttempt == attempt { portalAttempt = nil }
         }
-        .task(id: scenePhase == .active ? quoteRequest : nil) {
-            guard scenePhase == .active, let request = quoteRequest else { return }
+        .task(id: scenePhase == .active ? quoteRead : nil) {
+            guard scenePhase == .active, let request = quoteRead else { return }
             await trackPrices { await readQuotes(for: request) }
         }
-        .task(id: scenePhase == .active ? listedQuoteRequest : nil) {
-            guard scenePhase == .active, let request = listedQuoteRequest else { return }
+        .task(id: scenePhase == .active ? listingRead : nil) {
+            guard scenePhase == .active, let request = listingRead else { return }
             await trackPrices { await readListedQuotes(for: request) }
         }
     }
@@ -7741,7 +7768,7 @@ private struct LinkedBrokerageAccounts: View {
         }
     }
 
-    @ViewBuilder private func accounts(_ receipt: BrokeragePortfolioReceipt) -> some View {
+    @ViewBuilder private func accounts(_ receipt: BrokeragePortfolioReceipt, pricing: BrokerageQuoteLookup) -> some View {
         if sample != nil, let retrieved = receipt.retrievedAt {
             Text("Fictional sample as of " + displayTime(retrieved))
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
@@ -7788,13 +7815,13 @@ private struct LinkedBrokerageAccounts: View {
                 reportedAccountValues(selected)
             }
             if sample == nil && !accountRefreshFailed { syncCoverage(selected) }
-            let stockPositions = PositionsByStock.make(accounts: selected, directory: sample == nil ? owner.companies : ResearchCompany.initial, mark: mark)
+            let stockPositions = PositionsByStock.make(accounts: selected, directory: pricing.directory, mark: pricing.mark)
             let allocated = sample == nil && selected.count == 1
                 ? selected.first.flatMap { BrokerageHoldingsAllocation.make($0) } : nil
             if scope == "all" && receipt.accounts.count > 1 {
                 positionsByStock(stockPositions)
             } else if let account = selected.first {
-                accountHoldings(account)
+                accountHoldings(account, pricing: pricing)
             }
             if sample == nil {
                 filingUpdates(for: selected)
@@ -7826,10 +7853,10 @@ private struct LinkedBrokerageAccounts: View {
                 }
                 .accessibilityIdentifier("brokerage.calendar")
             }
-            if sample == nil {
+            if sample == nil && stockPositions.hasCompleteHoldings {
                 linkedComparison(selected, positions: stockPositions)
             }
-            marketSummary(selected)
+            marketSummary(selected, pricing: pricing)
             if allocated == nil, (LinkedStockExposure.make(stockPositions) ?? LinkedStockExposure.brokerage(stockPositions)) != nil {
                 stockExposure(selected)
             }
@@ -7842,7 +7869,7 @@ private struct LinkedBrokerageAccounts: View {
                 VStack(alignment: .leading, spacing: 12) {
                     SectionHeader(title: account.name)
                     if scope == "all" && receipt.accounts.count > 1 {
-                        accountHoldings(account)
+                        accountHoldings(account, pricing: pricing)
                         accountHistory(account)
                         accountActivity(account)
                     }
@@ -7984,14 +8011,14 @@ private struct LinkedBrokerageAccounts: View {
         }
     }
 
-    @ViewBuilder private func marketSummary(_ accounts: [BrokeragePortfolioReceipt.Account]) -> some View {
+    @ViewBuilder private func marketSummary(_ accounts: [BrokeragePortfolioReceipt.Account], pricing: BrokerageQuoteLookup) -> some View {
         let holdings = accounts.flatMap { $0.positions ?? [] }
         let connectedHoldings = accounts.filter { !BrokerageHoldingEstimate.needsReconnect($0) }.flatMap { $0.positions ?? [] }
         let unsupported = accounts.map(\.unsupportedPositions).reduce(0, +)
         let excluded = holdings.count - connectedHoldings.count + unsupported
         let unreadableAccounts = accounts.filter { $0.positions == nil }.count
         if !holdings.isEmpty || unsupported > 0 {
-            if let summary = LinkedAccountPricing.summary(positions: connectedHoldings, unsupported: excluded, mark: mark) {
+            if let summary = LinkedAccountPricing.summary(positions: connectedHoldings, unsupported: excluded, mark: pricing.mark) {
                 if !summary.total.isNaN {
                     if accounts.contains(where: { $0.reportedNetValue != nil }) {
                         LabeledContent("Value of priced holdings", value: markAmount(summary.total)).monospacedDigit()
@@ -8002,7 +8029,7 @@ private struct LinkedBrokerageAccounts: View {
                     Text("\(summary.priced) of \(summary.reported) reported positions priced\(unreadableAccounts > 0 ? " · Some accounts unavailable" : "")")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 }
-                if let gain = summary.gain, !gain.isNaN {
+                if unreadableAccounts == 0, let gain = summary.gain, !gain.isNaN {
                     LabeledContent("Unrealized change") {
                         unrealizedMove(gain, costBasis: summary.gainCostBasis, currency: "USD")
                     }
@@ -8013,7 +8040,7 @@ private struct LinkedBrokerageAccounts: View {
                     guard let shares = Decimal(string: position.quantity, locale: Locale(identifier: "en_US_POSIX")),
                           let exchange = secExchange(for: position) else { return nil }
                     let identity = HeldSECListing(symbol: position.ticker, exchange: exchange).id
-                    return .init(id: identity, symbol: position.ticker, shares: shares, quote: currentQuote(position))
+                    return .init(id: identity, symbol: position.ticker, shares: shares, quote: pricing.quote(position))
                 }
                 if let change = PortfolioPriceChanges.estimate(rows) {
                     PortfolioPriceChangesOverview(change: change, reportedCount: summary.reported,
@@ -8067,19 +8094,15 @@ private struct LinkedBrokerageAccounts: View {
 
     /// Directory quotes count only for the market source that read them; listing quotes only for the
     /// exact current request, so nothing from an earlier session or response is priced.
-    private func currentQuote(_ position: BrokeragePortfolioReceipt.Position) -> MarketSnapshot? {
+    private func quoteLookup(known request: QuoteRequest?, listed listingRequest: ListedQuoteRequest?) -> BrokerageQuoteLookup {
         if let sample {
-            return LinkedAccountPricing.quote(for: position, directory: ResearchCompany.initial, known: sample.quotes, listed: [:])
+            return .init(directory: ResearchCompany.initial, known: sample.quotes, listed: [:])
         }
-        let known = quoteRequest.map { quotedRequest?.covers($0) == true ? quotes : [:] } ?? [:]
+        let known = request.map { quotedRequest?.covers($0) == true ? quotes : [:] } ?? [:]
         let listed = listedQuotes.flatMap { result in
-            listedQuoteRequest.map { result.request.covers($0) ? result.quotes : [:] }
+            listingRequest.map { result.request.covers($0) ? result.quotes : [:] }
         } ?? [:]
-        return LinkedAccountPricing.quote(for: position, directory: owner.companies, known: known, listed: listed)
-    }
-
-    private func mark(_ position: BrokeragePortfolioReceipt.Position) -> LinkedPositionMark? {
-        LinkedPositionMark(position: position, quote: currentQuote(position))
+        return .init(directory: owner.companies, known: known, listed: listed)
     }
 
     private func holdingsAllocation(account: BrokeragePortfolioReceipt.Account,
@@ -8130,7 +8153,10 @@ private struct LinkedBrokerageAccounts: View {
     @ViewBuilder private func positionsByStock(_ summary: PositionsByStock) -> some View {
         if !summary.rows.isEmpty {
             LazyVStack(alignment: .leading, spacing: 10) {
-                SectionHeader(title: "Positions by stock", detail: sample == nil ? "Across all accounts" : "Fictional sample · across all accounts")
+                let title = accountRefreshFailed ? "Last reported positions by stock" : "Positions by stock"
+                let coverage = summary.hasCompleteHoldings ? "Across all accounts"
+                    : "Holdings reported by \(summary.reportedAccounts) of \(summary.totalAccounts) accounts"
+                SectionHeader(title: title, detail: sample == nil ? coverage : "Fictional sample · " + coverage)
                 ForEach(summary.rows) { row in
                     stockRow(row)
                     Hairline()
@@ -8172,6 +8198,7 @@ private struct LinkedBrokerageAccounts: View {
             }
         }
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("brokerage.byStock.row.\(row.id)")
     }
 
     private func stockAccounts(_ row: PositionsByStock.Row, showQuote: Bool) -> some View {
@@ -8348,22 +8375,22 @@ private struct LinkedBrokerageAccounts: View {
         }
     }
 
-    private func accountHoldings(_ account: BrokeragePortfolioReceipt.Account) -> some View {
+    private func accountHoldings(_ account: BrokeragePortfolioReceipt.Account, pricing: BrokerageQuoteLookup) -> some View {
         let previous = account.positions == nil && sample == nil ? owner.lastReportedBrokerageDetails.holdings[account.id] : nil
         let datedAccount = sample == nil ? owner.lastReportedBrokerageDetails.accountWithRetainedHoldings(account) : nil
         let count = previous?.unsupported ?? account.unsupportedPositions
         return LazyVStack(alignment: .leading, spacing: 0) {
-            SectionHeader(title: previous == nil ? "Holdings" : "Last reported holdings",
+            SectionHeader(title: previous == nil && !accountRefreshFailed ? "Holdings" : "Last reported holdings",
                           detail: asOf(previous?.asOf ?? account.positionsAsOf)).padding(.bottom, 4)
             if let positions = account.positions {
                 if positions.isEmpty && count == 0 { Text("No positions reported.") }
                 ForEach(positions) { position in
-                    linkedHolding(position, account: account, lastReported: accountRefreshFailed)
+                    linkedHolding(position, account: account, pricing: pricing, lastReported: accountRefreshFailed)
                     Hairline()
                 }
             } else if let datedAccount, let positions = datedAccount.positions {
                 ForEach(positions) { position in
-                    linkedHolding(position, account: datedAccount, lastReported: true)
+                    linkedHolding(position, account: datedAccount, pricing: pricing, lastReported: true)
                     Hairline()
                 }
             } else if let previous {
@@ -8389,7 +8416,7 @@ private struct LinkedBrokerageAccounts: View {
     private func accountCash(_ account: BrokeragePortfolioReceipt.Account) -> some View {
         let previous = account.cash == nil && sample == nil ? owner.lastReportedBrokerageDetails.cash[account.id] : nil
         return VStack(alignment: .leading, spacing: 0) {
-            SectionHeader(title: previous == nil ? "Cash" : "Last reported cash",
+            SectionHeader(title: previous == nil && !accountRefreshFailed ? "Cash" : "Last reported cash",
                           detail: asOf(previous?.asOf ?? account.cashAsOf)).padding(.bottom, 4)
             if let balances = account.cash ?? previous?.balances {
                 if balances.isEmpty { Text("No cash balances reported.") }
@@ -8425,14 +8452,14 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     private func linkedHolding(_ position: BrokeragePortfolioReceipt.Position, account: BrokeragePortfolioReceipt.Account,
-                               lastReported: Bool) -> some View {
+                               pricing: BrokerageQuoteLookup, lastReported: Bool) -> some View {
         let selection = HoldingSelection(session: owner.sessionID, accountID: account.id, position: position)
         let company = sample == nil ? position.researchCompany(in: owner.companies) : nil
         let exchange = sample == nil ? secExchange(for: position) : nil
         let fund = sample == nil ? FundResearch.heldListing(for: position).flatMap(FundResearch.matches) : nil
         let canOpenResearch = fund != nil || exchange != nil || (openCompany != nil && company != nil)
         let shares = "\(position.quantity) \(position.quantity == "1" ? "share" : "shares")"
-        let amount = linkedAmount(position, account: account, selection: selection, lastReported: lastReported)
+        let amount = linkedAmount(position, account: account, selection: selection, pricing: pricing, lastReported: lastReported)
         let summary = HoldingRowLabel(ticker: position.ticker, subtitle: shares, amount: amount)
         return HStack(spacing: 4) {
             Group {
@@ -8470,10 +8497,10 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     private func linkedAmount(_ position: BrokeragePortfolioReceipt.Position, account: BrokeragePortfolioReceipt.Account,
-                              selection: HoldingSelection, lastReported: Bool) -> HoldingRowAmount? {
+                              selection: HoldingSelection, pricing: BrokerageQuoteLookup, lastReported: Bool) -> HoldingRowAmount? {
         let context = "linked|\(selection.session)|\(selection.scopeID)"
         let datedOnly = lastReported || BrokerageHoldingEstimate.needsReconnect(account)
-        if !datedOnly, let mark = mark(position) {
+        if !datedOnly, let mark = pricing.mark(position) {
             return .init(basis: "Market value", text: markAmount(mark.value), value: mark.value,
                          context: "\(context)|USD|\(mark.feed)",
                          change: HoldingRowAmount.Change.quoted(position, mark: mark, locale: locale))
@@ -8500,7 +8527,7 @@ private struct LinkedBrokerageAccounts: View {
         showsHoldingDetails = true
     }
 
-    private func linkedHoldingDetails(_ selection: HoldingSelection, close: @escaping () -> Void) -> some View {
+    private func linkedHoldingDetails(_ selection: HoldingSelection, pricing: BrokerageQuoteLookup, close: @escaping () -> Void) -> some View {
         let receipt = sample?.portfolio ?? owner.recentBrokeragePortfolio
         let read = selection.read(receipt, previous: owner.lastReportedBrokerageDetails, session: owner.sessionID)
         return NavigationStack(path: $holdingPath) {
@@ -8532,7 +8559,7 @@ private struct LinkedBrokerageAccounts: View {
                             }
                         }
                         Hairline()
-                        if !datedOnly, let mark = mark(position) {
+                        if !datedOnly, let mark = pricing.mark(position) {
                             VStack(alignment: .leading, spacing: 8) {
                                 LabeledContent("Market value", value: markAmount(mark.value))
                                 LabeledContent("Last trade", value: mark.price.formatted(.currency(code: "USD").locale(locale)

@@ -252,6 +252,8 @@ flowchart TD
     RetainedCurrencyHistory --> DatedBalanceChart["Latest reported balance above history with its own dated cutoff"]
     BalanceHeadline --> DatedBalanceChart
     LinkedAccounts --> HoldingsFirst["After balance chart · Holdings or Positions by stock"]
+    HoldingsFirst --> HoldingsCoverage["Partial read · show how many accounts reported · keep dated lots under their own account"]
+    HoldingsCoverage --> HeldPosition
     HoldingsFirst --> HeldPosition
     HoldingsFirst --> LinkedFilingGlance
     LinkedAccounts --> LinkedAllocation["Estimated allocation · positions sync time and separate currencies"]
