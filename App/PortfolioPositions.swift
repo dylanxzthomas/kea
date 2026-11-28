@@ -3592,11 +3592,16 @@ struct PortfolioChangesSection: View {
                 }
             }
         case .listing(let listing, let filing):
+            let report = FilingAlert.ListedReport(listing: listing, accession: filing.accession, form: filing.form,
+                                                  filedAt: filing.filedAt, documentURL: filing.documentUrl)
+            let opensFiling = change.isMaterialListingNotice && !change.isVerified && !change.earningsWithheld && report.canOpen
             VStack(alignment: .leading, spacing: 3) {
                 if !compact {
                     Text(featured ? "Reported change" : "Holding filing").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
                 }
-                Button { router.push(.secListing(listing), in: origin) } label: {
+                Button {
+                    router.push(linkedFilingsNewestFirst && opensFiling ? .listedFilingNotice(report) : .secListing(listing), in: origin)
+                } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("\(listing.name) \(SECListingWatchText.label(filing).lowercased())")
@@ -3650,14 +3655,10 @@ struct PortfolioChangesSection: View {
                         Text("Read what changed").font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
                     }
                     .accessibilityIdentifier("portfolio.change.statement.\(listing.id)")
-                } else if !change.earningsWithheld, change.isMaterialListingNotice {
-                    let report = FilingAlert.ListedReport(listing: listing, accession: filing.accession, form: filing.form,
-                                                          filedAt: filing.filedAt, documentURL: filing.documentUrl)
-                    if report.canOpen {
-                        Button("Read filing update") { router.push(.listedFilingNotice(report), in: origin) }
-                            .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
-                            .accessibilityIdentifier("portfolio.change.readFiling.\(listing.id)")
-                    }
+                } else if opensFiling && !linkedFilingsNewestFirst {
+                    Button("Read filing update") { router.push(.listedFilingNotice(report), in: origin) }
+                        .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+                        .accessibilityIdentifier("portfolio.change.readFiling.\(listing.id)")
                 }
                 if let url = listing.originalURL(filing.documentUrl, accession: filing.accession) {
                     CompactSECFilingLink(title: "Original \(filing.form)", url: url)

@@ -764,6 +764,7 @@ struct ListedFilingNotificationPage: View {
     @State private var readingSession: UUID?
     @State private var statementFailed: UUID?
     @State private var attempt = 0
+    @State private var includedEvidence: IncludedEvidence?
     @State private var workspace: OwnerWorkspaceStart?
     @ScaledMetric(relativeTo: .largeTitle) private var figureSize: CGFloat = 44
 
@@ -776,6 +777,16 @@ struct ListedFilingNotificationPage: View {
     private struct EvidenceRequest: Equatable {
         let session: UUID?
         let attempt: Int
+    }
+
+    private struct IncludedEvidence {
+        let report: FilingAlert.ListedReport
+        let statement: SECListingDetailReceipt.ReportedChanges.Report?
+        let earnings: [OwnerFilingWatch.Item]
+    }
+
+    private var includedRequest: FilingAlert.ListedReport? {
+        reader.mode != .demo && report.canOpen && (readsStatement || report.form == "8-K") ? report : nil
     }
 
     private var checkedStatement: SECListingStatementReceipt? {
@@ -806,13 +817,13 @@ struct ListedFilingNotificationPage: View {
         if report.canOpen, let source = report.source {
             let now = Date.now
             let request = issuerRequest
-            let earnings = exactEarnings(now: now)
+            let archived = includedEvidence.flatMap { $0.report == includedRequest ? $0 : nil }
+            let earnings = archived.flatMap { exactEarnings(bundled: $0.earnings, now: now) }
             let item = report.verifiedIssuerItem(in: issuerWatch, now: now)
             let reportedEvent = item?.verifiedCurrentEvent(now: now)
             let connectedFigures = verifiedFigures(source: source, now: now)
-            let includedFigures = connectedFigures == nil && readsStatement && reader.mode != .demo
-                ? IncludedListedFinancialHistory.exactComparison(for: report.listing, filing: report.filing, now: now)
-                    .flatMap { DigestReportedFigures.statement($0, source: source, locale: locale) }
+            let includedFigures = connectedFigures == nil
+                ? archived?.statement.flatMap { DigestReportedFigures.statement($0, source: source, locale: locale) }
                 : nil
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -833,7 +844,8 @@ struct ListedFilingNotificationPage: View {
                         if figures.isEarningsExhibit {
                             CompactSECFilingLink(title: "Read earnings exhibit", url: figures.source)
                         }
-                    } else if reportedEvent == nil && ((readingSession != nil && readingSession == evidenceSession)
+                    } else if reportedEvent == nil && ((includedRequest != nil && archived == nil)
+                                || (readingSession != nil && readingSession == evidenceSession)
                                 || (report.isTSMMonthlyDocument && issuerLoading?.session != nil && issuerLoading?.session == evidenceSession)) {
                         ProgressView("Checking for reported figures").font(.kea(.footnote))
                     } else if readsStatement, let session = evidenceSession {
@@ -881,6 +893,7 @@ struct ListedFilingNotificationPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
             }
             .canvasBackground().navigationTitle("Filing update").navigationBarTitleDisplayMode(.inline)
+            .task(id: includedRequest) { await readIncludedEvidence() }
             .task(id: EvidenceRequest(session: evidenceSession, attempt: attempt)) {
                 guard let session = evidenceSession else { return }
                 await refreshEvidence(session: session)
@@ -904,18 +917,34 @@ struct ListedFilingNotificationPage: View {
         return nil
     }
 
-    private func exactEarnings(now: Date) -> (item: OwnerFilingWatch.Item, figures: DigestReportedFigures, included: Bool)? {
-        guard report.form == "8-K", reader.mode != .demo else { return nil }
+    private func exactEarnings(bundled: [OwnerFilingWatch.Item], now: Date) -> (item: OwnerFilingWatch.Item, figures: DigestReportedFigures, included: Bool)? {
+        guard report.form == "8-K" else { return nil }
         let checked = [watched?.verifiedEarningsRelease(for: report.filing, now: now), report.verifiedIssuerItem(in: issuerWatch, now: now)]
             .compactMap { $0 }.filter { report.matches($0, now: now) }
-        let bundled = (IncludedListedEarnings.forListing(report.listing, now: now) + IncludedListedEarnings.history(for: report.listing, now: now))
-            .filter { report.matches($0, now: now) }
         let company = ResearchCompany(symbol: report.listing.symbol, name: report.listing.name, cik: report.listing.cik)
         guard let event = EarningsCalendarEvent.releases(nil, archived: checked, bundled: bundled, companies: [company], now: now).first,
               let result = event.result, let revenue = result.revenue,
               let item = (checked + bundled).first(where: { EarningsCalendarResult.from($0, now: now) == result }) else { return nil }
         let figures = DigestReportedFigures.release(revenue, eps: result.eps, locale: locale, dilutedEPSLabel: "GAAP diluted EPS")
         return (item, figures, event.includedReport)
+    }
+
+    @MainActor private func readIncludedEvidence() async {
+        guard let requested = includedRequest, includedEvidence?.report != requested else { return }
+        let readsStatement = readsStatement
+        let archived = await Task.detached(priority: .userInitiated) {
+            let now = Date.now
+            let statement = readsStatement
+                ? IncludedListedFinancialHistory.exactComparison(for: requested.listing, filing: requested.filing, now: now)
+                : nil
+            let earnings = requested.form == "8-K"
+                ? (IncludedListedEarnings.forListing(requested.listing, now: now) + IncludedListedEarnings.history(for: requested.listing, now: now))
+                    .filter { requested.matches($0, now: now) }
+                : []
+            return IncludedEvidence(report: requested, statement: statement, earnings: earnings)
+        }.value
+        guard !Task.isCancelled, includedRequest == requested else { return }
+        includedEvidence = archived
     }
 
     @MainActor private func refreshEvidence(session: UUID) async {
