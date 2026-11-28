@@ -25,13 +25,14 @@ struct CompaniesView: View {
     /// Only the connected private desk prices followed companies, and only while the app is active.
     private var quoteKey: QuoteKey? {
         guard watchlist.usesPrivateDesk, owner.isConnected, scenePhase == .active else { return nil }
-        let symbols = watchlist.directory.filter { watchlist.followedSymbols.contains($0.symbol) }.map(\.symbol).sorted()
+        let followed = watchlist.followedSymbols
+        let symbols = watchlist.directory.filter { followed.contains($0.symbol) }.map(\.symbol).sorted()
         return symbols.isEmpty ? nil : QuoteKey(session: owner.sessionID, symbols: symbols)
     }
 
     /// Same-market-day moves only (`WatchlistHeatmap.map`), keyed by symbol.
-    private var moves: [String: WatchlistHeatmap.Tile] {
-        guard let quoteRead, quoteRead.key == quoteKey else { return [:] }
+    private func moves(for key: QuoteKey?) -> [String: WatchlistHeatmap.Tile] {
+        guard let quoteRead, quoteRead.key == key else { return [:] }
         return Dictionary(quoteRead.map.tiles.map { ($0.symbol, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
@@ -44,18 +45,22 @@ struct CompaniesView: View {
 
     var body: some View {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let exactStatement = store.mode == .demo ? nil : FinancialHistorySelection.Statement.search(query, companies: watchlist.directory)
+        let directory = watchlist.directory
+        let privateAccess = watchlist.usesPrivateDesk
+        let exactStatement = store.mode == .demo ? nil : FinancialHistorySelection.Statement.search(query, companies: directory)
         // A company name such as Realty Income is also a normal listing query.
         let wantedStatement = store.mode == .demo ? nil : FinancialHistorySelection.Statement.parseSearch(query, allowBareIncome: false)
         let searchesSEC = !query.isEmpty && store.mode != .demo && exactStatement == nil
         let selected = watchlist.followedSymbols
-        let matches = exactStatement?.companies ?? watchlist.directory.filter { $0.matchesDirectoryQuery(search) }
+        let matches = exactStatement?.companies ?? directory.filter { $0.matchesDirectoryQuery(search) }
         let exactMatch = matches.first { $0.symbol.caseInsensitiveCompare(query) == .orderedSame }
         let following = matches.filter { selected.contains($0.symbol) }
         let others = matches.filter { !selected.contains($0.symbol) }
+        let quote = quoteKey
+        let movesBySymbol = moves(for: quote)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if !watchlist.usesPrivateDesk { directoryStatus.padding(.bottom, 6) }
+                if !privateAccess { directoryStatus.padding(.bottom, 6) }
                 if search.isEmpty {
                     // Explore: the screener, comparison and portfolio as compact cards, not stacked buttons.
                     KeaGlanceRail {
@@ -91,20 +96,22 @@ struct CompaniesView: View {
                     sectionShortcuts(for: exactMatch)
                 }
                 // Keep one row identity while a company moves across the two headings.
-                ForEach(following + others) { company in
-                    VStack(alignment: .leading, spacing: 0) {
-                        if company.id == following.first?.id {
-                            listHeader("Following", count: following.count)
-                        } else if company.id == others.first?.id {
-                            listHeader(following.isEmpty ? "Supported companies" : "More to research", count: others.count)
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(following + others) { company in
+                        VStack(alignment: .leading, spacing: 0) {
+                            if company.id == following.first?.id {
+                                listHeader("Following", count: following.count)
+                            } else if company.id == others.first?.id {
+                                listHeader(following.isEmpty ? "Supported companies" : "More to research", count: others.count)
+                            }
+                            CompanyRow(company: company, move: movesBySymbol[company.symbol])
+                            if company.id != following.last?.id && company.id != others.last?.id { Hairline() }
                         }
-                        CompanyRow(company: company, move: moves[company.symbol])
-                        if company.id != following.last?.id && company.id != others.last?.id { Hairline() }
                     }
                 }
                 if searchesSEC {
-                    SECListingSearchSection(query: wantedStatement?.company ?? query, curated: watchlist.directory,
-                                            included: !watchlist.usesPrivateDesk, requestedStatement: wantedStatement?.statement)
+                    SECListingSearchSection(query: wantedStatement?.company ?? query, curated: directory,
+                                            included: !privateAccess, requestedStatement: wantedStatement?.statement)
                         .id(SECListingSearchSection.Key(session: owner.sessionID, query: query))
                 }
             }
@@ -123,7 +130,7 @@ struct CompaniesView: View {
                 showsPortfolio = false
             }
         }
-        .task(id: quoteKey) { await readQuotes(quoteKey) }
+        .task(id: quote) { await readQuotes(quote) }
         .keaTabTitle("Companies")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
     }
