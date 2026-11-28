@@ -53,20 +53,42 @@ struct IncludedArchiveDirectory: Codable {
     }
 }
 
+/// Cache the outcome of each bundled receipt check, including unavailable receipts. A company’s
+/// first archive read does not block checks for other companies already in use by the interface.
+private final class IncludedReceiptChecks<Value> {
+    private final class Check {
+        let lock = NSLock()
+        var value: Value?
+    }
+
+    private let lock = NSLock()
+    private var checks: [String: Check] = [:]
+
+    func value(for id: String, load: () -> Value) -> Value {
+        let check = lock.withLock {
+            if let existing = checks[id] { return existing }
+            let created = Check()
+            checks[id] = created
+            return created
+        }
+        return check.lock.withLock {
+            if let value = check.value { return value }
+            let value = load()
+            check.value = .some(value)
+            return value
+        }
+    }
+}
+
 /// A dated collection of public SEC figures included with the app, available before connecting.
 enum IncludedFinancialHistory {
-    private static let lock = NSLock()
-    private static var histories: [String: OwnerFinancialHistory] = [:]
-    private static var checked = Set<String>()
+    private static let histories = IncludedReceiptChecks<OwnerFinancialHistory?>()
 
     static func recent(for company: ResearchCompany) -> OwnerFinancialHistory? {
         guard ResearchCompany.initial.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) else { return nil }
-        lock.lock()
-        defer { lock.unlock() }
-        if checked.insert(company.symbol).inserted {
-            histories[company.symbol] = validatedHistory(for: company, data: resource(company.symbol))
+        return histories.value(for: company.symbol) {
+            validatedHistory(for: company, data: resource(company.symbol))
         }
-        return histories[company.symbol]
     }
 
     static let tsmQuarter: OwnerTSMQuarterReport? = {
@@ -159,8 +181,7 @@ enum IncludedFinancialHistory {
 }
 
 enum IncludedListedFinancialHistory {
-    private static let lock = NSLock()
-    private static var validatedListings: [String: Bool] = [:]
+    private static let validatedListings = IncludedReceiptChecks<Bool>()
     private static let available: [String: SECListingDetailReceipt] = {
         guard let data = IncludedArchiveDirectory.read(IncludedArchiveDirectory.histories) else { return [:] }
         return decode(data)
@@ -183,12 +204,10 @@ enum IncludedListedFinancialHistory {
 
     static func history(for listing: SECListing) -> SECListingDetailReceipt? {
         guard let receipt = available[listing.id], receipt.listing == listing else { return nil }
-        lock.lock()
-        defer { lock.unlock() }
-        if validatedListings[listing.id] == nil {
-            validatedListings[listing.id] = valid(receipt, for: listing, now: .now)
+        let verified = validatedListings.value(for: listing.id) {
+            valid(receipt, for: listing, now: .now)
         }
-        return validatedListings[listing.id] == true ? receipt : nil
+        return verified ? receipt : nil
     }
 
     static func exactComparison(for listing: SECListing, filing: SECListingDetailReceipt.Filing,

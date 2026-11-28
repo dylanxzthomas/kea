@@ -840,6 +840,8 @@ The private Mac service checks the configured research issuers approximately eve
 
 The separate financial history refresh checks supported exchange listings for original SEC earnings exhibits. The authenticated listing detail includes the previously verified archive for the exact ticker, CIK and exchange even when a new SEC submissions request fails. The company overview and earnings reader combine those receipts with the included history and the selected listing’s watch receipts. This background acquisition uses the shared SEC limit and has no model cost. A deliberate deeper refresh can preserve up to sixteen original quarterly releases for the analyst evidence reader. The iPhone Earnings documents reader can also use a separately validated bundled history for an exact listing. Lam Research uses the sixteen-quarter bundle and opens the selected accession from a quarter picker. The company overview, calendar and portfolio updates continue to read up to four recent releases. The validated long archive replaces its own receipt atomically and preserves the earlier four-release file when it first expands. The routine scheduler stays on its four-release scan.
 
+The earnings calendar prepares included reported events in the background and reuses that preparation for the same issuer coverage and exchange day. Connected filing reads still take precedence for the same verified event. Each bundled financial-history validation is cached under its own exact issuer or listing, so unrelated issuer checks can proceed independently.
+
 ```mermaid
 flowchart LR
     Follow[Exact followed SEC listing] --> Poll[Due listing check]

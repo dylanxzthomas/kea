@@ -726,7 +726,7 @@ struct EarningsCalendarEvent: Identifiable {
         return merge(releases: [], filings: Array(reports.values))
     }
 
-    private static func exchangeDay(_ date: Date) -> String {
+    static func exchangeDay(_ date: Date) -> String {
         date.formatted(Date.ISO8601FormatStyle(timeZone: TimeZone(identifier: "America/New_York")!)
             .year().month().day().dateSeparator(.dash))
     }
@@ -1068,6 +1068,7 @@ struct EarningsCalendarView: View {
     @State private var attempt = 0
     @State private var report: Report?
     @State private var schedule: Schedule?
+    @State private var includedReports: IncludedReports?
     @State private var listedArchive: (session: UUID, receipt: ListedEarningsArchiveReceipt)?
     @State private var selectedSource: SourceLink?
     @State private var selectedQuarter: QuarterSelection?
@@ -1107,6 +1108,16 @@ struct EarningsCalendarView: View {
         let events: [EarningsCalendarEvent]
         let retainedReleases: [OwnerFilingWatch.Item]
         let unavailable: Bool
+    }
+    private struct IncludedReportsRequest: Equatable {
+        let companies: [ResearchCompany]
+        let issuers: [ResearchCompany]
+        let day: String
+    }
+    private struct IncludedReports {
+        let request: IncludedReportsRequest
+        let issuerEvents: [EarningsCalendarEvent]
+        let listedEvents: [EarningsCalendarEvent]
     }
     private struct QuarterSelection: Identifiable {
         enum Issuer { case listing(SECListing), company(ResearchCompany) }
@@ -1254,14 +1265,22 @@ struct EarningsCalendarView: View {
             return EarningsCalendarEvent.widerSchedule(currentSchedule?.receipt, now: today,
                                                        refreshFailed: currentSchedule?.failed == true)
         }
-        let archive = EarningsCalendarEvent.widerIncludedReports(now: today, excluding: companies)
-        let history = EarningsCalendarEvent.includedListedReleaseHistory(now: today, excluding: companies)
+        let included = currentIncludedReports?.listedEvents ?? []
         let watched = EarningsCalendarEvent.watchedListedReports(owner.currentListingWatch, now: today)
         let retained = EarningsCalendarEvent.retainedListedReports(
             activeListedArchive, now: today,
             for: IncludedListedFinancialHistory.listings, excluding: companies
         )
-        return EarningsCalendarEvent.listedCalendarHistory(checked: retained + watched, included: archive + history)
+        return EarningsCalendarEvent.listedCalendarHistory(checked: retained + watched, included: included)
+    }
+    private var includedReportsRequest: IncludedReportsRequest? {
+        guard !sample, !upcoming, !dividendsShown else { return nil }
+        // Fixed scopes resolve exact holding identities independently of the wider report preview.
+        return .init(companies: companies, issuers: fixedScope ? scopedCompanies : companies,
+                     day: EarningsCalendarEvent.exchangeDay(today))
+    }
+    private var currentIncludedReports: IncludedReports? {
+        includedReports?.request == includedReportsRequest ? includedReports : nil
     }
     private var listedArchiveSession: UUID? {
         owner.isConnected && !sample ? owner.sessionID : nil
@@ -1327,12 +1346,11 @@ struct EarningsCalendarView: View {
     }
     private var events: [EarningsCalendarEvent] {
         if sample { return EarningsCalendarEvent.examples(companies: companies, today: today, calendar: calendar) }
-        let reported = currentReport?.events ?? EarningsCalendarEvent.reports(companies: fixedScope ? scopedCompanies : companies, now: today)
-        let monthsReported = Set(reported.lazy.filter { $0.kind == .monthlyResults }.compactMap(\.periodEnd))
-        let upcoming = upcomingSchedule.filter { event in
+        if !upcoming { return currentReport?.events ?? currentIncludedReports?.issuerEvents ?? [] }
+        let monthsReported = Set((currentReport?.events ?? []).lazy.filter { $0.kind == .monthlyResults }.compactMap(\.periodEnd))
+        return upcomingSchedule.filter { event in
             event.kind != .monthlySales || (event.periodEnd.map { !monthsReported.contains($0) } ?? true)
         }
-        return upcoming + reported
     }
 
     var body: some View {
@@ -1425,6 +1443,7 @@ struct EarningsCalendarView: View {
             }
         }
         .task(id: request) { await load(request) }
+        .task(id: includedReportsRequest) { await prepareIncludedReports(includedReportsRequest) }
         .task(id: scheduleRequest) { await loadSchedule(scheduleRequest) }
         .task(id: listedArchiveSession) { await loadListedArchive(listedArchiveSession) }
         .task(id: owner.sessionID) {
@@ -1730,7 +1749,9 @@ struct EarningsCalendarView: View {
     }
 
     @ViewBuilder private var emptyState: some View {
-        if let linked, let message = linked.emptyMessage(covered: coverageCompanies, sample: sample) {
+        if let includedReportsRequest, includedReports?.request != includedReportsRequest {
+            ProgressView("Reading included earnings reports")
+        } else if let linked, let message = linked.emptyMessage(covered: coverageCompanies, sample: sample) {
             Text(message).foregroundStyle(Palette.muted)
         } else if let portfolioScope, let message = portfolioScope.emptyMessage {
             Text(message).foregroundStyle(Palette.muted)
@@ -1964,6 +1985,19 @@ struct EarningsCalendarView: View {
         if let next = calendar.date(byAdding: .month, value: months, to: month) { showMonth(next) }
     }
 
+    @MainActor private func prepareIncludedReports(_ request: IncludedReportsRequest?) async {
+        guard let request, includedReports?.request != request else { return }
+        let now = today
+        let prepared = await Task.detached(priority: .userInitiated) {
+            let archive = EarningsCalendarEvent.widerIncludedReports(now: now, excluding: request.companies)
+            let history = EarningsCalendarEvent.includedListedReleaseHistory(now: now, excluding: request.companies)
+            let issuerEvents = EarningsCalendarEvent.reports(companies: request.issuers, now: now)
+            return IncludedReports(request: request, issuerEvents: issuerEvents, listedEvents: archive + history)
+        }.value
+        guard !Task.isCancelled, request == includedReportsRequest else { return }
+        includedReports = prepared
+    }
+
     @MainActor private func loadListedArchive(_ session: UUID?) async {
         guard !Task.isCancelled, session == listedArchiveSession else { return }
         guard let session else { listedArchive = nil; return }
@@ -2009,11 +2043,15 @@ struct EarningsCalendarView: View {
         let now = Date()
         let filed = reads.map(\.filings)
         let archived = reads.flatMap(\.archived)
-        let tsmResults = EarningsCalendarEvent.filedResults(tsmData, now: now)
-        let combined = EarningsCalendarEvent.reports(watchData, archived: archived,
-            filings: tsmResults + filed.flatMap { $0 }, companies: current.companies, now: now)
-        report = Report(request: current, events: combined, retainedReleases: (watchData?.items ?? []) + archived,
-                        unavailable: watchData == nil && filed.isEmpty && tsmResults.isEmpty)
+        let prepared = await Task.detached(priority: .userInitiated) {
+            let tsmResults = EarningsCalendarEvent.filedResults(tsmData, now: now)
+            let combined = EarningsCalendarEvent.reports(watchData, archived: archived,
+                filings: tsmResults + filed.flatMap { $0 }, companies: current.companies, now: now)
+            return Report(request: current, events: combined, retainedReleases: (watchData?.items ?? []) + archived,
+                          unavailable: watchData == nil && filed.isEmpty && tsmResults.isEmpty)
+        }.value
+        guard !Task.isCancelled, current == request else { return }
+        report = prepared
     }
 }
 
