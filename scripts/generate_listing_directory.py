@@ -44,6 +44,37 @@ def history_ranges(archive):
     return ranges
 
 
+def ranked_ranges(archive):
+    """Index separate ranked and filterable receipts for each metric and period."""
+    document = archive.decode("utf-8")
+    decoder = json.JSONDecoder()
+    whitespace = re.compile(r"\s*")
+    opening = whitespace.match(document).end()
+    if document[opening] != "[":
+        raise ValueError("Expected an array of ranked receipts")
+    cursor = whitespace.match(document, opening + 1).end()
+    character_end = byte_end = 0
+    ranges = {}
+    while document[cursor] != "]":
+        receipt, end = decoder.raw_decode(document, cursor)
+        scope = "thresholds" if receipt.get("criteria") is not None else "ranked"
+        key = f"{receipt['metric']}:{receipt['period']}:{scope}"
+        if key in ranges:
+            raise ValueError("Repeated ranked receipt identity")
+        offset = byte_end + len(document[character_end:cursor].encode("utf-8"))
+        length = len(document[cursor:end].encode("utf-8"))
+        ranges[key] = {"offset": offset, "length": length}
+        character_end, byte_end = end, offset + length
+        cursor = whitespace.match(document, end).end()
+        if document[cursor] == ",":
+            cursor = whitespace.match(document, cursor + 1).end()
+        elif document[cursor] != "]":
+            raise ValueError("Missing ranked receipt separator")
+    if document[cursor + 1:].strip():
+        raise ValueError("Unexpected content after ranked receipts")
+    return ranges
+
+
 with tempfile.TemporaryDirectory(prefix="kea-listing-directory-") as directory:
     executable = Path(directory) / "generate"
     subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-parse-as-library", *SOURCES,
@@ -53,12 +84,16 @@ with tempfile.TemporaryDirectory(prefix="kea-listing-directory-") as directory:
 assets = ROOT / "App" / "IncludedFinancials"
 path = assets / "Listing-directory.json"
 archive = (assets / "Listed-histories.json").read_bytes()
+screens = (assets / "Stock-screens.json").read_bytes()
 index = json.loads(path.read_text(encoding="utf-8"))
 ranges = history_ranges(archive)
+ranked = ranked_ranges(screens)
 expected = {f"{item['cik']}:{item['symbol']}:{item['exchange']}" for item in index["historyListings"]}
-if set(ranges) != expected or hashlib.sha256(archive).hexdigest() != index["historyHash"]:
+if (set(ranges) != expected or hashlib.sha256(archive).hexdigest() != index["historyHash"]
+        or hashlib.sha256(screens).hexdigest() != index["screenHash"]):
     raise ValueError("Listing index and archive no longer match")
 index["historyRanges"] = ranges
+index["rankedArchive"]["ranges"] = ranked
 with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=assets, prefix=".listing-directory-", delete=False) as output:
     generated = Path(output.name)
     json.dump(index, output, separators=(",", ":"), sort_keys=True)
@@ -67,4 +102,4 @@ try:
     generated.replace(path)
 finally:
     generated.unlink(missing_ok=True)
-print(f"Indexed the original byte ranges for {len(ranges)} listing receipts.")
+print(f"Indexed {len(ranges)} listing receipts and {len(ranked)} ranked screen receipts by byte range.")

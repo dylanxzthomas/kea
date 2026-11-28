@@ -3,7 +3,7 @@ import CryptoKit
 
 /// Listing identity only. The original receipts still supply every displayed financial figure.
 struct IncludedArchiveDirectory: Codable {
-    struct HistoryRange: Codable {
+    struct ReceiptRange: Codable {
         let offset: Int
         let length: Int
 
@@ -14,12 +14,19 @@ struct IncludedArchiveDirectory: Codable {
         }
     }
 
+    struct RankedArchive: Codable {
+        let earliestReport: Date
+        let issuers: [String]
+        var ranges: [String: ReceiptRange]? = nil
+    }
+
     let screenHash: String
     let historyHash: String
     let latestScreen: Date?
     let listings: [SECListing]
     let historyListings: [SECListing]
-    var historyRanges: [String: HistoryRange]? = nil
+    var historyRanges: [String: ReceiptRange]? = nil
+    var rankedArchive: RankedArchive? = nil
 
     static let resource = "Listing-directory"
     static let screens = "Stock-screens"
@@ -38,9 +45,13 @@ struct IncludedArchiveDirectory: Codable {
     static func derive(screens: Data, histories: Data) -> Self {
         let archive = IncludedReportedScreens.validatedArchive(screens, now: .distantFuture)
         let historyListings = IncludedListedFinancialHistory.decode(histories).values.map(\.listing).sorted { $0.id < $1.id }
+        let dates = archive.compactMap { OwnerFilingCheckValidator.timestamp($0.asOf) }
+        let rankedArchive = dates.min().map {
+            RankedArchive(earliestReport: $0, issuers: Set(archive.flatMap(\.results).map(\.listing.cik)).sorted())
+        }
         return Self(screenHash: hash(screens), historyHash: hash(histories),
-                    latestScreen: archive.compactMap { OwnerFilingCheckValidator.timestamp($0.asOf) }.max(),
-                    listings: identities(archive, historyListings: historyListings), historyListings: historyListings)
+                    latestScreen: dates.max(), listings: identities(archive, historyListings: historyListings),
+                    historyListings: historyListings, rankedArchive: rankedArchive)
     }
 
     static func identities(_ archive: [ReportedStockScreenReceipt], historyListings: [SECListing]) -> [SECListing] {
@@ -59,12 +70,24 @@ struct IncludedArchiveDirectory: Codable {
               index.listings.allSatisfy(\.valid), index.historyListings.allSatisfy(\.valid) else { return nil }
         if let indexed = index.historyRanges {
             guard indexed.count <= IncludedListedFinancialHistory.listingLimit,
-                  Set(indexed.keys) == Set(index.historyListings.map(\.id)) else { return nil }
-            let ranges = indexed.values.compactMap { $0.range(in: histories) }.sorted { $0.lowerBound < $1.lowerBound }
-            guard ranges.count == indexed.count,
-                  zip(ranges, ranges.dropFirst()).allSatisfy({ $0.upperBound <= $1.lowerBound }) else { return nil }
+                  Set(indexed.keys) == Set(index.historyListings.map(\.id)),
+                  validRanges(indexed, in: histories) else { return nil }
+        }
+        if let ranked = index.rankedArchive {
+            guard index.latestScreen.map({ ranked.earliestReport <= $0 }) == true,
+                  ranked.issuers.count == Set(ranked.issuers).count,
+                  Set(ranked.issuers).isSubset(of: Set(index.listings.map(\.cik))) else { return nil }
+            if let rankedRanges = ranked.ranges {
+                guard rankedRanges.count <= IncludedReportedScreens.archiveReceiptLimit,
+                      validRanges(rankedRanges, in: screens) else { return nil }
+            }
         }
         return index
+    }
+
+    private static func validRanges(_ entries: [String: ReceiptRange], in archive: Data) -> Bool {
+        let ranges = entries.values.compactMap { $0.range(in: archive) }.sorted { $0.lowerBound < $1.lowerBound }
+        return ranges.count == entries.count && zip(ranges, ranges.dropFirst()).allSatisfy { $0.upperBound <= $1.lowerBound }
     }
 
     private static func hash(_ data: Data) -> String {
@@ -232,7 +255,7 @@ enum IncludedListedFinancialHistory {
         }
     }
 
-    static func decode(_ archive: Data, range: IncludedArchiveDirectory.HistoryRange, for listing: SECListing) -> SECListingDetailReceipt? {
+    static func decode(_ archive: Data, range: IncludedArchiveDirectory.ReceiptRange, for listing: SECListing) -> SECListingDetailReceipt? {
         guard archive.count <= archiveByteLimit, let bytes = range.range(in: archive),
               let receipt = try? ResearchJSON.decoder.decode(SECListingDetailReceipt.self, from: archive[bytes]),
               receipt.listing == listing else { return nil }
@@ -428,10 +451,11 @@ enum IncludedReportedScreens {
 
     private static let baseline = ReportedScreenCriteria(minimumGrowth: ReportedScreenCriteria.growthRange.lowerBound,
                                                          minimumMargin: ReportedScreenCriteria.marginRange.lowerBound)
-    private static let archive: [ReportedStockScreenReceipt] = {
-        guard let data = IncludedArchiveDirectory.read(IncludedArchiveDirectory.screens) else { return [] }
-        return validatedArchive(data, now: .now)
-    }()
+    static let archiveReceiptLimit = 18
+    private static let archiveByteLimit = 2_400_000
+    private static let archiveData = IncludedArchiveDirectory.read(IncludedArchiveDirectory.screens)
+    private static let archive = archiveData.map { validatedArchive($0, now: .now) } ?? []
+    private static let checkedScreen = IncludedReceiptChecks<ReportedStockScreenReceipt?>()
     private static let listings = IncludedArchiveDirectory.bundled?.listings
         ?? IncludedArchiveDirectory.identities(archive, historyListings: IncludedListedFinancialHistory.listings)
     private static let listingsBySymbol = Dictionary(grouping: listings, by: \.symbol)
@@ -441,19 +465,25 @@ enum IncludedReportedScreens {
     private static let industries: Industries? = {
         guard let url = Bundle.main.url(forResource: "Stock-industries", withExtension: "json", subdirectory: "IncludedFinancials"),
               let data = try? Data(contentsOf: url) else { return nil }
+        if let ranked = IncludedArchiveDirectory.bundled?.rankedArchive {
+            return validatedIndustries(data, earliest: ranked.earliestReport, covered: Set(ranked.issuers))
+        }
         return validatedIndustries(data, in: archive)
     }()
     static let industryOptions = industries?.options ?? []
 
     static func validatedIndustries(_ data: Data, in archive: [ReportedStockScreenReceipt]) -> Industries? {
+        guard let first = archive.compactMap({ OwnerFilingCheckValidator.timestamp($0.asOf) }).min() else { return nil }
+        return validatedIndustries(data, earliest: first, covered: Set(archive.flatMap(\.results).map(\.listing.cik)))
+    }
+
+    private static func validatedIndustries(_ data: Data, earliest: Date, covered: Set<String>) -> Industries? {
         guard data.count <= 125_000,
               let index = try? ResearchJSON.decoder.decode(Industries.self, from: data),
               index.schemaVersion == "sec-included-screen-industries-v1",
               index.sourceUrl == SECIndustryPeers.source.absoluteString,
               let checked = OwnerFilingCheckValidator.timestamp(index.asOf),
-              let first = archive.compactMap({ OwnerFilingCheckValidator.timestamp($0.asOf) }).min(),
-              checked <= first, index.assignments.count <= 350 else { return nil }
-        let covered = Set(archive.flatMap(\.results).map(\.listing.cik))
+              checked <= earliest, index.assignments.count <= 350 else { return nil }
         let assignments = index.assignments.filter { issuer, assignment in
             covered.contains(issuer) && assignment.valid(issuer: issuer, now: checked)
                 && OwnerFilingCheckValidator.timestamp(assignment.checkedAt).map { $0 <= checked } == true
@@ -462,9 +492,9 @@ enum IncludedReportedScreens {
     }
 
     static func validatedArchive(_ data: Data, now: Date) -> [ReportedStockScreenReceipt] {
-        guard data.count <= 2_400_000,
+        guard data.count <= archiveByteLimit,
               let receipts = try? ResearchJSON.decoder.decode([ReportedStockScreenReceipt].self, from: data),
-              receipts.count <= 18 else { return [] }
+              receipts.count <= archiveReceiptLimit else { return [] }
         return receipts.filter { receipt in
             (receipt.criteria == nil || receipt.criteria == baseline)
                 && (try? receipt.validate(metric: receipt.metric, period: receipt.period, now: now,
@@ -474,7 +504,40 @@ enum IncludedReportedScreens {
 
     static func screen(metric: ReportedScreenMetric, period: ReportedScreenPeriod,
                        criteria: ReportedScreenCriteria?, industry: String? = nil) -> ReportedStockScreenReceipt? {
-        screen(metric: metric, period: period, criteria: criteria, industry: industry, industries: industries, in: archive)
+        guard criteria?.valid ?? true else { return nil }
+        let indexed = indexedReceipt(metric: metric, period: period, thresholds: criteria != nil)
+        let needsBaseline = industry != nil && criteria != nil
+        let unfiltered = needsBaseline ? indexedReceipt(metric: metric, period: period, thresholds: false) : nil
+        let options = industry == nil ? nil : industries
+        if let indexed, !needsBaseline || unfiltered != nil {
+            return screen(metric: metric, period: period, criteria: criteria, industry: industry, industries: options,
+                          in: [indexed] + (unfiltered.map { [$0] } ?? []))
+        }
+        return screen(metric: metric, period: period, criteria: criteria, industry: industry, industries: options, in: archive)
+    }
+
+    static func indexedKey(metric: ReportedScreenMetric, period: ReportedScreenPeriod, thresholds: Bool) -> String {
+        "\(metric.rawValue):\(period.rawValue):\(thresholds ? "thresholds" : "ranked")"
+    }
+
+    private static func indexedReceipt(metric: ReportedScreenMetric, period: ReportedScreenPeriod,
+                                       thresholds: Bool) -> ReportedStockScreenReceipt? {
+        let key = indexedKey(metric: metric, period: period, thresholds: thresholds)
+        return checkedScreen.value(for: key) {
+            guard let data = archiveData,
+                  let range = IncludedArchiveDirectory.bundled?.rankedArchive?.ranges?[key] else { return nil }
+            return decode(data, range: range, metric: metric, period: period, thresholds: thresholds, now: .now)
+        }
+    }
+
+    static func decode(_ data: Data, range: IncludedArchiveDirectory.ReceiptRange, metric: ReportedScreenMetric,
+                       period: ReportedScreenPeriod, thresholds: Bool, now: Date) -> ReportedStockScreenReceipt? {
+        let criteria = thresholds ? baseline : nil
+        guard data.count <= archiveByteLimit, let bytes = range.range(in: data),
+              let receipt = try? ResearchJSON.decoder.decode(ReportedStockScreenReceipt.self, from: data[bytes]),
+              receipt.criteria == criteria,
+              (try? receipt.validate(metric: metric, period: period, now: now, criteria: criteria, includesAllResults: true)) != nil else { return nil }
+        return receipt
     }
 
     static func screen(metric: ReportedScreenMetric, period: ReportedScreenPeriod, criteria: ReportedScreenCriteria?,

@@ -141,6 +141,7 @@ import Foundation
         precondition(IncludedListedFinancialHistory.decode(histories, range: .init(offset: Int.max, length: 2), for: sample) == nil)
         var olderIndex = try JSONSerialization.jsonObject(with: indexBytes) as! [String: Any]
         olderIndex.removeValue(forKey: "historyRanges")
+        olderIndex.removeValue(forKey: "rankedArchive")
         let olderIndexBytes = try JSONSerialization.data(withJSONObject: olderIndex)
         precondition(IncludedArchiveDirectory.verified(olderIndexBytes, screens: includedData, histories: histories, now: .now)?.historyListings == historyListings)
         var displaced = ranges
@@ -149,6 +150,21 @@ import Foundation
         let overlappingIndex = try JSONSerialization.data(withJSONObject: olderIndex)
         precondition(IncludedArchiveDirectory.verified(overlappingIndex, screens: includedData, histories: histories, now: .now) == nil)
         let screenDates = included.compactMap { OwnerFilingCheckValidator.timestamp($0.asOf) }
+        let rankedIndex = index.rankedArchive!
+        let screenRanges = rankedIndex.ranges!
+        precondition(rankedIndex.earliestReport == screenDates.min() && Set(rankedIndex.issuers) == Set(included.flatMap(\.results).map(\.listing.cik)))
+        precondition(screenRanges.count == included.count)
+        for full in included {
+            let hasThresholds = full.criteria != nil
+            let key = IncludedReportedScreens.indexedKey(metric: full.metric, period: full.period, thresholds: hasThresholds)
+            let range = screenRanges[key]!
+            let sliced = IncludedReportedScreens.decode(includedData, range: range, metric: full.metric, period: full.period,
+                                                        thresholds: hasThresholds, now: .now)!
+            precondition(sliced.asOf == full.asOf && sliced.matched == full.matched && sliced.results.map(\.id) == full.results.map(\.id))
+            precondition(sliced.results.map(\.reportedRevenue) == full.results.map(\.reportedRevenue))
+            precondition(IncludedReportedScreens.decode(includedData, range: range, metric: full.metric, period: full.period,
+                                                       thresholds: !hasThresholds, now: .now) == nil)
+        }
         precondition(index.latestScreen == screenDates.max())
         let firstScreen = screenDates.min()!
         precondition(IncludedArchiveDirectory.verified(indexBytes, screens: includedData, histories: histories,
