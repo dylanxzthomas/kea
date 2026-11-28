@@ -70,6 +70,8 @@ The filing feed also waits only for the remainder of its own two-minute interval
 
 If the issuer monitor is already being read when another view or the foreground alert check asks for it, Kea shares the pending request and validates one receipt. Leaving one view does not cancel a check that another view still needs. A different private session issues its own check.
 
+A newly verified issuer receipt can update the previously loaded holdings feed when the reader returns, including before the next scheduled read. Kea matches the receipt against the same private session and selected holdings, and reuses the exact earlier listing checks and their original dates. The new receipt does not start another lookup.
+
 Successful wider holding reads also remain available while the same private connection is open. Portfolio and its briefing reuse them during a failed read when the holding still matches the exact ticker, venue and expected SEC issuer. Each retained filing keeps its original date and document, and the coverage label stays incomplete until a fresh check succeeds. When earnings figures arrive for a filing with an existing Kea brief, the briefing carries both the brief and the exact earnings exhibit.
 
 If a known company in the selected holdings has no current issuer or listing watch check, Kea can check its uniquely mapped ticker, venue and SEC issuer through the same held-listing endpoint. The preview and briefing keep the resulting original filings in that account’s scope. The preview names stocks whose checks could not be verified and offers **Retry filing checks**. This read uses the existing bounded SEC batches and leaves follow subscriptions and the AI budget unchanged.

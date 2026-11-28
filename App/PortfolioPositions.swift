@@ -3281,6 +3281,7 @@ struct PortfolioChangesSection: View {
     @State private var refreshAttempt = 0
     @State private var handledRefresh = 0
     @State private var activeRead: UUID?
+    @State private var resolvedReads: ResolvedReads?
 
     private struct Key: Equatable, Hashable {
         let session: UUID
@@ -3291,6 +3292,21 @@ struct PortfolioChangesSection: View {
         let key: Key
         let visible: Bool
         let attempt: Int
+    }
+
+    private struct ResolvedReads {
+        let key: Key
+        let holdings: PortfolioChangesScope
+        let listed: [HeldSECFilingReceipt.Entry]
+        let archiveListings: [SECListing]
+        let issuerWasRead: Bool
+        let displayedIssuer: OwnerFilingWatch?
+    }
+
+    private var newerVisibleIssuer: OwnerFilingWatch? {
+        guard visible, owner.isConnected, activeRead == nil, let resolvedReads, resolvedReads.key == key,
+              let latest = owner.currentFilingWatch, latest != resolvedReads.displayedIssuer else { return nil }
+        return latest
     }
 
     private struct IncludedRequest: Equatable {
@@ -3454,6 +3470,11 @@ struct PortfolioChangesSection: View {
                 await read()
             }
         }
+        .task(id: newerVisibleIssuer) {
+            guard newerVisibleIssuer != nil, let resolvedReads else { return }
+            await showResolvedFilings(resolvedReads, readID: nil)
+        }
+        .onChange(of: owner.sessionID) { _, _ in resolvedReads = nil }
     }
 
     @ViewBuilder private func coverageDetails(_ checked: Date?, missing: [String], earlierMonitor: Bool) -> some View {
@@ -3816,37 +3837,50 @@ struct PortfolioChangesSection: View {
         }
         let freshArchive = await archiveRead
         guard !Task.isCancelled, owner.isConnected, requested == key else { return }
+        await showResolvedFilings(.init(key: requested, holdings: holdings, listed: listed, archiveListings: archiveListings,
+                                        issuerWasRead: freshWatch != nil, displayedIssuer: owner.currentFilingWatch),
+                                  readID: readID, freshArchive: freshArchive)
+    }
+
+    /// An issuer receipt already verified elsewhere can update the open feed without another holdings lookup.
+    @MainActor private func showResolvedFilings(_ reads: ResolvedReads, readID: UUID?,
+                                              freshArchive: ListedEarningsArchiveReceipt? = nil) async {
+        let requested = reads.key
+        let holdings = reads.holdings
         let directory = owner.companies
         let newestFirst = linkedFilingsNewestFirst
         // A follow change or newer monitor read can arrive while a projection is being prepared.
-        while !Task.isCancelled, owner.isConnected, requested == key, activeRead == readID {
+        while !Task.isCancelled, visible, owner.isConnected, requested == key, activeRead == readID {
             let latestWatch = owner.currentListingWatch
             let currentWatch = owner.currentFilingWatch
+            let issuerWasRead = reads.issuerWasRead || (currentWatch != nil && currentWatch != reads.displayedIssuer)
             let listingReadID = owner.listingWatchState?.readID
             let archive = freshArchive ?? owner.currentListedEarningsArchive
             let at = Date.now
             let retained = owner.retainedHeldSECFilings(for: holdings.listings, expectedIssuers: holdings.expectedIssuers)
             let rejected = owner.rejectedHeldSECFilings(for: holdings.listings, expectedIssuers: holdings.expectedIssuers)
             let rejectedIDs = Set(rejected.map(\.id))
-            let listingReads = rejected + listed.filter { !rejectedIDs.contains($0.id) }
+            let listingReads = rejected + reads.listed.filter { !rejectedIDs.contains($0.id) }
             let (changes, coverage) = await Task.detached(priority: .userInitiated) {
                 let changes = PortfolioChanges.select(watch: currentWatch, directory: directory, scope: holdings,
                                                       listed: listingReads, listingWatch: latestWatch, retained: retained, archive: archive,
-                                                      archiveListings: archiveListings, session: requested.session, readAt: at,
+                                                      archiveListings: reads.archiveListings, session: requested.session, readAt: at,
                                                       latestMaterialFirst: newestFirst)
-                let coverage = PortfolioChanges.filingCoverage(watch: freshWatch == nil ? nil : currentWatch, scope: holdings,
+                let coverage = PortfolioChanges.filingCoverage(watch: issuerWasRead ? currentWatch : nil, scope: holdings,
                                                                listed: listingReads, listingWatch: latestWatch, now: at)
                 return (changes, coverage)
             }.value
-            guard !Task.isCancelled, owner.isConnected, requested == key, activeRead == readID else { return }
+            guard !Task.isCancelled, visible, owner.isConnected, requested == key, activeRead == readID else { return }
             guard owner.currentFilingWatch == currentWatch, owner.listingWatchState?.readID == listingReadID,
                   Set(owner.rejectedHeldSECFilings(for: holdings.listings, expectedIssuers: holdings.expectedIssuers).map(\.id)) == rejectedIDs
             else { continue }
-            let showingEarlierMonitor = freshWatch == nil && changes.contains {
+            let showingEarlierMonitor = !issuerWasRead && changes.contains {
                 if case .watch = $0.source { return true }
                 return false
             }
             result = (requested, changes, coverage.checkedThrough, false, showingEarlierMonitor, rejectedIDs, coverage.missingSymbols)
+            resolvedReads = .init(key: requested, holdings: holdings, listed: reads.listed, archiveListings: reads.archiveListings,
+                                  issuerWasRead: issuerWasRead, displayedIssuer: currentWatch)
             return
         }
     }
