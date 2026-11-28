@@ -47,6 +47,8 @@ The Portfolio breakdown since the previous close pairs dollar and percentage cha
 
 Today’s ranked market moves pair the quoted amount and rate since the previous close. The heatmap keeps the rate alone so tiles share one scale. The quarterly revenue growth comparison colors each period’s rate independently and pairs the signed revenue amount and rate for the selected quarter.
 
+Financial-history charts pair the signed amount and year-over-year rate from the same verified fiscal-period comparison. Portfolio history uses the displayed comparison for its active point and headline, including the previous report in the imported history reader. Prior imported points stay neutral.
+
 The linked-account unrealized change uses the gross cost basis of the same holdings that contribute to the dollar figure. Long and short cost bases add by magnitude, in separate currency groups. Show the percentage only with a usable cost basis. Saved valuation cases show signed outcome differences against the same currency and share basis. For enterprise values and per-share estimates, a positive reference value permits a paired percentage.
 
 Expanded earnings results, filing previews, filing notifications, Portfolio briefings, verified changes in estimates and guidance comparisons pair the amount and the rate when the prior value is positive and the units match. Segment movement uses the prior revenue of that segment. The portfolio funding explanation uses the opening balance for the remaining balance change. Deposits and withdrawals stay as amounts so they read as cash movements.

@@ -635,11 +635,16 @@ struct ValueHistorySample: Identifiable {
     let amount: Decimal
     let segment: Int
     var id: Date { day }
+
+    func change(from baseline: Self?) -> PortfolioValueDifference? {
+        guard let baseline else { return nil }
+        return PortfolioValueDifference(amount: amount, date: date, baseline: baseline.amount, baselineDate: baseline.date)
+    }
 }
 
 struct PortfolioValueReadout: View {
     let value: ValueHistorySample
-    let baseline: ValueHistorySample?
+    let change: PortfolioValueDifference?
     let currency: String
     let formattedValue: String
     let context: String
@@ -653,8 +658,7 @@ struct PortfolioValueReadout: View {
             .font(.display(compact ? .title : .largeTitle, weight: .light)).monospacedDigit()
             .foregroundStyle(Palette.ink)
             .accessibilityIdentifier("portfolio.history.amount")
-        if let baseline, let change = PortfolioValueDifference(amount: value.amount, date: value.date,
-                                                               baseline: baseline.amount, baselineDate: baseline.date) {
+        if let change {
             let parts = change.formattedParts(currency: currency, locale: locale, useCurrencySymbol: true)
             let text = parts.percent.map { "\(parts.amount) (\($0))" } ?? parts.amount
             let badge = KeaChangePill(change: change.amount, text: parts.amount, measure: .amount,
@@ -734,6 +738,7 @@ enum ValueHistoryRange: String, CaseIterable {
 struct ValueHistoryChart: View {
     let values: [ValueHistorySample]
     let selected: ValueHistorySample
+    let change: PortfolioValueDifference?
     @Binding var picked: Date?
     var accessibilityText = "Estimated account value by date"
     var amountLabel = "Estimated value"
@@ -745,9 +750,8 @@ struct ValueHistoryChart: View {
 
     var body: some View {
         let utc = ValueHistoryRange.utc
-        let tint = values.first.map { first in
-            let move = selected.amount - first.amount
-            return ChangeTint.forAmount(move, relativePercent: ChangeMagnitude.relativePercent(change: move, baseline: first.amount))
+        let tint = change.map {
+            ChangeTint.forAmount($0.amount, relativePercent: $0.fraction.map { $0 * 100 })
         } ?? Palette.muted
         let cutoff = picked == nil ? nil : selected.day
         let isolatedSegments = Set(Dictionary(grouping: values, by: \.segment).compactMap { segment, samples in
@@ -784,6 +788,7 @@ struct ValueHistoryChart: View {
                     PointMark(x: .value("Date", value.day), y: .value(amountLabel, NSDecimalNumber(decimal: value.amount).doubleValue))
                         .symbol(value.day == brokeragePoint ? .diamond : .circle)
                         .foregroundStyle(value.day == brokeragePoint ? Palette.focus
+                                         : pointsOnly ? Palette.muted.opacity(0.55)
                                          : (cutoff.map { value.day > $0 } ?? false) ? Palette.muted.opacity(0.32) : tint)
                 }
             }
@@ -1402,6 +1407,7 @@ struct CombinedBrokerageHistoryView: View {
             let picked = selection.picked.flatMap { target in visible.first { $0.day == target } }
             let selected = picked ?? visible.last
             if let selected {
+                let change = selected.change(from: visible.first)
                 let displayValue = selected.amount.formatted(.currency(code: group.currency).locale(locale)
                     .presentation(group.currency == "USD" ? .standard : .isoCode))
                 let showsCurrent = matchesEndpoint && picked == nil
@@ -1417,7 +1423,7 @@ struct CombinedBrokerageHistoryView: View {
                             .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                             .accessibilityIdentifier("brokerage.history.readingDate")
                     }
-                    PortfolioValueReadout(value: selected, baseline: visible.first, currency: group.currency,
+                    PortfolioValueReadout(value: selected, change: change, currency: group.currency,
                                           formattedValue: displayValue,
                                           context: "combined-history|\(source.rawValue)|\(group.currency)|\(selection.range.rawValue)|\(selected.date)",
                                           integrated: inline, compact: inlineBalance != nil && !matchesEndpoint)
@@ -1439,7 +1445,7 @@ struct CombinedBrokerageHistoryView: View {
                         .accessibilityIdentifier("brokerage.history.readingDate")
                 }
                 if source == .snapTrade || visible.count > 1 {
-                    ValueHistoryChart(values: visible, selected: selected,
+                    ValueHistoryChart(values: visible, selected: selected, change: change,
                                       picked: Binding(get: { picked?.day }, set: { selection.picked = $0 }),
                                       accessibilityText: group.points.last?.isBrokerageSnapshot == true
                                         ? "Statement and brokerage balances in \(group.currency) by date"
@@ -1921,14 +1927,15 @@ private struct StatementBalancesView: View {
             }
             let visible = ValueHistoryRange.year.samples(points, latest: latest)
             if let selected = picked.flatMap({ target in visible.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) } }) ?? visible.last {
+                let change = selected.change(from: visible.first)
                 VStack(alignment: .leading, spacing: 8) {
-                    PortfolioValueReadout(value: selected, baseline: visible.first, currency: unit,
+                    PortfolioValueReadout(value: selected, change: change, currency: unit,
                                           formattedValue: selected.amount.formatted(.currency(code: unit).locale(locale)),
                                           context: "statement-balances|\(unit)|\(selected.date)")
                     Text("Statement date \(ResearchDate.display(selected.date))")
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                     if points.count > 1 {
-                        ValueHistoryChart(values: visible, selected: selected, picked: $picked,
+                        ValueHistoryChart(values: visible, selected: selected, change: change, picked: $picked,
                                           accessibilityText: "Statement balances by date", amountLabel: "Statement balance", pointsOnly: true)
                     } else {
                         Text("Add another statement date to chart the change.").font(.kea(.footnote)).foregroundStyle(Palette.muted)

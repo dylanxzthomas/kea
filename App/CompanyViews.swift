@@ -1987,9 +1987,7 @@ private struct SECListingFinancials: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("sec.listing.series.periodTitle")
             if let change {
-                let text = ReportedChange.percentText(change.percent, locale: locale)
-                let badge = KeaChangePill(change: change.percent, text: text)
-                    .accessibilityLabel("\(text) year over year, compared with the period ended \(ResearchDate.display(change.prior.periodEnd))")
+                let badge = ReportedPeriodChange(current: point, prior: change.prior, percent: change.percent, unit: metric.unit)
                     .accessibilityIdentifier("sec.listing.series.change")
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) {

@@ -88,6 +88,31 @@ enum ReportedChange {
 }
 // END FOUNDATION STATEMENT PRESENTATION
 
+struct ReportedPeriodChange: View {
+    let current: OwnerFinancialHistory.Point
+    let prior: OwnerFinancialHistory.Point
+    let percent: Decimal
+    let unit: String
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        let rate = ReportedChange.percentText(percent, locale: locale)
+        let comparison = "year over year, compared with the period ended \(ResearchDate.display(prior.periodEnd))"
+        let currency = String(unit.prefix(3))
+        if let currentAmount = current.decimal, let priorAmount = prior.decimal,
+           currency.count == 3, unit == currency || unit == currency + "/shares" {
+            let difference = currentAmount - priorAmount
+            let perShare = unit.hasSuffix("/shares")
+            let amount = ReportedAmountText.signedChange(difference, currency: currency, perShare: perShare, locale: locale)
+            KeaChangePill(change: difference, text: amount, measure: .amount, percentText: rate, relativePercent: percent)
+                .accessibilityLabel("\(amount)\(perShare ? " per diluted share" : "") (\(rate)) \(comparison)")
+        } else {
+            KeaChangePill(change: percent, text: rate)
+                .accessibilityLabel("\(rate) \(comparison)")
+        }
+    }
+}
+
 /// One filed statement, readable at a glance: which period and filing, its unit, the original
 /// document, then each line with its amount in one scale. Shared by every statement view.
 private struct StatementTable: View {
@@ -1712,9 +1737,7 @@ private struct ReportedHistoryChart: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("financials.chartPeriodTitle")
             if let change {
-                let text = ReportedChange.percentText(change.percent, locale: locale)
-                let badge = KeaChangePill(change: change.percent, text: text)
-                    .accessibilityLabel("\(text) year over year, compared with the period ended \(ResearchDate.display(change.prior.periodEnd))")
+                let badge = ReportedPeriodChange(current: point, prior: change.prior, percent: change.percent, unit: currency)
                     .accessibilityIdentifier("financials.chartChange")
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) {

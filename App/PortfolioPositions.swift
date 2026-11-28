@@ -6504,6 +6504,7 @@ private struct ManualPortfolioHomeHistory: View {
                 return .init(date: point.day, day: date, amount: point.amount, segment: 0)
             }
             if let selected = picked.flatMap({ day in values.min { abs($0.day.timeIntervalSince(day)) < abs($1.day.timeIntervalSince(day)) } }) ?? values.last {
+                let change = selected.change(from: values.first)
                 VStack(alignment: .leading, spacing: 9) {
                     Text("Value over time").font(.kea(.subheadline, weight: .semibold))
                     if groups.count > 1 {
@@ -6511,12 +6512,12 @@ private struct ManualPortfolioHomeHistory: View {
                             ForEach(groups) { Text($0.currency).tag($0.currency) }
                         }.font(.kea(.subheadline)).accessibilityIdentifier("portfolio.home.historyCurrency")
                     }
-                    PortfolioValueReadout(value: selected, baseline: values.first, currency: group.currency,
+                    PortfolioValueReadout(value: selected, change: change, currency: group.currency,
                                           formattedValue: selected.amount.formatted(.currency(code: group.currency).locale(locale)),
                                           context: "portfolio-home|\(scope)|\(group.currency)", firstValueLabel: "First imported value")
                     Text("CSV report · \(ResearchDate.display(selected.date)) · \(group.currency)")
                         .font(.kea(.caption)).foregroundStyle(Palette.muted)
-                    ValueHistoryChart(values: values, selected: selected, picked: $picked,
+                    ValueHistoryChart(values: values, selected: selected, change: change, picked: $picked,
                                       accessibilityText: "Imported holdings value in \(group.currency) by report date",
                                       amountLabel: "Imported value", pointsOnly: true)
                     if values.count > 1 {
@@ -6574,9 +6575,10 @@ private struct CombinedImportedPortfolioHistory: View {
             samples.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) }
         } ?? samples.last
         if let selected, let point = group.points.first(where: { $0.day == selected.date }) {
+            let change = selected.change(from: samples.last { $0.day < selected.day })
             VStack(alignment: .leading, spacing: 7) {
                 Text("Imported holdings value").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-                PortfolioValueReadout(value: selected, baseline: samples.last { $0.day < selected.day },
+                PortfolioValueReadout(value: selected, change: change,
                                       currency: group.currency, formattedValue: money(selected.amount, group.currency),
                                       context: "combined-import|\(group.currency)", firstValueLabel: "First shared report")
                 Text("\(ResearchDate.display(point.day)) · \(point.contributions.count) \(point.contributions.count == 1 ? "portfolio" : "portfolios")")
@@ -6585,7 +6587,7 @@ private struct CombinedImportedPortfolioHistory: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16).keaFluidField()
             if samples.count > 1 {
-                ValueHistoryChart(values: samples, selected: selected, picked: $picked,
+                ValueHistoryChart(values: samples, selected: selected, change: change, picked: $picked,
                                   accessibilityText: "Combined \(group.currency) holdings value on shared report dates",
                                   amountLabel: "Imported value", pointsOnly: true)
                 Picker("Report date", selection: Binding(get: { selected.day }, set: { picked = $0 })) {
@@ -6664,10 +6666,11 @@ private struct ImportedPortfolioHistory: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let selected, let entry = entries.first(where: { $0.day == selected.date }) {
                     let earlier = entries.last { $0.day < entry.day }
+                    let change = selected.change(from: samples.last { $0.day < selected.day })
                     VStack(alignment: .leading, spacing: 7) {
                         Text(name).font(.kea(.headline)).foregroundStyle(Palette.muted)
                         Text("Imported holdings value").font(.kea(.subheadline)).foregroundStyle(Palette.muted)
-                        PortfolioValueReadout(value: selected, baseline: samples.last { $0.day < selected.day }, currency: active,
+                        PortfolioValueReadout(value: selected, change: change, currency: active,
                                               formattedValue: amount(entry), context: "history|\(portfolioID)|\(active)",
                                               firstValueLabel: "First imported value in \(active)")
                         Text("\(ResearchDate.display(entry.day)) · \(entry.holdingsCount) \(entry.holdingsCount == 1 ? "holding" : "holdings")")
@@ -6682,7 +6685,7 @@ private struct ImportedPortfolioHistory: View {
                         }
                     }
                     if samples.count > 1 {
-                        ValueHistoryChart(values: samples, selected: selected, picked: $picked,
+                        ValueHistoryChart(values: samples, selected: selected, change: change, picked: $picked,
                                           accessibilityText: "Imported holdings value in \(active) on report dates",
                                           amountLabel: "Imported value", pointsOnly: true)
                         Picker("Report date", selection: Binding(get: { selected.day }, set: { picked = $0 })) {

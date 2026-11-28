@@ -5,12 +5,22 @@ import Foundation
 /// decimal point for reading: "USD 115.84B" or "115.84B reported", never "115,844 million (reported)".
 enum ReportedAmountText {
     static func compact(_ value: Decimal, currency: String?, locale: Locale) -> String {
-        let (number, suffix) = scaled(value, locale: locale)
+        let (amount, suffix) = scaled(value)
+        let number = amount.formatted(.number.precision(.fractionLength(0...2)).locale(locale))
         guard let currency else { return "\(number)\(suffix) reported" }
         return "\(currency) \(number)\(suffix)"
     }
 
-    private static func scaled(_ value: Decimal, locale: Locale) -> (String, String) {
+    static func signedChange(_ value: Decimal, currency: String, perShare: Bool, locale: Locale) -> String {
+        let (amount, suffix) = perShare ? (value, "") : scaled(value)
+        let digits = perShare ? 2...4 : 0...2
+        let format = Decimal.FormatStyle.Currency(code: currency, locale: locale)
+            .presentation(currency == "USD" ? .standard : .isoCode).precision(.fractionLength(digits))
+            .sign(strategy: .always(showZero: false))
+        return amount.formatted(format) + suffix
+    }
+
+    private static func scaled(_ value: Decimal) -> (Decimal, String) {
         let unit: (scale: Decimal, suffix: String)
         switch value < 0 ? -value : value {
         case 1_000_000_000_000...: unit = (1_000_000_000_000, "T")
@@ -18,7 +28,7 @@ enum ReportedAmountText {
         case 1_000_000...: unit = (1_000_000, "M")
         default: unit = (1, "")
         }
-        return ((value / unit.scale).formatted(.number.precision(.fractionLength(0...2)).locale(locale)), unit.suffix)
+        return (value / unit.scale, unit.suffix)
     }
 }
 
