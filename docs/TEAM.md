@@ -2,7 +2,7 @@
 
 ## November 27 handoff
 
-Claude Opus completed the revenue breakdown on included allowance at `8163df3`, integrated as `9e27f15`. Codex is verifying the combined app’s revenue periods and source links. The separate holding glance assignment is prepared in `kea-claude-position-glance-125` at `5d868a2`; work begins only when Claude picks it up. [Revenue breakdown result](../tasks/CLAUDE-124-REVENUE-BREAKDOWN-RESULT.md)
+Claude Opus completed the revenue breakdown on included allowance at `8163df3`, integrated as `9e27f15`. Codex verified the Apple, Microsoft and TSMC reader paths in the simulator. Claude began the separate holding glance assignment in `kea-claude-position-glance-125`, based on task commit `5d868a2`. It is editing `App/PortfolioPositions.swift` in that worktree while Codex checks brokerage responsiveness. [Revenue breakdown result](../tasks/CLAUDE-124-REVENUE-BREAKDOWN-RESULT.md)
 
 Claude’s separate analyst branch recorded its driver-first evidence workflow and two-run calculation in `6ecfe95`. Codex reran the 23 focused offline driver and pooling tests on that branch. The analyst work stays separate from the read-only iPhone build while its evidence wiring and cost controls are reviewed. The Claude CLI still reports no authenticated session. The handoff is in `tasks/GPT-ANALYST-01-WIRING.md` on Claude’s branch.
 
