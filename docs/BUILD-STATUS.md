@@ -2,6 +2,8 @@
 
 ## November 28 development
 
+At 1:28 AM Pacific the private route returned the linked Robinhood account, cash and 183 dated balances, with positions temporarily unavailable. The server had reused partial account replies for up to ten minutes. The tested `d3c787a` update lets a partial reply expire after 30 seconds and keeps the ten-minute cache for complete replies. The restarted private service verified the same link, holdings, cash and dated history at 1:30 AM. All 24 brokerage tests passed, and the full backend suite ran 1,179 tests with four skips.
+
 Combined iPhone build 93 compiled from `f9e5738`. Verification matched 141 frozen source files, 45 unsigned bundle files and the executable and debugger-symbol UUID. It passed strict signing and resource checks at 1:07 AM Pacific. The paired iPhone remained unavailable at 1:06 AM, with build 82 its last confirmed installation. The package is staged at `.cache/kea-device-build-93-ready/signed/Kea.app`.
 
 The final simulator sequence passed 12 workflows with the shipping feature code and local test fixtures. It covered delayed reconnect, two rapid ticker replacement routes, exact company switching, filed income and cash flow, the dense chart, primary gain and loss charts, holding-specific comparison, original sources for investing and financing cash flow, a newly verified filing on return to Portfolio, and automatic holdings refresh while Portfolio stayed open. The manual stock picker needed a rerun with a single test portfolio selected. XCTest ran the chart drag sequence, but the simulator emitted no rendering hitch metrics. Instruments reported its Animation Hitches template was unsupported on the simulator. Actual iPhone timing is pending.
