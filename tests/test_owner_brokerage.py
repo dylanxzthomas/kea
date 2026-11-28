@@ -658,6 +658,52 @@ class BrokerReadChecks(unittest.TestCase):
         self.assertEqual(data.history(main), first)
         self.assertEqual(reader.value_history.call_count, 2)
 
+    def test_confirmed_removal_clears_cached_and_in_flight_account_reads(self):
+        signing = SnapTradePersonalReader("test-client", SIGNING_KEY)
+        reader = Mock(account_id=signing.account_id, activity_id=signing.activity_id)
+        brokerage = account(ACCOUNT, "Main")
+        retirement = account(RETIREMENT, "Retirement")
+        reader.accounts.return_value = [brokerage, retirement]
+        reader.positions.return_value = ([position()], NOW)
+        reader.cash.return_value = []
+        reader.value_history.return_value = ("USD", [{"date": "2026-11-22", "total_value": "25"}])
+        reader.transactions.return_value = ([], False)
+        clock = [1]
+        service = OwnerBrokerage(reader, monotonic=lambda: clock[0], now=lambda: NOW)
+        removed, retained = [signing.account_id(raw_id) for raw_id in (ACCOUNT, RETIREMENT)]
+        self.assertEqual(len(service.read()["accounts"]), 2)
+
+        clock[0] = 201
+        prior_end = date(2026, 11, 22)
+        self.assertEqual(service.history(removed)["status"], "available")
+        retained_history = service.history(retained)
+        self.assertEqual(service.activity(removed, end=prior_end)["status"], "empty")
+        started, release = Event(), Event()
+
+        def transactions(raw_id, start, end, *, deadline, offset):
+            self.assertEqual(raw_id, ACCOUNT)
+            started.set()
+            self.assertTrue(release.wait(timeout=2))
+            return [], False
+
+        clock[0] = 602
+        reader.transactions.side_effect = transactions
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            pending = worker.submit(service.activity, removed)
+            try:
+                self.assertTrue(started.wait(timeout=2))
+                reader.accounts.return_value = [retirement]
+                self.assertEqual([item["id"] for item in service.read()["accounts"]], [retained])
+            finally:
+                release.set()
+            self.assertEqual(pending.result(timeout=2)["status"], "account_unavailable")
+
+        self.assertEqual(service.history(removed)["status"], "account_unavailable")
+        self.assertEqual(service.activity(removed, end=prior_end)["status"], "account_unavailable")
+        self.assertEqual(service.history(retained), retained_history)
+        self.assertEqual(reader.value_history.call_count, 2)
+        self.assertEqual(reader.transactions.call_count, 2)
+
     def test_dedicated_credential_variable_names_and_values(self):
         settings = BrokerageSettings("BROKER_CLIENT", "BROKER_KEY")
         self.assertIsNone(settings.owner_brokerage({}, other_credentials=()))

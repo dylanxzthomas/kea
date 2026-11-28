@@ -487,7 +487,7 @@ class OwnerBrokerage:
         self._cached = None
         self._history_lock = threading.Lock()
         self._history_cached = OrderedDict()
-        self._history_in_progress = set()
+        self._history_in_progress = {}
         self._portal_lock = threading.Lock()
         self._portal_retry_at = 0
         self._portal_refresh_until = 0
@@ -510,6 +510,7 @@ class OwnerBrokerage:
             except (ValueError, InvalidOperation, OverflowError):
                 snapshot = brokerage_response("unavailable")
             if snapshot["status"] == "available":
+                self._retain_account_reads({account["id"] for account in snapshot["accounts"]})
                 ttl = _SNAPSHOT_TTL_SECONDS if snapshot["accounts"] else _EMPTY_SNAPSHOT_TTL_SECONDS
             else:
                 ttl = _FAILURE_TTL_SECONDS
@@ -659,6 +660,16 @@ class OwnerBrokerage:
 
         return self._account_read(account, ("activity", end, offset), read, brokerage_activity_response)
 
+    def _retain_account_reads(self, eligible_ids):
+        # A confirmed removal revokes cached pages and discards responses already in flight.
+        with self._history_lock:
+            for key in list(self._history_cached):
+                if key[1] not in eligible_ids:
+                    del self._history_cached[key]
+            for key in self._history_in_progress:
+                if key[1] not in eligible_ids:
+                    self._history_in_progress[key] = False
+
     def _account_read(self, account, feed, read, response):
         if not valid_history_account(account):
             raise ValueError("Select an exact connected account.")
@@ -670,11 +681,13 @@ class OwnerBrokerage:
                 return cache[1]
             if key in self._history_in_progress or len(self._history_in_progress) >= _HISTORY_CONCURRENT_READS:
                 return response(account, "unavailable")
-            self._history_in_progress.add(key)
+            self._history_in_progress[key] = True
         try:
             result = read(account)
             ttl = _SNAPSHOT_TTL_SECONDS if result["status"] in {"available", "empty"} else _FAILURE_TTL_SECONDS
             with self._history_lock:
+                if not self._history_in_progress[key]:
+                    return response(account, "account_unavailable")
                 self._history_cached[key] = (self._monotonic() + ttl, result)
                 self._history_cached.move_to_end(key)
                 if len(self._history_cached) > _HISTORY_CACHE_ENTRIES:
@@ -682,7 +695,7 @@ class OwnerBrokerage:
             return result
         finally:
             with self._history_lock:
-                self._history_in_progress.remove(key)
+                del self._history_in_progress[key]
 
     def _account_for_key(self, account, now, deadline):
         eligible = self._investment_accounts(now, deadline)
