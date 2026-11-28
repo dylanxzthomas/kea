@@ -4261,13 +4261,33 @@ private struct HoldingUpdatesEntry: View {
     var openUpdates: ((PortfolioDigestScope) -> Void)? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
     @State private var monitor: (session: UUID, receipt: OwnerFilingWatch)?
+    @State private var includedPreview: (scope: PreviewScope, timeline: InvestorDigest)?
+
+    private struct PreviewScope: Equatable {
+        let company: ResearchCompany?
+        let listing: SECListing?
+        let day: String
+
+        nonisolated func read(now: Date) -> InvestorDigest {
+            InvestorDigest.includedTimeline(companies: company.map { [$0] } ?? [], listings: listing.map { [$0] } ?? [], now: now)
+        }
+    }
 
     private var monitorSession: UUID? { company != nil && owner.isConnected ? owner.sessionID : nil }
 
     var body: some View {
+        let now = Date.now
         let listing = holding.flatMap { PortfolioChangesScope.includedListing(for: $0, issuer: issuer) }
+        let scope = PreviewScope(company: company, listing: listing, day: InvestorDigest.day(now))
+        let timeline = includedPreview.flatMap { $0.scope == scope ? $0.timeline : nil }
         if company != nil || listing != nil || (owner.isConnected && holding != nil) {
-            updates(listing: listing)
+            updates(listing: listing, included: timeline ?? .init(entries: []), now: now)
+                .task(id: scope) {
+                    guard (scope.company != nil || scope.listing != nil), includedPreview?.scope != scope else { return }
+                    let timeline = await Task.detached(priority: .userInitiated) { scope.read(now: now) }.value
+                    guard !Task.isCancelled else { return }
+                    includedPreview = (scope, timeline)
+                }
                 .task(id: monitorSession) {
                     guard let session = monitorSession, owner.currentFilingWatch == nil,
                           let receipt = try? await owner.readFilingWatch(), !Task.isCancelled,
@@ -4277,12 +4297,10 @@ private struct HoldingUpdatesEntry: View {
         }
     }
 
-    private func updates(listing: SECListing?) -> some View {
+    private func updates(listing: SECListing?, included: InvestorDigest, now: Date) -> some View {
         let issuers: [String: String] = if let holding, let resolved = issuer ?? listing?.cik { [holding.id: resolved] } else { [:] }
         let companies = company.map { [$0] } ?? []
-        let listings = listing.map { [$0] } ?? []
         let watch = owner.currentListingWatch
-        let now = Date.now
         let holdings = PortfolioChangesScope(companies: companies, listings: holding.map { [$0] } ?? [], expectedIssuers: issuers)
         let retained = owner.retainedHeldSECFilings(for: holdings.listings, expectedIssuers: holdings.expectedIssuers)
         let followed = InvestorDigest.explicitlyFollowedFilings(watch, holdings: companies, now: now)
@@ -4293,7 +4311,7 @@ private struct HoldingUpdatesEntry: View {
         let monitored = currentMonitor.flatMap {
             try? InvestorDigest.from(receipt: $0, directory: owner.companies, watched: companies, now: now)
         }
-        let report = InvestorDigest.holdingFilingPreview(included: InvestorDigest.includedTimeline(companies: companies, listings: listings, now: now),
+        let report = InvestorDigest.holdingFilingPreview(included: included,
                                                          followed: followed, watch: watch, monitored: monitored, now: now)
         let scope = PortfolioDigestScope(name: company?.displayName ?? listing?.name ?? symbol,
                                          symbols: company.map { [$0.symbol] } ?? [], isSample: false,
@@ -8539,18 +8557,31 @@ private struct LinkedBrokerageAccounts: View {
                                             account: account, focused: selection)
                         }
                         if sample == nil {
-                            LinkedTickerActivityLink(account: account, ticker: position.ticker)
                             if let company = position.researchCompany(in: owner.companies) {
+                                Button {
+                                    holdingPath.append(.company(company.symbol))
+                                } label: {
+                                    holdingResearchLabel(company.symbol)
+                                }
+                                .accessibilityIdentifier("portfolio.holding.research.\(company.symbol)")
                                 HoldingUpdatesEntry(symbol: company.symbol, company: company, linkedPosition: selection,
                                                     openUpdates: { holdingUpdateScope = $0 })
-                                NavigationLink {
-                                    CompanyHub(company: company, originTab: .portfolio, startingSection: .financials, startingFinancials: .init())
-                                } label: { holdingFinancialsLabel(company.symbol) }
+                                Button {
+                                    holdingPath.append(.companyFinancials(symbol: company.symbol, selection: .init()))
+                                } label: {
+                                    holdingFinancialsLabel(company.symbol)
+                                }
                                 .accessibilityIdentifier("portfolio.holding.financials.\(company.symbol)")
                                 let anchored = datedOnly ? nil : holdingComparisonScope(selection, account: account, company: company)
                                 HoldingComparisonEntry(listing: PortfolioComparisonListing.company(company), company: company,
                                                        openLinkedPicker: linkedComparisonAction(anchored))
                             } else if let held = position.heldSECListing(outside: owner.companies) {
+                                NavigationLink {
+                                    BrokerageListingDestination(holding: held)
+                                } label: {
+                                    holdingResearchLabel(held.symbol)
+                                }
+                                .accessibilityIdentifier("portfolio.holding.research.\(held.symbol)")
                                 HoldingUpdatesEntry(symbol: held.symbol, holding: held, linkedPosition: selection,
                                                     openUpdates: { holdingUpdateScope = $0 })
                                 let listed = PortfolioComparisonListing.held(held)
@@ -8565,6 +8596,7 @@ private struct LinkedBrokerageAccounts: View {
                                 let anchored = datedOnly ? nil : holdingComparisonScope(selection, account: account, listing: held)
                                 HoldingComparisonEntry(listing: listed, holding: held, openLinkedPicker: linkedComparisonAction(anchored))
                             }
+                            LinkedTickerActivityLink(account: account, ticker: position.ticker)
                         }
                         holdingAlertLink(position)
                     } else if case .removed = read {
@@ -8580,7 +8612,7 @@ private struct LinkedBrokerageAccounts: View {
                 .padding(20)
                 .readableWidth()
             }
-            .withRouteDestinations(in: .portfolio)
+            .withRouteDestinations(in: .portfolio, localCompanyNavigation: $holdingPath)
             .navigationDestination(isPresented: Binding(
                 get: { holdingUpdateScope != nil },
                 set: { if !$0 { holdingUpdateScope = nil } }
@@ -8595,6 +8627,12 @@ private struct LinkedBrokerageAccounts: View {
             .safeAreaInset(edge: .top, spacing: 0) { KeaPanelBar(title: "Position details", close: close) }
             .toolbar(.hidden, for: .navigationBar)
         }
+        .environment(\.localCompanyNavigation, $holdingPath)
+    }
+
+    private func holdingResearchLabel(_ symbol: String) -> some View {
+        Label("\(symbol) research", systemImage: "text.magnifyingglass")
+            .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
     }
 
     @ViewBuilder private var positionRefreshButton: some View {

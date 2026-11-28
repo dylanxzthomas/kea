@@ -1181,6 +1181,7 @@ enum SECListingStatementText {
 // END FOUNDATION SEC LISTING SERIES
 
 struct SECListingView: View {
+    @Environment(\.localCompanyNavigation) private var localNavigation
     let listing: SECListing
     var prefersIncluded = false
     var originTab: AppTab? = nil
@@ -1234,7 +1235,7 @@ struct SECListingView: View {
     private func switchCompany() {
         guard let selected else { return }
         self.selected = nil
-        if let originTab { router.switchListing(to: selected, from: listing, in: originTab) }
+        if let originTab, localNavigation == nil { router.switchListing(to: selected, from: listing, in: originTab) }
         else { embeddedListing = selected }
     }
 }
@@ -1742,6 +1743,7 @@ struct ListedCompanyStatementPage: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var store: ResearchStore
+    @Environment(\.localCompanyNavigation) private var localNavigation
     @State private var included: SECListingDetailReceipt?
     @State private var connected: (session: UUID, receipt: SECListingDetailReceipt?)?
     @State private var checkedIncluded = false
@@ -1765,8 +1767,11 @@ struct ListedCompanyStatementPage: View {
                         Text("Kea couldn’t check for newer SEC statements.").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                         Button("Retry") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
                     }
-                    Button("Open \(listing.symbol) research") { router.push(.secListing(listing), in: originTab) }
-                        .buttonStyle(SecondaryButtonStyle())
+                    Button("Open \(listing.symbol) research") {
+                        if let localNavigation { localNavigation.wrappedValue.append(.secListing(listing)) }
+                        else { router.push(.secListing(listing), in: originTab) }
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
@@ -4188,6 +4193,8 @@ struct CompanyRow: View {
 struct CompanyView: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.localCompanyNavigation) private var localNavigation
+    @State private var localCompany: (symbol: String, section: HubTab, financials: FinancialHistorySelection?)?
     let symbol: String
     let originTab: AppTab
     var startingSection = HubTab.overview
@@ -4195,11 +4202,17 @@ struct CompanyView: View {
 
     var body: some View {
         let connected = PrivateWatchlistSelection.isActive(connected: owner.isConnected, mode: store.mode)
-        let company = connected ? owner.companies.first { $0.symbol == symbol } : store.company(symbol)
+        let activeSymbol = localCompany?.symbol ?? symbol
+        let company = connected ? owner.companies.first { $0.symbol == activeSymbol } : store.company(activeSymbol)
         if let company {
-            CompanyHub(company: company, originTab: originTab, startingSection: startingSection, startingFinancials: startingFinancials)
+            CompanyHub(company: company, originTab: originTab, startingSection: localCompany?.section ?? startingSection,
+                       startingFinancials: localCompany?.financials ?? startingFinancials,
+                       switchLocally: localNavigation == nil ? nil : { symbol, section, financials in
+                           localCompany = (symbol, section, financials)
+                       })
+            .id(activeSymbol)
         } else {
-            RouteUnavailableView(title: "\(symbol) isn't supported yet", message: "This build covers a small set of companies. Pick one from Companies.")
+            RouteUnavailableView(title: "\(activeSymbol) isn't supported yet", message: "This build covers a small set of companies. Pick one from Companies.")
         }
     }
 }
@@ -4210,9 +4223,11 @@ struct CompanyHub: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var owner: OwnerResearchStore
+    @Environment(\.localCompanyNavigation) private var localNavigation
     @Environment(\.dynamicTypeSize) private var typeSize
     let company: ResearchCompany
     let originTab: AppTab
+    private let switchLocally: ((String, HubTab, FinancialHistorySelection?) -> Void)?
 
     @State private var tab: HubTab
     @State private var financialSelection: FinancialHistorySelection
@@ -4234,9 +4249,11 @@ struct CompanyHub: View {
     /// Off until the owner opens the private desk from Settings.
     @AppStorage("owner.showOnToday") private var showOwnerEntry = false
 
-    init(company: ResearchCompany, originTab: AppTab, startingSection: HubTab, startingFinancials: FinancialHistorySelection) {
+    init(company: ResearchCompany, originTab: AppTab, startingSection: HubTab, startingFinancials: FinancialHistorySelection,
+         switchLocally: ((String, HubTab, FinancialHistorySelection?) -> Void)? = nil) {
         self.company = company
         self.originTab = originTab
+        self.switchLocally = switchLocally
         _tab = State(initialValue: startingSection)
         _financialSelection = State(initialValue: startingFinancials)
         if startingSection == .financials {
@@ -4462,8 +4479,17 @@ struct CompanyHub: View {
     }
 
     private func switchCompany(to option: ResearchCompany) {
-        router.switchCompany(to: option.symbol, in: originTab, keeping: tab,
-                             financials: isDemo ? nil : financialSelection)
+        let financials = isDemo ? nil : financialSelection
+        if let switchLocally {
+            switchLocally(option.symbol, tab, financials)
+        } else {
+            router.switchCompany(to: option.symbol, in: originTab, keeping: tab, financials: financials)
+        }
+    }
+
+    private func pushCompanyRoute(_ route: Route) {
+        if let localNavigation { localNavigation.wrappedValue.append(route) }
+        else { router.push(route, in: originTab) }
     }
 
     private var companyFollowButton: some View {
@@ -4486,7 +4512,7 @@ struct CompanyHub: View {
             }
         }
         EarningsCallEntry(company: company, isSample: isDemo) { event in
-            router.push(.reportingEvent(symbol: event.symbol, eventID: event.id), in: originTab)
+            pushCompanyRoute(.reportingEvent(symbol: event.symbol, eventID: event.id))
         }
         companyResearchLink("Earnings & estimates", detail: "Reported EPS and analyst coverage") {
             AnalystCoverageView(company: company)
@@ -4498,7 +4524,9 @@ struct CompanyHub: View {
             .accessibilityIdentifier("company.insider")
         }
         if CompanyNoteIdentity(company) != nil {
-            NavigationLink(value: Route.companyNotebook(symbol: company.symbol)) {
+            Button {
+                pushCompanyRoute(.companyNotebook(symbol: company.symbol))
+            } label: {
                 companyResearchRow("Company notes", detail: "Keep your thesis, evidence and open questions")
             }
             .buttonStyle(RowPressStyle())
@@ -4554,7 +4582,7 @@ struct CompanyHub: View {
             CompanyOverviewActivityView(activity: activity, company: company,
                                         openSources: { withMotion(reduceMotion: reduceMotion) { tab = .sources } },
                                         openCompany: { symbol in
-                                            if symbol != company.symbol { router.push(.company(symbol), in: originTab) }
+                                            if symbol != company.symbol { pushCompanyRoute(.company(symbol)) }
                                         })
             // The previews load when this always-present section first appears, right below them.
             nextInKea
@@ -4603,7 +4631,7 @@ struct CompanyHub: View {
                 .accessibilityIdentifier("company.overview.financials")
             }
             KeaGlanceCard(title: "Price alerts", detail: "Targets for \(company.symbol)", symbol: "bell") {
-                router.push(.priceAlerts(symbol: company.symbol), in: originTab)
+                pushCompanyRoute(.priceAlerts(symbol: company.symbol))
             }
             .accessibilityIdentifier("company.priceAlerts")
             if !isDemo && watchlist.directory.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) {
@@ -4618,7 +4646,7 @@ struct CompanyHub: View {
     private func openPortfolioCompany() {
         guard let symbol = portfolioCompany else { return }
         portfolioCompany = nil
-        if symbol != company.symbol { router.push(.company(symbol), in: originTab) }
+        if symbol != company.symbol { pushCompanyRoute(.company(symbol)) }
     }
 
     private var nextInKea: some View {
@@ -4752,7 +4780,7 @@ struct CompanyHub: View {
                 let shown = limit.map { Array(briefs.prefix($0)) } ?? briefs
                 ForEach(shown) { brief in
                     VStack(spacing: 0) {
-                        Button { router.push(store.currentBrief(brief.id) != nil ? .brief(brief.id) : .savedBrief(brief.id)) } label: {
+                        Button { pushCompanyRoute(store.currentBrief(brief.id) != nil ? .brief(brief.id) : .savedBrief(brief.id)) } label: {
                             CompactBriefRow(brief: brief, isRead: store.isRead(brief.id), isSaved: store.isSaved(brief.id))
                         }
                         .buttonStyle(.plain)
@@ -4875,7 +4903,7 @@ struct CompanyHub: View {
                 financialSelection = selection
                 comparison = period == .annual ? .year : .quarter
             } else {
-                router.push(.companyFinancials(symbol: ticker, selection: selection), in: originTab)
+                pushCompanyRoute(.companyFinancials(symbol: ticker, selection: selection))
             }
         }
     }

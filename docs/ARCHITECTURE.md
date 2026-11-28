@@ -260,9 +260,12 @@ flowchart TD
     HeldPosition --> PositionPeers["Compare ticker · fixed listing with peers from its account or manual scope"]
     SharedBrokerageRead --> PositionPeers
     PositionPeers --> PeerReportDates
-    PositionPeers --> HeldResearch["Financials and stock search · verify ticker and venue if identity is missing"]
+    PositionPeers --> HeldResearch["Research and financials · verify ticker and venue if identity is missing"]
     HeldPosition --> HeldResearch
     HeldResearch --> Evidence
+    HeldPosition --> HoldingUpdates["Company updates · open the holding's checked filing day when available"]
+    HoldingUpdates --> ScopedDigestArchive["Read included filings and earnings in the background for the selected issuers and UTC day"]
+    ScopedDigestArchive --> Evidence
     LinkedAccounts --> HeldPair["Compare holdings · selected account scope"]
     SharedBrokerageRead --> HeldPair
     HeldPair --> PeerReportDates

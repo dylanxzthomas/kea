@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Holding updates opens before it reads the included SEC archive. The archive is prepared in the background for the selected issuers and date. In the simulator, a linked position kept its exact filing through a partial read and a confirmed removal. A rejected credential cleared the private position. The Updates watchlist still loaded only the scoped included filings. The native digest check and 141 Portfolio checks passed. Position details adds a direct company research link. The simulator opened Alphabet Class C from a fictional account, switched to Apple and returned directly to the original Alphabet position and share count.
+
 The private HTTPS service now runs the positions-and-cash parallel read from `d09ec2a` on the previous verified runtime. In one cold, isolated comparison on the same linked connection, serialized calls took 5.352 seconds and parallel calls took 3.188 seconds. Both confirmed the same account IDs, connection status and field coverage. After the restart, an authenticated HTTPS check read the linked account with positions and cash, and its history returned 183 dated points. The filing monitor remained active with the same AI allowance.
 
 After build 83, linked Portfolio can reopen with its session-scoped snapshot and chart while the provider refreshes. The simulator showed the prior chart during separate eight-second fixture delays, then accepted the refreshed chart. It also kept the selected account through a temporary provider outage, cleared it on authentication rejection, and refreshed the latest balance shown with local statement history.

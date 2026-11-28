@@ -1753,6 +1753,7 @@ struct InvestorDigestView: View {
     @State private var screenRead: (scope: LiveDayScope, screen: ReportedStockScreenReceipt?)?
     @State private var showBriefingOptions = false
     @State private var showSourceCoverage = false
+    @State private var archive: (scope: ArchiveScope, timeline: InvestorDigest)?
     /// Opt-in upcoming reports from first-party issuer calendars. The preference holds no holdings or accounts.
     @AppStorage("kea.digest.upcomingReports.v1") private var includeUpcoming = false
     private struct CalendarScope: Equatable {
@@ -1762,6 +1763,16 @@ struct InvestorDigestView: View {
         let day: String
         let selectionID: String?
         var isEmpty: Bool { companies.isEmpty && listings.isEmpty }
+    }
+
+    private struct ArchiveScope: Equatable {
+        let companies: [ResearchCompany]
+        let listings: [SECListing]
+        let day: String
+
+        nonisolated func read(now: Date) -> InvestorDigest {
+            InvestorDigest.includedTimeline(companies: companies, listings: listings, now: now)
+        }
     }
     @State private var calendarRead: (scope: CalendarScope, receipt: IssuerCalendarReceipt?)?
 
@@ -1973,9 +1984,11 @@ struct InvestorDigestView: View {
 
     private var isSample: Bool { portfolio?.isSample ?? (store.mode == .demo) }
     private var digestDate: Date {
+        if let selected = selectedDates[focusedIssuer] { return selected }
         let now = Date()
+        if let openingFilingDate { return min(openingFilingDate, now) }
         let latest = digest?.days.first.flatMap(InvestorDigest.pickerDate)
-        return selectedDates[focusedIssuer] ?? min(openingFilingDate ?? latest ?? now, now)
+        return min(latest ?? now, now)
     }
     private var selectedDay: String { InvestorDigest.day(digestDate) }
     private var current: OwnerFilingWatch? {
@@ -2046,7 +2059,20 @@ struct InvestorDigestView: View {
 
     private func includesIssuer(_ cik: String) -> Bool { focusedIssuer == nil || focusedIssuer == cik }
 
+    private var archiveScope: ArchiveScope? {
+        guard !isSample, hasLinkedHoldingsAccess else { return nil }
+        let companies = verifiedWatched
+        let listings = scopedEarningsListings
+        guard !companies.isEmpty || !listings.isEmpty else { return nil }
+        return .init(companies: companies, listings: listings, day: InvestorDigest.day(.now))
+    }
+
+    private var archiveLoading: Bool {
+        archiveScope.map { $0 != archive?.scope } ?? false
+    }
+
     private var digest: InvestorDigest? {
+        guard !archiveLoading else { return nil }
         let base = sourceDigest?.focused(on: focusedIssuer)
         guard !isSample else { return base }
         let selected = audience.filter { includesIssuer($0.cik) }
@@ -2072,7 +2098,7 @@ struct InvestorDigestView: View {
             return .sample(briefs: briefs, watched: watched)
         }
         let now = Date()
-        let included = InvestorDigest.includedTimeline(companies: verifiedWatched, listings: scopedEarningsListings, now: now)
+        let included = archive.flatMap { $0.scope == archiveScope ? $0.timeline : nil } ?? .init(entries: [])
         let available = included.entries.isEmpty ? nil : included
         guard owner.isConnected else { return available }
         if watched.isEmpty && !hasPublisher, portfolio == nil, let listedWatchSession,
@@ -2133,6 +2159,7 @@ struct InvestorDigestView: View {
 
     private var digestPage: some View {
         let shown = digest
+        let archiveRead = archiveScope
         let withheldEvents = Set(shown?.entries.filter(\.earningsWithheld).map(\.id) ?? [])
         let companies = filterCompanies
         let now = Date.now
@@ -2183,6 +2210,9 @@ struct InvestorDigestView: View {
                         Text("Add a holding to see this portfolio’s updates.")
                     }
                     managePositions
+                } else if archiveRead != nil, archiveRead != archive?.scope {
+                    ProgressView("Reading included SEC updates").font(.kea(.footnote))
+                        .accessibilityIdentifier("digest.archive.loading")
                 } else if let digest = shown, listedScope == nil || listed != nil || !watched.isEmpty || !digest.entries.isEmpty {
                     let groups = onDay
                     if groups.isEmpty {
@@ -2242,6 +2272,12 @@ struct InvestorDigestView: View {
         .canvasBackground()
         .navigationTitle(portfolio?.positionSymbol.map { "\($0) updates" } ?? (portfolio == nil ? "Watchlist digest" : "Portfolio updates"))
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: archiveRead) {
+            guard let archiveRead, archive?.scope != archiveRead else { return }
+            let timeline = await Task.detached(priority: .userInitiated) { archiveRead.read(now: now) }.value
+            guard !Task.isCancelled, archiveRead == archiveScope else { return }
+            archive = (archiveRead, timeline)
+        }
         .refreshable {
             await refreshBrokerage(force: true)
             await refresh()

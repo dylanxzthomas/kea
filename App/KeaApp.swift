@@ -289,6 +289,17 @@ enum Route: Hashable, Codable {
 
 enum AppTab: String, Codable { case portfolio, today, companies, updates, saved }
 
+private struct LocalCompanyNavigationKey: EnvironmentKey {
+    static let defaultValue: Binding<[Route]>? = nil
+}
+
+extension EnvironmentValues {
+    var localCompanyNavigation: Binding<[Route]>? {
+        get { self[LocalCompanyNavigationKey.self] }
+        set { self[LocalCompanyNavigationKey.self] = newValue }
+    }
+}
+
 @MainActor
 final class AppRouter: ObservableObject {
     struct Snapshot: Codable {
@@ -520,43 +531,46 @@ struct ResearchRootView: View {
 }
 
 extension View {
-    func withRouteDestinations(in tab: AppTab) -> some View {
+    func withRouteDestinations(in tab: AppTab, localCompanyNavigation: Binding<[Route]>? = nil) -> some View {
         navigationDestination(for: Route.self) { route in
-            switch route {
-            case .earningsCalendar: EarningsCalendarView()
-            case .reportingEvent(let symbol, let eventID): ReportingEventPage(symbol: symbol, eventID: eventID, origin: tab)
-            case .reportingReminder(let snapshot):
-                ReportingEventPage(symbol: snapshot.symbol, eventID: snapshot.eventID, origin: tab, reminder: snapshot)
-            case .filingUpdate(let symbol, let eventID, let original):
-                FilingUpdatePage(symbol: symbol, eventID: eventID, origin: tab, original: original)
-            case .corporateTransaction(let id): CorporateTransactionPage(id: id)
-            case .listedFilingNotice(let report): ListedFilingNotificationPage(report: report, origin: tab)
-            case .filingNotifications: FilingNotificationsView()
-            case .investorDigest: InvestorDigestView()
-            case .priceAlerts(let symbol): PriceAlertsView(initialSymbol: symbol)
-            case .listingPriceAlerts(let listing): PriceAlertsView(initialListing: listing)
-            case .companyNotebook(let symbol): CompanyNotebookView(symbol: symbol)
-            case .notebook: CompanyNotebookIndexView()
-            case .reportedStockScreen: ReportedStockScreenView(originTab: tab)
-            case .reportedIndustryScreen(let code): ReportedStockScreenView(originTab: tab, startingIndustry: code).id(code)
-            case .secListing(let listing): SECListingView(listing: listing, originTab: tab).id(listing)
-            case .listingFinancialStatement(let listing, let statement):
-                ListedCompanyStatementPage(listing: listing, statement: statement, originTab: tab).id("\(listing.id)|\(statement.rawValue)")
-            case .includedSECListing(let listing): SECListingView(listing: listing, prefersIncluded: true, originTab: tab).id(listing)
-            case .includedSECComparison(let listing): IncludedSECComparisonPage(listing: listing).id(listing.id)
-            case .includedSECComparisonPair(let first, let second):
-                IncludedSECComparisonPage(listing: first, suggestedPeer: second).id(first.id + "|" + second.id)
-            case .includedSECQuarterlyComparisonPair(let first, let second):
-                IncludedSECComparisonPage(listing: first, suggestedPeer: second, startingPeriod: .quarterly)
-                    .id(first.id + "|" + second.id + "|quarterly")
-            case .company(let symbol): CompanyView(symbol: symbol, originTab: tab).id(symbol)
-            case .companySection(let symbol, let section):
-                CompanyView(symbol: symbol, originTab: tab, startingSection: section).id(symbol)
-            case .companyFinancials(let symbol, let selection):
-                CompanyView(symbol: symbol, originTab: tab, startingSection: .financials, startingFinancials: selection).id(symbol)
-            case .brief(let id): BriefRouteView(id: id, preferSaved: false)
-            case .savedBrief(let id): BriefRouteView(id: id, preferSaved: true)
+            Group {
+                switch route {
+                case .earningsCalendar: EarningsCalendarView()
+                case .reportingEvent(let symbol, let eventID): ReportingEventPage(symbol: symbol, eventID: eventID, origin: tab)
+                case .reportingReminder(let snapshot):
+                    ReportingEventPage(symbol: snapshot.symbol, eventID: snapshot.eventID, origin: tab, reminder: snapshot)
+                case .filingUpdate(let symbol, let eventID, let original):
+                    FilingUpdatePage(symbol: symbol, eventID: eventID, origin: tab, original: original)
+                case .corporateTransaction(let id): CorporateTransactionPage(id: id)
+                case .listedFilingNotice(let report): ListedFilingNotificationPage(report: report, origin: tab)
+                case .filingNotifications: FilingNotificationsView()
+                case .investorDigest: InvestorDigestView()
+                case .priceAlerts(let symbol): PriceAlertsView(initialSymbol: symbol)
+                case .listingPriceAlerts(let listing): PriceAlertsView(initialListing: listing)
+                case .companyNotebook(let symbol): CompanyNotebookView(symbol: symbol)
+                case .notebook: CompanyNotebookIndexView()
+                case .reportedStockScreen: ReportedStockScreenView(originTab: tab)
+                case .reportedIndustryScreen(let code): ReportedStockScreenView(originTab: tab, startingIndustry: code).id(code)
+                case .secListing(let listing): SECListingView(listing: listing, originTab: tab).id(listing)
+                case .listingFinancialStatement(let listing, let statement):
+                    ListedCompanyStatementPage(listing: listing, statement: statement, originTab: tab).id("\(listing.id)|\(statement.rawValue)")
+                case .includedSECListing(let listing): SECListingView(listing: listing, prefersIncluded: true, originTab: tab).id(listing)
+                case .includedSECComparison(let listing): IncludedSECComparisonPage(listing: listing).id(listing.id)
+                case .includedSECComparisonPair(let first, let second):
+                    IncludedSECComparisonPage(listing: first, suggestedPeer: second).id(first.id + "|" + second.id)
+                case .includedSECQuarterlyComparisonPair(let first, let second):
+                    IncludedSECComparisonPage(listing: first, suggestedPeer: second, startingPeriod: .quarterly)
+                        .id(first.id + "|" + second.id + "|quarterly")
+                case .company(let symbol): CompanyView(symbol: symbol, originTab: tab).id(symbol)
+                case .companySection(let symbol, let section):
+                    CompanyView(symbol: symbol, originTab: tab, startingSection: section).id(symbol)
+                case .companyFinancials(let symbol, let selection):
+                    CompanyView(symbol: symbol, originTab: tab, startingSection: .financials, startingFinancials: selection).id(symbol)
+                case .brief(let id): BriefRouteView(id: id, preferSaved: false)
+                case .savedBrief(let id): BriefRouteView(id: id, preferSaved: true)
+                }
             }
+            .environment(\.localCompanyNavigation, localCompanyNavigation)
         }
     }
 }
