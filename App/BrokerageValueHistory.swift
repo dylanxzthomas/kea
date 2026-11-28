@@ -635,6 +635,25 @@ struct ValueHistorySample: Identifiable {
     let amount: Decimal
     let segment: Int
     var id: Date { day }
+    var plotValue: Double { NSDecimalNumber(decimal: amount).doubleValue }
+    var leadingSeries: Int { segment * 2 }
+    var trailingSeries: Int { leadingSeries + 1 }
+
+    /// Chart samples are ordered by date. When a scrub lands between two dates, prefer the earlier one on a tie.
+    static func nearestIndex(to date: Date, in values: [Self]) -> Int? {
+        guard !values.isEmpty else { return nil }
+        var lower = values.startIndex
+        var upper = values.endIndex
+        while lower < upper {
+            let middle = lower + (upper - lower) / 2
+            if values[middle].day < date { lower = middle + 1 }
+            else { upper = middle }
+        }
+        if lower == values.startIndex { return lower }
+        let previous = lower - 1
+        if lower == values.endIndex { return previous }
+        return date.timeIntervalSince(values[previous].day) <= values[lower].day.timeIntervalSince(date) ? previous : lower
+    }
 
     func change(from baseline: Self?) -> PortfolioValueDifference? {
         guard let baseline else { return nil }
@@ -734,7 +753,7 @@ enum ValueHistoryRange: String, CaseIterable {
     }
 }
 
-/// The compact estimated-value chart with touch selection, shared by one account and combined accounts.
+/// Dated portfolio values and touch selection, shared by one account and combined accounts.
 struct ValueHistoryChart: View {
     let values: [ValueHistorySample]
     let selected: ValueHistorySample
@@ -754,52 +773,10 @@ struct ValueHistoryChart: View {
             ChangeTint.forAmount($0.amount, relativePercent: $0.fraction.map { $0 * 100 })
         } ?? Palette.muted
         let cutoff = picked == nil ? nil : selected.day
-        let isolatedSegments = Set(Dictionary(grouping: values, by: \.segment).compactMap { segment, samples in
-            samples.count == 1 ? segment : nil
-        })
-        Chart {
-            if integrated, let first = values.first, values.count > 1 {
-                RuleMark(y: .value("Start of range", NSDecimalNumber(decimal: first.amount).doubleValue))
-                    .foregroundStyle(Palette.hairline.opacity(0.8))
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 4]))
-                    .accessibilityHidden(true)
-            }
-            if picked != nil && values.count > 1 {
-                RuleMark(x: .value("Selected date", selected.day))
-                    .foregroundStyle(Palette.muted.opacity(0.55))
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
-                    .accessibilityHidden(true)
-            }
-            ForEach(values) { value in
-                if !pointsOnly && (cutoff.map { value.day <= $0 } ?? true) {
-                    LineMark(x: .value("Date", value.day), y: .value(amountLabel, NSDecimalNumber(decimal: value.amount).doubleValue),
-                             series: .value("Reported interval", "\(value.segment)-through"))
-                        .foregroundStyle(tint)
-                        .lineStyle(StrokeStyle(lineWidth: integrated ? 2.3 : 1.8, lineCap: .round, lineJoin: .round))
-                }
-                if !pointsOnly, let cutoff, value.day >= cutoff {
-                    LineMark(x: .value("Date", value.day), y: .value(amountLabel, NSDecimalNumber(decimal: value.amount).doubleValue),
-                             series: .value("Reported interval", "\(value.segment)-after"))
-                        .foregroundStyle(Palette.muted.opacity(0.32))
-                        .lineStyle(StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
-                }
-                if value.day != selected.day && (pointsOnly || isolatedSegments.contains(value.segment)
-                    || (!integrated && values.count <= 12)) {
-                    PointMark(x: .value("Date", value.day), y: .value(amountLabel, NSDecimalNumber(decimal: value.amount).doubleValue))
-                        .symbol(value.day == brokeragePoint ? .diamond : .circle)
-                        .foregroundStyle(value.day == brokeragePoint ? Palette.focus
-                                         : pointsOnly ? Palette.muted.opacity(0.55)
-                                         : (cutoff.map { value.day > $0 } ?? false) ? Palette.muted.opacity(0.32) : tint)
-                }
-            }
-            PointMark(x: .value("Date", selected.day), y: .value(amountLabel, NSDecimalNumber(decimal: selected.amount).doubleValue))
-                .symbol(selected.day == brokeragePoint ? .diamond : .circle)
-                .foregroundStyle(tint)
-        }
+        chart(cutoff: cutoff, tint: tint)
         .keaChartDateSelection(Binding(get: { picked }, set: { target in
-            picked = target.flatMap { date in
-                values.min { abs($0.day.timeIntervalSince(date)) < abs($1.day.timeIntervalSince(date)) }?.day
-            }
+            let nearest = target.flatMap { ValueHistorySample.nearestIndex(to: $0, in: values) }.map { values[$0].day }
+            if picked != nearest { picked = nearest }
         }))
         .chartXScale(range: .plotDimension(padding: integrated ? 7 : 14))
         .chartYAxis {
@@ -841,8 +818,88 @@ struct ValueHistoryChart: View {
         }
     }
 
+    @ViewBuilder private func chart(cutoff: Date?, tint: Color) -> some View {
+        if #available(iOS 18.0, *) {
+            Chart {
+                guideMarks(cutoff: cutoff)
+                if !pointsOnly { historyPlots(cutoff: cutoff, tint: tint) }
+                pointMarks(cutoff: cutoff, tint: tint)
+            }
+        } else {
+            Chart {
+                guideMarks(cutoff: cutoff)
+                if !pointsOnly {
+                    ForEach(values) { value in
+                        if cutoff.map({ value.day <= $0 }) ?? true {
+                            LineMark(x: .value("Date", value.day), y: .value(amountLabel, value.plotValue),
+                                     series: .value("Reported interval", value.leadingSeries))
+                                .foregroundStyle(tint).lineStyle(leadingLine)
+                        }
+                        if let cutoff, value.day >= cutoff {
+                            LineMark(x: .value("Date", value.day), y: .value(amountLabel, value.plotValue),
+                                     series: .value("Reported interval", value.trailingSeries))
+                                .foregroundStyle(dimmedLine).lineStyle(trailingLine)
+                        }
+                    }
+                }
+                pointMarks(cutoff: cutoff, tint: tint)
+            }
+        }
+    }
+
+    private var leadingLine: StrokeStyle { .init(lineWidth: integrated ? 2.3 : 1.8, lineCap: .round, lineJoin: .round) }
+    private var trailingLine: StrokeStyle { .init(lineWidth: 1.7, lineCap: .round, lineJoin: .round) }
+    private var dimmedLine: Color { Palette.muted.opacity(0.32) }
+
+    @available(iOS 18.0, *)
+    @ChartContentBuilder private func historyPlots(cutoff: Date?, tint: Color) -> some ChartContent {
+        let boundary = cutoff.flatMap { ValueHistorySample.nearestIndex(to: $0, in: values) }
+        let before = boundary.map { values[...$0] } ?? values[...]
+        LinePlot(before, x: .value("Date", \.day), y: .value(amountLabel, \.plotValue),
+                 series: .value("Reported interval", \.leadingSeries))
+            .foregroundStyle(tint).lineStyle(leadingLine)
+        if let boundary, boundary + 1 < values.endIndex {
+            LinePlot(values[boundary...], x: .value("Date", \.day), y: .value(amountLabel, \.plotValue),
+                     series: .value("Reported interval", \.trailingSeries))
+                .foregroundStyle(dimmedLine).lineStyle(trailingLine)
+        }
+    }
+
+    @ChartContentBuilder private func guideMarks(cutoff: Date?) -> some ChartContent {
+        if integrated, let first = values.first, values.count > 1 {
+            RuleMark(y: .value("Start of range", first.plotValue))
+                .foregroundStyle(Palette.hairline.opacity(0.8))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 4]))
+                .accessibilityHidden(true)
+        }
+        if let cutoff, values.count > 1 {
+            RuleMark(x: .value("Selected date", cutoff))
+                .foregroundStyle(Palette.muted.opacity(0.55))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
+                .accessibilityHidden(true)
+        }
+    }
+
+    @ChartContentBuilder private func pointMarks(cutoff: Date?, tint: Color) -> some ChartContent {
+        let isolated = Set(Dictionary(grouping: values, by: \.segment).compactMap { segment, samples in
+            samples.count == 1 ? segment : nil
+        })
+        let markers = values.filter { $0.day != selected.day && (pointsOnly || isolated.contains($0.segment)
+            || (!integrated && values.count <= 12)) }
+        ForEach(markers) { value in
+            PointMark(x: .value("Date", value.day), y: .value(amountLabel, value.plotValue))
+                .symbol(value.day == brokeragePoint ? .diamond : .circle)
+                .foregroundStyle(value.day == brokeragePoint ? Palette.focus
+                                 : pointsOnly ? Palette.muted.opacity(0.55)
+                                 : (cutoff.map { value.day > $0 } ?? false) ? dimmedLine : tint)
+        }
+        PointMark(x: .value("Date", selected.day), y: .value(amountLabel, selected.plotValue))
+            .symbol(selected.day == brokeragePoint ? .diamond : .circle)
+            .foregroundStyle(tint)
+    }
+
     private var verticalDomain: ClosedRange<Double> {
-        let amounts = values.map { NSDecimalNumber(decimal: $0.amount).doubleValue }
+        let amounts = values.map(\.plotValue)
         guard let bottom = amounts.min(), let top = amounts.max() else { return 0...1 }
         let padding = max(0.01, max((top - bottom) * 0.12, abs(top) * 0.01))
         return (bottom - padding)...(top + padding)
