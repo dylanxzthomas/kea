@@ -344,14 +344,12 @@ private struct KeaOverviewBackdrop: View {
         GeometryReader { proxy in
             ZStack(alignment: .top) {
                 Palette.canvas
-                KeaGradientMotion(period: 42) { drift, lift in
-                    KeaSpectralLight(drift: drift, lift: lift)
-                        .opacity(scheme == .dark ? 0.55 : 0.19)
-                        .frame(height: min(430, proxy.size.height * 0.61))
-                        .mask(LinearGradient(stops: [.init(color: .black, location: 0),
-                                                     .init(color: .black, location: 0.24),
-                                                     .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
-                }
+                KeaSpectralLight(drift: 0, lift: 0)
+                    .opacity(scheme == .dark ? 0.55 : 0.19)
+                    .frame(height: min(430, proxy.size.height * 0.61))
+                    .mask(LinearGradient(stops: [.init(color: .black, location: 0),
+                                                 .init(color: .black, location: 0.24),
+                                                 .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
             }
         }
     }

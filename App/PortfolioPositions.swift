@@ -8050,7 +8050,7 @@ private struct LinkedBrokerageAccounts: View {
     /// One row per exact security across All accounts, from the reported shares and the prices already loaded.
     @ViewBuilder private func positionsByStock(_ summary: PositionsByStock) -> some View {
         if !summary.rows.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
+            LazyVStack(alignment: .leading, spacing: 10) {
                 SectionHeader(title: "Positions by stock", detail: sample == nil ? "Across all accounts" : "Fictional sample · across all accounts")
                 ForEach(summary.rows) { row in
                     stockRow(row)
@@ -8273,7 +8273,7 @@ private struct LinkedBrokerageAccounts: View {
         let previous = account.positions == nil && sample == nil ? owner.lastReportedBrokerageDetails.holdings[account.id] : nil
         let datedAccount = sample == nil ? owner.lastReportedBrokerageDetails.accountWithRetainedHoldings(account) : nil
         let count = previous?.unsupported ?? account.unsupportedPositions
-        return VStack(alignment: .leading, spacing: 0) {
+        return LazyVStack(alignment: .leading, spacing: 0) {
             SectionHeader(title: previous == nil ? "Holdings" : "Last reported holdings",
                           detail: asOf(previous?.asOf ?? account.positionsAsOf)).padding(.bottom, 4)
             if let positions = account.positions {
