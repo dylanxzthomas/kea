@@ -634,10 +634,23 @@ struct ValueHistorySample: Identifiable {
     let day: Date
     let amount: Decimal
     let segment: Int
+    let plotValue: Double
     var id: Date { day }
-    var plotValue: Double { NSDecimalNumber(decimal: amount).doubleValue }
     var leadingSeries: Int { segment * 2 }
     var trailingSeries: Int { leadingSeries + 1 }
+
+    init(date: String, day: Date, amount: Decimal, segment: Int) {
+        self.date = date
+        self.day = day
+        self.amount = amount
+        self.segment = segment
+        plotValue = NSDecimalNumber(decimal: amount).doubleValue
+    }
+
+    static func imported(date: String, amount: Decimal) -> Self? {
+        guard let day = OwnerFilingCheckValidator.timestamp(date, dateAllowed: true) else { return nil }
+        return .init(date: date, day: day, amount: amount, segment: 0)
+    }
 
     /// Chart samples are ordered by date. When a scrub lands between two dates, prefer the earlier one on a tie.
     static func nearestIndex(to date: Date, in values: [Self]) -> Int? {
@@ -740,7 +753,7 @@ enum ValueHistoryRange: String, CaseIterable {
     }
 
     /// Reported dates within the range ending at the latest one. Nothing is filled in between them.
-    func samples(_ points: [(date: String, day: Date, amount: Decimal)], latest: Date) -> [ValueHistorySample] {
+    func samples(_ points: some Collection<(date: String, day: Date, amount: Decimal)>, latest: Date) -> [ValueHistorySample] {
         let start = start(through: latest)
         var group = 0
         var previous: Date?
@@ -789,12 +802,13 @@ struct ValueHistoryChart: View {
         }
         .chartXAxis {
             if !integrated {
-                AxisMarks(values: axisDates) { mark in
+                let dates = axisDates
+                AxisMarks(values: dates) { mark in
                     AxisGridLine()
                     let date = mark.as(Date.self)
-                    let anchor: UnitPoint = axisDates.count < 2 ? .top
-                        : date == axisDates.first ? .topLeading
-                        : date == axisDates.last ? .topTrailing : .top
+                    let anchor: UnitPoint = dates.count < 2 ? .top
+                        : date == dates.first ? .topLeading
+                        : date == dates.last ? .topTrailing : .top
                     AxisValueLabel(format: Date.FormatStyle(date: .omitted, time: .omitted, locale: locale,
                                                           calendar: utc, timeZone: utc.timeZone).month(.abbreviated).day(),
                                    centered: false, anchor: anchor)
@@ -881,11 +895,16 @@ struct ValueHistoryChart: View {
     }
 
     @ChartContentBuilder private func pointMarks(cutoff: Date?, tint: Color) -> some ChartContent {
-        let isolated = Set(Dictionary(grouping: values, by: \.segment).compactMap { segment, samples in
-            samples.count == 1 ? segment : nil
-        })
-        let markers = values.filter { $0.day != selected.day && (pointsOnly || isolated.contains($0.segment)
-            || (!integrated && values.count <= 12)) }
+        let showAll = pointsOnly || (!integrated && values.count <= 12)
+        let markers = values.indices.compactMap { index -> ValueHistorySample? in
+            let value = values[index]
+            guard value.day != selected.day else { return nil }
+            if showAll { return value }
+            // Samples are ordered, and successive segments have distinct IDs.
+            let continuesBefore = index > values.startIndex && values[index - 1].segment == value.segment
+            let continuesAfter = index + 1 < values.endIndex && values[index + 1].segment == value.segment
+            return continuesBefore || continuesAfter ? nil : value
+        }
         ForEach(markers) { value in
             PointMark(x: .value("Date", value.day), y: .value(amountLabel, value.plotValue))
                 .symbol(value.day == brokeragePoint ? .diamond : .circle)
@@ -899,8 +918,13 @@ struct ValueHistoryChart: View {
     }
 
     private var verticalDomain: ClosedRange<Double> {
-        let amounts = values.map(\.plotValue)
-        guard let bottom = amounts.min(), let top = amounts.max() else { return 0...1 }
+        guard let first = values.first?.plotValue else { return 0...1 }
+        var bottom = first
+        var top = first
+        for value in values.dropFirst() {
+            bottom = min(bottom, value.plotValue)
+            top = max(top, value.plotValue)
+        }
         let padding = max(0.01, max((top - bottom) * 0.12, abs(top) * 0.01))
         return (bottom - padding)...(top + padding)
     }
@@ -1415,7 +1439,8 @@ struct CombinedBrokerageHistoryView: View {
         } else if let statementsOrProvider = preferredGroup(combined) {
             let extended = source == .statements ? statementsOrProvider.includingLatestBalances(recordedAccounts, now: .now) : statementsOrProvider
             let canShowLatest = extended.points.last?.isBrokerageSnapshot == true
-            let group = displayedBalances(statementsOrProvider, source: source)
+            let includeLatest = selection.showLatestBrokerageBalance ?? (statementsOrProvider.points.count == 1)
+            let group = includeLatest ? extended : statementsOrProvider
             let showsLatest = group.points.last?.isBrokerageSnapshot == true
             let current = inline ? inlineBalances.first { $0.currency == group.currency } : nil
             let matchesEndpoint = current.map {
@@ -1492,7 +1517,7 @@ struct CombinedBrokerageHistoryView: View {
     @ViewBuilder private func series(_ group: CombinedBrokerageHistory.Group, source: Source,
                                      inlineBalance: InlineBalance? = nil, matchesEndpoint: Bool = false) -> some View {
         if let latest = group.points.last?.day {
-            let visible = selection.range.samples(group.points.map { ($0.date, $0.day, $0.amount) }, latest: latest)
+            let visible = selection.range.samples(group.points.lazy.map { (date: $0.date, day: $0.day, amount: $0.amount) }, latest: latest)
             let picked = selection.picked.flatMap { target in visible.first { $0.day == target } }
             let selected = picked ?? visible.last
             if let selected {

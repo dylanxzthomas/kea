@@ -6781,20 +6781,31 @@ private struct PositionStockSearch: View {
     }
 }
 
+private func importedChartSamples(_ groups: [CombinedImportedHistory.Group]) -> [String: [ValueHistorySample]] {
+    Dictionary(uniqueKeysWithValues: groups.map { group in
+        (group.currency, group.points.compactMap { ValueHistorySample.imported(date: $0.day, amount: $0.amount) })
+    })
+}
+
 private struct ManualPortfolioHomeHistory: View {
     let groups: [CombinedImportedHistory.Group]
     let scope: String
+    private let samples: [String: [ValueHistorySample]]
     @Environment(\.locale) private var locale
     @State private var currency: String?
     @State private var picked: Date?
 
+    init(groups: [CombinedImportedHistory.Group], scope: String) {
+        self.groups = groups
+        self.scope = scope
+        samples = importedChartSamples(groups)
+    }
+
     var body: some View {
         if let group = groups.first(where: { $0.currency == currency }) ?? groups.first {
-            let values = group.points.compactMap { point -> ValueHistorySample? in
-                guard let date = OwnerFilingCheckValidator.timestamp(point.day, dateAllowed: true) else { return nil }
-                return .init(date: point.day, day: date, amount: point.amount, segment: 0)
-            }
-            if let selected = picked.flatMap({ day in values.min { abs($0.day.timeIntervalSince(day)) < abs($1.day.timeIntervalSince(day)) } }) ?? values.last {
+            let values = samples[group.currency, default: []]
+            let index = picked.flatMap { ValueHistorySample.nearestIndex(to: $0, in: values) }
+            if let selected = index.map({ values[$0] }) ?? values.last {
                 let change = selected.change(from: values.first)
                 VStack(alignment: .leading, spacing: 9) {
                     Text("Value over time").font(.kea(.subheadline, weight: .semibold))
@@ -6833,9 +6844,16 @@ private struct ManualPortfolioHomeHistory: View {
 private struct CombinedImportedPortfolioHistory: View {
     let portfolios: [NamedPortfolio]
     let groups: [CombinedImportedHistory.Group]
+    private let samples: [String: [ValueHistorySample]]
     @Environment(\.locale) private var locale
     @State private var currency: String?
     @State private var picked: Date?
+
+    init(portfolios: [NamedPortfolio], groups: [CombinedImportedHistory.Group]) {
+        self.portfolios = portfolios
+        self.groups = groups
+        samples = importedChartSamples(groups)
+    }
 
     var body: some View {
         ScrollView {
@@ -6858,13 +6876,9 @@ private struct CombinedImportedPortfolioHistory: View {
     }
 
     @ViewBuilder private func valueHistory(_ group: CombinedImportedHistory.Group) -> some View {
-        let samples = group.points.compactMap { point -> ValueHistorySample? in
-            guard let day = OwnerFilingCheckValidator.timestamp(point.day, dateAllowed: true) else { return nil }
-            return .init(date: point.day, day: day, amount: point.amount, segment: 0)
-        }
-        let selected = picked.flatMap { target in
-            samples.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) }
-        } ?? samples.last
+        let samples = self.samples[group.currency, default: []]
+        let index = picked.flatMap { ValueHistorySample.nearestIndex(to: $0, in: samples) }
+        let selected = index.map { samples[$0] } ?? samples.last
         if let selected, let point = group.points.first(where: { $0.day == selected.date }) {
             let change = selected.change(from: samples.last { $0.day < selected.day })
             VStack(alignment: .leading, spacing: 7) {
@@ -6927,7 +6941,7 @@ private struct CombinedImportedPortfolioHistory: View {
 private struct ImportedPortfolioHistory: View {
     let portfolioID: String
     let name: String
-    let history: [PortfolioImportSnapshot]
+    private let history: [String: (reports: [PortfolioImportSnapshot], samples: [ValueHistorySample])]
     @EnvironmentObject private var store: ResearchStore
     @Environment(\.locale) private var locale
     @State private var activity = BrokerageActivityBook()
@@ -6937,22 +6951,21 @@ private struct ImportedPortfolioHistory: View {
     init(portfolioID: String, name: String, history: [PortfolioImportSnapshot], currency: String? = nil, day: Date? = nil) {
         self.portfolioID = portfolioID
         self.name = name
-        self.history = history
+        self.history = Dictionary(grouping: history, by: \.currency).mapValues { entries in
+            let reports = entries.sorted { $0.day < $1.day }
+            return (reports, reports.compactMap { ValueHistorySample.imported(date: $0.day, amount: $0.amount) })
+        }
         _currency = State(initialValue: currency)
         _picked = State(initialValue: day)
     }
 
     var body: some View {
-        let currencies = Set(history.map(\.currency)).sorted()
+        let currencies = history.keys.sorted()
         let active = currency ?? currencies.first ?? "USD"
-        let entries = history.filter { $0.currency == active }.sorted { $0.day < $1.day }
-        let samples = entries.compactMap { entry -> ValueHistorySample? in
-            guard let day = OwnerFilingCheckValidator.timestamp(entry.day, dateAllowed: true) else { return nil }
-            return .init(date: entry.day, day: day, amount: entry.amount, segment: 0)
-        }
-        let selected = picked.flatMap { target in
-            samples.min { abs($0.day.timeIntervalSince(target)) < abs($1.day.timeIntervalSince(target)) }
-        } ?? samples.last
+        let entries = history[active]?.reports ?? []
+        let samples = history[active]?.samples ?? []
+        let index = picked.flatMap { ValueHistorySample.nearestIndex(to: $0, in: samples) }
+        let selected = index.map { samples[$0] } ?? samples.last
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let selected, let entry = entries.first(where: { $0.day == selected.date }) {
