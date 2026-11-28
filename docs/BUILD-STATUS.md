@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Combined iPhone build 86 is signed from `10ab9be`. It includes the linked-account coverage and pricing work, shared sync dates, faster offline comparisons and the saved-screen keyboard fix. Xcode compiled the signed-out and linked routes for iOS. Verification matched 141 frozen source files and 45 bundled files, and the signed package passed strict checks with the existing provision and app entitlements. The paired iPhone last reported build 82. Build 86 is available as a combined update. Its physical-device launch, recovery and interaction timing remain unverified.
+
 Screen & compare opens while Kea validates and prepares included financials in the background. Its rows use the current session directly when checking loaded data. Save screen stays above the keyboard while the user names a saved filter. The signed-out simulator selected Apple, found its exact original filing link, and returned to Companies. It also saved a named screen while the keyboard was open and returned from both the editor and Settings. Whole-screen iPhone timing remains unverified. These changes follow build 85.
 
 Portfolio validates the positions sync time once per account when forming holding rows, estimated allocations and totals. In five local tests with 56 fictional holdings and 100 repeated passes through the same dates, median timestamp checking fell from 24 ms to 1.1 ms. The returned dates matched. Native checks passed for mixed dates, missing timestamps, future timestamps, disconnected accounts, and separate currencies. The iPhone simulator retained a dated holding through a partial reply and showed the correct quoted gain and separate daily stock move. This change follows build 85.
