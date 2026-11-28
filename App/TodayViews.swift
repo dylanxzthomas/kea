@@ -114,6 +114,24 @@ struct TodayView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage("kea.today.followed.layout") private var followedLayout = "rows"
     @AppStorage("kea.today.followed.sort") private var followedSortRaw = FollowedRows.Sort.followed.rawValue
+    @State private var includedRevenue: (scope: IncludedWatchlistScope, values: [ResearchCompany: WatchlistRevenue])?
+
+    private struct IncludedWatchlistScope: Equatable {
+        let companies: [ResearchCompany]
+        let day: String
+
+        nonisolated func read(now: Date) -> [ResearchCompany: WatchlistRevenue] {
+            Dictionary(companies.compactMap { company in
+                WatchlistRevenue.included(for: company, now: now).map { (company, $0) }
+            }, uniquingKeysWith: { first, _ in first })
+        }
+    }
+
+    private var includedScope: IncludedWatchlistScope? {
+        guard !showsWatchedCompanies, store.mode != .demo else { return nil }
+        let companies = FollowedRows.companies(following: store.symbols, directory: store.companies)
+        return companies.isEmpty ? nil : .init(companies: companies, day: InvestorDigest.day(.now))
+    }
 
     /// Changes only when Today's kind of content changes (setup, loading, failure, empty, items),
     /// so loading-to-content fades in while routine updates such as read state don't move content.
@@ -154,6 +172,10 @@ struct TodayView: View {
     }
 
     var body: some View {
+        let included = includedScope
+        let figures = includedRevenue.flatMap { $0.scope == included ? $0.values : nil }
+        let rows = (included?.companies ?? []).map { ($0, figures?[$0]) }
+        let watchlist = quotedWatchlist
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                 let filings = watchlistFilings
@@ -165,14 +187,14 @@ struct TodayView: View {
                     if store.mode != .demo { CorporateTransactionEntry(issuers: transactionIssuers) }
                     TodayFilingSection(filings: filings, notRefreshed: latestFiling.notRefreshed)
                     TodayGlanceStrip(showsWatchlistTools: store.mode != .demo,
-                                     topGrowth: showsWatchedCompanies || store.mode == .demo ? nil : topGrowth)
-                    if !quotedWatchlist.isEmpty {
-                        WatchlistMarketMoves(companies: quotedWatchlist, sample: store.mode == .demo, refresh: filingRefresh)
+                                     topGrowth: topGrowth(rows))
+                    if !watchlist.isEmpty {
+                        WatchlistMarketMoves(companies: watchlist, sample: store.mode == .demo, refresh: filingRefresh)
                     }
                     if showsWatchedCompanies { watchedCompanies }
-                    else if store.mode != .demo { includedWatchlist }
+                    else if store.mode != .demo { includedWatchlist(rows, finished: figures != nil) }
                     if store.mode != .demo {
-                        let shown = showsWatchedCompanies ? quotedWatchlist : includedWatchlistRows.map(\.0)
+                        let shown = showsWatchedCompanies ? watchlist : included?.companies ?? []
                         FollowedListingWatchlistSection(known: shown, refresh: filingRefresh)
                     }
                     // Ahead of the status lines: in sample mode the "Sample data · fictional"
@@ -218,6 +240,13 @@ struct TodayView: View {
         .onChange(of: scrollAnchor) { _, anchor in
             guard restoredAnchor else { return }
             store.setTodayAnchor(anchor == "top" ? nil : anchor)
+        }
+        .task(id: included) {
+            guard let included, includedRevenue?.scope != included else { return }
+            let now = Date.now
+            let figures = await Task.detached(priority: .userInitiated) { included.read(now: now) }.value
+            guard !Task.isCancelled, includedScope == included else { return }
+            includedRevenue = (included, figures)
         }
         .task(id: store.items.map(\.id)) { restoreAnchorIfNeeded() }
     }
@@ -355,22 +384,13 @@ struct TodayView: View {
         .padding(.top, 12)
     }
 
-    private var topGrowth: FollowedRows.Figure? {
-        FollowedRows.topGrowth(includedWatchlistRows.map {
+    private func topGrowth(_ rows: [(ResearchCompany, WatchlistRevenue?)]) -> FollowedRows.Figure? {
+        FollowedRows.topGrowth(rows.map {
             FollowedRows.Figure(symbol: $0.0.symbol, name: $0.0.displayName, periodEnd: $0.1?.end, change: $0.1?.change)
         })
     }
 
-    /// Every followed company keeps its row; the included figure is shown wherever one qualifies.
-    private var includedWatchlistRows: [(ResearchCompany, WatchlistRevenue?)] {
-        let now = Date()
-        return FollowedRows.companies(following: store.symbols, directory: store.companies).map { company in
-            (company, WatchlistRevenue.included(for: company, now: now))
-        }
-    }
-
-    @ViewBuilder private var includedWatchlist: some View {
-        let rows = includedWatchlistRows
+    @ViewBuilder private func includedWatchlist(_ rows: [(ResearchCompany, WatchlistRevenue?)], finished: Bool) -> some View {
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline) {
@@ -379,12 +399,13 @@ struct TodayView: View {
                     if !typeSize.isAccessibilitySize && rows.count > 1 { followedControls }
                 }
                 if rows.contains(where: { $0.1 != nil }) { IncludedSECSourceLabel() }
+                if !finished { ProgressView("Reading included SEC filings").font(.kea(.footnote)) }
                 if followedLayout == "table" && !typeSize.isAccessibilitySize && rows.count > 1 {
                     FollowedTable(rows: rows, sort: followedSort)
                 } else {
                     ForEach(rows, id: \.0.id) { company, revenue in
                         HStack(alignment: .top, spacing: 0) {
-                            WatchlistRevenueRow(company: company, revenue: revenue, finished: true,
+                            WatchlistRevenueRow(company: company, revenue: revenue, finished: finished,
                                                 missing: "No included filed figure · research and filings")
                             Menu {
                                 Button("Unfollow \(company.symbol)", role: .destructive) { store.toggleCompany(company) }
@@ -554,10 +575,28 @@ private struct FollowedListingWatchlistSection: View {
     @State private var lastRefresh = 0
     @State private var removing: Set<String> = []
     @State private var failure: String?
+    @State private var includedRevenue: (scope: ListingRevenueScope, values: [SECListing: WatchlistRevenue])?
 
     private struct Request: Equatable {
         let session: UUID
         let refresh: Int
+    }
+
+    private struct ListingRevenueScope: Equatable {
+        struct Entry: Equatable {
+            let listing: SECListing
+            let checked: OwnerFilingWatch.Item?
+        }
+
+        let session: UUID?
+        let entries: [Entry]
+        let day: String
+
+        nonisolated func read(now: Date) -> [SECListing: WatchlistRevenue] {
+            Dictionary(entries.compactMap { entry in
+                WatchlistRevenue.included(for: entry.listing, checked: entry.checked, now: now).map { (entry.listing, $0) }
+            }, uniquingKeysWith: { first, _ in first })
+        }
     }
 
     private var request: Request? {
@@ -568,12 +607,18 @@ private struct FollowedListingWatchlistSection: View {
         let receipt = owner.currentListingWatch
         let connected = (receipt?.results ?? []).map(\.listing)
         let listings = FollowedRows.extraListings(IncludedListingWatchlist.listings(from: data) + connected, shown: known)
+        let now = Date.now
+        let scope = ListingRevenueScope(session: request?.session, entries: listings.map {
+            .init(listing: $0, checked: receipt?.entry(for: $0)?.verifiedEarningsRelease(now: now))
+        }, day: InvestorDigest.day(now))
+        let figures = includedRevenue.flatMap { $0.scope == scope ? $0.values : nil }
         Group {
             if !listings.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     SectionHeader(title: "Followed stocks")
+                    if figures == nil { ProgressView("Reading included SEC filings").font(.kea(.footnote)) }
                     ForEach(listings) { listing in
-                        row(listing, watched: receipt?.entry(for: listing))
+                        row(listing, watched: receipt?.entry(for: listing), revenue: figures?[listing])
                         Hairline()
                     }
                     if let failure {
@@ -584,6 +629,12 @@ private struct FollowedListingWatchlistSection: View {
                 .padding(.top, 12)
             }
         }
+        .task(id: scope) {
+            guard !scope.entries.isEmpty, includedRevenue?.scope != scope else { return }
+            let figures = await Task.detached(priority: .userInitiated) { scope.read(now: now) }.value
+            guard !Task.isCancelled, scope.session == request?.session else { return }
+            includedRevenue = (scope, figures)
+        }
         .task(id: request) {
             guard let request, lastRefresh != request.refresh || (receipt == nil && !owner.listingWatchUnsupported) else { return }
             lastRefresh = request.refresh
@@ -592,10 +643,8 @@ private struct FollowedListingWatchlistSection: View {
         .onChange(of: owner.sessionID) { _, _ in failure = nil }
     }
 
-    private func row(_ listing: SECListing, watched: SECListingWatchReceipt.Entry?) -> some View {
-        let now = Date()
-        let revenue = WatchlistRevenue.included(for: listing, checked: watched?.verifiedEarningsRelease(now: now), now: now)
-        return VStack(alignment: .leading, spacing: 0) {
+    private func row(_ listing: SECListing, watched: SECListingWatchReceipt.Entry?, revenue: WatchlistRevenue?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 4) {
                 Button { router.push(.secListing(listing), in: .today) } label: {
                     HStack {

@@ -90,7 +90,7 @@ flowchart TD
     Root --> Saved["Saved"]
     Root --> Settings["Settings · source and private connection"]
     Today --> Watch["Watched companies · reported revenue and YoY"]
-    Watch --> IncludedFacts["Included SEC figures · available before connecting"]
+    Watch --> IncludedFacts["Included SEC figures · background read for the followed issuers"]
     Today --> ExchangeWatch["Followed stocks · exact listing, reported period and original source"]
     ExchangeWatch --> IncludedFacts
     ExchangeWatch --> Evidence

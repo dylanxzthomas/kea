@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+After build 84, Today opens followed company rows and exact exchange-listed stock rows while their figures load in the background. The results stay tied to the followed companies, the exact listing, the verified receipt and its session. The simulator checked Apple and NVIDIA original filings, unfollowed Apple and retained only the remaining row, then opened Dell’s displayed original and verified Pfizer and JPMorgan’s distinct reporting periods. The Updates scope regression and 37 native filing checks passed.
+
 After build 84, Companies creates rows as they enter the visible area and prepares the quote map once per view update. In a local check over a 61-company directory with five followed names, 300 quote-scope selections took a median 190 ms before the change and 3.8 ms after. The requested symbols matched in every run. The simulator passed the screened-rankings path, an exact listing switch from Workday to Dell, and offline income and cash-flow statement search.
 
 Combined iPhone build 84 is signed from `e3706f1`. It passed strict verification against 141 frozen source files and 45 bundled files with the existing provision for the paired iPhone. It includes the responsive app screens from build 83, background filing reads, retained linked-portfolio data during refresh, direct holding research and the chart changes. The final simulator checks opened the previous verified chart during slow reads, switched companies from a holding and returned to it, opened Dell’s filing from the correct listing, and preserved the selected Updates scope. The most recent verified physical installation is build 82. The signed build 84 package is ready for the paired iPhone.
