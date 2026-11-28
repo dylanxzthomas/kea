@@ -2,6 +2,8 @@
 
 ## November 28 development
 
+The Screener checks whether a selected company has comparison figures using the bundled directory. Opening the listing’s figures loads only the ranked receipts in which it appears. In seven cold Mac runs per version, availability for Dell took a median 15 ms compared with 351 ms before. Availability and figure preparation together took 269 ms compared with 353 ms. Every output row, period and original SEC address matched. Native checks verified the indexed exact listing coverage for all 18 receipts and rejected an out-of-range listing position. The backend suite ran 1,178 tests with four skips. This change follows build 92.
+
 The combined portfolio chart uses balances and dates parsed during its history validation. For five fictional accounts sharing 366 dates per account, the Mac preparation median fell from 22.45 ms to 16.55 ms over nine runs each. Every combined date, balance, account scope and retrieval timestamp matched. The native brokerage history suite passed again. The private filing monitor completed at 12:00:28 AM Pacific with $18.852268 in remaining AI allowance.
 
 ## November 27 development

@@ -89,7 +89,9 @@ index = json.loads(path.read_text(encoding="utf-8"))
 ranges = history_ranges(archive)
 ranked = ranked_ranges(screens)
 expected = {f"{item['cik']}:{item['symbol']}:{item['exchange']}" for item in index["historyListings"]}
-if (set(ranges) != expected or hashlib.sha256(archive).hexdigest() != index["historyHash"]
+ranked_coverage = {key for key in ranked if key.endswith(":ranked")}
+if (set(ranges) != expected or set(index["rankedArchive"]["listingCoverage"]) != ranked_coverage
+        or hashlib.sha256(archive).hexdigest() != index["historyHash"]
         or hashlib.sha256(screens).hexdigest() != index["screenHash"]):
     raise ValueError("Listing index and archive no longer match")
 index["historyRanges"] = ranges

@@ -18,6 +18,8 @@ struct IncludedArchiveDirectory: Codable {
         let earliestReport: Date
         let issuers: [String]
         var ranges: [String: ReceiptRange]? = nil
+        /// Positions in the directory’s exact listing array, grouped by ranked receipt.
+        var listingCoverage: [String: [Int]]? = nil
     }
 
     let screenHash: String
@@ -46,11 +48,17 @@ struct IncludedArchiveDirectory: Codable {
         let archive = IncludedReportedScreens.validatedArchive(screens, now: .distantFuture)
         let historyListings = IncludedListedFinancialHistory.decode(histories).values.map(\.listing).sorted { $0.id < $1.id }
         let dates = archive.compactMap { OwnerFilingCheckValidator.timestamp($0.asOf) }
+        let listings = identities(archive, historyListings: historyListings)
+        let listingOffsets = Dictionary(uniqueKeysWithValues: listings.enumerated().map { ($0.element.id, $0.offset) })
+        let coverage = Dictionary(archive.filter { $0.criteria == nil }.map { receipt in
+            (IncludedReportedScreens.indexedKey(metric: receipt.metric, period: receipt.period, thresholds: false),
+             receipt.results.compactMap { listingOffsets[$0.listing.id] }.sorted())
+        }, uniquingKeysWith: { first, _ in first })
         let rankedArchive = dates.min().map {
-            RankedArchive(earliestReport: $0, issuers: Set(archive.flatMap(\.results).map(\.listing.cik)).sorted())
+            RankedArchive(earliestReport: $0, issuers: Set(archive.flatMap(\.results).map(\.listing.cik)).sorted(), listingCoverage: coverage)
         }
         return Self(screenHash: hash(screens), historyHash: hash(histories),
-                    latestScreen: dates.max(), listings: identities(archive, historyListings: historyListings),
+                    latestScreen: dates.max(), listings: listings,
                     historyListings: historyListings, rankedArchive: rankedArchive)
     }
 
@@ -80,6 +88,17 @@ struct IncludedArchiveDirectory: Codable {
             if let rankedRanges = ranked.ranges {
                 guard rankedRanges.count <= IncludedReportedScreens.archiveReceiptLimit,
                       validRanges(rankedRanges, in: screens) else { return nil }
+            }
+            if let coverage = ranked.listingCoverage {
+                guard let ranges = ranked.ranges else { return nil }
+                let expected = Set(ranges.keys.filter { $0.hasSuffix(":ranked") })
+                guard Set(coverage.keys) == expected, coverage.allSatisfy({ key, positions in
+                    let parts = key.split(separator: ":")
+                    return parts.count == 3 && ReportedScreenMetric(rawValue: String(parts[0])) != nil
+                        && ReportedScreenPeriod(rawValue: String(parts[1])) != nil
+                        && positions.allSatisfy(index.listings.indices.contains)
+                        && zip(positions, positions.dropFirst()).allSatisfy { $0 < $1 }
+                }) else { return nil }
             }
         }
         return index
@@ -462,6 +481,18 @@ enum IncludedReportedScreens {
     private static let listingsByID = Dictionary(uniqueKeysWithValues: listings.map { ($0.id, $0) })
     private static let listedByPeriod = Dictionary(grouping: archive.filter { $0.criteria == nil }, by: \.period)
         .mapValues { Set($0.flatMap(\.results).map(\.listing.id)) }
+    private static let indexedCoverage: [ReportedScreenPeriod: [(metric: ReportedScreenMetric, listings: Set<String>)]]? = {
+        guard let directory = IncludedArchiveDirectory.bundled, let ranked = directory.rankedArchive,
+              let ranges = ranked.ranges, let coverage = ranked.listingCoverage else { return nil }
+        return Dictionary(uniqueKeysWithValues: ReportedScreenPeriod.allCases.map { period in
+            let entries = ReportedScreenMetric.allCases.compactMap { metric -> (metric: ReportedScreenMetric, listings: Set<String>, offset: Int)? in
+                let key = indexedKey(metric: metric, period: period, thresholds: false)
+                guard let members = coverage[key], let offset = ranges[key]?.offset else { return nil }
+                return (metric, Set(members.map { directory.listings[$0].id }), offset)
+            }.sorted { $0.offset < $1.offset }
+            return (period, entries.map { ($0.metric, $0.listings) })
+        })
+    }()
     private static let industries: Industries? = {
         guard let url = Bundle.main.url(forResource: "Stock-industries", withExtension: "json", subdirectory: "IncludedFinancials"),
               let data = try? Data(contentsOf: url) else { return nil }
@@ -622,7 +653,8 @@ enum IncludedReportedScreens {
     }
 
     static func hasFigures(_ listing: SECListing, period: ReportedScreenPeriod) -> Bool {
-        listedByPeriod[period]?.contains(listing.id) == true
+        if let indexedCoverage { return indexedCoverage[period]?.contains { $0.listings.contains(listing.id) } == true }
+        return listedByPeriod[period]?.contains(listing.id) == true
     }
 
     static func industryPeers(for listing: SECListing) -> SECIndustryPeers? {
@@ -657,9 +689,18 @@ enum IncludedReportedScreens {
     }
 
     static func facts(for listing: SECListing, period: ReportedScreenPeriod) -> [ListingFact] {
-        archive.compactMap { receipt in
-            guard receipt.period == period, receipt.criteria == nil,
-                  let result = receipt.results.first(where: { $0.listing.id == listing.id }) else { return nil }
+        if let candidates = indexedCoverage?[period] {
+            let covering = candidates.filter { $0.listings.contains(listing.id) }
+            let receipts = covering.compactMap { indexedReceipt(metric: $0.metric, period: period, thresholds: false) }
+            let prepared = listingFacts(for: listing, in: receipts)
+            if prepared.count == covering.count { return prepared }
+        }
+        return listingFacts(for: listing, in: archive.filter { $0.period == period && $0.criteria == nil })
+    }
+
+    private static func listingFacts(for listing: SECListing, in receipts: [ReportedStockScreenReceipt]) -> [ListingFact] {
+        receipts.compactMap { receipt in
+            guard let result = receipt.results.first(where: { $0.listing.id == listing.id }) else { return nil }
             return .init(metric: receipt.metric, result: result, checkedAt: receipt.asOf)
         }
     }

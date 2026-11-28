@@ -152,6 +152,7 @@ import Foundation
         let screenDates = included.compactMap { OwnerFilingCheckValidator.timestamp($0.asOf) }
         let rankedIndex = index.rankedArchive!
         let screenRanges = rankedIndex.ranges!
+        let listingCoverage = rankedIndex.listingCoverage!
         precondition(rankedIndex.earliestReport == screenDates.min() && Set(rankedIndex.issuers) == Set(included.flatMap(\.results).map(\.listing.cik)))
         precondition(screenRanges.count == included.count)
         for full in included {
@@ -162,9 +163,20 @@ import Foundation
                                                         thresholds: hasThresholds, now: .now)!
             precondition(sliced.asOf == full.asOf && sliced.matched == full.matched && sliced.results.map(\.id) == full.results.map(\.id))
             precondition(sliced.results.map(\.reportedRevenue) == full.results.map(\.reportedRevenue))
+            let indexedListings = listingCoverage[key]?.map { index.listings[$0].id }.sorted()
+            precondition(indexedListings == (hasThresholds ? nil : full.results.map(\.listing.id).sorted()))
             precondition(IncludedReportedScreens.decode(includedData, range: range, metric: full.metric, period: full.period,
                                                        thresholds: !hasThresholds, now: .now) == nil)
         }
+        var invalidIndex = try JSONSerialization.jsonObject(with: indexBytes) as! [String: Any]
+        var invalidRanked = invalidIndex["rankedArchive"] as! [String: Any]
+        var invalidCoverage = listingCoverage
+        let metricKey = listingCoverage.keys.sorted()[0]
+        invalidCoverage[metricKey] = [index.listings.count]
+        invalidRanked["listingCoverage"] = invalidCoverage
+        invalidIndex["rankedArchive"] = invalidRanked
+        let invalidCoverageBytes = try JSONSerialization.data(withJSONObject: invalidIndex)
+        precondition(IncludedArchiveDirectory.verified(invalidCoverageBytes, screens: includedData, histories: histories, now: .now) == nil)
         precondition(index.latestScreen == screenDates.max())
         let firstScreen = screenDates.min()!
         precondition(IncludedArchiveDirectory.verified(indexBytes, screens: includedData, histories: histories,
