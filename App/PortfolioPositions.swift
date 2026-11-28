@@ -4427,6 +4427,11 @@ private struct HoldingGeneralComparison: View {
 private struct PortfolioComparisonEntry: View, Equatable {
     let scope: String
     let listings: [SECListing]
+    @State private var checked: (listings: [SECListing], holdings: [Holding])?
+
+    nonisolated static func == (left: Self, right: Self) -> Bool {
+        left.scope == right.scope && left.listings == right.listings
+    }
 
     struct Holding: Identifiable, Hashable {
         let identity: HeldSECListing
@@ -4566,34 +4571,47 @@ private struct PortfolioComparisonEntry: View, Equatable {
     }
 
     var body: some View {
-        let holdings = Self.comparable(listings.map(Holding.init), usesConnection: false)
-        if holdings.count >= 2 {
-            NavigationLink {
-                if holdings.count == 2 {
-                    Self.comparison(holdings[0], holdings[1], usesConnection: false)
-                } else {
-                    Picker(scope: scope, holdings: holdings, usesConnection: false) { EmptyView() }
+        Group {
+            if let checked, checked.listings == listings, checked.holdings.count >= 2 {
+                NavigationLink {
+                    let holdings = checked.holdings
+                    if holdings.count == 2 {
+                        Self.comparison(holdings[0], holdings[1], usesConnection: false)
+                    } else {
+                        Picker(scope: scope, holdings: holdings, usesConnection: false) { EmptyView() }
+                    }
+                } label: {
+                    Label("Compare holdings", systemImage: "rectangle.split.2x1")
+                        .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
                 }
-            } label: {
-                Label("Compare holdings", systemImage: "rectangle.split.2x1")
-                    .font(.kea(.subheadline, weight: .semibold)).frame(minHeight: 44)
+                .accessibilityIdentifier("portfolio.compare")
+            } else if Set(listings.map(\.cik)).count >= 2, checked?.listings != listings {
+                ProgressView("Checking comparable holdings").font(.kea(.footnote))
             }
-            .accessibilityIdentifier("portfolio.compare")
+        }
+        .task(id: listings) {
+            let requested = listings
+            guard checked?.listings != requested, Set(requested.map(\.cik)).count >= 2 else { return }
+            let holdings = await Task.detached(priority: .userInitiated) {
+                Self.comparable(requested.map(Holding.init), usesConnection: false)
+            }.value
+            guard !Task.isCancelled else { return }
+            checked = (requested, holdings)
         }
     }
 
-    static func comparable(_ candidates: [Holding], usesConnection: Bool) -> [Holding] {
+    nonisolated static func comparable(_ candidates: [Holding], usesConnection: Bool) -> [Holding] {
         let holdings = distinct(candidates)
         return holdings.filter { first in holdings.contains { Self.canPair(first, $0, usesConnection: usesConnection) } }
     }
 
-    private static func distinct(_ candidates: [Holding]) -> [Holding] {
+    nonisolated private static func distinct(_ candidates: [Holding]) -> [Holding] {
         var seen = Set<String>()
         return candidates.filter { seen.insert($0.id).inserted }
             .sorted { ($0.identity.symbol, $0.id) < ($1.identity.symbol, $1.id) }
     }
 
-    private static func canPair(_ first: Holding, _ second: Holding, usesConnection: Bool) -> Bool {
+    nonisolated private static func canPair(_ first: Holding, _ second: Holding, usesConnection: Bool) -> Bool {
         usesConnection ? first.canPair(with: second) : first.period(with: second) != nil
     }
 
