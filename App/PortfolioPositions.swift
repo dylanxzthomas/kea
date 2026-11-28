@@ -1552,7 +1552,9 @@ struct CompanyPositionContext {
             let dated = read.retainedIDs.contains(account.id) || BrokerageHoldingEstimate.needsReconnect(account)
             return .init(name: account.name, shares: held.reduce(0) { $0 + $1.shares }, lastReported: dated)
         }
-        let incomplete = read.accounts.filter { $0.positions == nil || $0.unsupportedPositions > 0 }.count
+        let incomplete = receipt.accounts.filter {
+            $0.positions == nil || $0.unsupportedPositions > 0 || BrokerageHoldingEstimate.needsReconnect($0)
+        }.count
         return .init(holdings: holdings, accounts: read.accounts.count, incomplete: incomplete, retained: read.retainedIDs.count)
     }
 
@@ -1773,7 +1775,7 @@ struct CompanyPositionsEntry: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.locale) private var locale
     @State private var showPositions = false
-    @State private var book = PositionBook()
+    @State private var book: PositionBook?
     /// Bumped to reread the manual file off the main thread, such as after the detail closes.
     @State private var bookRefresh = 0
 
@@ -1788,7 +1790,7 @@ struct CompanyPositionsEntry: View {
     }
 
     var body: some View {
-        let manual = context.manual(book.portfolios, directory: directory)
+        let manual = book.map { context.manual($0.portfolios, directory: directory) } ?? []
         let linked = linked
         Group {
             if store.mode != .demo && (owner.isConnected || !manual.isEmpty) {
@@ -1845,9 +1847,9 @@ struct CompanyPositionsEntry: View {
                         CompanyPositionsSheet(context: context)
                     }
                 }
-                .task(id: bookRefresh) { await refreshBook() }
             }
         }
+        .task(id: bookRefresh) { await refreshBook() }
     }
 
     /// Reads the manual file away from the main thread and keeps the newer result.

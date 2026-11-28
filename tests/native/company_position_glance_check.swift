@@ -69,11 +69,16 @@ import Foundation
         let partial = goog.linkedGlance(receipt([account("a", nil), b]), previous: earlier, directory: directory)!
         precondition(partial.holdings == [.init(name: "Example account A", shares: -2.5, lastReported: true),
                                           .init(name: "Example account B", shares: 3, lastReported: false)])
-        precondition(partial.incomplete == 0 && partial.retained == 1)
-        precondition(partial.lines(locale: english) == ["0.5 shares net across 2 brokerage accounts", "Includes last reported holdings"])
+        precondition(partial.incomplete == 1 && partial.retained == 1)
+        precondition(partial.lines(locale: english) == ["0.5 shares net across 2 brokerage accounts",
+                     "Holdings check incomplete for 1 of 2 brokerage accounts", "Includes last reported holdings"])
         let googlPartial = googl.linkedGlance(receipt([account("a", nil), b]), previous: earlier, directory: directory)!
-        precondition(googlPartial.lines(locale: english) == ["7 shares · Example account A", "Last reported holdings"],
+        precondition(googlPartial.lines(locale: english) == ["7 shares · Example account A",
+                     "Holdings check incomplete for 1 of 2 brokerage accounts", "Last reported holdings"],
                      "the retained lot is the matching share class only")
+        let absentFromOldLots = apple.linkedGlance(receipt([account("b", nil), empty]), previous: earlier, directory: directory)!
+        precondition(absentFromOldLots.lines(locale: english).first == "Not found in the brokerage accounts Kea could read",
+                     "previous holdings cannot confirm current absence")
         // An unreadable account with nothing retained is incomplete, so absence isn't implied.
         let unread = apple.linkedGlance(receipt([account("n", nil), empty]), previous: none, directory: directory)!
         precondition(unread.lines(locale: english) == ["Not found in the brokerage accounts Kea could read",
@@ -87,7 +92,8 @@ import Foundation
         // An account that needs reconnecting shows its holdings as last reported.
         let stale = apple.linkedGlance(receipt([account("r", [lot("9", "AAPL", "XNAS", "4")], connection: .needsReconnect)]),
                                        previous: none, directory: directory)!
-        precondition(stale.lines(locale: english) == ["4 shares · Example account R", "Last reported holdings"])
+        precondition(stale.lines(locale: english) == ["4 shares · Example account R",
+                     "Holdings check incomplete for every linked account", "Last reported holdings"])
 
         // MARK: Rejected, unavailable or absent reads, and another issuer, carry nothing forward.
         precondition(goog.linkedGlance(nil, previous: earlier, directory: directory) == nil, "rejection or sample mode passes no receipt")
