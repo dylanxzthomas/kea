@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Combined iPhone build 83 compiled from `82533c2` and passed verification against 141 frozen source files and 45 bundled files. It combines the Portfolio access and performance work with faster cold listing lookups, background filing previews, and the Companies and Screener changes. The signed package passed strict verification with the existing profile for the paired iPhone. Build 82 remains the last confirmed install. Build 83 and on-device interaction timing are unverified on the physical iPhone.
+
 After build 82, Kea uses the compact, source-bound listing directory for issuer routing and loads the Portfolio filing preview separately. In five paired cold Mac process runs of the same 11 ticker lookups and archive-availability checks, the median was 375 ms with the full archive fallback and 11 ms with the index. Both paths returned identical identities and availability. This measures the local lookup. The remaining financial-document decode and physical iPhone timing are separate.
 
 Manual Portfolio checks available comparison figures off the main thread and keeps the result tied to the exact holdings. Simulator checks opened Alphabet and Dell from manual holdings, excluded the other Alphabet class, and restored the selected portfolio on return. A connected synthetic account still opened its specific Apple and NVIDIA comparison. Signed-out held filings still showed the archived period comparison and opened its original earnings reader.
