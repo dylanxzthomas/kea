@@ -12,7 +12,7 @@ Open **Portfolio → Linked accounts** to see your brokerage accounts. See [buil
 
 ## Restore your linked accounts
 
-The brokerage link lives on your Mac. The iPhone restores access to that same link using the Kea connection file. Turn on **Tailscale** on your iPhone and keep the Mac running.
+The brokerage link lives on your Mac. **This iPhone is disconnected** means the phone needs to restore its private Kea connection before it can read that link. Turn on **Tailscale** on your iPhone and keep the Mac running.
 
 1. In Kea, open **Portfolio → Linked accounts**. If you see **Reconnect linked accounts**, tap it to load your portfolio.
 2. If you see **Restore linked accounts**, open it and choose **Research connection.json** from Files. On build 81, tap **Connect Kea → Choose session file** instead. If you received the file in Tailscale, save it to Files first.

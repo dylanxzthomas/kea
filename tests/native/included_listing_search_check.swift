@@ -15,11 +15,11 @@
     static let queries = ["A", "AS", "ASM", "ASML", "asml", "GOOG", "GOOGL", "Alphabet", "apple", "AAPL", "MSFT", "NVDA",
                           "Taiwan", "BRK", "semiconductor", "Q", "QQQ", "ZZZZZZQX", "Inc", "1"]
 
-    static func main() async {
+    @MainActor static func main() async {
         let clock = ContinuousClock()
         if CommandLine.arguments.contains("--before") {
             // The replaced behavior: the first search body called this synchronously, on the main thread.
-            check(Thread.isMainThread)
+            MainActor.preconditionIsolated()
             var first: [SECListing] = []
             let cold = clock.measure { first = IncludedReportedScreens.listings(matching: "ASML") }
             let warm = ms(clock.measure { for _ in 0..<200 { _ = IncludedReportedScreens.listings(matching: "ASML") } }) / 200

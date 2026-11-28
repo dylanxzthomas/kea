@@ -1341,9 +1341,16 @@ final class OwnerResearchStore: ObservableObject {
     /// The app calls this on a live foreground transition. It never starts a connection.
     func refreshRecordedBrokerageBalances() async {
         guard !Task.isCancelled, isConnected, let origin = returnOrigin,
-              lastBrokerageRead.map({ now().timeIntervalSince($0) >= 30 * 60 }) ?? true,
-              recordedBrokerageBalances.hasRecordings(for: origin) else { return }
+              recordedBalanceRefreshIsDue else { return }
+        let session = sessionID
+        let recordings = recordedBrokerageBalances
+        let enabled = await Task.detached(priority: .utility) { recordings.hasRecordings(for: origin) }.value
+        guard enabled, !Task.isCancelled, isConnected, session == sessionID, recordedBalanceRefreshIsDue else { return }
         _ = try? await readBrokeragePortfolio()
+    }
+
+    private var recordedBalanceRefreshIsDue: Bool {
+        lastBrokerageRead.map { now().timeIntervalSince($0) >= 30 * 60 } ?? true
     }
 
     /// The session with a Connect request in flight, so a second tap can't open a second portal.
