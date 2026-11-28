@@ -145,7 +145,7 @@ import Foundation
         precondition(partialSnapshot.groups[1].unrealized == nil && partialSnapshot.groups[1].included == 2)
         let disabledPosition = disabled.positions![0]
         precondition(BrokerageHoldingEstimate.dated(disabledPosition, account: disabled, now: BrokerageSample.now)?.amount == -40)
-        precondition(BrokerageHoldingEstimate.read(disabledPosition, account: disabled, now: BrokerageSample.now) == nil)
+        precondition(BrokerageHoldingEstimate.syncDate(disabled, now: BrokerageSample.now) == nil)
         precondition(BrokerageHoldingsAllocation.make(disabled, now: BrokerageSample.now) == nil)
         let partiallyConnected = PositionsByStock.make(accounts: [brokerLots[0], disabled], directory: directory,
                                                         now: BrokerageSample.now, mark: mark)

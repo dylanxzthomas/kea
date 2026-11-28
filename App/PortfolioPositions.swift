@@ -1225,10 +1225,12 @@ struct BrokerageHoldingEstimate {
     let synced: Date
     var day: String { synced.formatted(.iso8601.year().month().day().dateSeparator(.dash)) }
 
-    static func read(_ position: BrokeragePortfolioReceipt.Position, account: BrokeragePortfolioReceipt.Account,
-                     now: Date) -> Self? {
-        guard !needsReconnect(account) else { return nil }
-        return dated(position, account: account, now: now)
+    static func syncDate(_ account: BrokeragePortfolioReceipt.Account, now: Date = .now,
+                         includeDisconnected: Bool = false) -> Date? {
+        guard includeDisconnected || !needsReconnect(account),
+              let synced = account.positionsAsOf.flatMap({ OwnerFilingCheckValidator.timestamp($0) }),
+              synced <= now else { return nil }
+        return synced
     }
 
     static func needsReconnect(_ account: BrokeragePortfolioReceipt.Account) -> Bool {
@@ -1238,14 +1240,18 @@ struct BrokerageHoldingEstimate {
     /// A disconnected account can still display its dated provider value as last reported.
     static func dated(_ position: BrokeragePortfolioReceipt.Position, account: BrokeragePortfolioReceipt.Account,
                       now: Date = .now) -> Self? {
-        guard position.currency != nil, let amount = position.brokerageValue, !amount.isNaN,
-              let synced = account.positionsAsOf.flatMap({ OwnerFilingCheckValidator.timestamp($0) }), synced <= now else { return nil }
+        dated(position, synced: syncDate(account, now: now, includeDisconnected: true))
+    }
+
+    static func dated(_ position: BrokeragePortfolioReceipt.Position, synced: Date?) -> Self? {
+        guard let synced, position.currency != nil, let amount = position.brokerageValue, !amount.isNaN else { return nil }
         return .init(amount: amount, synced: synced)
     }
 
     static func sum(_ estimates: [Self]) -> Self? {
-        guard let first = estimates.min(by: { $0.synced < $1.synced }),
-              estimates.allSatisfy({ $0.day == first.day }) else { return nil }
+        guard let first = estimates.min(by: { $0.synced < $1.synced }) else { return nil }
+        let day = first.day
+        guard estimates.allSatisfy({ $0.day == day }) else { return nil }
         let amount = estimates.map(\.amount).reduce(0, +)
         return amount.isNaN ? nil : .init(amount: amount, synced: first.synced)
     }
@@ -1266,18 +1272,22 @@ struct LinkedBrokerageEstimates {
     let unreadableAccounts: Int
 
     static func make(_ accounts: [BrokeragePortfolioReceipt.Account], now: Date = .now) -> Self? {
-        let positions = accounts.flatMap { account in (account.positions ?? []).map { (account, $0) } }
+        let positions = accounts.flatMap { account in
+            let date = BrokerageHoldingEstimate.syncDate(account, now: now)
+            return (account.positions ?? []).map { (position: $0, synced: date) }
+        }
         let unsupported = accounts.map(\.unsupportedPositions).reduce(0, +)
         let unreadable = accounts.filter { $0.positions == nil }.count
-        let byCurrency = Dictionary(grouping: positions) { $0.1.currency }
+        let byCurrency = Dictionary(grouping: positions) { $0.position.currency }
         let groups = byCurrency.keys.compactMap { $0 }.sorted().compactMap { currency -> Group? in
             let positionsForCurrency = byCurrency[currency] ?? []
-            let valued = positionsForCurrency.compactMap { account, position -> (estimate: BrokerageHoldingEstimate, change: Decimal?, cost: Decimal?)? in
-                guard let estimate = BrokerageHoldingEstimate.read(position, account: account, now: now) else { return nil }
+            let valued = positionsForCurrency.compactMap { position, synced -> (estimate: BrokerageHoldingEstimate, change: Decimal?, cost: Decimal?)? in
+                guard let estimate = BrokerageHoldingEstimate.dated(position, synced: synced) else { return nil }
                 return (estimate, position.brokerageCostChange?.amount, position.signedCostBasis.map { abs($0) })
             }
             guard let latest = valued.max(by: { $0.estimate.synced < $1.estimate.synced })?.estimate else { return nil }
-            let dated = valued.filter { $0.estimate.day == latest.day }
+            let day = latest.day
+            let dated = valued.filter { $0.estimate.day == day }
             guard let estimate = BrokerageHoldingEstimate.sum(dated.map(\.estimate)) else { return nil }
             let changes = dated.compactMap(\.change)
             let complete = unreadable == 0 && unsupported == 0 && byCurrency[nil] == nil && changes.count == positionsForCurrency.count
@@ -1344,6 +1354,8 @@ struct PositionsByStock {
         var order: [String] = []
         var separate = 0
         for account in accounts {
+            let synced = BrokerageHoldingEstimate.syncDate(account, now: now)
+            let connected = !BrokerageHoldingEstimate.needsReconnect(account)
             for position in account.positions ?? [] {
                 guard let shares = Decimal(string: position.quantity, locale: Locale(identifier: "en_US_POSIX")), !shares.isNaN else {
                     separate += 1; continue
@@ -1362,8 +1374,8 @@ struct PositionsByStock {
                 }
                 kinds[key, default: []].insert("\(position.kind.rawValue)|\(position.currency ?? "")")
                 groups[key]?.lots.append(Lot(accountID: account.id, accountName: account.name, position: position,
-                                             shares: shares, mark: BrokerageHoldingEstimate.needsReconnect(account) ? nil : mark(position),
-                                             brokerage: BrokerageHoldingEstimate.read(position, account: account, now: now)))
+                                             shares: shares, mark: connected ? mark(position) : nil,
+                                             brokerage: BrokerageHoldingEstimate.dated(position, synced: synced)))
             }
         }
         // A ticker that lands under two identities (for example a directory stock and an ADR of the same
@@ -1661,9 +1673,9 @@ struct BrokerageHoldingsAllocation {
     }
 
     static func make(_ account: BrokeragePortfolioReceipt.Account, now: Date = .now) -> Self? {
-        guard let positions = account.positions else { return nil }
+        guard let positions = account.positions, let synced = BrokerageHoldingEstimate.syncDate(account, now: now) else { return nil }
         let estimates = positions.compactMap { position -> (position: BrokeragePortfolioReceipt.Position, currency: String, value: Decimal)? in
-            guard let currency = position.currency, let value = BrokerageHoldingEstimate.read(position, account: account, now: now) else { return nil }
+            guard let currency = position.currency, let value = BrokerageHoldingEstimate.dated(position, synced: synced) else { return nil }
             return (position, currency, value.amount)
         }
         let currencies = Dictionary(grouping: estimates, by: \.currency)
@@ -8378,6 +8390,7 @@ private struct LinkedBrokerageAccounts: View {
     private func accountHoldings(_ account: BrokeragePortfolioReceipt.Account, pricing: BrokerageQuoteLookup) -> some View {
         let previous = account.positions == nil && sample == nil ? owner.lastReportedBrokerageDetails.holdings[account.id] : nil
         let datedAccount = sample == nil ? owner.lastReportedBrokerageDetails.accountWithRetainedHoldings(account) : nil
+        let synced = BrokerageHoldingEstimate.syncDate(datedAccount ?? account, includeDisconnected: true)
         let count = previous?.unsupported ?? account.unsupportedPositions
         return LazyVStack(alignment: .leading, spacing: 0) {
             SectionHeader(title: previous == nil && !accountRefreshFailed ? "Holdings" : "Last reported holdings",
@@ -8385,12 +8398,12 @@ private struct LinkedBrokerageAccounts: View {
             if let positions = account.positions {
                 if positions.isEmpty && count == 0 { Text("No positions reported.") }
                 ForEach(positions) { position in
-                    linkedHolding(position, account: account, pricing: pricing, lastReported: accountRefreshFailed)
+                    linkedHolding(position, account: account, pricing: pricing, synced: synced, lastReported: accountRefreshFailed)
                     Hairline()
                 }
             } else if let datedAccount, let positions = datedAccount.positions {
                 ForEach(positions) { position in
-                    linkedHolding(position, account: datedAccount, pricing: pricing, lastReported: true)
+                    linkedHolding(position, account: datedAccount, pricing: pricing, synced: synced, lastReported: true)
                     Hairline()
                 }
             } else if let previous {
@@ -8452,14 +8465,14 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     private func linkedHolding(_ position: BrokeragePortfolioReceipt.Position, account: BrokeragePortfolioReceipt.Account,
-                               pricing: BrokerageQuoteLookup, lastReported: Bool) -> some View {
+                               pricing: BrokerageQuoteLookup, synced: Date?, lastReported: Bool) -> some View {
         let selection = HoldingSelection(session: owner.sessionID, accountID: account.id, position: position)
         let company = sample == nil ? position.researchCompany(in: owner.companies) : nil
         let exchange = sample == nil ? secExchange(for: position) : nil
         let fund = sample == nil ? FundResearch.heldListing(for: position).flatMap(FundResearch.matches) : nil
         let canOpenResearch = fund != nil || exchange != nil || (openCompany != nil && company != nil)
         let shares = "\(position.quantity) \(position.quantity == "1" ? "share" : "shares")"
-        let amount = linkedAmount(position, account: account, selection: selection, pricing: pricing, lastReported: lastReported)
+        let amount = linkedAmount(position, account: account, selection: selection, pricing: pricing, synced: synced, lastReported: lastReported)
         let summary = HoldingRowLabel(ticker: position.ticker, subtitle: shares, amount: amount)
         return HStack(spacing: 4) {
             Group {
@@ -8497,7 +8510,7 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     private func linkedAmount(_ position: BrokeragePortfolioReceipt.Position, account: BrokeragePortfolioReceipt.Account,
-                              selection: HoldingSelection, pricing: BrokerageQuoteLookup, lastReported: Bool) -> HoldingRowAmount? {
+                              selection: HoldingSelection, pricing: BrokerageQuoteLookup, synced: Date?, lastReported: Bool) -> HoldingRowAmount? {
         let context = "linked|\(selection.session)|\(selection.scopeID)"
         let datedOnly = lastReported || BrokerageHoldingEstimate.needsReconnect(account)
         if !datedOnly, let mark = pricing.mark(position) {
@@ -8505,7 +8518,7 @@ private struct LinkedBrokerageAccounts: View {
                          context: "\(context)|USD|\(mark.feed)",
                          change: HoldingRowAmount.Change.quoted(position, mark: mark, locale: locale))
         }
-        if let snapshot = BrokerageHoldingEstimate.dated(position, account: account), let currency = position.currency {
+        if let snapshot = BrokerageHoldingEstimate.dated(position, synced: synced), let currency = position.currency {
             return .init(basis: datedOnly ? "Last brokerage value" : "Est. brokerage value",
                          text: markAmount(snapshot.amount, currency: currency), value: snapshot.amount,
                          context: "\(context)|\(currency)|brokerage-snapshot",
