@@ -915,6 +915,133 @@ enum TSMCRevenueShares {
     }
 }
 
+/// The Revenue breakdown's choices, built only from the sourced reports Kea holds for each period.
+/// A dimension appears for a period only when a report of its own kind covers that period, and each
+/// choice keeps its report's dates, unit and original link together. A report never fills the other cadence.
+struct CompanyRevenueBreakdown {
+    typealias Report = OwnerFinancialHistory.RevenueMix
+    typealias Period = FinancialHistorySelection.Period
+
+    enum Dimension: String, CaseIterable, Identifiable {
+        case products, segments, markets, sources, geography
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .products: "Products"
+            case .segments: "Segments"
+            case .markets: "Markets"
+            case .sources: "Revenue sources"
+            case .geography: "Regions"
+            }
+        }
+
+        /// Lower-case, for sentences such as "Products aren’t in the annual report."
+        var noun: String {
+            switch self {
+            case .products: "products"
+            case .segments: "segments"
+            case .markets: "markets"
+            case .sources: "revenue sources"
+            case .geography: "regions"
+            }
+        }
+
+        /// What the filed table actually is. Exhaustive, so a new report kind has to be placed deliberately.
+        static func of(_ kind: Report.Kind) -> Self {
+            switch kind {
+            case .products, .amazonCategories, .microsoftProducts, .autodeskProductFamilies:
+                .products
+            case .businesses, .metaSegments, .microsoftFY2026, .microsoftFY2027, .micronSegments, .palantirSegments,
+                 .hpeSegments, .spotifySegments, .celesticaSegments:
+                .segments
+            case .endMarkets, .marketPlatforms, .salesPlatforms, .analogDevicesMarkets, .marvellEndMarkets:
+                .markets
+            case .crowdStrikeServices, .workdayServices, .irenAnnual, .irenQuarterly, .asmlNetSales,
+                 .lamResearchRevenue, .aristaRevenue, .armRevenueSources:
+                .sources
+            case .appleGeography:
+                .geography
+            }
+        }
+    }
+
+    struct Option {
+        let dimension: Dimension
+        let period: Period
+        let report: Report
+        /// From the receipts bundled with the app rather than the connected read.
+        let included: Bool
+    }
+
+    struct Selection {
+        let shown: Option
+        /// The chosen dimension, when this period lacks it but the other period's report has it.
+        let elsewhere: Option?
+    }
+
+    private(set) var options: [Option] = []
+
+    /// `annual` and `quarterly` list candidate reports with whether each is bundled. A report whose cadence
+    /// doesn't match its slot is dropped, and only the first report of each dimension is kept per period.
+    init(annual: [(report: Report, included: Bool)], quarterly: [(report: Report, included: Bool)]) {
+        for (period, reports) in [(Period.quarterly, quarterly), (.annual, annual)] {
+            for candidate in reports where (candidate.report.fiscalQuarter != nil) == (period == .quarterly) {
+                let dimension = Dimension.of(candidate.report.kind)
+                guard option(dimension, at: period) == nil else { continue }
+                options.append(.init(dimension: dimension, period: period, report: candidate.report, included: candidate.included))
+            }
+        }
+    }
+
+    var isEmpty: Bool { options.isEmpty }
+
+    /// Periods with at least one report, in the Financials order (Annual, Quarterly).
+    var periods: [Period] { Period.allCases.filter { !dimensions(at: $0).isEmpty } }
+
+    /// The most recent cadence available: the quarter when Kea has one.
+    var defaultPeriod: Period? { periods.contains(.quarterly) ? .quarterly : periods.first }
+
+    func dimensions(at period: Period) -> [Dimension] {
+        Dimension.allCases.filter { option($0, at: period) != nil }
+    }
+
+    func option(_ dimension: Dimension, at period: Period) -> Option? {
+        options.first { $0.dimension == dimension && $0.period == period }
+    }
+
+    /// The report to show for a requested period and preferred dimension. An unavailable period resolves to the
+    /// default; an unavailable dimension resolves to the period's first, and names where the preferred one is.
+    func selection(period requested: Period?, dimension preferred: Dimension?) -> Selection? {
+        guard let period = requested.flatMap({ periods.contains($0) ? $0 : nil }) ?? defaultPeriod,
+              let first = dimensions(at: period).first else { return nil }
+        let dimension = preferred.flatMap { option($0, at: period) == nil ? nil : $0 } ?? first
+        guard let shown = option(dimension, at: period) else { return nil }
+        let other: Period = period == .annual ? .quarterly : .annual
+        let elsewhere = preferred.flatMap { $0 == dimension ? nil : option($0, at: other) }
+        return .init(shown: shown, elsewhere: elsewhere)
+    }
+
+    /// "Q1 FY2027 · quarter ended Sep 30, 2026" or "FY2026 · fiscal year ended Jun 30, 2026", from the report itself.
+    static func reportingPeriod(_ report: Report, locale: Locale = .current) -> String {
+        guard let latest = report.periods.first else { return report.fiscalQuarter == nil ? "Annual report" : "Quarterly report" }
+        let end = CompanyAboutProfile.display(latest.periodEnd, locale: locale)
+        if let quarter = report.fiscalQuarter { return "Q\(quarter) FY\(String(latest.fiscalYear)) · quarter ended \(end)" }
+        return "FY\(String(latest.fiscalYear)) · fiscal year ended \(end)"
+    }
+
+    /// Shown when the chosen dimension exists only in the other period's report.
+    static func elsewhereNote(_ option: Option, missingFrom period: Period, locale: Locale = .current) -> String {
+        let report = period == .annual ? "annual report" : "quarterly report"
+        return "\(option.dimension.title) aren’t in the \(report) Kea has. They’re reported for \(reportingPeriod(option.report, locale: locale))."
+    }
+
+    /// Shown when Kea holds a breakdown for one cadence only.
+    static func singlePeriodNote(_ period: Period) -> String {
+        "Kea has this breakdown for the \(period == .annual ? "annual" : "quarterly") report only."
+    }
+}
+
 #if canImport(UIKit)
 import SwiftUI
 
@@ -1030,6 +1157,46 @@ struct CompanyAboutSection: View {
     }
 }
 
+/// Kea's own sheet header for Revenue breakdown: a mono kicker, the company and a round close control.
+private struct RevenueBreakdownHeader: View {
+    let title: String
+    let close: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Kicker(text: "Revenue breakdown")
+                Text(title).font(.display(.title3)).foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Spacer(minLength: 8)
+            Button(action: close) {
+                Image(systemName: "xmark")
+                    .font(.kea(.footnote, weight: .bold)).foregroundStyle(Palette.ink)
+                    .frame(width: 32, height: 32)
+                    .background(Palette.raised, in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close revenue breakdown")
+            .accessibilityIdentifier("company.revenueMix.close")
+        }
+        .padding(.leading, 20).padding(.trailing, 12).padding(.top, 14).padding(.bottom, 2)
+        .readableWidth()
+    }
+}
+
+private extension View {
+    /// Kea sheet surface: canvas background, rounded top and a visible grabber for swipe-down dismissal.
+    func revenueBreakdownSheet() -> some View {
+        presentationBackground(Palette.canvas)
+            .presentationCornerRadius(28)
+            .presentationDragIndicator(.visible)
+    }
+}
+
 private struct TSMCRevenueShareReader: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
@@ -1037,7 +1204,12 @@ private struct TSMCRevenueShareReader: View {
     @State private var comparison: TSMCRevenueShares.Comparison = .priorYear
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            RevenueBreakdownHeader(title: "TSMC") { dismiss() }
+            TextTabs(options: TSMCRevenueShares.Basis.allCases.map { ($0, $0.rawValue) }, selection: $basis)
+                .padding(.horizontal, 20)
+                .readableWidth()
+            Hairline()
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     featured
@@ -1064,17 +1236,9 @@ private struct TSMCRevenueShareReader: View {
                 .padding(20)
                 .readableWidth()
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                TextTabs(options: TSMCRevenueShares.Basis.allCases.map { ($0, $0.rawValue) }, selection: $basis)
-                    .padding(.horizontal, 20)
-                    .readableWidth()
-                    .background(Palette.canvas)
-            }
-            .canvasBackground()
-            .navigationTitle("Revenue breakdown")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+        .canvasBackground()
+        .revenueBreakdownSheet()
     }
 
     private var featured: some View {
@@ -1162,9 +1326,11 @@ private struct CompanyRevenueMixReader: View {
     let listedRevenue: IncludedListedRevenueMix.Reports?
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
     @State private var result: (session: UUID, annual: OwnerFinancialHistory.RevenueMix?, quarterly: OwnerFinancialHistory.RevenueMix?)?
-    @State private var period: FinancialHistorySelection.Period = .quarterly
-    @State private var showProducts = true
+    /// nil until the reader picks a period or dimension, so the default comes from what's available.
+    @State private var period: FinancialHistorySelection.Period?
+    @State private var dimension: CompanyRevenueBreakdown.Dimension?
     @State private var retry = 0
 
     private var included: IncludedListedRevenueMix.Reports {
@@ -1178,35 +1344,61 @@ private struct CompanyRevenueMixReader: View {
         return (result.annual, result.quarterly)
     }
 
-    var body: some View {
+    /// Each period's filed table, plus the bundled product or regional table that matches that same report.
+    private var breakdown: CompanyRevenueBreakdown {
         let archive = included
-        let annual = connected?.annual ?? archive.annual
-        let quarterly = connected?.quarterly ?? archive.quarterly
-        let filed = period == .annual ? annual ?? quarterly : quarterly ?? annual
-        let products = period == .quarterly ? IncludedFinancialHistory.productRevenue(for: company, matching: quarterly) : nil
-        let regions = IncludedFinancialHistory.geographicRevenue(for: company, matching: filed)
-        let alternative = products != nil ? filed : regions
-        let report = showProducts ? products ?? filed : alternative ?? filed
-        NavigationStack {
+        func reports(_ connected: OwnerFinancialHistory.RevenueMix?, _ archived: OwnerFinancialHistory.RevenueMix?,
+                     quarterly: Bool) -> [(report: OwnerFinancialHistory.RevenueMix, included: Bool)] {
+            guard let filed = connected ?? archived else { return [] }
+            var list = [(report: filed, included: connected == nil)]
+            if quarterly, let products = IncludedFinancialHistory.productRevenue(for: company, matching: filed) {
+                list.append((products, true))
+            }
+            if let regions = IncludedFinancialHistory.geographicRevenue(for: company, matching: filed) {
+                list.append((regions, true))
+            }
+            return list
+        }
+        return .init(annual: reports(connected?.annual, archive.annual, quarterly: false),
+                     quarterly: reports(connected?.quarterly, archive.quarterly, quarterly: true))
+    }
+
+    var body: some View {
+        let plan = breakdown
+        let selection = plan.selection(period: period, dimension: dimension)
+        VStack(spacing: 0) {
+            RevenueBreakdownHeader(title: company.displayName) { dismiss() }
+            if plan.periods.count > 1, let shown = selection?.shown {
+                TextTabs(options: plan.periods.map { ($0, $0.rawValue) },
+                         selection: Binding(get: { shown.period }, set: { period = $0 }))
+                    .padding(.horizontal, 20)
+                    .readableWidth()
+            }
+            Hairline()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(company.displayName).font(.kea(.headline)).foregroundStyle(Palette.ink)
-                    if alternative != nil {
-                        Picker("Revenue breakdown", selection: $showProducts) {
-                            Text("Products").tag(true)
-                            Text(regions != nil ? "Regions" : "Segments").tag(false)
-                        }.pickerStyle(.segmented)
-                            .accessibilityIdentifier("company.revenueMix.dimension")
-                    }
-                    if let report {
-                        if [.appleGeography, .microsoftProducts].contains(report.kind)
-                            || (report.fiscalQuarter == nil ? connected?.annual : connected?.quarterly) == nil {
-                            IncludedSECSourceLabel(retrievedAt: report.retrievedAt)
+                    if let selection {
+                        let shown = selection.shown
+                        let choices = plan.dimensions(at: shown.period)
+                        if choices.count > 1 {
+                            dimensionChips(choices, selected: shown.dimension)
+                        }
+                        if let elsewhere = selection.elsewhere {
+                            elsewhereNotice(elsewhere, missingFrom: shown.period)
+                        } else if plan.periods.count == 1 {
+                            Text(CompanyRevenueBreakdown.singlePeriodNote(shown.period))
+                                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("company.revenueMix.singlePeriod")
+                        }
+                        if shown.included {
+                            IncludedSECSourceLabel(retrievedAt: shown.report.retrievedAt)
                             if owner.isConnected && listedRevenue == nil && connected == nil {
                                 ProgressView("Checking SEC reports").font(.kea(.caption)).foregroundStyle(Palette.muted)
                             }
                         }
-                        RevenueMixSection(report: report).id("\(report.accession)|\(report.kind.rawValue)")
+                        RevenueMixSection(report: shown.report)
+                            .id("\(shown.report.accession)|\(shown.report.kind.rawValue)|\(shown.period.rawValue)")
                     } else if owner.isConnected && connected == nil {
                         ProgressView("Reading reported figures")
                     } else {
@@ -1219,30 +1411,43 @@ private struct CompanyRevenueMixReader: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(20).readableWidth()
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if annual != nil && quarterly != nil {
-                    Picker("Revenue breakdown period", selection: $period) {
-                        ForEach(FinancialHistorySelection.Period.allCases) { period in
-                            Text(period.rawValue).tag(period)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal, 20).padding(.vertical, 8).readableWidth()
-                    .background(Palette.canvas)
+        }
+        .canvasBackground()
+        .revenueBreakdownSheet()
+        .task(id: "\(owner.sessionID)|\(retry)") {
+            let session = owner.sessionID
+            result = nil
+            guard owner.isConnected, listedRevenue == nil else { return }
+            let history = try? await owner.readFinancialHistory(for: company)
+            guard !Task.isCancelled, owner.isConnected, session == owner.sessionID else { return }
+            result = (session, history?.annualRevenueMix, history?.quarterlyRevenueMix)
+        }
+    }
+
+    /// One chip per filed table for this period, in the Financials chip style.
+    private func dimensionChips(_ choices: [CompanyRevenueBreakdown.Dimension], selected: CompanyRevenueBreakdown.Dimension) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Break down by").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+                .accessibilityAddTraits(.isHeader)
+            FlowLayout(spacing: 8) {
+                ForEach(choices) { choice in
+                    FilterChip(title: choice.title, isSelected: choice == selected) { dimension = choice }
+                        .accessibilityIdentifier("company.revenueMix.dimension.\(choice.rawValue)")
                 }
             }
-            .canvasBackground()
-            .navigationTitle("Revenue breakdown")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .task(id: "\(owner.sessionID)|\(retry)") {
-                let session = owner.sessionID
-                result = nil
-                guard owner.isConnected, listedRevenue == nil else { return }
-                let history = try? await owner.readFinancialHistory(for: company)
-                guard !Task.isCancelled, owner.isConnected, session == owner.sessionID else { return }
-                result = (session, history?.annualRevenueMix, history?.quarterlyRevenueMix)
-            }
+        }
+    }
+
+    /// Names the other report that has the chosen dimension, with its own period, and offers to open it.
+    private func elsewhereNotice(_ option: CompanyRevenueBreakdown.Option, missingFrom shown: FinancialHistorySelection.Period) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(CompanyRevenueBreakdown.elsewhereNote(option, missingFrom: shown, locale: locale))
+                .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("company.revenueMix.elsewhere")
+            Button("Show \(option.period.rawValue.lowercased()) \(option.dimension.noun)") { period = option.period }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityIdentifier("company.revenueMix.elsewhere.open")
         }
     }
 }
