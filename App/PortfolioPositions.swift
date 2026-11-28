@@ -1326,16 +1326,27 @@ struct PositionsByStock {
         let ticker: String
         let name: String
         let lots: [Lot]
+        let pricedLots: Int
 
         /// Signed: long and short lots in the same security net out.
         var netShares: Decimal { lots.map(\.shares).reduce(0, +) }
         var accountCount: Int { Set(lots.map(\.accountID)).count }
-        var pricedLots: Int { lots.filter { $0.mark != nil }.count }
         /// USD market value only when every lot in the row has a valid price; never a partial guess.
-        var marketValue: Decimal? { pricedLots == lots.count ? lots.compactMap(\.mark?.value).reduce(0, +) : nil }
-        var brokerageValue: BrokerageHoldingEstimate? {
+        let marketValue: Decimal?
+        let brokerageValue: BrokerageHoldingEstimate?
+
+        init(id: String, instrument: Instrument, ticker: String, name: String, lots: [Lot]) {
+            self.id = id
+            self.instrument = instrument
+            self.ticker = ticker
+            self.name = name
+            self.lots = lots
+            // Reuse these aggregates in sorting, rows and exposure rather than reducing the same lots again.
+            let marks = lots.compactMap(\.mark?.value)
+            pricedLots = marks.count
+            marketValue = marks.count == lots.count ? marks.reduce(0, +) : nil
             let estimates = lots.compactMap(\.brokerage)
-            return estimates.count == lots.count ? BrokerageHoldingEstimate.sum(estimates) : nil
+            brokerageValue = estimates.count == lots.count ? BrokerageHoldingEstimate.sum(estimates) : nil
         }
     }
 
@@ -7576,6 +7587,8 @@ private struct LinkedBrokerageAccounts: View {
         return .init(session: owner.sessionID, refresh: pass, afterPortal: snapshotPass)
     }
 
+    private var quotesVisible: Bool { scenePhase == .active && (!embedded || router.tab == .portfolio) }
+
     var body: some View {
         let quoteRead = quoteRequest
         let listingRead = listedQuoteRequest
@@ -7727,12 +7740,12 @@ private struct LinkedBrokerageAccounts: View {
             await openPortal()
             if portalAttempt == attempt { portalAttempt = nil }
         }
-        .task(id: scenePhase == .active ? quoteRead : nil) {
-            guard scenePhase == .active, let request = quoteRead else { return }
+        .task(id: quotesVisible ? quoteRead : nil) {
+            guard quotesVisible, let request = quoteRead else { return }
             await trackPrices { await readQuotes(for: request) }
         }
-        .task(id: scenePhase == .active ? listingRead : nil) {
-            guard scenePhase == .active, let request = listingRead else { return }
+        .task(id: quotesVisible ? listingRead : nil) {
+            guard quotesVisible, let request = listingRead else { return }
             await trackPrices { await readListedQuotes(for: request) }
         }
     }
@@ -7779,18 +7792,20 @@ private struct LinkedBrokerageAccounts: View {
     @MainActor private func readQuotes(for request: QuoteRequest) async -> Bool {
         guard let market, market.id == request.sourceID, quoteRequest == request, !request.tickers.isEmpty else { return false }
         if quotedRequest?.covers(request) != true { quotes = [:] }
-        quotedRequest = request
+        if quotedRequest != request { quotedRequest = request }
         do {
             if let batch = try await owner.readMarketQuotes(request.tickers) {
                 guard !Task.isCancelled, quoteRequest == request else { return false }
+                var next = quotes
                 for snapshot in batch {
                     if snapshot.availability == .available, snapshot.price != nil {
-                        quotes[snapshot.ticker] = snapshot
+                        next[snapshot.ticker] = snapshot
                     } else if snapshot.availability == .notConfigured {
-                        quotes.removeValue(forKey: snapshot.ticker)
+                        next.removeValue(forKey: snapshot.ticker)
                     }
                 }
-                return !quotes.isEmpty
+                if next != quotes { quotes = next }
+                return !next.isEmpty
             }
         } catch { return !Task.isCancelled && quoteRequest == request && !quotes.isEmpty }
         for ticker in request.tickers {
@@ -7798,8 +7813,8 @@ private struct LinkedBrokerageAccounts: View {
             guard !Task.isCancelled, quoteRequest == request else { return false }
             if let snapshot, snapshot.ticker == ticker, snapshot.currency == "USD", snapshot.range == .day,
                snapshot.availability == .available, snapshot.price != nil, snapshot.asOf != nil, snapshot.feed != nil {
-                quotes[ticker] = snapshot
-            } else if snapshot?.availability == .notConfigured {
+                if quotes[ticker] != snapshot { quotes[ticker] = snapshot }
+            } else if snapshot?.availability == .notConfigured, quotes[ticker] != nil {
                 quotes.removeValue(forKey: ticker)
             }
         }
@@ -7826,7 +7841,9 @@ private struct LinkedBrokerageAccounts: View {
             guard !Task.isCancelled, listedQuoteRequest == request else { return false }
         }
         guard !Task.isCancelled, listedQuoteRequest == request else { return false }
-        listedQuotes = (request, received)
+        if listedQuotes?.request != request || listedQuotes?.quotes != received {
+            listedQuotes = (request, received)
+        }
         return !received.isEmpty
     }
 
