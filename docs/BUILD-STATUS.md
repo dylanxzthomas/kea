@@ -2,6 +2,8 @@
 
 ## November 28 development
 
+The statement editor and review now open above the existing chart, where the next input stays reachable while the keyboard is up. A simulator check saved two dated statement balances, opened the exact interval’s activity and verified the change and a matching dividend. The old test needed its connection fixture and currency input restored and its accessibility assertion updated to the signed dollar format. The same simulator run restored a remembered connection after relaunch with a deliberately delayed test vault and passed the primary Portfolio chart check.
+
 Portfolio and Connection can discover a remembered connection in the background. The two screens share a pending lookup, and a stale reply after Forget cannot restore the displayed connection. The same passcode-protected iPhone Keychain item and explicit reconnect choice are used. The 43 local lifecycle checks passed with an injected vault, including a suspended lookup and the stale-reply case. Timing on a real iPhone remains unverified. [Apple’s Keychain lookup guidance](https://developer.apple.com/documentation/security/secitemcopymatching(_:_:))
 
 Combined iPhone build 92 compiled from `f99fa93`. Package verification matched 141 frozen source files and 45 bundle files, with the same executable and debugger-symbol UUID. It passed strict signing and resource checks at 12:15 AM Pacific with the existing development profile. In the simulator, the linked Portfolio chart switched from the combined value to the selected account, a partial funding check recovered, and the dense chart maintained its exact dated readouts. The paired iPhone’s tunnel was unavailable at 12:16 AM. Its last confirmed installation remains build 82.

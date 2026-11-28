@@ -2021,13 +2021,14 @@ private struct StatementBalancesView: View {
     private var current: Bool { owner.isConnected && owner.sessionID == session }
 
     var body: some View {
+        let addingBalance = editing || !reviewed.isEmpty
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if current {
                     SectionHeader(title: account.name, detail: earlierThan.map {
                         "Use a brokerage statement with a closing date before \(ResearchDate.display($0))."
                     } ?? "Use the closing account value and date from your brokerage statement.")
-                    series
+                    if !addingBalance { series }
                     if reviewed.isEmpty {
                         if editing { editor }
                         else { Button("Add a statement balance") { editing = true }.buttonStyle(SecondaryButtonStyle()) }
@@ -2038,6 +2039,7 @@ private struct StatementBalancesView: View {
                         review
                     }
                     if let issue { Text(issue).font(.kea(.footnote)).foregroundStyle(Palette.caution) }
+                    if addingBalance { series }
                 } else {
                     Text("Reconnect to open this account’s statement balances.").foregroundStyle(Palette.muted)
                 }
