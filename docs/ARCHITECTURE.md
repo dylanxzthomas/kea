@@ -597,7 +597,8 @@ flowchart TD
     ListedFilingNotice --> ReportedChanges
     ListedFilingNotice --> IncludedExactReport["Included comparison for the same accession and original filing"]
     ListedFilingNotice --> AlertQuarter["Verified earnings exhibit for the same accession · quarter and peer comparison"]
-    ListedFilingNotice --> Desk
+    ListedFilingNotice --> ExactBriefStatus["Read-only brief status · exact filing and ready version"]
+    ExactBriefStatus --> Desk
     ListedFilingNotice --> Evidence
     UpdatesNow --> Digest["Watchlist digest · followed companies, filing changes and issuer headlines by day"]
     Digest --> DigestCompany

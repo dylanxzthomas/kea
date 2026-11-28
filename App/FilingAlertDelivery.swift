@@ -751,7 +751,11 @@ struct ListedFilingNotificationPage: View {
     @EnvironmentObject private var reader: ResearchStore
     @EnvironmentObject private var router: AppRouter
     @Environment(\.locale) private var locale
+    @Environment(\.scenePhase) private var scenePhase
     @State private var issuerRead: (session: UUID, receipt: OwnerFilingWatch)?
+    @State private var issuerLoading: EvidenceRequest?
+    @State private var issuerFailed: UUID?
+    @State private var issuerRetry = 0
     @State private var statementRead: (session: UUID, receipt: SECListingStatementReceipt)?
     @State private var readingSession: UUID?
     @State private var statementFailed: UUID?
@@ -784,6 +788,11 @@ struct ListedFilingNotificationPage: View {
         evidenceSession != nil && owner.companies.contains { $0.symbol == report.listing.symbol && $0.cik == report.listing.cik }
     }
 
+    private var issuerRequest: EvidenceRequest {
+        let visible = scenePhase == .active && router.tab == origin && workspace == nil
+        return .init(session: visible && issuerRegistered ? evidenceSession : nil, attempt: issuerRetry)
+    }
+
     private var issuerWatch: OwnerFilingWatch? {
         guard issuerRegistered else { return nil }
         return owner.currentFilingWatch ?? (issuerRead?.session == evidenceSession ? issuerRead?.receipt : nil)
@@ -792,8 +801,10 @@ struct ListedFilingNotificationPage: View {
     var body: some View {
         if report.canOpen, let source = report.source {
             let now = Date.now
+            let request = issuerRequest
             let earnings = exactEarnings(now: now)
-            let reportedEvent = report.verifiedIssuerItem(in: issuerWatch, now: now)?.verifiedCurrentEvent(now: now)
+            let item = report.verifiedIssuerItem(in: issuerWatch, now: now)
+            let reportedEvent = item?.verifiedCurrentEvent(now: now)
             let connectedFigures = verifiedFigures(source: source, now: now)
             let includedFigures = connectedFigures == nil && readsStatement && reader.mode != .demo
                 ? IncludedListedFinancialHistory.exactComparison(for: report.listing, filing: report.filing, now: now)
@@ -818,7 +829,8 @@ struct ListedFilingNotificationPage: View {
                         if figures.isEarningsExhibit {
                             CompactSECFilingLink(title: "Read earnings exhibit", url: figures.source)
                         }
-                    } else if reportedEvent == nil && readingSession != nil && readingSession == evidenceSession {
+                    } else if reportedEvent == nil && ((readingSession != nil && readingSession == evidenceSession)
+                                || (report.form == "6-K" && issuerLoading?.session != nil && issuerLoading?.session == evidenceSession)) {
                         ProgressView("Checking for reported figures").font(.kea(.footnote))
                     } else if readsStatement, let session = evidenceSession {
                         if statementFailed == session {
@@ -850,9 +862,7 @@ struct ListedFilingNotificationPage: View {
                         ?? watched?.verifiedManagementNotes(for: report.filing, now: now).first {
                         FilingManagementExcerpt(note: note)
                     }
-                    if let item = report.readyBrief(in: issuerWatch, now: now), let version = item.versionId {
-                        openBrief(item, version: version)
-                    }
+                    if evidenceSession != nil { briefStatus(item, now: now) }
                     if readsStatement && reader.mode != .demo {
                         NavigationLink {
                             SECListingStatementView(listing: report.listing, filing: report.filing)
@@ -871,6 +881,7 @@ struct ListedFilingNotificationPage: View {
                 guard let session = evidenceSession else { return }
                 await refreshEvidence(session: session)
             }
+            .task(id: request) { await watchBrief(request) }
             .fullScreenCover(item: $workspace) { OwnerWorkspaceView(start: $0) }
             .onChange(of: owner.sessionID) { _, _ in workspace = nil }
             .onChange(of: reader.mode) { _, _ in workspace = nil }
@@ -907,7 +918,6 @@ struct ListedFilingNotificationPage: View {
         readingSession = session
         statementFailed = nil
         defer { if readingSession == session { readingSession = nil } }
-        async let issuer: Void = refreshIssuerWatch(session: session)
         if report.form != "6-K" { _ = try? await owner.readListingWatch() }
         if readsStatement, checkedStatement == nil, evidenceSession == session, !Task.isCancelled,
            watched?.verifiedStatementPreview(for: report.filing, now: .now) == nil {
@@ -925,13 +935,60 @@ struct ListedFilingNotificationPage: View {
                 if !Task.isCancelled, evidenceSession == session { statementFailed = session }
             }
         }
-        await issuer
     }
 
-    @MainActor private func refreshIssuerWatch(session: UUID) async {
-        guard issuerRegistered, let receipt = try? await owner.readFilingWatch(),
-              !Task.isCancelled, evidenceSession == session else { return }
-        issuerRead = (session, receipt)
+    @MainActor private func watchBrief(_ request: EvidenceRequest) async {
+        guard let session = request.session else { return }
+        while !Task.isCancelled, issuerRequest == request {
+            issuerLoading = request
+            do {
+                let receipt = try await owner.readFilingWatch()
+                guard !Task.isCancelled, issuerRequest == request else { break }
+                if let receipt { issuerRead = (session, receipt) }
+                issuerFailed = nil
+            } catch is CancellationError {
+                break
+            } catch {
+                guard !Task.isCancelled, issuerRequest == request else { break }
+                issuerFailed = session
+            }
+            if issuerLoading == request { issuerLoading = nil }
+            guard let item = report.verifiedIssuerItem(in: issuerWatch, now: .now),
+                  item.status == .queued || item.status == .running else { return }
+            do { try await Task.sleep(for: .seconds(30)) }
+            catch { return }
+        }
+        if issuerLoading == request { issuerLoading = nil }
+    }
+
+    @ViewBuilder private func briefStatus(_ item: OwnerFilingWatch.Item?, now: Date) -> some View {
+        if let ready = report.readyBrief(in: issuerWatch, now: now), let version = ready.versionId {
+            openBrief(ready, version: version)
+        } else if let session = evidenceSession, issuerRegistered {
+            let pending = item?.status == .queued || item?.status == .running
+            let failed = issuerFailed == session
+            let status: String? = switch item?.status {
+            case .queued, .running: "Preparing a Kea brief"
+            case .needsSourceSelection: "The brief is waiting for source review."
+            case .budgetExhausted: "The remaining AI balance is too low for this brief."
+            case .failed: "Kea couldn’t prepare a brief for this filing."
+            default: nil
+            }
+            if let status {
+                Text(status).font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("listedFilingAlert.briefStatus")
+            }
+            if failed {
+                Text("Kea couldn’t check the brief status.").font(.kea(.footnote)).foregroundStyle(Palette.caution)
+                    .accessibilityIdentifier("listedFilingAlert.briefStatusFailed")
+            }
+            if pending || failed {
+                let checking = issuerLoading?.session == session
+                Button(checking ? "Checking brief status…" : "Check brief status") { issuerRetry += 1 }
+                    .buttonStyle(SecondaryButtonStyle()).disabled(checking)
+                    .accessibilityIdentifier("listedFilingAlert.checkBrief")
+            }
+        }
     }
 
     private func openBrief(_ item: OwnerFilingWatch.Item, version: String) -> some View {
