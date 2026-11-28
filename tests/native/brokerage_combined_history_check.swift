@@ -599,13 +599,29 @@ import Combine
         precondition(!store.hasBrokerageAccounts([b.id]) && store.recentBrokerageHistory(for: [b]) == nil)
         precondition(store.recentBrokerageHistory(for: [a])?.groups.first?.points.map(\.amount) == [1],
                      "removing one account keeps the remaining verified chart")
+        portfolioDelay = true
+        let portfolioBeforeRejection = Task { try await store.readBrokeragePortfolio() }
+        for _ in 0..<200 where holdPortfolioRead == nil { try await Task.sleep(for: .milliseconds(5)) }
+        precondition(holdPortfolioRead != nil)
         historyNeedsAuthentication = true
         do {
             _ = try await store.readBrokerageHistory(account: a.id)
             preconditionFailure("private authentication must be required")
         } catch OwnerResearchError.authenticationRequired {}
-        precondition(store.recentBrokeragePortfolio == nil && store.recentBrokerageHistory(for: [a]) == nil,
+        precondition(store.brokerageAccessRejected && store.isConnected
+                     && store.recentBrokeragePortfolio == nil && store.recentBrokerageHistory(for: [a]) == nil,
                      "a rejected private credential cannot show the retained portfolio")
+        portfolioDelay = false
+        let recovered = try await store.readBrokeragePortfolio()
+        precondition(!store.brokerageAccessRejected && recovered?.accounts.map(\.id) == [a.id],
+                     "a new verified read restores only its proven account scope")
+        holdPortfolioRead?.resume()
+        holdPortfolioRead = nil
+        do {
+            _ = try await portfolioBeforeRejection.value
+            preconditionFailure("a read started before the rejection cannot restore private figures")
+        } catch is CancellationError {}
+        precondition(!store.brokerageAccessRejected && store.recentBrokeragePortfolio?.accounts.map(\.id) == [a.id])
 
         print("Combined brokerage history: funding, currency and coverage, retained session snapshots, request coalescing, removal and disconnect isolation passed.")
     }

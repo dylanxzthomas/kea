@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+After build 84, Linked accounts distinguishes a rejected Kea credential from a temporary brokerage outage. The simulator kept the selected fictional account and its dated chart during an outage, cleared the chart and holdings after rejection, opened Kea’s restore panel, and showed a busy state during **Check access again**. After a verified retry, it returned to the same account. The native history test also held an earlier portfolio read open through rejection and recovery, then confirmed that the delayed response could not replace the recovered scope.
+
 After build 84, Today opens followed company rows and exact exchange-listed stock rows while their figures load in the background. The results stay tied to the followed companies, the exact listing, the verified receipt and its session. The simulator checked Apple and NVIDIA original filings, unfollowed Apple and retained only the remaining row, then opened Dell’s displayed original and verified Pfizer and JPMorgan’s distinct reporting periods. The Updates scope regression and 37 native filing checks passed.
 
 After build 84, Companies creates rows as they enter the visible area and prepares the quote map once per view update. In a local check over a 61-company directory with five followed names, 300 quote-scope selections took a median 190 ms before the change and 3.8 ms after. The requested symbols matched in every run. The simulator passed the screened-rankings path, an exact listing switch from Workday to Dell, and offline income and cash-flow statement search.

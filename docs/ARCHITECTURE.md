@@ -240,6 +240,8 @@ flowchart TD
     SharedBrokerageRead --> LinkedUpdatesAccount["Updates · one linked account or all accounts"]
     LinkedUpdatesAccount --> LinkedFilingGlance
     LinkedAccounts --> PortfolioReconnect["Restore linked accounts · review a connection file in Kea’s side panel or reconnect at the remembered address"]
+    SharedBrokerageRead --> BrokerageAccessRejection["Rejected credential · clear private figures and discard older in-flight reads"]
+    BrokerageAccessRejection --> PortfolioReconnect
     PortfolioReconnect --> SharedBrokerageRead
     LinkedAccounts --> LinkedActivityPeriods["Brokerage activity · exact account, bounded 90-day request and 100-row pages"]
     LinkedAccounts --> CombinedBalances["Same-currency combined balances · exact shared UTC report date"]

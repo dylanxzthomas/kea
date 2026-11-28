@@ -1220,7 +1220,7 @@ struct OwnerConnectionView: View {
     private func portfolioSetup(close: @escaping () -> Void) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if owner.isConnected {
+                if owner.isConnected && !owner.brokerageAccessRejected {
                     Text("Kea is connected").font(.display(.title2))
                     if let warning = owner.rememberedConnectionWarning {
                         Text(warning).font(.kea(.subheadline)).foregroundStyle(Palette.caution)

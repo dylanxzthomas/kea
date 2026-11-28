@@ -7326,6 +7326,7 @@ private struct LinkedBrokerageAccounts: View {
     @State private var openedComparison: PortfolioComparisonEntry.LinkedDestination?
     @State private var state: LoadState = .loading
     @State private var accountRefreshFailed = false
+    @State private var checkingAccountAccess = false
     @State private var localScope = "all"
     private var scopeSelection: Binding<String> { portfolioScope ?? $localScope }
     private var scope: String {
@@ -7434,9 +7435,21 @@ private struct LinkedBrokerageAccounts: View {
                 if sample != nil {
                     SampleBanner(text: "Fictional sample accounts, positions, prices and balances.")
                 }
-                if sample == nil && !owner.isConnected {
+                if sample == nil && (!owner.isConnected || owner.brokerageAccessRejected) {
                     UpdatesConnectionPrompt(portfolio: true, openConnection: openPortfolioConnection)
                         .accessibilityIdentifier("brokerage.privateConnection")
+                    if owner.brokerageAccessRejected {
+                        Button(checkingAccountAccess ? "Checking access…" : "Check access again") {
+                            checkingAccountAccess = true
+                            Task {
+                                await refreshAccounts(force: true)
+                                checkingAccountAccess = false
+                            }
+                        }
+                        .disabled(checkingAccountAccess)
+                        .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityIdentifier("brokerage.retryAccess")
+                    }
                     if !embedded { manualEntry }
                     sampleEntry
                 } else {

@@ -252,10 +252,12 @@ final class OwnerResearchStore: ObservableObject {
     private(set) var currentListedEarningsArchive: ListedEarningsArchiveReceipt?
     private var heldFilingReads: [String: HeldSECFilingReceipt.Entry] = [:]
     private var heldFilingRequests: [String: UUID] = [:]
-    private var brokeragePortfolioRead: Task<BrokeragePortfolioReceipt?, Error>?
+    private var brokeragePortfolioRead: (epoch: Int, task: Task<BrokeragePortfolioReceipt?, Error>)?
     private var lastBrokerageRead: Date?
     @Published private var brokerageAccountIDs: Set<String>?
     @Published private(set) var recentBrokeragePortfolio: BrokeragePortfolioReceipt?
+    @Published private(set) var brokerageAccessRejected = false
+    private var brokerageAccessEpoch = 0
     private(set) var lastReportedBrokerageDetails = LinkedPortfolioLastReported()
     private var recentBrokerageHistories: [String: BrokerageValueHistory] = [:]
     private var brokerageHistoryReads: [String: (id: UUID, task: Task<BrokerageValueHistory?, Error>)] = [:]
@@ -407,12 +409,14 @@ final class OwnerResearchStore: ObservableObject {
         currentListedEarningsArchive = nil
         heldFilingReads.removeAll()
         heldFilingRequests.removeAll()
-        brokeragePortfolioRead?.cancel(); brokeragePortfolioRead = nil
+        brokeragePortfolioRead?.task.cancel(); brokeragePortfolioRead = nil
         brokerageHistoryReads.values.forEach { $0.task.cancel() }
         brokerageHistoryReads = [:]
         lastBrokerageRead = nil
         brokerageAccountIDs = nil
         recentBrokeragePortfolio = nil
+        brokerageAccessRejected = false
+        brokerageAccessEpoch = 0
         lastReportedBrokerageDetails = .init()
         recentBrokerageHistories = [:]
         reviewedBrokerageFunding = .init()
@@ -1170,21 +1174,26 @@ final class OwnerResearchStore: ObservableObject {
         try Task.checkCancellation()
         guard isConnected, let loader = loaders?.brokeragePortfolio else { return nil }
         let session = sessionID
+        let epoch = brokerageAccessEpoch
         let task: Task<BrokeragePortfolioReceipt?, Error>
-        if let brokeragePortfolioRead {
-            task = brokeragePortfolioRead
+        if let brokeragePortfolioRead, brokeragePortfolioRead.epoch == epoch {
+            task = brokeragePortfolioRead.task
         } else {
             lastBrokerageRead = now()
             task = Task { [weak self] in
                 guard let self else { throw CancellationError() }
-                defer { if session == self.sessionID { self.brokeragePortfolioRead = nil } }
+                defer {
+                    if session == self.sessionID, self.brokeragePortfolioRead?.epoch == epoch { self.brokeragePortfolioRead = nil }
+                }
+                guard self.sessionID == session, self.brokerageAccessEpoch == epoch else { throw CancellationError() }
                 let receipt = try await self.loadBrokerageData(session: session, loader)
                 try Task.checkCancellation()
-                guard self.isConnected, session == self.sessionID else { throw CancellationError() }
+                guard self.isConnected, session == self.sessionID, self.brokerageAccessEpoch == epoch else { throw CancellationError() }
                 let checked = self.now()
                 try receipt?.validate(now: checked)
                 if receipt?.status != .unavailable {
                     self.retainBrokeragePortfolio(receipt?.status == .available ? receipt : nil)
+                    self.brokerageAccessRejected = false
                 }
                 if let receipt, receipt.status != .unavailable {
                     if receipt.status == .available, let origin = self.returnOrigin,
@@ -1195,11 +1204,11 @@ final class OwnerResearchStore: ObservableObject {
                 }
                 return receipt
             }
-            brokeragePortfolioRead = task
+            brokeragePortfolioRead = (epoch, task)
         }
         let receipt = try await task.value
         try Task.checkCancellation()
-        guard isConnected, session == sessionID else { throw CancellationError() }
+        guard isConnected, session == sessionID, epoch == brokerageAccessEpoch else { throw CancellationError() }
         return receipt
     }
 
@@ -1222,10 +1231,17 @@ final class OwnerResearchStore: ObservableObject {
     }
 
     private func loadBrokerageData<Receipt>(session: UUID, _ load: () async throws -> Receipt) async throws -> Receipt {
-        do { return try await load() }
+        let epoch = brokerageAccessEpoch
+        do {
+            let receipt = try await load()
+            guard isConnected, session == sessionID, epoch == brokerageAccessEpoch else { throw CancellationError() }
+            return receipt
+        }
         catch let error as OwnerResearchError where error == .authenticationRequired || error == .serverStatus(403) {
             try Task.checkCancellation()
-            guard isConnected, session == sessionID else { throw CancellationError() }
+            guard isConnected, session == sessionID, epoch == brokerageAccessEpoch else { throw CancellationError() }
+            brokerageAccessEpoch &+= 1
+            brokerageAccessRejected = true
             retainBrokeragePortfolio(nil)
             throw error
         }

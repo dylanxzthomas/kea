@@ -1037,6 +1037,7 @@ struct UpdatesConnectionPrompt: View {
 
     private func description(for state: UpdatesReconnect.State) -> String {
         if portfolio {
+            if owner.brokerageAccessRejected { return "Kea couldn’t authorize access to your linked accounts. Reconnect Kea to check access." }
             return "Restore access to see the brokerage accounts you already linked."
         }
         if let filingSymbol {
@@ -1052,7 +1053,10 @@ struct UpdatesConnectionPrompt: View {
                                            rememberedOrigin: owner.rememberedConnectionOrigin,
                                            rememberedWarning: owner.rememberedConnectionWarning)
         return VStack(alignment: .leading, spacing: 10) {
-            if portfolio { Text("This iPhone is disconnected").font(.display(.title3, weight: .semibold)) }
+            if portfolio {
+                Text(owner.brokerageAccessRejected ? "Linked account access needs attention" : "This iPhone is disconnected")
+                    .font(.display(.title3, weight: .semibold))
+            }
             if let failure = state.failure {
                 // The store's sanitized message, unchanged.
                 Label(failure, systemImage: "exclamationmark.triangle")
