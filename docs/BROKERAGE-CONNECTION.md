@@ -64,6 +64,8 @@ SnapTrade supports read-only connection for Robinhood, Fidelity and Charles Schw
 
 ## Account value over time
 
+On a linked-portfolio cache miss, the private service reads positions and cash concurrently for each eligible account, one account at a time. Both reads share the existing deadline. A failure in either field leaves the other readable, and the service checks connection status before returning the snapshot. The refresh interval and provider request count stay the same. [SnapTrade account data](https://docs.snaptrade.com/docs/account-data) · [Provider rate limits](https://docs.snaptrade.com/docs/ratelimiting)
+
 The optional private history route reads one selected eligible account from SnapTrade's estimated balance-history endpoint. It is read only on request, keeps the provider's dated values and currency, and keeps gaps. Each update replaces the cached chart series. These values include cash and may move with deposits, withdrawals and other transfers. Kea labels the chart as estimated account value. SnapTrade lists the history endpoint as experimental and disabled by default. It does not run during an ordinary holdings read. [SnapTrade balance history](https://docs.snaptrade.com/reference/Experimental%20endpoints/AccountInformation_getAccountBalanceHistory)
 
 Full history stays with the opened account IDs and private session. Refresh account history checks the shared brokerage balance first, then updates history for those accounts. Statement history can add the latest verified same-currency brokerage balance as a final point. A temporarily failed balance check keeps the previous balance with its date and a last-reported label. An unlinked account or invalid session clears the chart.

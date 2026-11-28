@@ -5,7 +5,7 @@ from email.message import Message
 from io import BytesIO
 import json
 from types import SimpleNamespace
-from threading import Event
+from threading import Barrier, Event
 import unittest
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
@@ -288,6 +288,38 @@ class BrokerReadChecks(unittest.TestCase):
         expired = provider.read()
         self.assertEqual(expired["status"], "unavailable")
         self.assertEqual(expired["accounts"], [])
+
+    def test_snapshot_positions_and_cash_overlap_with_independent_failures(self):
+        reader = Mock()
+        reader.account_id = SnapTradePersonalReader("test-client", SIGNING_KEY).account_id
+        reader.accounts.return_value = [account(ACCOUNT, "Brokerage", connection_id=CONNECTION)]
+        reader.connections.return_value = [{"id": CONNECTION, "disabled": False}]
+        barrier = Barrier(2, timeout=3)
+
+        def positions(raw_id, *, deadline):
+            self.assertEqual((raw_id, deadline), (ACCOUNT, 11))
+            barrier.wait()
+            return [position()], NOW
+
+        def cash(raw_id, *, deadline):
+            self.assertEqual((raw_id, deadline), (ACCOUNT, 11))
+            barrier.wait()
+            raise ValueError("Cash temporarily unavailable.")
+
+        reader.positions.side_effect = positions
+        reader.cash.side_effect = cash
+        service = OwnerBrokerage(reader, monotonic=lambda: 1, now=lambda: NOW)
+        result = service.read()
+        self.assertEqual(result["status"], "available")
+        broker, = result["accounts"]
+        self.assertEqual(broker["positions"][0]["ticker"], "AAPL")
+        self.assertEqual(broker["positions_as_of"], NOW)
+        self.assertIsNone(broker["cash"])
+        self.assertIsNone(broker["cash_as_of"])
+        self.assertEqual(broker["connection_status"], "active")
+        self.assertEqual(service.read(), result)
+        reader.positions.assert_called_once()
+        reader.cash.assert_called_once()
 
     def test_connection_health_is_bound_to_the_exact_account_and_optional(self):
         reader = Mock()

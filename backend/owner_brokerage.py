@@ -1,6 +1,7 @@
 """Read-only, single-owner brokerage snapshots from a SnapTrade Personal account."""
 from base64 import b64encode
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, localcontext
 import hashlib
@@ -585,7 +586,10 @@ class OwnerBrokerage:
     def _snapshot(self, deadline):
         now = datetime.fromisoformat(self._now().replace("Z", "+00:00"))
         accounts = self._investment_accounts(now, deadline)
-        snapshots = [self._account(*entry, now, deadline) for entry in accounts.values()]
+        # Read one account at a time. Positions and cash are independent provider GETs
+        # with the same overall deadline and separate failure handling.
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="brokerage-snapshot") as reads:
+            snapshots = [self._account(*entry, now, deadline, reads) for entry in accounts.values()]
         connection_ids = [_uuid(item.get("connection_id")) for _, _, item in accounts.values()]
         if any(connection_ids) and self._monotonic() < deadline:
             connections = self._connections_by_id(min(deadline, self._monotonic() + 1.5))
@@ -726,7 +730,7 @@ class OwnerBrokerage:
                                            pagination={"offset": offset,
                                                        "previous_window_end": previous_end.isoformat() if has_earlier else None})
 
-    def _account(self, raw_id, sync_stamp, item, now, deadline):
+    def _account(self, raw_id, sync_stamp, item, now, deadline, reads):
         positions, cash = None, None
         position_clock, cash_clock = None, None
         balance_clock = _provider_time(_object(item.get("sync_status")).get("balances"), now)
@@ -735,8 +739,10 @@ class OwnerBrokerage:
         currency = _code(provider_value.get("currency"), _CURRENCY)
         reported_value = {"amount": amount, "currency": currency, "as_of": balance_clock} if amount is not None and currency else None
         unsupported = 0
+        position_read = reads.submit(self._reader.positions, raw_id, deadline=deadline)
+        cash_read = reads.submit(self._reader.cash, raw_id, deadline=deadline)
         try:
-            rows, actual = self._reader.positions(raw_id, deadline=deadline)
+            rows, actual = position_read.result()
             parsed = [_position(row) for row in rows]
             positions = [row for row in parsed if row is not None]
             unsupported = len(rows) - len(positions)
@@ -747,7 +753,7 @@ class OwnerBrokerage:
         except (ValueError, InvalidOperation, OverflowError):
             pass
         try:
-            cash = _cash(self._reader.cash(raw_id, deadline=deadline))
+            cash = _cash(cash_read.result())
             cash_clock = balance_clock
         except (ValueError, InvalidOperation, OverflowError):
             pass
