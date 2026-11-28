@@ -1792,7 +1792,7 @@ struct CompanyPositionsEntry: View {
     var body: some View {
         let manual = book.map { context.manual($0.portfolios, directory: directory) } ?? []
         let linked = linked
-        Group {
+        VStack(alignment: .leading, spacing: 0) {
             if store.mode != .demo && (owner.isConnected || !manual.isEmpty) {
                 Button {
                     showPositions = true
