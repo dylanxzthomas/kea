@@ -1487,6 +1487,75 @@ struct CompanyPositionContext {
         return .init(accounts: display, retainedIDs: retained, unreadableCount: accounts.filter { $0.positions == nil }.count)
     }
 
+    /// What the company's Your positions entry can say about linked holdings before the detail opens.
+    /// Built only from the current session's last verified brokerage read; nil when there is none to describe.
+    struct LinkedGlance: Equatable {
+        struct Account: Equatable {
+            let name: String
+            /// Signed: a short position is negative.
+            let shares: Decimal
+            /// From a retained snapshot or an account that needs reconnecting, so not current.
+            let lastReported: Bool
+        }
+
+        /// One entry per brokerage account holding this exact security, in receipt order.
+        let holdings: [Account]
+        /// Linked accounts in the read.
+        let accounts: Int
+        /// Accounts whose holdings weren't read, or that report positions Kea can't identify.
+        let incomplete: Int
+        /// Accounts shown from a retained earlier holdings snapshot.
+        let retained: Int
+
+        var shares: Decimal { holdings.reduce(0) { $0 + $1.shares } }
+
+        /// Up to three short lines for the entry: holdings, then coverage and dating.
+        func lines(locale: Locale) -> [String] {
+            let digits = Decimal.FormatStyle.number.precision(.fractionLength(0...12)).locale(locale)
+            func quantity(_ value: Decimal, net: Bool = false) -> String {
+                "\(value.formatted(digits)) \(abs(value) == 1 ? "share" : "shares")\(net ? " net" : "")"
+            }
+            func accountsText(_ count: Int) -> String { count == 1 ? "1 brokerage account" : "\(count) brokerage accounts" }
+            var lines: [String] = []
+            if holdings.count == 1, let only = holdings.first {
+                lines.append("\(quantity(only.shares)) · \(only.name)")
+            } else if holdings.count > 1 {
+                let mixed = holdings.contains { $0.shares > 0 } && holdings.contains { $0.shares < 0 }
+                lines.append("\(quantity(shares, net: mixed)) across \(accountsText(holdings.count))")
+            } else if incomplete == 0 {
+                lines.append("No linked position in \(accountsText(accounts))")
+            } else {
+                lines.append("Not found in the brokerage accounts Kea could read")
+            }
+            if incomplete > 0 {
+                lines.append(incomplete == accounts ? "Holdings check incomplete for every linked account"
+                             : "Holdings check incomplete for \(incomplete) of \(accountsText(accounts))")
+            }
+            if retained > 0 || holdings.contains(where: \.lastReported) {
+                lines.append(holdings.allSatisfy(\.lastReported) && !holdings.isEmpty ? "Last reported holdings"
+                             : "Includes last reported holdings")
+            }
+            return lines
+        }
+    }
+
+    /// `receipt` must be the connected session's current verified read; pass nil in sample mode, after the
+    /// session's brokerage access is rejected, or before any read, so no earlier quantity carries forward.
+    func linkedGlance(_ receipt: BrokeragePortfolioReceipt?, previous: LinkedPortfolioLastReported,
+                      directory: [ResearchCompany]) -> LinkedGlance? {
+        guard let receipt, receipt.status == .available, !receipt.accounts.isEmpty else { return nil }
+        let read = Self.brokerageRead(receipt.accounts, previous: previous)
+        let lots = linked(read.accounts, directory: directory)
+        let byAccount = Dictionary(grouping: lots, by: \.accountID)
+        let holdings = read.accounts.compactMap { account -> LinkedGlance.Account? in
+            guard let held = byAccount[account.id], !held.isEmpty else { return nil }
+            let dated = read.retainedIDs.contains(account.id) || BrokerageHoldingEstimate.needsReconnect(account)
+            return .init(name: account.name, shares: held.reduce(0) { $0 + $1.shares }, lastReported: dated)
+        }
+        let incomplete = read.accounts.filter { $0.positions == nil || $0.unsupportedPositions > 0 }.count
+        return .init(holdings: holdings, accounts: read.accounts.count, incomplete: incomplete, retained: read.retainedIDs.count)
+    }
+
     private func matches(_ position: BrokeragePortfolioReceipt.Position, directory: [ResearchCompany]) -> Bool {
         if let fund = FundResearch.heldListing(for: position) {
             return listing?.id == fund.id && company.cik == fund.cik
@@ -1705,13 +1774,22 @@ struct CompanyPositionsEntry: View {
     @Environment(\.locale) private var locale
     @State private var showPositions = false
     @State private var book = PositionBook()
+    /// Bumped to reread the manual file off the main thread, such as after the detail closes.
+    @State private var bookRefresh = 0
 
     private var directory: [ResearchCompany] {
         owner.isConnected && !owner.companies.isEmpty ? owner.companies : store.companies
     }
 
+    /// The current session's verified read only. Sample mode, rejected access or no read yet shows none.
+    private var linked: CompanyPositionContext.LinkedGlance? {
+        guard store.mode != .demo, owner.isConnected, !owner.brokerageAccessRejected else { return nil }
+        return context.linkedGlance(owner.recentBrokeragePortfolio, previous: owner.lastReportedBrokerageDetails, directory: directory)
+    }
+
     var body: some View {
         let manual = context.manual(book.portfolios, directory: directory)
+        let linked = linked
         Group {
             if store.mode != .demo && (owner.isConnected || !manual.isEmpty) {
                 Button {
@@ -1720,6 +1798,17 @@ struct CompanyPositionsEntry: View {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Your positions").font(.kea(.headline)).foregroundStyle(Palette.ink)
+                            if let linked {
+                                let lines = linked.lines(locale: locale)
+                                ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                                    Text(line)
+                                        .font(.kea(index == 0 ? .footnote : .caption))
+                                        .foregroundStyle(index == 0 ? Palette.ink : Palette.muted)
+                                        .monospacedDigit()
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .accessibilityIdentifier("company.yourPositions.linked")
+                            }
                             if manual.count == 1, let holding = manual.first {
                                 let position = holding.position
                                 let digits = Decimal.FormatStyle.number.precision(.fractionLength(0...12)).locale(locale)
@@ -1737,7 +1826,7 @@ struct CompanyPositionsEntry: View {
                             } else if !manual.isEmpty {
                                 Text("Held in \(manual.count) manual portfolios")
                                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                            } else {
+                            } else if linked == nil {
                                 Text("Shares and cost by account").font(.kea(.footnote)).foregroundStyle(Palette.muted)
                             }
                         }
@@ -1751,18 +1840,21 @@ struct CompanyPositionsEntry: View {
                 .buttonStyle(RowPressStyle())
                 .privacySensitive()
                 .accessibilityIdentifier("company.yourPositions")
-                .sheet(isPresented: $showPositions, onDismiss: refreshBook) {
+                .sheet(isPresented: $showPositions, onDismiss: { bookRefresh += 1 }) {
                     NavigationStack {
                         CompanyPositionsSheet(context: context)
                     }
                 }
+                .task(id: bookRefresh) { await refreshBook() }
             }
         }
-        .onAppear(perform: refreshBook)
     }
 
-    private func refreshBook() {
-        book = PositionBook()
+    /// Reads the manual file away from the main thread and keeps the newer result.
+    private func refreshBook() async {
+        let read = await Task.detached(priority: .userInitiated) { PositionBook() }.value
+        guard !Task.isCancelled else { return }
+        book = read
     }
 }
 
