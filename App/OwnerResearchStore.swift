@@ -298,6 +298,7 @@ final class OwnerResearchStore: ObservableObject {
     private var forgetRememberedOnSuccess = false
     private var rememberedLookup: Task<Void, Never>?
     private var rememberedLookupID = UUID()
+    @Published private var rememberedReconnectID: UUID?
     private static let stateFile = "owner-saved.json"
 
     init(files: ResearchFileStore = .privateOwner, now: @escaping () -> Date = Date.init,
@@ -395,6 +396,7 @@ final class OwnerResearchStore: ObservableObject {
     /// A failed/cancelled candidate must not erase the previous remembered credential.
     private func clearSession() {
         clearPendingRemembering()
+        rememberedReconnectID = nil
         sessionID = UUID()
         filingChecks.adopt(sessionID: sessionID, companies: ResearchCompany.initial, checker: nil)
         questions.adopt(sessionID: sessionID, transport: nil)
@@ -467,7 +469,7 @@ final class OwnerResearchStore: ObservableObject {
     private func readRememberedConnection(id: UUID) async {
         defer { if rememberedLookupID == id { rememberedLookup = nil } }
         do {
-            var bytes = try await connectionVault.readForDisplay()
+            var bytes = try await connectionVault.readDeferred()
             defer { if let length = bytes?.count { bytes?.resetBytes(in: 0..<length) } }
             guard rememberedLookupID == id, !Task.isCancelled else { return }
             let origin = try bytes.map { data in
@@ -490,11 +492,26 @@ final class OwnerResearchStore: ObservableObject {
         rememberedLookup = nil
     }
 
+    var isReadingRememberedConnection: Bool { rememberedReconnectID != nil }
+
     /// Explicit tap approves only the exact origin displayed. Re-read in case the item changed.
-    func reconnectRemembered(expectedOrigin: String) throws {
+    func reconnectRemembered(expectedOrigin: String) async throws {
+        guard rememberedReconnectID == nil else { throw CancellationError() }
+        guard canRememberConnection else { throw OwnerConnectionVaultError.unavailable }
         invalidateRememberedLookup()
-        guard canRememberConnection, var bytes = try connectionVault.read() else { throw OwnerConnectionVaultError.unavailable }
+        let id = UUID()
+        rememberedReconnectID = id
+        defer { if rememberedReconnectID == id { rememberedReconnectID = nil } }
+        var bytes: Data
+        do {
+            guard let stored = try await connectionVault.readDeferred() else { throw OwnerConnectionVaultError.unavailable }
+            bytes = stored
+        } catch {
+            guard rememberedReconnectID == id, !Task.isCancelled else { throw CancellationError() }
+            throw error
+        }
         defer { bytes.resetBytes(in: 0..<bytes.count) }
+        guard rememberedReconnectID == id, !Task.isCancelled else { throw CancellationError() }
         let choice = try OwnerConnectionImport(data: bytes)
         defer { choice.discard() }
         guard Data(expectedOrigin.utf8) == Data(choice.displayOrigin.utf8) else {
@@ -509,6 +526,7 @@ final class OwnerResearchStore: ObservableObject {
     /// A live memory session is unchanged; Disconnect separately clears that session as well.
     func forgetRememberedConnection() {
         invalidateRememberedLookup()
+        rememberedReconnectID = nil
         clearPendingRemembering()
         guard canRememberConnection else { return }
         do {

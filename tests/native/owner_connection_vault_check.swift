@@ -127,13 +127,18 @@ import Foundation
         await reopened.loadRememberedConnection()
         check(reopened.rememberedConnectionOrigin == remote && returnDirectory.calls == 0, "Connection screen can load exact origin without networking")
         let writesBeforeReconnect = vault.writes, removesBeforeReconnect = vault.removals
-        try reopened.reconnectRemembered(expectedOrigin: remote); await settle()
+        try await reopened.reconnectRemembered(expectedOrigin: remote); await settle()
         check(reopened.isConnected && returnDirectory.approvedOrigins == [remote] && vault.writes == writesBeforeReconnect && vault.removals == removesBeforeReconnect,
               "Explicit remembered reconnect approves only displayed origin and preserves existing item")
         check(returnDirectory.assistantWrites == 0, "Remembered reconnect never submits paid actions")
         vault.bytes = try payload(other)
         let factoriesBeforeMismatch = returnDirectory.factories
-        rejects("A changed vault origin needs fresh review") { try reopened.reconnectRemembered(expectedOrigin: remote) }
+        do {
+            try await reopened.reconnectRemembered(expectedOrigin: remote)
+            preconditionFailure("A changed vault origin needs fresh review")
+        } catch OwnerResearchError.invalidConnection {
+            checks += 1
+        }
         check(returnDirectory.factories == factoriesBeforeMismatch && reopened.isConnected && reopened.rememberedConnectionOrigin == other,
               "Origin mismatch sends nothing and preserves current connection")
 
@@ -227,6 +232,27 @@ import Foundation
         await secondRead.value
         check(pending.rememberedConnectionOrigin == nil && pending.rememberedConnectionWarning == nil && pendingVault.bytes == nil,
               "A late status read cannot restore a forgotten connection")
+        pendingVault.bytes = savedBytes
+        delayedStatus = nil
+        let delayedReconnect = Task { try await pending.reconnectRemembered(expectedOrigin: remote) }
+        await settle()
+        check(pending.isReadingRememberedConnection && delayedStatus != nil && pendingDirectory.factories == 0,
+              "An explicit reconnect keeps the UI responsive and waits for the deferred read before using the credential")
+        do {
+            try await pending.reconnectRemembered(expectedOrigin: remote)
+            preconditionFailure("Concurrent taps must not start another reconnect")
+        } catch is CancellationError {
+            check(delayedReads == 2, "A second tap does not start another local read")
+        }
+        pending.forgetRememberedConnection()
+        delayedStatus?.resume(returning: savedBytes)
+        do {
+            try await delayedReconnect.value
+            preconditionFailure("A forgotten item cannot start the pending connection")
+        } catch is CancellationError {
+            check(!pending.isReadingRememberedConnection && pendingDirectory.factories == 0 && pendingVault.bytes == nil,
+                  "Forgetting during a deferred reconnect prevents all credential use")
+        }
         let opaque = try OwnerConnectionImport(data: savedBytes).rememberingIntent()
         check(!String(describing: opaque).contains(token) && !String(reflecting: opaque).contains(token), "Pending remembered payload has redacted descriptions")
         opaque.discard(); rejects("Discarded pending opt-in cannot be stored") { try opaque.store(in: vault.adapter) }

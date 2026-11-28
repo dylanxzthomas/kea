@@ -25,7 +25,7 @@ struct OwnerConnectionVault {
     let remove: () throws -> Void
     var deferredRead: (() async throws -> Data?)? = nil
 
-    func readForDisplay() async throws -> Data? {
+    func readDeferred() async throws -> Data? {
         if let deferredRead { return try await deferredRead() }
         return try read()
     }

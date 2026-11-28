@@ -1390,16 +1390,23 @@ struct OwnerConnectionView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("Remembered server origin: " + origin)
                 if !owner.isConnected, owner.connection != .connecting {
-                    Button("Reconnect to " + origin) {
+                    Button {
                         clearStagedImport(); token = ""; entryError = nil
-                        do {
-                            try owner.reconnectRemembered(expectedOrigin: origin)
-                            submitted = true
-                        } catch {
-                            entryError = "The remembered connection could not be started. Nothing was sent to a different origin. Unlock this iPhone, check the origin above, or choose a current session file."
+                        Task {
+                            do {
+                                try await owner.reconnectRemembered(expectedOrigin: origin)
+                                submitted = true
+                            } catch is CancellationError {
+                            } catch {
+                                entryError = "The remembered connection could not be started. Nothing was sent to a different origin. Unlock this iPhone, check the origin above, or choose a current session file."
+                            }
                         }
+                    } label: {
+                        if owner.isReadingRememberedConnection { ProgressView("Opening saved connection…") }
+                        else { Text("Reconnect to " + origin) }
                     }
                     .fontWeight(.semibold)
+                    .disabled(owner.isReadingRememberedConnection)
                     .accessibilityHint("Sends the remembered session token only to the exact origin shown. It reads the directory and does not start AI.")
                 }
                 Button("Forget remembered connection", role: .destructive) { owner.forgetRememberedConnection() }

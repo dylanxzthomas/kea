@@ -1090,14 +1090,19 @@ struct UpdatesConnectionPrompt: View {
                 .accessibilityLabel("Remembered server origin: " + origin)
                 Button {
                     reconnectFailure = nil
-                    do { try owner.reconnectRemembered(expectedOrigin: origin) }
-                    catch {
-                        reconnectFailure = "The remembered connection could not be started. Nothing was sent to a different origin. Unlock this iPhone, check the origin above, or choose a current session file."
+                    Task {
+                        do { try await owner.reconnectRemembered(expectedOrigin: origin) }
+                        catch is CancellationError {}
+                        catch {
+                            reconnectFailure = "The remembered connection could not be started. Nothing was sent to a different origin. Unlock this iPhone, check the origin above, or choose a current session file."
+                        }
                     }
                 } label: {
-                    Label(portfolio ? "Reconnect linked accounts" : "Reconnect", systemImage: "arrow.clockwise")
+                    if owner.isReadingRememberedConnection { ProgressView("Opening saved connection…") }
+                    else { Label(portfolio ? "Reconnect linked accounts" : "Reconnect", systemImage: "arrow.clockwise") }
                 }
                 .buttonStyle(PrimaryButtonStyle())
+                .disabled(owner.isReadingRememberedConnection)
                 .accessibilityHint(portfolio
                     ? "Connects to the remembered server shown above and reads your linked accounts."
                     : "Sends the remembered session token only to the exact origin shown. It reads your updates and does not start AI.")
