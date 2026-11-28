@@ -2349,7 +2349,7 @@ struct PortfolioChangesScope: Equatable, Hashable {
 /// Keep only research identities from earlier reads of still-linked accounts. An empty holdings list,
 /// removed account or disabled brokerage replaces the earlier scope immediately.
 struct LinkedHoldingsFilingScope {
-    struct Snapshot {
+    struct Snapshot: Equatable {
         let scope: PortfolioChangesScope
         let current: PortfolioChangesScope
         let currentAccountIDs: Set<String>
@@ -2365,7 +2365,7 @@ struct LinkedHoldingsFilingScope {
         }
     }
 
-    struct Account: Identifiable {
+    struct Account: Identifiable, Equatable {
         let id: String
         let name: String
         let filings: Snapshot
@@ -2379,35 +2379,52 @@ struct LinkedHoldingsFilingScope {
     }
 
     mutating func update(_ accounts: [BrokeragePortfolioReceipt.Account], directory: [ResearchCompany]) -> Snapshot {
+        let verified = Self.verifiedScopes(accounts, directory: directory)
         var retained: [String: PortfolioChangesScope] = [:]
         for account in accounts where account.connectionStatus != .disconnected && account.connectionStatus != .needsReconnect {
-            let scope = Self.canReadHoldings(account) ? PortfolioChangesScope.linked([account], directory: directory) : previous[account.id]
+            let scope = verified[account.id] ?? previous[account.id]
             if let scope, !scope.isEmpty { retained[account.id] = scope }
         }
         previous = retained
         choices = accounts.map { account in
-            Account(id: account.id, name: account.name, filings: snapshot([account], directory: directory))
+            Account(id: account.id, name: account.name, filings: snapshot([account], directory: directory, verified: verified))
         }
-        return snapshot(accounts, directory: directory)
+        return snapshot(accounts, directory: directory, verified: verified)
     }
 
     func snapshot(_ accounts: [BrokeragePortfolioReceipt.Account], directory: [ResearchCompany]) -> Snapshot {
+        snapshot(accounts, directory: directory, verified: Self.verifiedScopes(accounts, directory: directory))
+    }
+
+    private static func verifiedScopes(_ accounts: [BrokeragePortfolioReceipt.Account],
+                                       directory: [ResearchCompany]) -> [String: PortfolioChangesScope] {
+        Dictionary(uniqueKeysWithValues: accounts.filter(canReadHoldings).map { account in
+            (account.id, PortfolioChangesScope.linked([account], directory: directory))
+        })
+    }
+
+    private func snapshot(_ accounts: [BrokeragePortfolioReceipt.Account], directory: [ResearchCompany],
+                          verified: [String: PortfolioChangesScope]) -> Snapshot {
         let linked = accounts.filter { $0.connectionStatus != .disconnected && $0.connectionStatus != .needsReconnect }
-        let readable = accounts.filter(Self.canReadHoldings)
+        let readable = accounts.filter { verified[$0.id] != nil }
         let carried = linked.filter { $0.positions == nil }.compactMap { previous[$0.id] }
-        let current = PortfolioChangesScope.linked(readable, directory: directory)
-        let companies = Set(current.companies + carried.flatMap(\.companies))
-        var listings: [String: HeldSECListing] = [:]
-        var issuers = current.expectedIssuers
-        for scope in [current] + carried {
-            for holding in scope.listings where listings[holding.id] == nil { listings[holding.id] = holding }
-            issuers.merge(scope.expectedIssuers) { kept, _ in kept }
-        }
-        let scope = PortfolioChangesScope(companies: directory.filter { companies.contains($0) },
-                                         listings: listings.values.sorted { $0.id < $1.id }, expectedIssuers: issuers)
+        let current = Self.combined(readable.compactMap { verified[$0.id] }, directory: directory)
+        let scope = carried.isEmpty ? current : Self.combined([current] + carried, directory: directory)
         return .init(scope: scope, current: current, currentAccountIDs: Set(readable.map(\.id)), accountCount: accounts.count,
                      unreadable: accounts.count - readable.count, retained: carried.count,
                      holdingCount: Set(readable.flatMap { $0.positions ?? [] }.map(\.ticker)).count)
+    }
+
+    private static func combined(_ scopes: [PortfolioChangesScope], directory: [ResearchCompany]) -> PortfolioChangesScope {
+        let companies = Set(scopes.flatMap(\.companies))
+        var listings: [String: HeldSECListing] = [:]
+        var issuers: [String: String] = [:]
+        for scope in scopes {
+            for holding in scope.listings where listings[holding.id] == nil { listings[holding.id] = holding }
+            issuers.merge(scope.expectedIssuers) { kept, _ in kept }
+        }
+        return .init(companies: directory.filter { companies.contains($0) },
+                     listings: listings.values.sorted { $0.id < $1.id }, expectedIssuers: issuers)
     }
 }
 
@@ -2807,7 +2824,7 @@ enum PortfolioChanges {
 /// Shares the filing scope between Portfolio and Updates for one private connection.
 /// The snapshot holds account choices and SEC identities, without quantities, costs or balances.
 @MainActor final class LinkedHoldingsFilingStore: ObservableObject {
-    struct Read {
+    struct Read: Equatable {
         let session: UUID
         let combined: LinkedHoldingsFilingScope.Snapshot
         let accounts: [LinkedHoldingsFilingScope.Account]
@@ -2822,7 +2839,8 @@ enum PortfolioChanges {
         guard receipt.status != .unavailable else { return }
         if read?.session != session { retention = .init() }
         let combined = retention.update(receipt.accounts, directory: directory)
-        read = .init(session: session, combined: combined, accounts: retention.choices)
+        let next = Read(session: session, combined: combined, accounts: retention.choices)
+        if read != next { read = next }
     }
 
     func reset(for session: UUID) {

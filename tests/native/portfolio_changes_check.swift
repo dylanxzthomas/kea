@@ -122,8 +122,14 @@
         func brokerage(_ accounts: [BrokeragePortfolioReceipt.Account], status: BrokeragePortfolioReceipt.Status = .available) -> BrokeragePortfolioReceipt {
             .init(schemaVersion: "brokerage-portfolio-v1", status: status, source: "SnapTrade", retrievedAt: nil, accounts: accounts)
         }
+        var sharedUpdates = 0
+        let observation = sharedScopes.objectWillChange.sink { sharedUpdates += 1 }
         sharedScopes.accept(brokerage(linked), session: session, directory: directory)
+        sharedScopes.accept(brokerage(linked), session: session, directory: directory)
+        check(sharedUpdates == 1, "a repeated verified scope does not redraw filing readers")
         sharedScopes.accept(brokerage([failedFirst, linked[1]]), session: session, directory: directory)
+        check(sharedUpdates == 2, "an account coverage change updates open filing readers")
+        observation.cancel()
         check(sharedScopes.snapshot(in: session)?.combined.scope == all && sharedScopes.snapshot(in: session)?.combined.current == secondOnly,
               "a newly opened tab sees the current session’s retained and confirmed scopes")
         sharedScopes.accept(brokerage([], status: .unavailable), session: session, directory: directory)
