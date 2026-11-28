@@ -412,6 +412,32 @@ class BrokerReadChecks(unittest.TestCase):
         self.assertEqual(len(data.read()["accounts"]), 1)
         self.assertEqual(reader.accounts.call_count, 2)
 
+    def test_partial_account_snapshot_retries_while_healthy_snapshots_keep_the_long_cache(self):
+        for missing in ("positions", "cash"):
+            with self.subTest(missing=missing):
+                reader = Mock()
+                reader.account_id = SnapTradePersonalReader("test-client", SIGNING_KEY).account_id
+                reader.accounts.return_value = [account(ACCOUNT, "Brokerage")]
+                reader.positions.return_value = ([], NOW)
+                reader.cash.return_value = []
+                field = getattr(reader, missing)
+                field.side_effect = [ValueError("Temporary provider problem."), field.return_value]
+                clock = [60]
+                data = OwnerBrokerage(reader, monotonic=lambda: clock[0], now=lambda: NOW)
+
+                first = data.read()["accounts"][0]
+                self.assertIsNone(first[missing])
+                clock[0] += 29
+                self.assertEqual(data.read()["accounts"][0], first)
+                reader.accounts.assert_called_once()
+                clock[0] += 1
+                recovered = data.read()["accounts"][0]
+                self.assertEqual(recovered["positions"], [])
+                self.assertEqual(recovered["cash"], [])
+                clock[0] += 599
+                self.assertEqual(data.read()["accounts"][0], recovered)
+                self.assertEqual(reader.accounts.call_count, 2)
+
     def test_owner_route_requires_auth_and_supports_old_reader_without_credentials(self):
         reader = Mock()
         reader.accounts.return_value = []

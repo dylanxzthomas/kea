@@ -510,8 +510,14 @@ class OwnerBrokerage:
             except (ValueError, InvalidOperation, OverflowError):
                 snapshot = brokerage_response("unavailable")
             if snapshot["status"] == "available":
-                self._retain_account_reads({account["id"] for account in snapshot["accounts"]})
-                ttl = _SNAPSHOT_TTL_SECONDS if snapshot["accounts"] else _EMPTY_SNAPSHOT_TTL_SECONDS
+                accounts = snapshot["accounts"]
+                self._retain_account_reads({account["id"] for account in accounts})
+                if not accounts:
+                    ttl = _EMPTY_SNAPSHOT_TTL_SECONDS
+                elif any(account["positions"] is None or account["cash"] is None for account in accounts):
+                    ttl = _FAILURE_TTL_SECONDS
+                else:
+                    ttl = _SNAPSHOT_TTL_SECONDS
             else:
                 ttl = _FAILURE_TTL_SECONDS
             captured = self._monotonic()
