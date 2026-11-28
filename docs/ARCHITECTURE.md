@@ -148,6 +148,7 @@ flowchart TD
     ListedHistory --> MarginGrowth["Same-filing margins and annualized growth · exact periods and sources"]
     IncludedStock --> ListedSources["About and filings · verified SEC submissions and annual report links"]
     ListedSources --> RevenueModel["Revenue breakdown · fiscal period, mix, year-over-year change and exact filing"]
+    RevenueModel --> RevenueChoices["Each period exposes only the dimensions in its own verified reports"]
     RevenueModel --> ProductRevenue["Microsoft products and segments · comparable quarters from the same report"]
     ProductRevenue --> Evidence
     RevenueModel --> Evidence

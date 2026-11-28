@@ -1370,7 +1370,10 @@ private struct CompanyRevenueMixReader: View {
             RevenueBreakdownHeader(title: company.displayName) { dismiss() }
             if plan.periods.count > 1, let shown = selection?.shown {
                 TextTabs(options: plan.periods.map { ($0, $0.rawValue) },
-                         selection: Binding(get: { shown.period }, set: { period = $0 }))
+                         selection: Binding(get: { shown.period }, set: { next in
+                             if dimension == nil { dimension = shown.dimension }
+                             period = next
+                         }))
                     .padding(.horizontal, 20)
                     .readableWidth()
             }
