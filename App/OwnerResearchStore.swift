@@ -260,7 +260,7 @@ final class OwnerResearchStore: ObservableObject {
     private var brokerageAccessEpoch = 0
     private(set) var lastReportedBrokerageDetails = LinkedPortfolioLastReported()
     private var recentBrokerageHistories: [String: BrokerageValueHistory] = [:]
-    private var brokerageHistoryReads: [String: (id: UUID, task: Task<BrokerageValueHistory?, Error>)] = [:]
+    private var brokerageHistoryReads: [String: (id: UUID, epoch: Int, task: Task<BrokerageValueHistory?, Error>)] = [:]
     @Published private var reviewedBrokerageFunding = BrokerageActivity.ReviewedFunding()
     private var lastForegroundFilingAlertRead: (enablement: UUID, at: Date)?
     static let filingAlertRefreshInterval: TimeInterval = 120
@@ -1190,7 +1190,11 @@ final class OwnerResearchStore: ObservableObject {
                 try Task.checkCancellation()
                 guard self.isConnected, session == self.sessionID, self.brokerageAccessEpoch == epoch else { throw CancellationError() }
                 let checked = self.now()
-                try receipt?.validate(now: checked)
+                if let receipt {
+                    try await Task.detached(priority: .userInitiated) { try receipt.validate(now: checked) }.value
+                    try Task.checkCancellation()
+                    guard self.isConnected, session == self.sessionID, self.brokerageAccessEpoch == epoch else { throw CancellationError() }
+                }
                 if receipt?.status != .unavailable {
                     self.retainBrokeragePortfolio(receipt?.status == .available ? receipt : nil)
                     self.brokerageAccessRejected = false
@@ -1329,10 +1333,12 @@ final class OwnerResearchStore: ObservableObject {
         try Task.checkCancellation()
         guard BrokerageValueHistory.validAccount(account), isConnected, let loader = loaders?.brokerageHistory else { return nil }
         let session = sessionID
+        let epoch = brokerageAccessEpoch
         let task: Task<BrokerageValueHistory?, Error>
-        if let read = brokerageHistoryReads[account] {
+        if let read = brokerageHistoryReads[account], read.epoch == epoch {
             task = read.task
         } else {
+            brokerageHistoryReads[account]?.task.cancel()
             let id = UUID()
             task = Task { [weak self] in
                 guard let self else { throw CancellationError() }
@@ -1341,18 +1347,23 @@ final class OwnerResearchStore: ObservableObject {
                 }
                 let receipt = try await self.loadBrokerageData(session: session) { try await loader(account) }
                 try Task.checkCancellation()
-                guard self.isConnected, session == self.sessionID else { throw CancellationError() }
-                try receipt?.validate(account: account, now: self.now())
+                guard self.isConnected, session == self.sessionID, self.brokerageAccessEpoch == epoch else { throw CancellationError() }
+                if let receipt {
+                    let checked = self.now()
+                    try await Task.detached(priority: .userInitiated) { try receipt.validate(account: account, now: checked) }.value
+                    try Task.checkCancellation()
+                    guard self.isConnected, session == self.sessionID, self.brokerageAccessEpoch == epoch else { throw CancellationError() }
+                }
                 if self.brokerageAccountIDs?.contains(account) == true, receipt?.status != .unavailable {
                     self.recentBrokerageHistories[account] = receipt?.status == .available ? receipt : nil
                 }
                 return receipt
             }
-            brokerageHistoryReads[account] = (id, task)
+            brokerageHistoryReads[account] = (id, epoch, task)
         }
         let receipt = try await task.value
         try Task.checkCancellation()
-        guard isConnected, session == sessionID else { throw CancellationError() }
+        guard isConnected, session == sessionID, epoch == brokerageAccessEpoch else { throw CancellationError() }
         return receipt
     }
 
