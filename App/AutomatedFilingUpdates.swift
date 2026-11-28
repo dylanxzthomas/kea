@@ -4,17 +4,24 @@ struct FilingUpdatePage: View {
     let symbol: String
     let eventID: String
     let origin: AppTab
+    var original: FilingAlert.ListedReport? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
     @State private var workspace: OwnerWorkspaceStart?
+
+    private var source: FilingAlert.ListedReport? {
+        guard let original, original.canOpen, original.listing.symbol == symbol, original.eventID == eventID else { return nil }
+        return original
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if owner.isConnected {
-                    AutomatedFilingUpdates(focus: .init(symbol: symbol, eventID: eventID, origin: origin)) {
-                        workspace = .init(route: $0)
+                    AutomatedFilingUpdates(focus: .init(symbol: symbol, eventID: eventID, origin: origin, original: source)) {
+                        workspace = .init(route: $0, filingEventID: eventID)
                     }.id(owner.sessionID)
                 } else {
+                    if let source { OriginalFilingSource(report: source) }
                     UpdatesConnectionPrompt(filingSymbol: symbol)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
@@ -27,11 +34,34 @@ struct FilingUpdatePage: View {
     }
 }
 
+private struct OriginalFilingSource: View {
+    let report: FilingAlert.ListedReport
+
+    var body: some View {
+        if let source = report.source {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionHeader(title: report.listing.name, detail: "\(report.listing.symbol) · Form \(report.form)")
+                Text("Filed \(ResearchDate.display(report.filedAt))")
+                    .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                CompactSECFilingLink(title: "Open original SEC filing", url: source)
+                    .accessibilityIdentifier("updates.automatic.retainedOriginal")
+            }
+        }
+    }
+}
+
 struct AutomatedFilingUpdates: View {
     struct Focus {
         let symbol: String
         let eventID: String
         let origin: AppTab
+        let original: FilingAlert.ListedReport?
+
+        func item(in receipt: OwnerFilingWatch, now: Date) -> OwnerFilingWatch.Item? {
+            guard let item = receipt.filingUpdate(symbol: symbol, eventID: eventID, now: now),
+                  original?.matches(item, now: now) != false else { return nil }
+            return item
+        }
     }
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
@@ -60,7 +90,10 @@ struct AutomatedFilingUpdates: View {
     private var isVisible: Bool {
         let tab = focus?.origin ?? .updates
         guard router.tab == tab, scenePhase == .active else { return false }
-        if let focus { return router.currentRoute(in: tab) == .filingUpdate(symbol: focus.symbol, eventID: focus.eventID) }
+        if let focus {
+            guard case .filingUpdate(let symbol, let eventID, _) = router.currentRoute(in: tab) else { return false }
+            return symbol == focus.symbol && eventID == focus.eventID
+        }
         return router.currentRoute(in: tab) == nil
     }
 
@@ -84,8 +117,9 @@ struct AutomatedFilingUpdates: View {
                 if focus == nil { monitorWarnings(receipt) }
                 if let selected {
                     featuredBrief(selected, figureRequest: request)
-                } else if focus != nil {
-                    note("This filing has left the recent Updates list.")
+                } else if let focus {
+                    note("This filing is unavailable in the current Updates list.")
+                    if let original = focus.original { OriginalFilingSource(report: original) }
                     Button("Back to recent filings") { dismiss() }
                         .buttonStyle(SecondaryButtonStyle())
                 }
@@ -101,6 +135,7 @@ struct AutomatedFilingUpdates: View {
                 }
             } else {
                 if focus == nil { followedReports(directory: nil, featuresLead: true) }
+                if let original = focus?.original { OriginalFilingSource(report: original) }
                 switch phase {
                 case .loading:
                     ProgressView("Loading automatic updates…")
@@ -150,7 +185,7 @@ struct AutomatedFilingUpdates: View {
     }
 
     private func featured(in receipt: OwnerFilingWatch) -> OwnerFilingWatch.Item? {
-        if let focus { return receipt.filingUpdate(symbol: focus.symbol, eventID: focus.eventID, now: receiptReadAt) }
+        if let focus { return focus.item(in: receipt, now: receiptReadAt) }
         return receipt.lead(now: receiptReadAt, matching: includes, allowingNotice: true)
     }
 
@@ -673,7 +708,7 @@ struct AutomatedFilingUpdates: View {
     @MainActor private func showEarlierReceiptIfAvailable() {
         guard receipt == nil, let earlier = owner.currentFilingWatch else { return }
         let at = Date.now
-        if let focus, earlier.filingUpdate(symbol: focus.symbol, eventID: focus.eventID, now: at) == nil { return }
+        if let focus, focus.item(in: earlier, now: at) == nil { return }
         receipt = earlier
         receiptReadAt = at
     }

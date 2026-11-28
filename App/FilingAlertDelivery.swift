@@ -177,6 +177,13 @@ enum FilingAlert {
         return report.canOpen ? report : nil
     }
 
+    static func originalReport(for item: OwnerFilingWatch.Item, listing: SECListing, now: Date) -> ListedReport? {
+        guard issuer(of: item.eventId) == listing.cik, let day = item.filedDay else { return nil }
+        let report = ListedReport(listing: listing, accession: String(item.eventId.suffix(20)), form: item.form,
+                                  filedAt: day, documentURL: item.sourceUrl)
+        return report.matches(item, now: now) ? report : nil
+    }
+
     static func listedReport(from userInfo: [AnyHashable: Any]) -> ListedReport? {
         guard userInfo.count == 9, userInfo["kea.route"] as? String == listedRoute,
               let symbol = userInfo["symbol"] as? String, let name = userInfo["name"] as? String,
@@ -242,10 +249,9 @@ enum FilingAlert {
         }
 
         func original(_ item: OwnerFilingWatch.Item, now: Date) -> ListedReport? {
-            guard let listing = listings[item.symbol], issuer(of: item.eventId) == listing.cik, let filed = item.filedDay else { return nil }
-            let report = ListedReport(listing: listing, accession: String(item.eventId.suffix(20)), form: item.form,
-                                      filedAt: filed, documentURL: item.sourceUrl)
-            return report.valid && report.matches(item, now: now) ? report : nil
+            guard let listing = listings[item.symbol], let report = originalReport(for: item, listing: listing, now: now),
+                  report.valid else { return nil }
+            return report
         }
     }
 

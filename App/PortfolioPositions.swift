@@ -3410,7 +3410,7 @@ struct PortfolioChangesSection: View {
                        let report = FilingAlert.periodicReport(for: filing.item, listing: listing) {
                         router.push(.listedFilingNotice(report), in: origin)
                     } else {
-                        router.push(.filingUpdate(symbol: filing.item.symbol, eventID: filing.item.id), in: origin)
+                        router.push(.filingUpdate(symbol: filing.item.symbol, eventID: filing.item.id, original: filing.original), in: origin)
                     }
                 }
                 if case .quarter? = filing.figure, IssuerEarningsRelease.supports(filing.company) {

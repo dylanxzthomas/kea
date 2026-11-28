@@ -647,6 +647,14 @@ import Foundation
               "an index-only notice keeps its existing route")
         check(FilingAlert.periodicReport(for: observed(source: statement.documentURL, status: .ready), listing: statement.listing) == nil,
               "ready briefs keep their original reader")
+        check(FilingAlert.originalReport(for: observed(source: statement.documentURL, status: .running), listing: statement.listing, now: now) == statement,
+              "an in-progress filing keeps its verified original document")
+        let differentIssuer = SECListing(symbol: "AAPL", name: "Apple", cik: "0001045810", exchange: "Nasdaq")
+        check(FilingAlert.originalReport(for: observed(source: statement.documentURL), listing: differentIssuer, now: now) == nil,
+              "an identical ticker does not validate another issuer's original document")
+        let nextAccession = statement.documentURL.replacingOccurrences(of: "000032019326000073", with: "000032019326000074")
+        check(FilingAlert.originalReport(for: observed(source: nextAccession), listing: statement.listing, now: now) == nil,
+              "a mismatched accession does not supply an original document for restoration")
         var ready = item("AAPL", apple, 73, published: "2026-11-22T02:10:00Z")
         let version = "research:" + String(repeating: "a", count: 64)
         ready["status"] = "ready"

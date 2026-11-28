@@ -1006,6 +1006,13 @@ struct TodayFilingReadPolicy: Equatable {
 }
 // END FOUNDATION TODAY FILING
 
+extension TodayFiling {
+    var original: FilingAlert.ListedReport? {
+        guard let listing = IncludedReportedScreens.comparisonListing(symbol: company.symbol, cik: company.cik) else { return nil }
+        return FilingAlert.originalReport(for: item, listing: listing, now: readAt)
+    }
+}
+
 /// Holds the one validated receipt Today shows. It reads through the store's session-checked
 /// route only; it never caches across sessions, persists, or substitutes a sample.
 @MainActor
@@ -1110,7 +1117,7 @@ private struct TodayFilingSection: View {
     }
 
     private func open(_ filing: TodayFiling) {
-        router.updates = [.filingUpdate(symbol: filing.item.symbol, eventID: filing.item.id)]
+        router.updates = [.filingUpdate(symbol: filing.item.symbol, eventID: filing.item.id, original: filing.original)]
         router.show(.updates)
     }
 

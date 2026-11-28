@@ -608,6 +608,8 @@ flowchart TD
     Events --> Desk["Private desk · versioned brief"]
     FilingUpdate --> Desk
     FilingUpdate --> Evidence
+    FilingUpdate --> RetainedIssuerOriginal["Exact public SEC document retained in the open route"]
+    RetainedIssuerOriginal --> Evidence
     Saved --> SavedSearch["On-device search · ticker, company and permitted titles"]
     SavedSearch --> Article
     SavedSearch --> Desk

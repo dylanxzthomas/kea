@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Opening a supported issuer filing from Today, Portfolio or Updates now carries the verified original document with its route. In the iPhone simulator, the exact source remained after the feed lost the entry or supplied a different document with a ready brief. The source and date agreed with the opened filing, and Back returned to Portfolio. The linked Updates route and retained holding digest during an outage also passed. The earlier route format still decodes, and 144 filing-alert plus 37 Today checks passed. The changed provider responses were fictional. The public original can outlive the private connection, and the brief still requires a matching verified receipt.
+
 The exact Filing update reader now shows pending brief status, rechecks it while visible, and offers a retry after a temporary failure. The source and figures stay available independently. In the iPhone simulator, the pending NVIDIA brief survived a failed status check, opened after retry and returned to the same filing and Portfolio. The exact reader from Updates and the Rocket Lab figures retry passed. The native filing-alert suite passed 141 assertions. The status and brokerage receipts in these tests were fictional. This change follows build 80.
 
 Company Overview now opens peer comparison directly from the verified earnings quarter it displays. In the iPhone simulator, NVIDIA’s October 25 earnings release stayed selected while comparing with Apple’s September 26 quarter. The original NVIDIA SEC exhibit opened and Back returned to Overview. The existing Read this quarter flow and the native peer comparison checks also passed. The simulator used the bundled SEC archive. This change follows build 80.
