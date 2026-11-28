@@ -6,6 +6,8 @@ Updated November 25, 2026. The table below describes the current development che
 
 Opening Portfolio shows the balance, chart and holdings while the included SEC filing preview loads. If you switch accounts or portfolios during that read, the preview follows the new selection and only shows filings for its holdings.
 
+Switching from Manual portfolios back to Linked accounts can show the same account and chart from the current session while the brokerage refresh runs. The new verified balance and chart replace the earlier read as they arrive. A temporary outage leaves dates and retry visible. A removed account or rejected authorization clears the affected snapshot.
+
 Opening Updates shows the tabs and available issuer news while the included filings load. The quiet state appears after the selected archive finishes. Changing between My watchlist and All monitored applies the new filing scope immediately. Screener controls respond while the included archive loads, and the displayed rows and comparisons follow the selected period and filters.
 
 Build a full company-research experience using Seeking Alpha's product workflow as a reference, with original native interaction, branding, writing and permitted data. **Design and execution can be the primary differentiation; novel AI features are unnecessary.** Do not reduce the app to filings, a chat box, a thesis journal or a contract calculator. Preserve expert depth through progressive disclosure instead of removing financial evidence.

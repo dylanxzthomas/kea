@@ -2,6 +2,10 @@
 
 ## November 27 development
 
+The private HTTPS service now runs the positions-and-cash parallel read from `d09ec2a` on the previous verified runtime. In one cold, isolated comparison on the same linked connection, serialized calls took 5.352 seconds and parallel calls took 3.188 seconds. Both confirmed the same account IDs, connection status and field coverage. After the restart, an authenticated HTTPS check read the linked account with positions and cash, and its history returned 183 dated points. The filing monitor remained active with the same AI allowance.
+
+After build 83, linked Portfolio can reopen with its session-scoped snapshot and chart while the provider refreshes. The simulator showed the prior chart during separate eight-second fixture delays, then accepted the refreshed chart. It also kept the selected account through a temporary provider outage, cleared it on authentication rejection, and refreshed the latest balance shown with local statement history.
+
 Combined iPhone build 83 compiled from `82533c2` and passed verification against 141 frozen source files and 45 bundled files. It combines the Portfolio access and performance work with faster cold listing lookups, background filing previews, and the Companies and Screener changes. The signed package passed strict verification with the existing profile for the paired iPhone. Build 82 remains the last confirmed install. Build 83 and on-device interaction timing are unverified on the physical iPhone.
 
 After build 83, included company routes show their title while the app checks the archived figures in the background. The iPhone simulator opened Workday’s exact filed comparison and switched from Workday to Dell, where Sources showed Dell’s own 10-Q. The finance reader and source checks still use the exact included receipts.

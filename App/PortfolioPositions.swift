@@ -7391,6 +7391,13 @@ private struct LinkedBrokerageAccounts: View {
         case received(UUID, BrokeragePortfolioReceipt)
     }
 
+    private var visibleAccounts: LoadState {
+        if case .loading = state, sample == nil, owner.isConnected, let previous = owner.recentBrokeragePortfolio {
+            return .received(owner.sessionID, previous)
+        }
+        return state
+    }
+
     private struct AccountRead: Equatable {
         let session: UUID
         let refresh: Int
@@ -7415,7 +7422,7 @@ private struct LinkedBrokerageAccounts: View {
                     if !embedded { manualEntry }
                     sampleEntry
                 } else {
-                    switch state {
+                    switch visibleAccounts {
                     case .loading:
                         ProgressView(sample == nil ? "Reading linked accounts" : "Opening sample accounts")
                     case .notConfigured:

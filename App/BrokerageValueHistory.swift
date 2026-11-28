@@ -879,7 +879,9 @@ struct CombinedBrokerageHistoryView: View {
     @State private var openedSession: UUID?
     @State private var attempt = 0
     @State private var result: (request: Request, state: LoadState)?
+    @State private var earlierProvider: (request: Request, history: CombinedBrokerageHistory)?
     @State private var localHistories: LocalHistories?
+    @State private var localRevision = 0
     @State private var selection = Selection()
     @State private var refreshingBalances = false
     @State private var balanceRefreshFailed = false
@@ -1024,6 +1026,7 @@ struct CombinedBrokerageHistoryView: View {
         let session: UUID
         let origin: String
         let accounts: [CombinedBrokerageHistory.Account]
+        let revision: Int
     }
 
     private struct LocalHistories {
@@ -1052,18 +1055,21 @@ struct CombinedBrokerageHistoryView: View {
     }
     private var localRequest: LocalRequest? {
         guard request.connected, sampleRead == nil, !recordedAccounts.isEmpty, let origin = owner.returnOrigin else { return nil }
-        return .init(session: owner.sessionID, origin: origin, accounts: accounts)
+        return .init(session: owner.sessionID, origin: origin, accounts: accounts, revision: localRevision)
     }
     private var currentLocalHistories: LocalHistories? {
         guard let localHistories, localHistories.request == localRequest else { return nil }
         return localHistories
     }
     private var state: LoadState? {
-        guard let result else { return nil }
-        if result.request == request { return result.state }
-        if result.request.hasSameScope(as: request), let history = result.state.chartableHistory {
-            return .loaded(history)
+        let key = request
+        if let result {
+            if result.request == key { return result.state }
+            if result.request.hasSameScope(as: key), let history = result.state.chartableHistory {
+                return .loaded(history)
+            }
         }
+        if let earlierProvider, earlierProvider.request.hasSameScope(as: key) { return .loaded(earlierProvider.history) }
         return nil
     }
 
@@ -1123,40 +1129,16 @@ struct CombinedBrokerageHistoryView: View {
                     }
             }
         }
-        .task(id: request) {
-            let key = request
-            let previous = state?.chartableHistory ?? (sampleRead == nil ? owner.recentBrokerageHistory(for: accounts) : nil)
-            if let result, !result.request.hasSameScope(as: key) { selection = .init() }
-            guard key.connected else { return }
-            do {
-                let store = owner
-                let sampleRead = sampleRead
-                let outcomes = try await CombinedBrokerageHistory.read(accounts) { id in
-                    if let sampleRead { return try await sampleRead(id) }
-                    return try await store.readBrokerageHistory(account: id)
-                }
-                guard !Task.isCancelled, key == request else { return }
-                let combined = CombinedBrokerageHistory.combine(accounts, outcomes: outcomes, now: .now)
-                    .map { history in previous.map { history.retainingUnavailableGroups(from: $0) } ?? history }
-                result = (key, combined.map(LoadState.loaded) ?? .unsupported)
-            } catch is CancellationError {
-                return
-            } catch {
-                guard !Task.isCancelled, key == request else { return }
-                let failed = CombinedBrokerageHistory.combine(accounts, outcomes: [:], now: .now)
-                let retained = previous.flatMap { earlier in failed?.retainingUnavailableGroups(from: earlier) }
-                result = (key, retained.map(LoadState.loaded) ?? .failed)
-            }
-        }
-        .task(id: localRequest) { readLocalHistories() }
+        .task(id: request) { await readProviderHistory() }
+        .task(id: localRequest) { await readLocalHistories() }
         .onReceive(owner.brokeragePortfolioUpdates) { update in
             if update.session == openedSession { balanceRefreshFailed = false }
         }
         .onReceive(NotificationCenter.default.publisher(for: RecordedBrokerageBalances.recordingsChanged)) { _ in
-            readLocalHistories()
+            localRevision += 1
         }
         .onReceive(NotificationCenter.default.publisher(for: RecordedBrokerageBalances.statementsChanged)) { _ in
-            readLocalHistories()
+            localRevision += 1
         }
     }
 
@@ -1201,13 +1183,63 @@ struct CombinedBrokerageHistoryView: View {
         return view
     }
 
-    private func readLocalHistories() {
+    @MainActor private func readProviderHistory() async {
+        let key = request
+        let requested = accounts
+        if let result, !result.request.hasSameScope(as: key) { selection = .init() }
+        guard key.connected else { return }
+        var previous = state?.chartableHistory
+        let store = owner
+        let sampleRead = sampleRead
+        do {
+            async let read = CombinedBrokerageHistory.read(requested) { id in
+                if let sampleRead { return try await sampleRead(id) }
+                return try await store.readBrokerageHistory(account: id)
+            }
+            if previous == nil, sampleRead == nil,
+               let cached = store.recentBrokerageHistoryOutcomes(for: key.ids), !cached.isEmpty {
+                let history = await Task.detached(priority: .userInitiated) {
+                    CombinedBrokerageHistory.combine(requested, outcomes: cached, now: .now)
+                }.value
+                guard !Task.isCancelled, key == request else { return }
+                if let history, history.groups.contains(where: { !$0.points.isEmpty }) {
+                    previous = history
+                    earlierProvider = (key, history)
+                }
+            }
+            let outcomes = try await read
+            guard !Task.isCancelled, key == request else { return }
+            let retained = previous
+            let combined = await Task.detached(priority: .userInitiated) {
+                CombinedBrokerageHistory.combine(requested, outcomes: outcomes, now: .now).map { history in
+                    retained.map { history.retainingUnavailableGroups(from: $0) } ?? history
+                }
+            }.value
+            guard !Task.isCancelled, key == request else { return }
+            earlierProvider = nil
+            result = (key, combined.map(LoadState.loaded) ?? .unsupported)
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !Task.isCancelled, key == request else { return }
+            let failed = CombinedBrokerageHistory.combine(requested, outcomes: [:], now: .now)
+            let retained = previous.flatMap { earlier in failed?.retainingUnavailableGroups(from: earlier) }
+            earlierProvider = nil
+            result = (key, retained.map(LoadState.loaded) ?? .failed)
+        }
+    }
+
+    @MainActor private func readLocalHistories() async {
         guard let key = localRequest else { localHistories = nil; return }
-        let now = Date.now
-        localHistories = .init(request: key,
-            recorded: RecordedBrokerageBalances.onDevice.combined(accounts, origin: key.origin, now: now),
-            statements: RecordedBrokerageBalances.statementsOnDevice.combined(accounts, origin: key.origin, now: now,
-                                                                               usesStatements: true))
+        let snapshot = await Task.detached(priority: .userInitiated) {
+            let now = Date.now
+            return LocalHistories(request: key,
+                recorded: RecordedBrokerageBalances.onDevice.combined(key.accounts, origin: key.origin, now: now),
+                statements: RecordedBrokerageBalances.statementsOnDevice.combined(key.accounts, origin: key.origin, now: now,
+                                                                                   usesStatements: true))
+        }.value
+        guard !Task.isCancelled, key == localRequest else { return }
+        localHistories = snapshot
     }
 
     private var historyContent: some View {

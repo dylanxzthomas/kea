@@ -77,6 +77,8 @@ Updates loads the signed-out filing list once per follow selection and day, then
 
 An included company route shows its listing identity while it checks the bundled financial records in the background. The company switcher owns each read by exact listing identity, so a slow read cannot fill another listing’s page.
 
+The linked Portfolio can render the last verified snapshot immediately in the current session. The history view reuses only its selected account IDs and combines cached, fresh provider, and on-device histories off the main thread. The private brokerage service overlaps two independent provider calls within an account and preserves separate holdings, cash, and connection-status validation.
+
 ### Detailed route map
 
 ```mermaid

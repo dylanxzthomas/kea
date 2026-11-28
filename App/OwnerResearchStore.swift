@@ -1345,9 +1345,13 @@ final class OwnerResearchStore: ObservableObject {
         return brokerageAccountIDs.map { Set(ids).isSubset(of: $0) } ?? true
     }
 
+    func recentBrokerageHistoryOutcomes(for ids: [String]) -> [String: CombinedBrokerageHistory.Outcome]? {
+        guard hasBrokerageAccounts(ids) else { return nil }
+        return recentBrokerageHistories.filter { ids.contains($0.key) }.mapValues(CombinedBrokerageHistory.Outcome.receipt)
+    }
+
     func recentBrokerageHistory(for accounts: [CombinedBrokerageHistory.Account]) -> CombinedBrokerageHistory? {
-        guard hasBrokerageAccounts(accounts.map(\.id)) else { return nil }
-        let outcomes = recentBrokerageHistories.mapValues(CombinedBrokerageHistory.Outcome.receipt)
+        guard let outcomes = recentBrokerageHistoryOutcomes(for: accounts.map(\.id)) else { return nil }
         return CombinedBrokerageHistory.combine(accounts, outcomes: outcomes, now: now())
     }
 
