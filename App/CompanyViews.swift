@@ -5996,6 +5996,7 @@ struct CompanyComparisonDesk: View {
     }
     @State private var reports: [String: [Period: ComparisonFigures]] = [:]
     @State private var reportSession: UUID?
+    @State private var includedCompanies: [ResearchCompany]?
     @State private var finished = false
     @State private var attempt = 0
     @State private var exportDocument: ComparisonCSVDocument?
@@ -6053,9 +6054,7 @@ struct CompanyComparisonDesk: View {
     private var companies: [ResearchCompany] {
         if demo { return store.companies }
         if !owner.isConnected {
-            let covered = ResearchCompany.initial.filter {
-                IncludedFinancialHistory.recent(for: $0) != nil || CompanyLatestReport.includedSupplemental(for: $0) != nil
-            }
+            let covered = includedCompanies ?? []
             return covered.filter { store.isFollowing($0.symbol) } + covered.filter { !store.isFollowing($0.symbol) }
         }
         let favorites = PrivateWatchlistSelection.load(watchlist, defaults: owner.priorityCompanies).resolved(in: owner.companies)
@@ -6067,7 +6066,7 @@ struct CompanyComparisonDesk: View {
             let metrics = SampleCompanyProfile.metrics(period == .annual ? .year : .quarter, symbol: ticker)
             return ComparisonFigures(sample: metrics, symbol: ticker, period: period)
         }
-        guard reportSession == loadKey.session else { return nil }
+        guard reportSession == comparisonSession else { return nil }
         return reports[ticker]?[period]
     }
 
@@ -6102,18 +6101,25 @@ struct CompanyComparisonDesk: View {
             : .loaded(book.portfolios.map { ScreenerPortfolio(id: $0.id, name: $0.name, symbols: $0.positions.map(\.symbol)) })
     }
 
+    private var comparisonSession: UUID? { !demo && owner.isConnected ? owner.sessionID : nil }
+
     private var loadKey: LoadKey {
-        LoadKey(attempt: attempt, companies: companies, session: !demo && owner.isConnected ? owner.sessionID : nil)
+        let session = comparisonSession
+        let candidates = !demo && session == nil ? ResearchCompany.initial : companies
+        return LoadKey(attempt: attempt, companies: candidates, session: session, demo: demo)
     }
 
-    private var currentReportsFinished: Bool { reportSession == loadKey.session && finished }
+    private var currentReportsFinished: Bool { reportSession == comparisonSession && finished }
 
     var body: some View {
+        let request = loadKey
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if demo { SampleBanner(text: "Fictional company figures. Annual examples vary by ticker; fictional free cash flow exists only for annual NVDA, TSM, GOOG, ANT, COST and MSFT.") }
-                    if !demo && !owner.isConnected && companies.isEmpty {
+                    if !demo && !owner.isConnected && includedCompanies == nil {
+                        ProgressView("Reading included filings…")
+                    } else if !demo && !owner.isConnected && companies.isEmpty {
                         Text("Connect your private desk in Settings to compare SEC financials for your watched companies.").foregroundStyle(Palette.muted)
                         Button("Explore a sample comparison") { samplePreview = true }
                             .buttonStyle(SecondaryButtonStyle())
@@ -6190,7 +6196,7 @@ struct CompanyComparisonDesk: View {
                 exportDocument = nil
             }
             .alert("Comparison couldn’t be saved", isPresented: $exportFailed) { Button("OK", role: .cancel) {} }
-            .task(id: loadKey) { await load(loadKey) }
+            .task(id: request) { await load(request) }
             .task(id: demo) {
                 if demo { portfolioRead = .loading }
                 else if case .loading = portfolioRead { readPortfolios() }
@@ -6219,6 +6225,7 @@ struct CompanyComparisonDesk: View {
         let attempt: Int
         let companies: [ResearchCompany]
         let session: UUID?
+        let demo: Bool
     }
 
     private func screenedCompanies(in resolution: ScreenerScopeResolution) -> [ResearchCompany] {
@@ -6413,23 +6420,29 @@ struct CompanyComparisonDesk: View {
                 Picker("Sort by", selection: $screenDraft.criteria.sort) {
                     ForEach(SavedCompanyScreen.Sort.allCases, id: \.self) { sort in Text(sort.rawValue).tag(sort) }
                 }.font(.kea(.subheadline))
-                Button("Save screen") {
-                    var updated = screens
-                    var entry = screenDraft
-                    entry.name = entry.trimmedName
-                    if let index = updated.firstIndex(where: { $0.id == entry.id }) { updated[index] = entry }
-                    else { updated.append(entry) }
-                    guard let data = try? JSONEncoder().encode(updated) else { return }
-                    screenData = data
-                    select(.saved(entry.id))
-                    close()
-                }.buttonStyle(PrimaryButtonStyle())
-                    .disabled(screenDraft.trimmedName.isEmpty || screenDraft.hasDuplicateName(in: screens))
             }.padding(20).readableWidth()
         }
         .canvasBackground().scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .top, spacing: 0) {
             KeaPanelBar(title: screens.contains { $0.id == screenDraft.id } ? "Edit screen" : "New screen", close: close)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Button("Save screen") {
+                var updated = screens
+                var entry = screenDraft
+                entry.name = entry.trimmedName
+                if let index = updated.firstIndex(where: { $0.id == entry.id }) { updated[index] = entry }
+                else { updated.append(entry) }
+                guard let data = try? JSONEncoder().encode(updated) else { return }
+                screenData = data
+                select(.saved(entry.id))
+                close()
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(screenDraft.trimmedName.isEmpty || screenDraft.hasDuplicateName(in: screens))
+            .padding(.horizontal, 20).padding(.vertical, 8).readableWidth()
+            .background(Palette.canvas.ignoresSafeArea(edges: .bottom))
+            .overlay(alignment: .top) { Hairline() }
         }
     }
 
@@ -6639,18 +6652,41 @@ struct CompanyComparisonDesk: View {
     @MainActor private func load(_ request: LoadKey) async {
         guard request == loadKey else { return }
         guard let session = request.session else {
-            reportSession = nil
-            if demo {
+            if request.demo {
                 reports = [:]
-            } else {
-                let available = Set(request.companies.map(\.symbol))
-                privateSelections.removeAll { !available.contains($0) }
-                reports = Dictionary(uniqueKeysWithValues: request.companies.map { company in
+                reportSession = nil
+                finished = true
+                return
+            }
+            if reportSession != nil {
+                reports = [:]
+                reportSession = nil
+            }
+            finished = false
+            let candidates = request.companies
+            let read = Task.detached(priority: .userInitiated) {
+                var covered: [ResearchCompany] = []
+                var figures: [String: [Period: ComparisonFigures]] = [:]
+                for company in candidates {
+                    if Task.isCancelled { break }
                     let history = IncludedFinancialHistory.recent(for: company)
                     let supplemental = CompanyLatestReport.includedSupplemental(for: company)
-                    return (company.symbol, comparisonSeries(for: company, history: history, supplemental: supplemental))
-                })
+                    guard history != nil || supplemental != nil else { continue }
+                    covered.append(company)
+                    figures[company.symbol] = Self.comparisonSeries(for: company, history: history, supplemental: supplemental)
+                }
+                return (covered, figures)
             }
+            let (covered, figures) = await withTaskCancellationHandler {
+                await read.value
+            } onCancel: {
+                read.cancel()
+            }
+            guard !Task.isCancelled, request == loadKey else { return }
+            let available = Set(covered.map(\.symbol))
+            privateSelections.removeAll { !available.contains($0) }
+            includedCompanies = covered
+            reports = figures
             finished = true
             return
         }
@@ -6692,11 +6728,11 @@ struct CompanyComparisonDesk: View {
             history = try? await owner.readFinancialHistory(for: company)
         }
         let supplemental = await owner.supplementalReport(for: company)
-        return comparisonSeries(for: company, history: history, supplemental: supplemental)
+        return Self.comparisonSeries(for: company, history: history, supplemental: supplemental)
     }
 
-    private func comparisonSeries(for company: ResearchCompany, history: OwnerFinancialHistory?,
-                                  supplemental: CompanyLatestReport?) -> [Period: ComparisonFigures] {
+    nonisolated private static func comparisonSeries(for company: ResearchCompany, history: OwnerFinancialHistory?,
+                                                    supplemental: CompanyLatestReport?) -> [Period: ComparisonFigures] {
         var result: [Period: ComparisonFigures] = [:]
         for period in Period.allCases {
             result[period] = history.flatMap { ComparisonFigures(history: $0, quarterly: period == .quarterly, company: company) }

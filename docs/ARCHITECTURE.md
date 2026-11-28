@@ -200,6 +200,8 @@ flowchart TD
     PeerMargins --> Evidence
     Directory --> ScreenDesk["Screen & compare · trailing-edge panel"]
     IncludedStock --> ScreenDesk
+    ScreenDesk --> IncludedDeskRead["Signed-out comparison · open while the included filings are checked in the background"]
+    IncludedDeskRead --> Evidence
     ScreenDesk --> ReportedScreen
     ScreenDesk --> IncludedPeer
     ScreenDesk --> ScreenEditor["Saved screens · in-app editor"]
