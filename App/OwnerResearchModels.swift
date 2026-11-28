@@ -1567,9 +1567,9 @@ struct BrokerageConnectionOptions: Decodable {
     }
 }
 
-struct BrokeragePortfolioReceipt: Decodable {
+struct BrokeragePortfolioReceipt: Decodable, Equatable {
     enum Status: String, Decodable { case available, notConfigured = "not_configured", unavailable }
-    struct Account: Decodable, Identifiable {
+    struct Account: Decodable, Equatable, Identifiable {
         enum ConnectionStatus: String, Decodable { case active, disconnected, needsReconnect = "needs_reconnect" }
         let id: String
         let name: String
@@ -1586,7 +1586,7 @@ struct BrokeragePortfolioReceipt: Decodable {
         let currency: String
         let asOf: String?
     }
-    struct Position: Decodable, Identifiable {
+    struct Position: Decodable, Equatable, Identifiable {
         enum Kind: String, Decodable { case stock, adr, etf }
         let id: String
         let kind: Kind
@@ -1648,7 +1648,7 @@ struct BrokeragePortfolioReceipt: Decodable {
             return listing
         }
     }
-    struct Cash: Decodable {
+    struct Cash: Decodable, Equatable {
         let currency: String
         let amount: String?
     }

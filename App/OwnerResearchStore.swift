@@ -1233,7 +1233,7 @@ final class OwnerResearchStore: ObservableObject {
                 }
                 if receipt?.status != .unavailable {
                     self.retainBrokeragePortfolio(receipt?.status == .available ? receipt : nil)
-                    self.brokerageAccessRejected = false
+                    if self.brokerageAccessRejected { self.brokerageAccessRejected = false }
                 }
                 if let receipt, receipt.status != .unavailable {
                     if receipt.status == .available, let origin = self.returnOrigin,
@@ -1262,8 +1262,10 @@ final class OwnerResearchStore: ObservableObject {
 
     private func retainBrokeragePortfolio(_ receipt: BrokeragePortfolioReceipt?) {
         let accounts = receipt?.accounts ?? []
-        lastReportedBrokerageDetails.update(accounts)
-        recentBrokeragePortfolio = receipt
+        if recentBrokeragePortfolio != receipt {
+            lastReportedBrokerageDetails.update(accounts)
+            recentBrokeragePortfolio = receipt
+        }
         let ids = Set(accounts.map(\.id))
         guard brokerageAccountIDs != ids else { return }
         brokerageAccountIDs = ids

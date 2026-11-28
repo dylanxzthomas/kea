@@ -632,6 +632,18 @@ import Combine
         } catch is CancellationError {}
         precondition(!store.brokerageAccessRejected && store.recentBrokeragePortfolio?.accounts.map(\.id) == [a.id])
 
-        print("Combined brokerage history: funding, currency and coverage, retained session snapshots, request coalescing, removal and disconnect isolation passed.")
+        var redrawn = 0
+        let dashboardObservation = store.$recentBrokeragePortfolio.dropFirst().sink { _ in redrawn += 1 }
+        defer { dashboardObservation.cancel() }
+        let beforeSameReceipt = delivered.count
+        let repeatedReceipt = try await store.readBrokeragePortfolio()
+        precondition(repeatedReceipt == recovered && redrawn == 0 && delivered.count == beforeSameReceipt + 1,
+                     "an identical provider cache result can clear a reader's retry without republishing the dashboard")
+        includedBalance = balance("173", at: "2026-11-26T10:00:00Z")
+        _ = try await store.readBrokeragePortfolio()
+        precondition(redrawn == 1 && store.recentBrokeragePortfolio?.accounts.first?.reportedNetValue?.amount == "173",
+                     "a changed amount republishes even when the provider's reported timestamp is unchanged")
+
+        print("Combined brokerage history: funding, currency and coverage, retained session snapshots, request coalescing, removal, disconnect isolation and unchanged dashboard receipts passed.")
     }
 }

@@ -7643,6 +7643,9 @@ private struct LinkedBrokerageAccounts: View {
         guard sample != nil || (owner.isConnected && visible && scenePhase == .active) else { return nil }
         return .init(session: owner.sessionID, refresh: pass, afterPortal: snapshotPass)
     }
+    private var automaticAccountRead: AccountRead? {
+        sample == nil && owner.brokerageAccessRejected ? nil : accountRead
+    }
 
     private var quotesVisible: Bool { scenePhase == .active && (!embedded || router.tab == .portfolio) }
 
@@ -7785,7 +7788,7 @@ private struct LinkedBrokerageAccounts: View {
             }, stockTitle: stockTitle)
         }
         .navigationDestination(item: $openedComparison) { $0.reader }
-        .task(id: accountRead) { await refreshAccounts() }
+        .task(id: automaticAccountRead) { await refreshAccountsWhileVisible() }
         .refreshable { if sample == nil { await refreshAccounts(force: true) } }
         .onReceive(owner.brokeragePortfolioUpdates) { result in
             guard sample == nil, owner.isConnected, result.session == owner.sessionID,
@@ -7943,11 +7946,33 @@ private struct LinkedBrokerageAccounts: View {
         await load()
     }
 
+    @MainActor private func refreshAccountsWhileVisible() async {
+        guard let request = automaticAccountRead else { return }
+        await refreshAccounts()
+        guard embedded, sample == nil else { return }
+        while !Task.isCancelled, request == automaticAccountRead {
+            if case .notConfigured = state { return }
+            let delay = owner.brokeragePortfolioReadDelay
+            if delay > 0 {
+                do { try await Task.sleep(for: .seconds(delay)) }
+                catch { return }
+            } else {
+                await refreshAccounts(force: true)
+            }
+        }
+    }
+
     private func acceptAccountRead(_ receipt: BrokeragePortfolioReceipt?, session: UUID) {
         switch receipt?.status {
         case .available:
-            if let receipt { state = .received(session, receipt) }
-            accountRefreshFailed = false
+            if let receipt {
+                if case .received(let active, let displayed) = state, active == session, displayed == receipt {
+                    if accountRefreshFailed { accountRefreshFailed = false }
+                    return
+                }
+                state = .received(session, receipt)
+            }
+            if accountRefreshFailed { accountRefreshFailed = false }
         case .notConfigured, nil:
             state = .notConfigured
             accountRefreshFailed = false
