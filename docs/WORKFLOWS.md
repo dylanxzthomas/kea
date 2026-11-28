@@ -4,6 +4,8 @@ Updated November 25, 2026. The table below describes the current development che
 
 ## Product and navigation
 
+Opening Portfolio shows the balance, chart and holdings while the included SEC filing preview loads. If you switch accounts or portfolios during that read, the preview follows the new selection and only shows filings for its holdings.
+
 Build a full company-research experience using Seeking Alpha's product workflow as a reference, with original native interaction, branding, writing and permitted data. **Design and execution can be the primary differentiation; novel AI features are unnecessary.** Do not reduce the app to filings, a chat box, a thesis journal or a contract calculator. Preserve expert depth through progressive disclosure instead of removing financial evidence.
 
 Kea opens to Portfolio by default and has Today, Companies, Updates and Saved alongside it. Each tab retains its own navigation history. Settings is a toolbar destination. Company detail resolves current and locally saved research, and a saved private brief opens its exact retained version.

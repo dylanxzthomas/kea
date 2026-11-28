@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+After build 82, Kea uses the compact, source-bound listing directory for issuer routing and loads the Portfolio filing preview separately. In five paired cold Mac process runs of the same 11 ticker lookups and archive-availability checks, the median was 375 ms with the full archive fallback and 11 ms with the index. Both paths returned identical identities and availability. This measures the local lookup. The remaining financial-document decode and physical iPhone timing are separate.
+
 Combined iPhone build 82 compiled from `6de0621`. It includes the Portfolio restore and remembered-connection fix, the exact followed-filing reader, the Portfolio activity continuity changes, the earnings color changes and lighter drawing on the overview screens. Verification matched all 138 frozen source files and 44 packaged files, including the iPhoneOS 17 arm64 executable, archive, fonts, privacy manifest and launch assets. The signed package passed strict verification with the existing profile and entitlements. It installed in place at 5:46 PM Pacific, and the iPhone reported build 82. iOS denied remote launch because the phone was locked. The Portfolio walkthrough on the physical iPhone is unverified.
 
 Portfolio defers holding rows below the visible area. Overview backdrops keep the spectral color without scheduling continuous drawing, and featured cards retain their motion. On the same synthetic linked Portfolio in two 12-second Time Profiler recordings, running main-thread samples fell from 318 to 1 while the screen was idle. Simulator checks passed for both gain and loss charts, the held earnings route and reconnect after relaunch. Three read-only checks from the Mac gave 11 ms median for both the private directory and brokerage API. This timing excludes the iPhone’s network path. Local decoding and validation of the two large financial archives took a combined 356–373 ms on the Mac. A scratch identity-only projection took 33–36 ms for the same files. Numeric validation remains necessary before displaying the figures. Physical interaction speed and cold screen changes still need separate measurements.
@@ -1221,6 +1223,8 @@ The fixture check imported the backend service directly and made no SEC, model-p
 ## Reproduce builds
 
 From the repository root:
+
+After changing `App/IncludedFinancials/Stock-screens.json` or `App/IncludedFinancials/Listed-histories.json`, regenerate the bundled directory with `python3 scripts/generate_listing_directory.py`. The native stock-screen check verifies its identity coverage against both source archives.
 
 ```sh
 python3 scripts/generate_project.py

@@ -71,6 +71,8 @@ flowchart LR
     Server --> Assistant["OpenAI · cited answers and private briefs"]
 ```
 
+The included archive has a compact listing directory for exact issuer and exchange routing. It is generated with the native receipt validators and bound to the two bundled source files by SHA-256. If the directory is missing, no longer matches those files, or contains screen dates ahead of the device clock, Kea rebuilds the lookup from the source receipts. Amounts, financial comparisons and SEC links still come from the verified receipts. Portfolio loads its included filing preview off the main thread and only displays results matching the current holdings and session.
+
 ### Detailed route map
 
 ```mermaid

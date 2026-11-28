@@ -1,4 +1,57 @@
 import Foundation
+import CryptoKit
+
+/// Listing identity only. The original receipts still supply every displayed financial figure.
+struct IncludedArchiveDirectory: Codable {
+    let screenHash: String
+    let historyHash: String
+    let latestScreen: Date?
+    let listings: [SECListing]
+    let historyListings: [SECListing]
+
+    static let resource = "Listing-directory"
+    static let screens = "Stock-screens"
+    static let histories = "Listed-histories"
+
+    static let bundled: Self? = {
+        guard let index = read(resource), let screens = read(screens), let histories = read(histories) else { return nil }
+        return verified(index, screens: screens, histories: histories, now: .now)
+    }()
+
+    static func read(_ name: String) -> Data? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "IncludedFinancials") else { return nil }
+        return try? Data(contentsOf: url, options: .mappedIfSafe)
+    }
+
+    static func derive(screens: Data, histories: Data) -> Self {
+        let archive = IncludedReportedScreens.validatedArchive(screens, now: .distantFuture)
+        let historyListings = IncludedListedFinancialHistory.decode(histories).values.map(\.listing).sorted { $0.id < $1.id }
+        return Self(screenHash: hash(screens), historyHash: hash(histories),
+                    latestScreen: archive.compactMap { OwnerFilingCheckValidator.timestamp($0.asOf) }.max(),
+                    listings: identities(archive, historyListings: historyListings), historyListings: historyListings)
+    }
+
+    static func identities(_ archive: [ReportedStockScreenReceipt], historyListings: [SECListing]) -> [SECListing] {
+        var seen = Set<String>()
+        let ranked = archive.flatMap(\.results).map(\.listing)
+        return (ranked + historyListings).filter { $0.valid && seen.insert($0.id).inserted }
+    }
+
+    static func verified(_ data: Data, screens: Data, histories: Data, now: Date) -> Self? {
+        guard data.count <= 128_000,
+              let index = try? JSONDecoder().decode(Self.self, from: data),
+              index.latestScreen.map({ $0 <= now.addingTimeInterval(300) }) ?? true,
+              index.screenHash == hash(screens), index.historyHash == hash(histories),
+              Set(index.listings.map(\.id)).count == index.listings.count,
+              Set(index.historyListings.map(\.id)).count == index.historyListings.count,
+              index.listings.allSatisfy(\.valid), index.historyListings.allSatisfy(\.valid) else { return nil }
+        return index
+    }
+
+    private static func hash(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+}
 
 /// A dated collection of public SEC figures included with the app, available before connecting.
 enum IncludedFinancialHistory {
@@ -109,8 +162,7 @@ enum IncludedListedFinancialHistory {
     private static let lock = NSLock()
     private static var validatedListings: [String: Bool] = [:]
     private static let available: [String: SECListingDetailReceipt] = {
-        guard let url = Bundle.main.url(forResource: "Listed-histories", withExtension: "json", subdirectory: "IncludedFinancials"),
-              let data = try? Data(contentsOf: url) else { return [:] }
+        guard let data = IncludedArchiveDirectory.read(IncludedArchiveDirectory.histories) else { return [:] }
         return decode(data)
     }()
 
@@ -123,10 +175,11 @@ enum IncludedListedFinancialHistory {
     }
 
     static func contains(_ listing: SECListing) -> Bool {
-        available[listing.id]?.listing == listing
+        listingsByID[listing.id] == listing
     }
 
-    static let listings = available.values.map(\.listing).sorted { $0.id < $1.id }
+    static let listings = IncludedArchiveDirectory.bundled?.historyListings ?? available.values.map(\.listing).sorted { $0.id < $1.id }
+    private static let listingsByID = Dictionary(uniqueKeysWithValues: listings.map { ($0.id, $0) })
 
     static func history(for listing: SECListing) -> SECListingDetailReceipt? {
         guard let receipt = available[listing.id], receipt.listing == listing else { return nil }
@@ -328,15 +381,13 @@ enum IncludedReportedScreens {
     private static let baseline = ReportedScreenCriteria(minimumGrowth: ReportedScreenCriteria.growthRange.lowerBound,
                                                          minimumMargin: ReportedScreenCriteria.marginRange.lowerBound)
     private static let archive: [ReportedStockScreenReceipt] = {
-        guard let url = Bundle.main.url(forResource: "Stock-screens", withExtension: "json", subdirectory: "IncludedFinancials"),
-              let data = try? Data(contentsOf: url) else { return [] }
+        guard let data = IncludedArchiveDirectory.read(IncludedArchiveDirectory.screens) else { return [] }
         return validatedArchive(data, now: .now)
     }()
-    private static let listings: [SECListing] = {
-        var seen = Set<String>()
-        let ranked = archive.flatMap(\.results).map(\.listing)
-        return (ranked + IncludedListedFinancialHistory.listings).filter { $0.valid && seen.insert($0.id).inserted }
-    }()
+    private static let listings = IncludedArchiveDirectory.bundled?.listings
+        ?? IncludedArchiveDirectory.identities(archive, historyListings: IncludedListedFinancialHistory.listings)
+    private static let listingsBySymbol = Dictionary(grouping: listings, by: \.symbol)
+    private static let listingsByID = Dictionary(uniqueKeysWithValues: listings.map { ($0.id, $0) })
     private static let listedByPeriod = Dictionary(grouping: archive.filter { $0.criteria == nil }, by: \.period)
         .mapValues { Set($0.flatMap(\.results).map(\.listing.id)) }
     private static let industries: Industries? = {
@@ -432,13 +483,13 @@ enum IncludedReportedScreens {
     }
 
     static func exactListings(symbol: String) -> [SECListing] {
-        let matches = listings.filter { $0.symbol == symbol }
+        let matches = listingsBySymbol[symbol, default: []]
         let known = Set(matches.map(\.id))
         return matches + FundResearch.listings.filter { $0.symbol == symbol && !known.contains($0.id) }
     }
 
     static func listing(id: String) -> SECListing? {
-        listings.first { $0.id == id } ?? FundResearch.listings.first { $0.id == id }
+        listingsByID[id] ?? FundResearch.listings.first { $0.id == id }
     }
 
     /// Current SEC directory identities checked November 25, 2026. These companies have

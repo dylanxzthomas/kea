@@ -3118,6 +3118,7 @@ struct PortfolioChangesSection: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var result: (key: Key, changes: [PortfolioChange], checkedThrough: Date?, checkingWider: Bool,
                                 showingEarlierMonitor: Bool, rejectedHoldings: Set<String>, missingSymbols: [String])?
+    @State private var includedResult: (request: IncludedRequest, entries: [InvestorDigest.Entry])?
     @State private var policy = TodayFilingReadPolicy()
     @State private var showOtherFilings = false
     @State private var refreshAttempt = 0
@@ -3133,6 +3134,24 @@ struct PortfolioChangesSection: View {
         let key: Key
         let visible: Bool
         let attempt: Int
+    }
+
+    private struct IncludedRequest: Equatable {
+        let key: Key
+        let companies: [ResearchCompany]
+        let listings: [SECListing]
+        let newestFirst: Bool
+        let day: String
+
+        nonisolated func entries(now: Date) -> [InvestorDigest.Entry] {
+            let curated = companies.compactMap { company in
+                IncludedReportedScreens.comparisonListing(symbol: company.symbol, cik: company.cik)
+            }
+            let entries = InvestorDigest.recentIncluded(companies: companies, listings: listings + curated, now: now)
+            if newestFirst { return entries.filter { $0.figures != nil || $0.priority <= 2 } }
+            return PortfolioChanges.includedPreview(entries.map { ($0.company.cik, $0.figures != nil, $0.priority) })
+                .map { entries[$0] }
+        }
     }
 
     private var key: Key { .init(session: owner.sessionID, scope: scope) }
@@ -3188,11 +3207,15 @@ struct PortfolioChangesSection: View {
     }
 
     var body: some View {
+        let now = Date.now
+        let preview = IncludedRequest(key: key, companies: verifiedCompanies, listings: verifiedIncludedListings,
+                                      newestFirst: linkedFilingsNewestFirst, day: InvestorDigest.day(now))
         let transactions = CorporateTransaction.recent(in: transactionIssuers)
         let current = owner.isConnected ? result.flatMap { $0.key == key ? $0 : nil } : nil
         let checked = current?.changes ?? []
         let withheldEvents = Set(checked.filter(\.earningsWithheld).map(\.eventID))
-        let included = recentIncludedFilings().filter { !withheldEvents.contains($0.id) }
+        let archived = includedResult.flatMap { $0.request == preview ? $0.entries : nil }
+        let included = (archived ?? []).filter { !withheldEvents.contains($0.id) }
         let slots = if linkedFilingsNewestFirst {
             PortfolioChanges.latestSlots(checked: checked, included: included.map { ($0.company.cik, $0.day, $0.figures != nil) })
         } else {
@@ -3215,6 +3238,8 @@ struct PortfolioChangesSection: View {
                     if linkedDigest == nil { SectionHeader(title: "What changed", detail: "Recent reports from Kea’s included SEC archive.") }
                     CorporateTransactionEntry(issuers: transactionIssuers)
                     previewRows(slots, checked: checked, included: included)
+                } else if archived == nil && (!preview.companies.isEmpty || !preview.listings.isEmpty) {
+                    ProgressView("Reading included filings").font(.kea(.footnote))
                 }
             } else if owner.isConnected, !scope.isEmpty, visible || current != nil {
                 if origin == .portfolio, linkedDigest == nil { SectionHeader(title: "What changed") }
@@ -3250,6 +3275,14 @@ struct PortfolioChangesSection: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("portfolio.changes")
+        .task(id: visible ? preview : nil) {
+            guard visible, includedResult?.request != preview else { return }
+            guard !preview.companies.isEmpty || !preview.listings.isEmpty else { return }
+            let work = Task.detached(priority: .userInitiated) { preview.entries(now: now) }
+            let entries = await work.value
+            guard !Task.isCancelled else { return }
+            includedResult = (preview, entries)
+        }
         .task(id: Trigger(key: key, visible: visible && owner.isConnected, attempt: refreshAttempt)) {
             let requested = key
             guard visible, owner.isConnected, !scope.isEmpty else { return }
@@ -3285,16 +3318,6 @@ struct PortfolioChangesSection: View {
                 .buttonStyle(SecondaryButtonStyle()).disabled(activeRead != nil)
                 .accessibilityIdentifier("portfolio.changes.retry")
         }
-    }
-
-    private func recentIncludedFilings(now: Date = .now) -> [InvestorDigest.Entry] {
-        let knownListings = verifiedCompanies.compactMap { company in
-            IncludedReportedScreens.comparisonListing(symbol: company.symbol, cik: company.cik)
-        }
-        let entries = InvestorDigest.recentIncluded(companies: verifiedCompanies, listings: verifiedIncludedListings + knownListings, now: now)
-        if linkedFilingsNewestFirst { return entries.filter { $0.figures != nil || $0.priority <= 2 } }
-        return PortfolioChanges.includedPreview(entries.map { ($0.company.cik, $0.figures != nil, $0.priority) })
-            .map { entries[$0] }
     }
 
     private func linkedHeader(_ digest: PortfolioDigestScope) -> some View {

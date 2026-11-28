@@ -120,6 +120,22 @@ import Foundation
         let includedData = try Data(contentsOf: URL(fileURLWithPath: "App/IncludedFinancials/Stock-screens.json"))
         let included = IncludedReportedScreens.validatedArchive(includedData, now: .now)
         precondition(included.count == 18)
+        let directory = URL(filePath: "App/IncludedFinancials", directoryHint: .isDirectory)
+        let histories = try Data(contentsOf: directory.appendingPathComponent("Listed-histories.json"))
+        let indexBytes = try Data(contentsOf: directory.appendingPathComponent("Listing-directory.json"))
+        let index = IncludedArchiveDirectory.verified(indexBytes, screens: includedData, histories: histories, now: .now)!
+        let historyListings = IncludedListedFinancialHistory.decode(histories).values.map(\.listing).sorted { $0.id < $1.id }
+        precondition(index.historyListings == historyListings)
+        precondition(index.listings == IncludedArchiveDirectory.identities(included, historyListings: historyListings))
+        let screenDates = included.compactMap { OwnerFilingCheckValidator.timestamp($0.asOf) }
+        precondition(index.latestScreen == screenDates.max())
+        let firstScreen = screenDates.min()!
+        precondition(IncludedArchiveDirectory.verified(indexBytes, screens: includedData, histories: histories,
+                                                       now: firstScreen.addingTimeInterval(-301)) == nil)
+        precondition(IncludedArchiveDirectory.verified(indexBytes, screens: includedData + Data([0x0A]),
+                                                       histories: histories, now: .now) == nil)
+        precondition(IncludedArchiveDirectory.verified(indexBytes, screens: includedData,
+                                                       histories: histories + Data([0x0A]), now: .now) == nil)
         for period in ReportedScreenPeriod.allCases {
             let screen = IncludedReportedScreens.screen(metric: .liabilitiesToAssets, period: period, criteria: nil, in: included)!
             try screen.validate(metric: .liabilitiesToAssets, period: period, now: .now)
