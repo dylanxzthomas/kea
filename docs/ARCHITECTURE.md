@@ -357,7 +357,9 @@ flowchart TD
     HeldFilingEnrollment --> HeldFilingCoverage["Built-in issuer coverage and exact follows · only recent verified checks count as current"]
     HeldPosition --> HeldFilingEnrollment
     Updates --> HeldFilingEnrollment
-    HeldFilingEnrollment --> ExactHoldingWatch["Private exact listing watch · SEC checks while the service runs"]
+    HeldFilingEnrollment --> ConfirmLinkedHoldings["Confirm holdings in the opened accounts or exact position"]
+    SharedBrokerageRead --> ConfirmLinkedHoldings
+    ConfirmLinkedHoldings --> ExactHoldingWatch["Private exact listing watch · SEC checks while the service runs"]
     HeldFilingEnrollment --> HoldingWatchStatus["Per-listing check state and last verified check time"]
     ExactHoldingWatch --> HeldListingFilings
     ExactHoldingWatch --> ListedFilingFeed

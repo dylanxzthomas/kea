@@ -484,7 +484,7 @@ private struct LinkedHoldingsFilingUpdates: View {
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
             let name = accountName ?? "All linked accounts"
             let follow = failed ? nil : PortfolioFilingFollowEntry(scope: snapshot.current, holdings: snapshot.holdingCount,
-                                                                  portfolioName: name)
+                                                                  portfolioName: name, linkedHoldings: .accounts(snapshot.currentAccountIDs))
             let digest = PortfolioDigestScope(name: name, symbols: Set(snapshot.scope.companies.map(\.symbol)), isSample: false,
                 extraListings: snapshot.scope.listings, expectedListedIssuers: snapshot.scope.expectedIssuers,
                 selectionID: "updates-holdings:\(account?.id ?? "all")",

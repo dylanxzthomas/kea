@@ -2316,6 +2316,7 @@ struct LinkedHoldingsFilingScope {
     struct Snapshot {
         let scope: PortfolioChangesScope
         let current: PortfolioChangesScope
+        let currentAccountIDs: Set<String>
         let accountCount: Int
         let unreadable: Int
         let retained: Int
@@ -2368,7 +2369,7 @@ struct LinkedHoldingsFilingScope {
         }
         let scope = PortfolioChangesScope(companies: directory.filter { companies.contains($0) },
                                          listings: listings.values.sorted { $0.id < $1.id }, expectedIssuers: issuers)
-        return .init(scope: scope, current: current, accountCount: accounts.count,
+        return .init(scope: scope, current: current, currentAccountIDs: Set(readable.map(\.id)), accountCount: accounts.count,
                      unreadable: accounts.count - readable.count, retained: carried.count,
                      holdingCount: Set(readable.flatMap { $0.positions ?? [] }.map(\.ticker)).count)
     }
@@ -2878,7 +2879,7 @@ enum PortfolioFilingFollow {
     }
 
     enum Failure: Equatable {
-        case olderService, capacity, retry, mismatch
+        case olderService, capacity, retry, mismatch, holdingsUnavailable
 
         var message: String {
             switch self {
@@ -2886,6 +2887,7 @@ enum PortfolioFilingFollow {
             case .capacity: "The desk’s follow limit (\(SECListingWatchReceipt.listingLimit)) has been reached. Unfollow a company in Updates, then try again."
             case .retry: "Kea couldn’t confirm the follow right now. Try again; companies already followed will be marked."
             case .mismatch: SECListingWatchError.mismatch.message
+            case .holdingsUnavailable: "Kea couldn’t verify the linked holdings. Try again to check your selection."
             }
         }
     }
@@ -3625,12 +3627,39 @@ struct PortfolioChangesSection: View {
 
 /// Follow portfolio filings, beside Portfolio updates: the exact listed stocks in this scope, reviewed in a picker
 /// and followed only on an explicit choice. A private session switch closes the picker and drops its selection.
+enum LinkedFilingFollowScope: Equatable {
+    case accounts(Set<String>)
+    case position(PortfolioDigestScope.LinkedPosition)
+
+    enum Verification { case current, changed, unavailable }
+
+    func verify(_ receipt: BrokeragePortfolioReceipt?, scope: PortfolioChangesScope, directory: [ResearchCompany],
+                session: UUID) -> Verification {
+        guard let receipt, receipt.status != .unavailable else { return .unavailable }
+        guard receipt.status == .available else { return .changed }
+        switch self {
+        case .accounts(let ids):
+            let accounts = receipt.accounts.filter { ids.contains($0.id) }
+            guard !ids.isEmpty, accounts.count == ids.count else { return .changed }
+            guard accounts.allSatisfy(LinkedHoldingsFilingScope.canReadHoldings) else { return .unavailable }
+            return PortfolioChangesScope.linked(accounts, directory: directory) == scope ? .current : .changed
+        case .position(let position):
+            switch position.read(receipt, previous: .init(), session: session) {
+            case .verified(_, _, retained: false): return .current
+            case .removed: return .changed
+            case .verified, .unavailable: return .unavailable
+            }
+        }
+    }
+}
+
 struct PortfolioFilingFollowEntry: View {
     let scope: PortfolioChangesScope
     /// Distinct held rows in view, so coverage can say how many were identified.
     let holdings: Int
     var symbol: String? = nil
     var portfolioName: String? = nil
+    var linkedHoldings: LinkedFilingFollowScope? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
     @State private var presented = false
 
@@ -3645,7 +3674,7 @@ struct PortfolioFilingFollowEntry: View {
                         .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                 } else if let symbol {
                     NavigationLink {
-                        PortfolioFilingFollowSheet(scope: scope, holdings: holdings, symbol: symbol)
+                        PortfolioFilingFollowSheet(scope: scope, holdings: holdings, symbol: symbol, linkedHoldings: linkedHoldings)
                     } label: { row("Follow \(symbol) filings") }
                         .buttonStyle(RowPressStyle())
                         .accessibilityIdentifier("portfolio.holding.followFilings.\(symbol)")
@@ -3657,10 +3686,12 @@ struct PortfolioFilingFollowEntry: View {
             }
             .padding(.vertical, 5)
             .sheet(isPresented: $presented) {
-                PortfolioFilingFollowSheet(scope: scope, holdings: holdings, portfolioName: portfolioName).id(owner.sessionID)
+                PortfolioFilingFollowSheet(scope: scope, holdings: holdings, portfolioName: portfolioName,
+                                           linkedHoldings: linkedHoldings).id(owner.sessionID)
             }
             .onChange(of: owner.sessionID) { presented = false }
             .onChange(of: scope) { presented = false }
+            .onChange(of: linkedHoldings) { presented = false }
         }
     }
 
@@ -3729,11 +3760,12 @@ private struct PortfolioFilingFollowSheet: View {
     let holdings: Int
     var symbol: String? = nil
     var portfolioName: String? = nil
+    var linkedHoldings: LinkedFilingFollowScope? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var router: AppRouter
     @Environment(\.dismiss) private var dismiss
 
-    private enum Phase: Equatable { case reading, unsupported, readFailed, ready }
+    private enum Phase: Equatable { case reading, unsupported, readFailed, ready, holdingsChanged }
     @State private var phase: Phase = .reading
     @State private var session: UUID?
     @State private var lookups: [PortfolioFilingFollow.Lookup] = []
@@ -3759,7 +3791,11 @@ private struct PortfolioFilingFollowSheet: View {
                 await refreshChecks()
             }
         }
+        .task(id: submitting) {
+            if submitting { await submit() }
+        }
         .onChange(of: owner.sessionID) { reset(nil) }
+        .onDisappear { submitting = false }
     }
 
     private var page: some View {
@@ -3771,7 +3807,7 @@ private struct PortfolioFilingFollowSheet: View {
                 if symbol == nil { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let plan, session == owner.sessionID, !plan.followable.isEmpty, plan.room > 0 { confirm(plan) }
+                if phase == .ready, let plan, session == owner.sessionID, !plan.followable.isEmpty, plan.room > 0 { confirm(plan) }
             }
     }
 
@@ -3798,6 +3834,10 @@ private struct PortfolioFilingFollowSheet: View {
             }
         case .ready:
             if let plan, session == owner.sessionID { ready(plan) }
+        case .holdingsChanged:
+            Text("Linked holdings changed. Go back and reopen the picker to review the current holdings.")
+                .font(.kea(.footnote)).foregroundStyle(Palette.caution)
+                .accessibilityIdentifier("portfolio.followFilings.holdingsChanged")
         }
     }
 
@@ -3863,7 +3903,7 @@ private struct PortfolioFilingFollowSheet: View {
                     }
                 }
             }
-            if let failure {
+            if let failure, failure != .holdingsUnavailable {
                 Text(failure.message).font(.kea(.footnote)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("portfolio.followFilings.failure")
             }
@@ -3876,14 +3916,21 @@ private struct PortfolioFilingFollowSheet: View {
     }
 
     private func confirm(_ plan: PortfolioFilingFollow.Plan) -> some View {
-        Button {
-            Task { await submit() }
-        } label: {
-            if submitting { ProgressView() } else { Text(selected.isEmpty ? "Follow selected" : "Follow \(selected.count) selected") }
+        VStack(alignment: .leading, spacing: 8) {
+            if failure == .holdingsUnavailable {
+                Text(PortfolioFilingFollow.Failure.holdingsUnavailable.message)
+                    .font(.kea(.footnote)).foregroundStyle(Palette.caution)
+                    .accessibilityIdentifier("portfolio.followFilings.failure")
+            }
+            Button {
+                submitting = true
+            } label: {
+                if submitting { ProgressView() } else { Text(selected.isEmpty ? "Follow selected" : "Follow \(selected.count) selected") }
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(PortfolioFilingFollow.submission(selected, plan: plan) == nil || submitting)
+            .accessibilityIdentifier("portfolio.followFilings.submit")
         }
-        .buttonStyle(PrimaryButtonStyle())
-        .disabled(PortfolioFilingFollow.submission(selected, plan: plan) == nil || submitting)
-        .accessibilityIdentifier("portfolio.followFilings.submit")
         .padding(.horizontal, 20).padding(.vertical, 12)
         .background(Palette.canvas)
     }
@@ -4021,11 +4068,26 @@ private struct PortfolioFilingFollowSheet: View {
 
     /// One atomic follow of the explicit selection; the returned watch marks what is now followed.
     @MainActor private func submit() async {
-        guard let plan, let picks = PortfolioFilingFollow.submission(selected, plan: plan), !submitting else { return }
         let requested = owner.sessionID
-        submitting = true
+        defer { if requested == owner.sessionID { submitting = false } }
+        guard !Task.isCancelled, let plan, let picks = PortfolioFilingFollow.submission(selected, plan: plan),
+              session == requested else { return }
         failure = nil
         added = nil
+        if let linkedHoldings {
+            let receipt = try? await owner.readBrokeragePortfolio()
+            guard !Task.isCancelled, owner.isConnected, requested == owner.sessionID else { return }
+            switch linkedHoldings.verify(receipt, scope: scope, directory: owner.companies, session: requested) {
+            case .current: break
+            case .changed:
+                selected = []
+                phase = .holdingsChanged
+                return
+            case .unavailable:
+                failure = .holdingsUnavailable
+                return
+            }
+        }
         do {
             let receipt = try await owner.followSECListings(picks)
             guard requested == owner.sessionID else { return }
@@ -4043,7 +4105,6 @@ private struct PortfolioFilingFollowSheet: View {
                 selected = selected.filter { id in self.plan?.followable.contains { $0.id == id } == true }
             }
         }
-        if requested == owner.sessionID { submitting = false }
     }
 }
 
@@ -4230,7 +4291,7 @@ private struct HoldingUpdatesEntry: View {
                 }
             }
             .accessibilityIdentifier("portfolio.holding.updates.\(symbol)")
-            PortfolioFilingFollowEntry(scope: holdings, holdings: 1, symbol: symbol)
+            PortfolioFilingFollowEntry(scope: holdings, holdings: 1, symbol: symbol, linkedHoldings: linkedPosition.map { .position($0) })
         }
     }
 }
@@ -7711,7 +7772,8 @@ private struct LinkedBrokerageAccounts: View {
             selectionID: "linked:\(scope)", linkedAccounts: scope == "all" ? .all : .account(scope),
             linkedHoldingsSession: owner.sessionID, holdingsNotice: holdingsNotice)
         let follow = accountRefreshFailed || snapshot.current.isEmpty ? nil
-            : PortfolioFilingFollowEntry(scope: snapshot.current, holdings: snapshot.holdingCount, portfolioName: name)
+            : PortfolioFilingFollowEntry(scope: snapshot.current, holdings: snapshot.holdingCount, portfolioName: name,
+                                         linkedHoldings: .accounts(snapshot.currentAccountIDs))
         if !accountRefreshFailed, let notice = snapshot.retentionNote {
             NoticeView(text: notice, symbol: "clock", tone: .caution)
                 .accessibilityIdentifier("portfolio.changes.priorHoldings")
