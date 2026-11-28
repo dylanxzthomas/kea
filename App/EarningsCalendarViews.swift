@@ -606,9 +606,12 @@ struct EarningsCalendarEvent: Identifiable {
         return merge(releases: monthly + earnings, filings: filings + tsm)
     }
 
-    private static let includedFiledResults: [Self] = {
-        let now = Date()
-        return IncludedListedFinancialHistory.listings.compactMap { listing in
+    private static let includedFiledResults = IncludedReceiptChecks<Self?>()
+    private static let includedFiledResultsReadAt = Date()
+
+    private static func latestIncludedReport(for listing: SECListing) -> Self? {
+        includedFiledResults.value(for: listing.id) {
+            let now = includedFiledResultsReadAt
             let filing = includedFiledResult(for: listing, now: now)
             let company = ResearchCompany(symbol: listing.symbol, name: listing.name, cik: listing.cik)
             guard let archive = IncludedListedEarnings.newest(for: listing, after: filing?.periodEnd, now: now),
@@ -616,8 +619,8 @@ struct EarningsCalendarEvent: Identifiable {
             laterRelease.exactListing = listing
             laterRelease.includedReport = true
             return laterRelease
-        }.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
-    }()
+        }
+    }
 
     /// One latest included period per exact listing, dated by the original SEC filing.
     static func widerIncludedReports(now: Date, for listings: [SECListing] = IncludedListedFinancialHistory.listings,
@@ -626,11 +629,12 @@ struct EarningsCalendarEvent: Identifiable {
         let covered = Set(companies.map { "\($0.cik):\($0.symbol)" })
         let selected = Set(listings.map(\.id))
         let day = exchangeDay(now)
-        return includedFiledResults.filter { event in
-            guard let listing = event.exactListing else { return false }
+        return IncludedListedFinancialHistory.listings.compactMap { listing -> Self? in
+            guard selected.contains(listing.id), !covered.contains("\(listing.cik):\(listing.symbol)"),
+                  let event = latestIncludedReport(for: listing) else { return nil }
             let published = event.filedFigures.map { $0.filedAt <= day } ?? (event.date <= now)
-            return selected.contains(listing.id) && !covered.contains("\(listing.cik):\(listing.symbol)") && published
-        }
+            return published ? event : nil
+        }.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
     }
 
     static func retainedListedReports(_ archive: ListedEarningsArchiveReceipt?, now: Date,
@@ -641,8 +645,9 @@ struct EarningsCalendarEvent: Identifiable {
         }
     }
 
-    static func includedListedReleaseHistory(now: Date, excluding companies: [ResearchCompany]) -> [Self] {
-        listedReleases(for: IncludedListedFinancialHistory.listings, excluding: companies, now: now, included: true) {
+    static func includedListedReleaseHistory(now: Date, for listings: [SECListing] = IncludedListedFinancialHistory.listings,
+                                            excluding companies: [ResearchCompany]) -> [Self] {
+        listedReleases(for: listings, excluding: companies, now: now, included: true) {
             IncludedListedEarnings.forListing($0, now: now)
         }
     }
@@ -1112,6 +1117,7 @@ struct EarningsCalendarView: View {
     private struct IncludedReportsRequest: Equatable {
         let companies: [ResearchCompany]
         let issuers: [ResearchCompany]
+        let listings: [SECListing]
         let day: String
     }
     private struct IncludedReports {
@@ -1276,8 +1282,10 @@ struct EarningsCalendarView: View {
     private var includedReportsRequest: IncludedReportsRequest? {
         guard !sample, !upcoming, !dividendsShown else { return nil }
         // Fixed scopes resolve exact holding identities independently of the wider report preview.
+        let archiveListings = IncludedListedFinancialHistory.listings
+        let listings = fixedScope ? archiveListings.filter(widerScope) : archiveListings
         return .init(companies: companies, issuers: fixedScope ? scopedCompanies : companies,
-                     day: EarningsCalendarEvent.exchangeDay(today))
+                     listings: listings, day: EarningsCalendarEvent.exchangeDay(today))
     }
     private var currentIncludedReports: IncludedReports? {
         includedReports?.request == includedReportsRequest ? includedReports : nil
@@ -1989,8 +1997,8 @@ struct EarningsCalendarView: View {
         guard let request, includedReports?.request != request else { return }
         let now = today
         let prepared = await Task.detached(priority: .userInitiated) {
-            let archive = EarningsCalendarEvent.widerIncludedReports(now: now, excluding: request.companies)
-            let history = EarningsCalendarEvent.includedListedReleaseHistory(now: now, excluding: request.companies)
+            let archive = EarningsCalendarEvent.widerIncludedReports(now: now, for: request.listings, excluding: request.companies)
+            let history = EarningsCalendarEvent.includedListedReleaseHistory(now: now, for: request.listings, excluding: request.companies)
             let issuerEvents = EarningsCalendarEvent.reports(companies: request.issuers, now: now)
             return IncludedReports(request: request, issuerEvents: issuerEvents, listedEvents: archive + history)
         }.value

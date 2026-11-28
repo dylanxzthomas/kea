@@ -55,7 +55,7 @@ struct IncludedArchiveDirectory: Codable {
 
 /// Cache the outcome of each bundled receipt check, including unavailable receipts. A company’s
 /// first archive read does not block checks for other companies already in use by the interface.
-private final class IncludedReceiptChecks<Value> {
+final class IncludedReceiptChecks<Value> {
     private final class Check {
         let lock = NSLock()
         var value: Value?

@@ -64,10 +64,13 @@ flowchart LR
     Saved --> Local
     Company --> Included["Included archive · dated SEC filings and financials"]
     Companies --> Included
-    Portfolio --> Server["Private HTTPS · brokerage, prices and scoped filings"]
+    Portfolio --> Accounts["Current session · linked accounts, holdings and sync time"]
+    Updates --> Accounts
+    Accounts --> Server["Private HTTPS · brokerage, prices and scoped filings"]
     Company --> Server
     Updates --> Server
-    Server --> Sources["SEC and issuer materials · optional brokerage and market adapters"]
+    Server --> Sources["SEC and issuer materials · optional market adapter"]
+    Server --> Brokerage["SnapTrade · read-only holdings, cash and dated balances"]
     Server --> Assistant["OpenAI · cited answers and private briefs"]
 ```
 
@@ -77,7 +80,7 @@ Updates loads the signed-out filing list once per follow selection and day, then
 
 An included company route shows its listing identity while it checks the bundled financial records in the background. The company switcher owns each read by exact listing identity, so a slow read cannot fill another listing’s page.
 
-The linked Portfolio can render the last verified snapshot immediately in the current session. The history view reuses only its selected account IDs and combines cached, fresh provider, and on-device histories off the main thread. The private brokerage service overlaps two independent provider calls within an account and preserves separate holdings, cash, and connection-status validation.
+The linked Portfolio can render the last verified snapshot immediately in the current session. Portfolio and linked Updates check the same private account snapshot on the foreground cadence. The history view reuses only its selected account IDs and combines cached, fresh provider, and on-device histories off the main thread. The private brokerage service caches a healthy snapshot for ten minutes, overlaps two independent provider calls within an account, and preserves separate holdings, cash, and connection-status validation.
 
 ### Detailed route map
 
