@@ -344,7 +344,7 @@ private struct KeaOverviewBackdrop: View {
         GeometryReader { proxy in
             ZStack(alignment: .top) {
                 Palette.canvas
-                KeaSpectralLight(drift: 0, lift: 0)
+                KeaSpectralLight()
                     .opacity(scheme == .dark ? 0.55 : 0.19)
                     .frame(height: min(430, proxy.size.height * 0.61))
                     .mask(LinearGradient(stops: [.init(color: .black, location: 0),
@@ -358,53 +358,32 @@ private struct KeaOverviewBackdrop: View {
 /// Deep blue spreads in from the trailing edge. A much smaller cold highlight
 /// supplies the optical edge and leaves the leading text away from the brightest color.
 private struct KeaSpectralLight: View {
-    let drift: Double
-    let lift: Double
-
     var body: some View {
         GeometryReader { geometry in
             let radius = max(geometry.size.width, geometry.size.height)
-            let spread = UnitPoint(x: 1.03 + drift * 0.07, y: 0.94 + lift * 0.06)
-            let edge = UnitPoint(x: 1.09 + drift * 0.035, y: 1.03 + lift * 0.04)
             ZStack {
                 RadialGradient(stops: [
                     .init(color: Color(hex: 0x284FE5).opacity(0.89), location: 0),
                     .init(color: Color(hex: 0x121EAF).opacity(0.74), location: 0.4),
                     .init(color: Color(hex: 0x10104A).opacity(0.65), location: 0.74),
                     .init(color: .clear, location: 1)
-                ], center: spread, startRadius: 0, endRadius: radius)
+                ], center: UnitPoint(x: 1.03, y: 0.94), startRadius: 0, endRadius: radius)
                 RadialGradient(stops: [
                     .init(color: Color(hex: 0xC8F3FF).opacity(0.86), location: 0),
                     .init(color: Color(hex: 0x5FBFFF).opacity(0.70), location: 0.23),
                     .init(color: Color(hex: 0x1C85EE).opacity(0.34), location: 0.59),
                     .init(color: .clear, location: 1)
-                ], center: edge, startRadius: 0, endRadius: radius * 0.58)
+                ], center: UnitPoint(x: 1.09, y: 1.03), startRadius: 0, endRadius: radius * 0.58)
             }
         }
-    }
-}
-
-private struct KeaGradientMotion<Content: View>: View {
-    let period: TimeInterval
-    @ViewBuilder let content: (_ drift: Double, _ lift: Double) -> Content
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var visible = false
-
-    var body: some View {
-        let moving = visible && scenePhase == .active && !reduceMotion
-        TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !moving)) { tick in
-            let phase = moving ? tick.date.timeIntervalSinceReferenceDate * (2 * Double.pi / period) : 0
-            content(sin(phase), cos(phase))
-        }
-        .onAppear { visible = true }
-        .onDisappear { visible = false }
     }
 }
 
 /// The concentrated spectral field for a featured number or research result.
 private struct KeaFluidField: ViewModifier {
     let cornerRadius: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hasArrived = false
     private static let shadow = Color(hex: 0x080A16)
     private static let edge = Color(hex: 0x7C9EFF)
 
@@ -415,9 +394,10 @@ private struct KeaFluidField: ViewModifier {
             .background {
                 ZStack {
                     shape.fill(Self.shadow)
-                    KeaGradientMotion(period: 28) { drift, lift in
-                        KeaSpectralLight(drift: drift, lift: lift)
-                    }
+                    KeaSpectralLight()
+                        .opacity(reduceMotion || hasArrived ? 1 : 0.72)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.6), value: hasArrived)
+                        .onAppear { hasArrived = true }
                     shape.fill(LinearGradient(stops: [
                         .init(color: Self.shadow.opacity(0.80), location: 0),
                         .init(color: Self.shadow.opacity(0.38), location: 0.52),

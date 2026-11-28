@@ -22,6 +22,8 @@ The November 25 stock-chart reference informs the headline layout. Place the sig
 
 The spectral field has a specific job. Use it for the lead dated value and plot on Portfolio, the main reported figure on a research screen, or the featured finding in a filing brief. The figure or finding should answer the first question on that screen and sit beside its date and source. Use solid surfaces for setup, no-data states, navigation, event previews, source lists and secondary figures. The trailing-edge panel uses solid canvas with a Geist header so the work inside it sets the hierarchy.
 
+The featured field can fade in once as a card appears, then stays steady. With Reduce Motion enabled it appears at full intensity immediately. The field keeps its light at the trailing edge so that readers can follow values and source labels while the screen is still.
+
 ## Visual system
 
 | Role | Light | Dark |
