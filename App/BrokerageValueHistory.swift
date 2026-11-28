@@ -14,7 +14,9 @@ struct BrokerageValueHistory: Decodable {
             guard date.count == 10 else { return nil }
             return OwnerFilingCheckValidator.timestamp(date, dateAllowed: true)
         }
-        var amount: Decimal? {
+        var amount: Decimal? { Self.decimalAmount(value) }
+
+        fileprivate static func decimalAmount(_ value: String) -> Decimal? {
             guard value.range(of: #"\A-?[0-9]{1,19}(?:\.[0-9]{1,12})?\z"#, options: .regularExpression) != nil else { return nil }
             return Decimal(string: value, locale: Locale(identifier: "en_US_POSIX"))
         }
@@ -356,6 +358,12 @@ struct PortfolioValueDifference {
 
 /// Opt-in history of exact brokerage balance snapshots. It uses one point per reported UTC day.
 struct RecordedBrokerageBalances {
+    private static let utc: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return calendar
+    }()
+
     struct Scope: Hashable {
         fileprivate let fileName: String
         fileprivate let originFingerprint: String
@@ -377,10 +385,12 @@ struct RecordedBrokerageBalances {
         let amount: String
 
         var day: String { asOf.formatted(.iso8601.year().month().day().dateSeparator(.dash)) }
+        fileprivate var utcDay: Date { RecordedBrokerageBalances.utc.startOfDay(for: asOf) }
         var point: BrokerageValueHistory.Point { .init(date: day, value: amount) }
 
         var isValid: Bool {
-            currency.range(of: #"\A[A-Z]{3}\z"#, options: .regularExpression) != nil && point.amount != nil
+            currency.range(of: #"\A[A-Z]{3}\z"#, options: .regularExpression) != nil
+                && BrokerageValueHistory.Point.decimalAmount(amount) != nil
         }
     }
 
@@ -389,7 +399,9 @@ struct RecordedBrokerageBalances {
         fileprivate var originFingerprint: String?
 
         func visible(now: Date) -> [Snapshot] {
-            snapshots.filter { RecordedBrokerageBalances.retained($0, now: now) }
+            let window = RecordedBrokerageBalances.retentionWindow(now: now)
+            let latest = now.addingTimeInterval(60)
+            return snapshots.filter { $0.asOf <= latest && window.contains($0.asOf) }
         }
     }
 
@@ -501,7 +513,7 @@ struct RecordedBrokerageBalances {
         let history = try ResearchFileStore.decoder.decode(History.self, from: Data(contentsOf: url))
         guard history.originFingerprint == nil || history.originFingerprint == scope.originFingerprint,
               history.snapshots.count <= 366, history.snapshots.allSatisfy(\.isValid),
-              zip(history.snapshots, history.snapshots.dropFirst()).allSatisfy({ $0.day < $1.day }) else {
+              zip(history.snapshots, history.snapshots.dropFirst()).allSatisfy({ $0.utcDay < $1.utcDay }) else {
             throw OwnerResearchError.invalidResponse
         }
         return history
@@ -583,12 +595,14 @@ struct RecordedBrokerageBalances {
 
     private func adding(_ value: BrokeragePortfolioReceipt.ReportedNetValue?, to history: History, now: Date) -> History {
         var rows = history.visible(now: now)
-        if let candidate = Self.reportedSnapshot(value, now: now), rows.last.map({ $0.day <= candidate.day }) ?? true {
-            if let index = rows.firstIndex(where: { $0.day == candidate.day }) {
-                if candidate.asOf >= rows[index].asOf { rows[index] = candidate }
+        if let candidate = Self.reportedSnapshot(value, now: now) {
+            if let last = rows.last {
+                let candidateDay = candidate.utcDay
+                let lastDay = last.utcDay
+                if candidateDay > lastDay { rows.append(candidate) }
+                else if candidateDay == lastDay && candidate.asOf >= last.asOf { rows[rows.count - 1] = candidate }
             } else {
                 rows.append(candidate)
-                rows.sort { $0.day < $1.day }
             }
         }
         return .init(snapshots: rows, originFingerprint: history.originFingerprint)
@@ -601,11 +615,12 @@ struct RecordedBrokerageBalances {
     }
 
     private static func retained(_ snapshot: Snapshot, now: Date) -> Bool {
-        guard snapshot.asOf <= now.addingTimeInterval(60), let day = snapshot.point.day else { return false }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .gmt
-        let today = calendar.startOfDay(for: now)
-        return (today.addingTimeInterval(-365 * 86_400)...today).contains(day)
+        snapshot.asOf <= now.addingTimeInterval(60) && retentionWindow(now: now).contains(snapshot.asOf)
+    }
+
+    private static func retentionWindow(now: Date) -> Range<Date> {
+        let today = utc.startOfDay(for: now)
+        return today.addingTimeInterval(-365 * 86_400)..<today.addingTimeInterval(86_400)
     }
 
     private func save(_ history: History, scope: Scope) throws {

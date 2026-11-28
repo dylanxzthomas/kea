@@ -285,6 +285,11 @@ import Combine
         let futureBalance = try journal.record(scope, value: balance("12", at: "2026-11-27T02:00:00Z"), now: today)!
         precondition(nextDay.snapshots.map(\.day) == ["2026-11-25", "2026-11-26"])
         precondition(nextDay == older && nextDay == undated && nextDay == futureBalance)
+        let justBeforeMidnight = OwnerFilingCheckValidator.timestamp("2026-11-26T23:59:30Z")!
+        precondition(RecordedBrokerageBalances.reportedSnapshot(balance("125", at: "2026-11-26T23:59:59Z"), now: justBeforeMidnight) != nil)
+        precondition(RecordedBrokerageBalances.reportedSnapshot(balance("125", at: "2026-11-27T00:00:00Z"), now: justBeforeMidnight) == nil)
+        precondition(RecordedBrokerageBalances.reportedSnapshot(balance("125", at: "2025-11-26T00:00:00Z"), now: today) != nil)
+        precondition(RecordedBrokerageBalances.reportedSnapshot(balance("125", at: "2025-11-25T23:59:59Z"), now: today) == nil)
         let anotherAccountRead = try journal.read(secondAccount)
         let anotherOriginRead = try journal.read(anotherOrigin)
         precondition(anotherAccountRead == nil && anotherOriginRead == nil)
