@@ -447,8 +447,15 @@ private struct MarketPriceChart: View {
 
     private var points: [MarketSnapshot.Point] { snapshot.points }
     private var scrubIndex: Int? { scrubDate.flatMap { MarketScrub.nearestIndex(to: $0, in: points) } }
-    private var selectedIndex: Int? { scrubIndex ?? voiceIndex }
-    private var selected: MarketSnapshot.Point? { selectedIndex.flatMap { points.indices.contains($0) ? points[$0] : nil } }
+    private var spokenIndex: Int? { voiceIndex.flatMap { points.indices.contains($0) ? $0 : nil } }
+    private var selectedIndex: Int? { scrubIndex ?? spokenIndex }
+    private var selected: MarketSnapshot.Point? { selectedIndex.map { points[$0] } }
+    private var scrubSelection: Binding<Date?> {
+        Binding(get: { scrubDate }, set: { date in
+            let next = date.flatMap { MarketScrub.nearestIndex(to: $0, in: points) }.map { points[$0].time }
+            if scrubDate != next { scrubDate = next }
+        })
+    }
 
     /// The current price, or else the newest genuine chart point, labeled as such.
     private var headline: (amount: MarketDecimal, isLastPoint: Bool)? {
@@ -637,72 +644,14 @@ private struct MarketPriceChart: View {
         let tint = snapshot.chartMove(through: split ?? points.count - 1).map {
             ChangeTint.forAmount($0.amount.value, relativePercent: $0.percent)
         } ?? Palette.muted
-        return Chart {
-            ForEach(points) { point in
-                AreaMark(x: .value("Time", point.time), yStart: .value("Floor", low - pad), yEnd: .value("Price", point.price.double))
-                    .foregroundStyle(LinearGradient(colors: [tint.opacity(0.22), tint.opacity(0.04), tint.opacity(0)],
-                                                    startPoint: .top, endPoint: .bottom))
-            }
-            ForEach(filingMarkers) { marker in
-                RuleMark(x: .value("Filing", marker.chartTime))
-                    .foregroundStyle(Palette.focus.opacity(0.42))
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
-            }
-            // While scrubbing, time after the selected moment steps back, so the line reads
-            // "up to here". Two series share the selected point, so the line stays continuous.
-            ForEach(Array(points.enumerated()), id: \.offset) { index, point in
-                if split.map({ index <= $0 }) ?? true {
-                    // A soft halo under the line (the Cosmos board's glowing charts); decoration only.
-                    LineMark(x: .value("Time", point.time), y: .value("Price", point.price.double), series: .value("Part", "glow"))
-                        .foregroundStyle(tint.opacity(0.14))
-                        .lineStyle(StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
-                    LineMark(x: .value("Time", point.time), y: .value("Price", point.price.double), series: .value("Part", "through"))
-                        .foregroundStyle(tint)
-                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                }
-                if let split, index >= split {
-                    LineMark(x: .value("Time", point.time), y: .value("Price", point.price.double), series: .value("Part", "after"))
-                        .foregroundStyle(tint.opacity(0.3))
-                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                }
-            }
-            if let selected {
-                RectangleMark(x: .value("Selected", selected.time), yStart: .value("Floor", low - pad),
-                              yEnd: .value("Price", selected.price.double), width: 26)
-                    .foregroundStyle(LinearGradient(colors: [tint.opacity(0.24), tint.opacity(0)],
-                                                    startPoint: .top, endPoint: .bottom))
-                PointMark(x: .value("Selected", selected.time), y: .value("Price", selected.price.double))
-                    .foregroundStyle(tint.opacity(0.25))
-                    .symbolSize(260)
-                PointMark(x: .value("Selected", selected.time), y: .value("Price", selected.price.double))
-                    .foregroundStyle(tint)
-                    .symbolSize(60)
-                    .annotation(position: .top, spacing: 10,
-                                overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                        Text(MarketFormat.money(selected.price, currency: snapshot.currency))
-                            .font(.kea(.caption, weight: .semibold)).monospacedDigit()
-                            .foregroundStyle(Palette.ink)
-                            .padding(.horizontal, 9).padding(.vertical, 5)
-                            .background(Palette.raised, in: Capsule())
-                            .accessibilityHidden(true)
-                    }
-            } else if let last = points.last {
-                // The newest genuine point, marked so "now" is findable on the line.
-                PointMark(x: .value("Time", last.time), y: .value("Price", last.price.double))
-                    .foregroundStyle(tint.opacity(0.25))
-                    .symbolSize(180)
-                PointMark(x: .value("Time", last.time), y: .value("Price", last.price.double))
-                    .foregroundStyle(tint)
-                    .symbolSize(36)
-            }
-        }
+        return priceChart(floor: low - pad, split: split, tint: tint)
         .chartYScale(domain: (low - pad)...(high + pad))
         // Room for the end-point glow and the bubble at either edge.
         .chartXScale(range: .plotDimension(padding: 10))
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
         .chartLegend(.hidden)
-        .keaChartDateSelection($scrubDate)
+        .keaChartDateSelection(scrubSelection)
         .frame(height: Self.chartHeight)
         .sensoryFeedback(.selection, trigger: selectedIndex)
         .onChange(of: scrubDate) { _, date in if date != nil { voiceIndex = nil } }
@@ -714,12 +663,94 @@ private struct MarketPriceChart: View {
         .accessibilityIdentifier("company.market.pricePlot")
         .accessibilityAdjustableAction { direction in
             let last = points.count - 1
-            let current = voiceIndex ?? last
+            let current = spokenIndex
             switch direction {
-            case .increment: voiceIndex = min(last, voiceIndex == nil ? last : current + 1)
-            case .decrement: voiceIndex = max(0, voiceIndex == nil ? last : current - 1)
+            case .increment: voiceIndex = min(last, current.map { $0 + 1 } ?? last)
+            case .decrement: voiceIndex = max(0, current.map { $0 - 1 } ?? last)
             @unknown default: break
             }
+        }
+    }
+
+    @ViewBuilder private func priceChart(floor: Double, split: Int?, tint: Color) -> some View {
+        let fill = LinearGradient(colors: [tint.opacity(0.22), tint.opacity(0.04), tint.opacity(0)], startPoint: .top, endPoint: .bottom)
+        let stroke = StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)
+        let halo = StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round)
+        if #available(iOS 18.0, *) {
+            Chart {
+                AreaPlot(points, x: .value("Time", \.time), yStart: .value("Floor", floor), yEnd: .value("Price", \.price.double))
+                    .foregroundStyle(fill)
+                filingLines
+                pricePlots(through: split, tint: tint, stroke: stroke, halo: halo)
+                pricePoints(floor: floor, tint: tint)
+            }
+        } else {
+            Chart {
+                ForEach(points) { point in
+                    AreaMark(x: .value("Time", point.time), yStart: .value("Floor", floor), yEnd: .value("Price", point.price.double))
+                        .foregroundStyle(fill)
+                }
+                filingLines
+                ForEach(Array(points.enumerated()), id: \.offset) { index, point in
+                    if split.map({ index <= $0 }) ?? true {
+                        LineMark(x: .value("Time", point.time), y: .value("Price", point.price.double), series: .value("Part", "glow"))
+                            .foregroundStyle(tint.opacity(0.14)).lineStyle(halo)
+                        LineMark(x: .value("Time", point.time), y: .value("Price", point.price.double), series: .value("Part", "through"))
+                            .foregroundStyle(tint).lineStyle(stroke)
+                    }
+                    if let split, index >= split {
+                        LineMark(x: .value("Time", point.time), y: .value("Price", point.price.double), series: .value("Part", "after"))
+                            .foregroundStyle(tint.opacity(0.3)).lineStyle(stroke)
+                    }
+                }
+                pricePoints(floor: floor, tint: tint)
+            }
+        }
+    }
+
+    @ChartContentBuilder private var filingLines: some ChartContent {
+        ForEach(filingMarkers) { marker in
+            RuleMark(x: .value("Filing", marker.chartTime))
+                .foregroundStyle(Palette.focus.opacity(0.42))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
+        }
+    }
+
+    @ChartContentBuilder private func pricePoints(floor: Double, tint: Color) -> some ChartContent {
+        if let selected {
+            RectangleMark(x: .value("Selected", selected.time), yStart: .value("Floor", floor),
+                          yEnd: .value("Price", selected.price.double), width: 26)
+                .foregroundStyle(LinearGradient(colors: [tint.opacity(0.24), tint.opacity(0)], startPoint: .top, endPoint: .bottom))
+            PointMark(x: .value("Selected", selected.time), y: .value("Price", selected.price.double))
+                .foregroundStyle(tint.opacity(0.25)).symbolSize(260)
+            PointMark(x: .value("Selected", selected.time), y: .value("Price", selected.price.double))
+                .foregroundStyle(tint).symbolSize(60)
+                .annotation(position: .top, spacing: 10, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                    Text(MarketFormat.money(selected.price, currency: snapshot.currency))
+                        .font(.kea(.caption, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(Palette.ink)
+                        .padding(.horizontal, 9).padding(.vertical, 5)
+                        .background(Palette.raised, in: Capsule())
+                        .accessibilityHidden(true)
+                }
+        } else if let last = points.last {
+            PointMark(x: .value("Time", last.time), y: .value("Price", last.price.double))
+                .foregroundStyle(tint.opacity(0.25)).symbolSize(180)
+            PointMark(x: .value("Time", last.time), y: .value("Price", last.price.double))
+                .foregroundStyle(tint).symbolSize(36)
+        }
+    }
+
+    @available(iOS 18.0, *)
+    @ChartContentBuilder private func pricePlots(through split: Int?, tint: Color, stroke: StrokeStyle, halo: StrokeStyle) -> some ChartContent {
+        let leading = split.map { points[...$0] } ?? points[...]
+        LinePlot(leading, x: .value("Time", \.time), y: .value("Price", \.price.double), series: .value("Part", "glow"))
+            .foregroundStyle(tint.opacity(0.14)).lineStyle(halo)
+        LinePlot(leading, x: .value("Time", \.time), y: .value("Price", \.price.double), series: .value("Part", "through"))
+            .foregroundStyle(tint).lineStyle(stroke)
+        if let split, split + 1 < points.endIndex {
+            LinePlot(points[split...], x: .value("Time", \.time), y: .value("Price", \.price.double), series: .value("Part", "after"))
+                .foregroundStyle(tint.opacity(0.3)).lineStyle(stroke)
         }
     }
 
@@ -745,12 +776,17 @@ private struct MarketBenchmarkChart: View {
 
     private var selectedIndex: Int? {
         if let scrubDate {
-            return comparison.points.indices.min {
-                abs(comparison.points[$0].time.timeIntervalSince(scrubDate))
-                    < abs(comparison.points[$1].time.timeIntervalSince(scrubDate))
-            }
+            return MarketScrub.nearestIndex(to: scrubDate, in: comparison.points, time: \.time)
         }
         return spokenIndex.flatMap { comparison.points.indices.contains($0) ? $0 : nil }
+    }
+
+    private var scrubSelection: Binding<Date?> {
+        Binding(get: { scrubDate }, set: { date in
+            let next = date.flatMap { MarketScrub.nearestIndex(to: $0, in: comparison.points, time: \.time) }
+                .map { comparison.points[$0].time }
+            if scrubDate != next { scrubDate = next }
+        })
     }
 
     var body: some View {
@@ -788,7 +824,7 @@ private struct MarketBenchmarkChart: View {
             .chartXAxis(.hidden)
             .chartYAxis(.hidden)
             .chartXScale(range: .plotDimension(padding: 8))
-            .chartXSelection(value: $scrubDate)
+            .chartXSelection(value: scrubSelection)
             .frame(height: MarketPriceChart.chartHeight)
             .onChange(of: scrubDate) { _, date in if date != nil { spokenIndex = nil } }
             .accessibilityElement()

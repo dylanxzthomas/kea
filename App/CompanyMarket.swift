@@ -563,13 +563,17 @@ struct MarketFilingMarker: Identifiable, Equatable {
 enum MarketScrub {
     /// Index of the point closest in time to `date`. Points are strictly ascending.
     static func nearestIndex(to date: Date, in points: [MarketSnapshot.Point]) -> Int? {
+        nearestIndex(to: date, in: points, time: \.time)
+    }
+
+    static func nearestIndex<Point>(to date: Date, in points: [Point], time: KeyPath<Point, Date>) -> Int? {
         guard !points.isEmpty else { return nil }
         var low = 0, high = points.count - 1
         while low < high {
             let mid = (low + high) / 2
-            if points[mid].time < date { low = mid + 1 } else { high = mid }
+            if points[mid][keyPath: time] < date { low = mid + 1 } else { high = mid }
         }
-        if low > 0, abs(points[low - 1].time.timeIntervalSince(date)) <= abs(points[low].time.timeIntervalSince(date)) {
+        if low > 0, abs(points[low - 1][keyPath: time].timeIntervalSince(date)) <= abs(points[low][keyPath: time].timeIntervalSince(date)) {
             return low - 1
         }
         return low

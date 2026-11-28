@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+After build 86, stock price charts update the selected date when scrubbing reaches a different reported point. The benchmark chart uses the same ordered date lookup. On iOS 18 and later, the price chart renders the area and lines as series, including the highlighted portion and the dimmed line after the selected point. The original mark-based renderer supports iOS 17. All 92 market model checks passed. The simulator verified a point tap, a horizontal drag, the amount and percentage beside the price, and the return to the latest snapshot using its synthetic feed. Physical-device chart timing remains unverified.
+
 After build 86, linked Portfolio prepares the filing scope once per brokerage account. A repeated read with identical filing coverage stays in place, while a partial or removed account updates the relevant filing selection. All 143 native Portfolio filing checks passed. The simulator kept the original digest during a partial read and required an explicit switch after the selected account was removed. Those tests used fictional accounts and a shortened test refresh interval for the automatic removal check.
 
 Combined iPhone build 86 is signed from `10ab9be`. It includes the linked-account coverage and pricing work, shared sync dates, faster offline comparisons and the saved-screen keyboard fix. Xcode compiled the signed-out and linked routes for iOS. Verification matched 141 frozen source files and 45 bundled files, and the signed package passed strict checks with the existing provision and app entitlements. The paired iPhone last reported build 82. Build 86 is available as a combined update. Its physical-device launch, recovery and interaction timing remain unverified.

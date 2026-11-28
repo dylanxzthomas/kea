@@ -143,6 +143,9 @@ struct CompanyMarketCheck {
             check(MarketScrub.nearestIndex(to: p[1].time.addingTimeInterval(30_000), in: p) == 1, "nearer to middle → middle")
             check(MarketScrub.nearestIndex(to: p[1].time.addingTimeInterval(43_200), in: p) == 1, "exact tie → earlier")
             check(MarketScrub.nearestIndex(to: p[1].time.addingTimeInterval(50_000), in: p) == 2, "nearer to last → last")
+            let comparison = p.map { MarketBenchmark.Point(time: $0.time, stockChange: 0, benchmarkChange: 0) }
+            check(MarketScrub.nearestIndex(to: p[1].time.addingTimeInterval(43_200), in: comparison, time: \.time) == 1,
+                  "benchmark chart uses the same tie policy")
             let extremes = MarketScrub.extremes(p)
             check(extremes?.low.price.value == Decimal(string: "99.875") && extremes?.high.price.value == Decimal(string: "101.5"), "extremes are genuine points")
         }
