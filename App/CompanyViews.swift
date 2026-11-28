@@ -1247,15 +1247,73 @@ struct SECListingView: View {
     }
 }
 
+// BEGIN FOUNDATION INCLUDED LISTING SNAPSHOT
+/// The bundled figures one exact listing screen reads, prepared once off the main thread when the listing opens.
+/// Each render previously rescanned the screens archive and, for some listings, revalidated the whole filed receipt.
+struct IncludedListingSnapshot {
+    let listing: SECListing
+    let factsByPeriod: [ReportedScreenPeriod: [IncludedReportedScreens.ListingFact]]
+    let release: (item: OwnerFilingWatch.Item, revenue: OwnerFilingWatch.VerifiedRevenue)?
+    /// The latest filed result from the bundled receipt, for listings without bundled earnings releases or with interim 6-K figures.
+    let filedResult: EarningsCalendarEvent?
+    let history: SECListingDetailReceipt?
+    let hasComparableFigures: Bool
+
+    /// Same identity checks as the calls it replaces: every lookup keys on this exact listing.
+    static func prepare(_ listing: SECListing, now: Date) -> Self {
+        let facts = Dictionary(uniqueKeysWithValues: ReportedScreenPeriod.allCases.map {
+            ($0, IncludedReportedScreens.facts(for: listing, period: $0))
+        })
+        let quarterly = latest(facts[.quarterly] ?? [])
+        let history = IncludedListedFinancialHistory.history(for: listing)
+        let needsFiled = SECListingDetailReceipt.reportedInterimListingIDs.contains(listing.id) || !IncludedListedEarnings.supports(listing)
+        return .init(listing: listing, factsByPeriod: facts,
+                     release: IncludedListedEarnings.newest(for: listing, after: quarterly?.result.periodEnd, now: now),
+                     filedResult: history != nil && needsFiled ? EarningsCalendarEvent.includedFiledResult(for: listing, now: now) : nil,
+                     history: history,
+                     hasComparableFigures: ReportedScreenPeriod.allCases.contains { IncludedReportedScreens.hasFigures(listing, period: $0) })
+    }
+
+    /// Whether the included route has anything to show: screen figures or a validated history.
+    var isAvailable: Bool { factsByPeriod.values.contains { !$0.isEmpty } || history != nil }
+
+    /// The interim 6-K result, only for listings whose quarterly figures come from one.
+    var interim: EarningsCalendarEvent? {
+        SECListingDetailReceipt.reportedInterimListingIDs.contains(listing.id) ? filedResult : nil
+    }
+
+    /// Shown while the connected read is pending, only where no bundled earnings release covers the listing.
+    var connectedPreview: EarningsCalendarEvent? {
+        IncludedListedEarnings.supports(listing) ? nil : filedResult
+    }
+
+    var availablePeriods: [ReportedScreenPeriod] {
+        ReportedScreenPeriod.allCases.filter {
+            ($0 == .quarterly && (release != nil || interim?.fiscalPeriod == "Fiscal quarter")) || !(factsByPeriod[$0] ?? []).isEmpty
+        }
+    }
+
+    func facts(_ period: ReportedScreenPeriod) -> [IncludedReportedScreens.ListingFact] { factsByPeriod[period] ?? [] }
+    func latestFact(_ period: ReportedScreenPeriod) -> IncludedReportedScreens.ListingFact? { Self.latest(facts(period)) }
+
+    /// Matches `IncludedReportedScreens.latestFact`.
+    private static func latest(_ facts: [IncludedReportedScreens.ListingFact]) -> IncludedReportedScreens.ListingFact? {
+        facts.max {
+            ($0.result.periodEnd, $0.result.filedAt, $0.result.accession) < ($1.result.periodEnd, $1.result.filedAt, $1.result.accession)
+        }
+    }
+}
+// END FOUNDATION INCLUDED LISTING SNAPSHOT
+
 private struct IncludedSECListingRoute: View {
     let listing: SECListing
-    @State private var available: Bool?
+    @State private var prepared: IncludedListingSnapshot?
 
     var body: some View {
         Group {
-            if let available {
-                if available {
-                    IncludedSECListingReader(listing: listing)
+            if let prepared, prepared.listing == listing {
+                if prepared.isAvailable {
+                    IncludedSECListingReader(listing: listing, prepared: prepared)
                 } else {
                     RouteUnavailableView(title: "SEC listing unavailable",
                                          message: "Return to Companies to find a listing on your connected private desk.")
@@ -1272,18 +1330,12 @@ private struct IncludedSECListingRoute: View {
             }
         }
         .task(id: listing) {
-            guard available == nil else { return }
+            guard prepared?.listing != listing else { return }
             let requested = listing
-            let result = await Task.detached(priority: .userInitiated) {
-                let hasFigures = ReportedScreenPeriod.allCases.contains {
-                    !IncludedReportedScreens.facts(for: requested, period: $0).isEmpty
-                }
-                // Prepare the archives before the research view asks for their figures.
-                let hasHistory = IncludedListedFinancialHistory.history(for: requested) != nil
-                return hasFigures || hasHistory
-            }.value
+            // Prepare the archives and this listing's figures once, before the research view renders them.
+            let result = await Task.detached(priority: .userInitiated) { IncludedListingSnapshot.prepare(requested, now: .now) }.value
             guard !Task.isCancelled else { return }
-            available = result
+            prepared = result
         }
     }
 }
@@ -1349,24 +1401,20 @@ private struct ListingSwitchPicker: View {
 
 private struct IncludedSECListingReader: View {
     let listing: SECListing
+    let prepared: IncludedListingSnapshot
     @Environment(\.locale) private var locale
     @ScaledMetric(relativeTo: .largeTitle) private var figureSize: CGFloat = 44
     @State private var selection = ReportedScreenPeriod.quarterly
 
     var body: some View {
-        let quarterly = IncludedReportedScreens.latestFact(for: listing, period: .quarterly)
-        let release = IncludedListedEarnings.newest(for: listing, after: quarterly?.result.periodEnd, now: .now)
-        let interim = SECListingDetailReceipt.reportedInterimListingIDs.contains(listing.id)
-            ? EarningsCalendarEvent.includedFiledResult(for: listing, now: .now) : nil
-        let available = ReportedScreenPeriod.allCases.filter {
-            ($0 == .quarterly && (release != nil || interim?.fiscalPeriod == "Fiscal quarter"))
-                || !IncludedReportedScreens.facts(for: listing, period: $0).isEmpty
-        }
+        let release = prepared.release
+        let interim = prepared.interim
+        let available = prepared.availablePeriods
         let period = available.contains(selection) ? selection : available.first ?? .quarterly
-        let facts = IncludedReportedScreens.facts(for: listing, period: period)
-        let latest = IncludedReportedScreens.latestFact(for: listing, period: period)
+        let facts = prepared.facts(period)
+        let latest = prepared.latestFact(period)
         let filings = Dictionary(grouping: facts, by: \.filingPeriod)
-        let history = available.isEmpty ? IncludedListedFinancialHistory.history(for: listing) : nil
+        let history = available.isEmpty ? prepared.history : nil
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("\(listing.symbol) · \(listing.exchange)").font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
@@ -1406,7 +1454,7 @@ private struct IncludedSECListingReader: View {
                 }
                 .buttonStyle(SecondaryButtonStyle())
                 .accessibilityIdentifier("company.included.addPosition")
-                if ReportedScreenPeriod.allCases.contains(where: { IncludedReportedScreens.hasFigures(listing, period: $0) }) {
+                if prepared.hasComparableFigures {
                     NavigationLink(value: Route.includedSECComparison(listing)) {
                         Label("Compare financials", systemImage: "square.split.2x1")
                     }
@@ -3747,6 +3795,8 @@ private struct SECListingReader: View {
     @State private var state: StateOfRead = .loading
     @State private var pass = 0
     @StateObject private var activity = CompanyOverviewActivity()
+    /// Bundled figures for the preview shown until the connected read finishes; prepared once off the main thread.
+    @State private var included: IncludedListingSnapshot?
 
     private enum StateOfRead { case loading, missing, failed, loaded(SECListingDetailReceipt) }
 
@@ -3899,6 +3949,13 @@ private struct SECListingReader: View {
             } catch is CancellationError { return }
             catch { if !Task.isCancelled { state = .failed } }
         }
+        .task(id: listing) {
+            guard included?.listing != listing, IncludedListedFinancialHistory.contains(listing) else { return }
+            let requested = listing
+            let result = await Task.detached(priority: .userInitiated) { IncludedListingSnapshot.prepare(requested, now: .now) }.value
+            guard !Task.isCancelled else { return }
+            included = result
+        }
     }
 
     private func sectionLinks(_ reader: ScrollViewProxy) -> some View {
@@ -3923,9 +3980,8 @@ private struct SECListingReader: View {
     }
 
     @ViewBuilder private var includedPreview: some View {
-        if let receipt = IncludedListedFinancialHistory.history(for: listing) {
-            if !IncludedListedEarnings.supports(listing),
-               let latest = EarningsCalendarEvent.includedFiledResult(for: listing, now: .now),
+        if let included, included.listing == listing, let receipt = included.history {
+            if let latest = included.connectedPreview,
                let figures = latest.filedFigures, let end = latest.periodEnd, let url = latest.source {
                 VStack(alignment: .leading, spacing: 5) {
                     SectionHeader(title: "Included SEC figures", detail: "Period ended \(ResearchDate.display(end))")
