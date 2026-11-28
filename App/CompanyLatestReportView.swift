@@ -117,7 +117,7 @@ struct CompanyLatestReportSection: View {
                 transaction.animation = nil
                 transaction.disablesAnimations = true
             }
-            quarterLink(earnings, included: included)
+            quarterActions(earnings, included: included)
             CompactSECFilingLink(title: "SEC earnings release", url: figure.exhibit)
         }
         .foregroundStyle(Palette.ink)
@@ -192,7 +192,7 @@ struct CompanyLatestReportSection: View {
             let sameSource = report.prior?.filingURL == report.current.filingURL
             let title = sameSource ? "SEC \(report.form) · both periods" : "SEC \(report.form) · \(ResearchDate.display(report.filedAt))"
             CompactSECFilingLink(title: title, url: report.current.filingURL)
-            if let earnings { quarterLink(earnings.release, included: earnings.included, sameAsHeadline: report.quarterly) }
+            if let earnings { quarterActions(earnings.release, included: earnings.included, sameAsHeadline: report.quarterly) }
         }
         .modifier(ReportSurface(lead: lead))
     }
@@ -205,16 +205,31 @@ struct CompanyLatestReportSection: View {
         return (text + Text(" year over year").foregroundStyle(Palette.muted), spoken + " year over year")
     }
 
-    private func quarterLink(_ earnings: CompanyLatestReport.Earnings, included: Bool, sameAsHeadline: Bool = true) -> some View {
-        NavigationLink {
-            EarningsDocumentReader(company: company, openingReleaseID: earnings.item.eventId, embedded: true,
-                                   retainedIssuerReleases: included ? [] : [earnings.item])
-        } label: {
-            Label(sameAsHeadline ? "Read this quarter" : "Read quarterly earnings", systemImage: "doc.text")
-                .font(.kea(.footnote, weight: .semibold)).frame(minHeight: 44)
+    private func quarterActions(_ earnings: CompanyLatestReport.Earnings, included: Bool, sameAsHeadline: Bool = true) -> some View {
+        FlowLayout {
+            NavigationLink {
+                EarningsDocumentReader(company: company, openingReleaseID: earnings.item.eventId, embedded: true,
+                                       retainedIssuerReleases: included ? [] : [earnings.item])
+            } label: {
+                Label(sameAsHeadline ? "Read this quarter" : "Read quarterly earnings", systemImage: "doc.text")
+                    .font(.kea(.footnote, weight: .semibold))
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .accessibilityIdentifier("company.earnings.openQuarter")
+            if sameAsHeadline, let listing = IncludedReportedScreens.comparisonListing(symbol: company.symbol, cik: company.cik),
+               let quarter = SECPeerComparison.QuarterlyRelease(earnings.item, listing: listing, now: .now) {
+                NavigationLink {
+                    ListedPeerComparison(listing: listing, startingPeriod: .quarterly, openingQuarter: quarter)
+                        .id(quarter.id)
+                } label: {
+                    Label("Compare quarter", systemImage: "rectangle.split.2x1")
+                        .font(.kea(.footnote, weight: .semibold))
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityHint("Opens peer comparison for the quarter ended \(ResearchDate.display(quarter.revenue.current.periodEnd))")
+                .accessibilityIdentifier("company.earnings.compareQuarter")
+            }
         }
-        .buttonStyle(SecondaryButtonStyle())
-        .accessibilityIdentifier("company.earnings.openQuarter")
     }
 
     private func operatingMargin(_ margin: CompanyLatestReport.OperatingMargin, context: String) -> some View {

@@ -2,6 +2,8 @@
 
 ## November 27 development
 
+Company Overview now opens peer comparison directly from the verified earnings quarter it displays. In the iPhone simulator, NVIDIA’s October 25 earnings release stayed selected while comparing with Apple’s September 26 quarter. The original NVIDIA SEC exhibit opened and Back returned to Overview. The existing Read this quarter flow and the native peer comparison checks also passed. The simulator used the bundled SEC archive.
+
 Confirming a filing follow now rereads the brokerage accounts that supplied the picker or the exact lot opened from Position details. A temporary outage preserves the selection for retry. A holdings change clears the selection before anything can be enrolled. The iPhone simulator passed five checks covering outage and retry, a stock moving to a newly linked account, removal of the exact position, Select unmonitored stocks, and enrollment from Updates. Native filing-follow and Portfolio checks passed. The brokerage and watch responses were fictional. This change follows build 79.
 
 The company financial-history chart now puts the signed currency amount and percentage together for a verified year-over-year comparison. Portfolio history shares one comparison between the readout and active chart point. The simulator passed six checks covering both primary Portfolio appearances, a three-date reversal in imported history, NVIDIA’s annual and quarterly figures, Workday financials and the Today market-move list. Portfolio and market quote fixtures were fictional. Native palette, history, statement and formatting checks passed. This change follows build 79.
