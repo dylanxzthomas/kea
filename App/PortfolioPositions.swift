@@ -4422,7 +4422,7 @@ struct PortfolioHomeView: View {
             }
         }
         .task(id: store.mode) {
-            if store.mode != .demo && !owner.isConnected { owner.loadRememberedConnection() }
+            if store.mode != .demo && !owner.isConnected { await owner.loadRememberedConnection() }
         }
         .onChange(of: owner.sessionID) { _, _ in linkedAccountScope = "all" }
         .overviewBackground()

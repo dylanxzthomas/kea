@@ -1038,7 +1038,7 @@ struct UpdatesConnectionPrompt: View {
                 controls
             }
         }
-        .onAppear { owner.loadRememberedConnection() }
+        .task { await owner.loadRememberedConnection() }
         .sheet(isPresented: $showConnection) {
             if portfolio { OwnerConnectionView(closePortfolioSetup: { showConnection = false }) }
             else { NavigationStack { OwnerConnectionView() } }

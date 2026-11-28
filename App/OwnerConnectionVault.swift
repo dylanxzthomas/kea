@@ -23,6 +23,12 @@ struct OwnerConnectionVault {
     let read: () throws -> Data?
     let write: (Data) throws -> Void
     let remove: () throws -> Void
+    var deferredRead: (() async throws -> Data?)? = nil
+
+    func readForDisplay() async throws -> Data? {
+        if let deferredRead { return try await deferredRead() }
+        return try read()
+    }
 
     static var unavailable: OwnerConnectionVault {
         OwnerConnectionVault(isAvailable: false, read: { throw OwnerConnectionVaultError.unavailable },
@@ -34,7 +40,9 @@ struct OwnerConnectionVault {
         #if os(iOS) && !targetEnvironment(simulator)
         return OwnerConnectionVault(isAvailable: true, read: { try OwnerDeviceConnectionVault.read() },
                                     write: { try OwnerDeviceConnectionVault.write($0) },
-                                    remove: { try OwnerDeviceConnectionVault.remove() })
+                                    remove: { try OwnerDeviceConnectionVault.remove() }, deferredRead: {
+            try await Task.detached(priority: .userInitiated) { try OwnerDeviceConnectionVault.read() }.value
+        })
         #else
         return .unavailable
         #endif

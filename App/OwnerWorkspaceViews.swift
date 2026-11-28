@@ -1111,8 +1111,8 @@ struct OwnerConnectionView: View {
         .canvasBackground()
         .onAppear {
             if address.isEmpty { address = owner.server }
-            owner.loadRememberedConnection() // Local Keychain only; never connects or sends a request.
         }
+        .task { await owner.loadRememberedConnection() }
         .onDisappear { clearForm() }
         .onChange(of: owner.connection) { _, state in
             if submitted, state == .connected, owner.rememberedConnectionWarning == nil {

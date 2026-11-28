@@ -296,6 +296,8 @@ final class OwnerResearchStore: ObservableObject {
     private var savingBlocked = false
     private var pendingRemembering: OwnerConnectionRememberingIntent?
     private var forgetRememberedOnSuccess = false
+    private var rememberedLookup: Task<Void, Never>?
+    private var rememberedLookupID = UUID()
     private static let stateFile = "owner-saved.json"
 
     init(files: ResearchFileStore = .privateOwner, now: @escaping () -> Date = Date.init,
@@ -447,28 +449,50 @@ final class OwnerResearchStore: ObservableObject {
         pendingRemembering = nil
     }
 
-    /// Called from the explicit Connection screen; no network or automatic reconnection.
-    func loadRememberedConnection() {
+    /// Kea can check saved connection details while keeping Portfolio and Connection responsive.
+    /// This reads the local vault and never starts a network session.
+    func loadRememberedConnection() async {
         guard canRememberConnection else { return }
+        if let rememberedLookup { await rememberedLookup.value; return }
+        let id = UUID()
+        rememberedLookupID = id
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.readRememberedConnection(id: id)
+        }
+        rememberedLookup = task
+        await task.value
+    }
+
+    private func readRememberedConnection(id: UUID) async {
+        defer { if rememberedLookupID == id { rememberedLookup = nil } }
         do {
-            guard var bytes = try connectionVault.read() else {
-                rememberedConnectionOrigin = nil
-                rememberedConnectionWarning = nil
-                return
+            var bytes = try await connectionVault.readForDisplay()
+            defer { if let length = bytes?.count { bytes?.resetBytes(in: 0..<length) } }
+            guard rememberedLookupID == id, !Task.isCancelled else { return }
+            let origin = try bytes.map { data in
+                let choice = try OwnerConnectionImport(data: data)
+                defer { choice.discard() }
+                return choice.displayOrigin
             }
-            defer { bytes.resetBytes(in: 0..<bytes.count) }
-            let choice = try OwnerConnectionImport(data: bytes)
-            defer { choice.discard() }
-            rememberedConnectionOrigin = choice.displayOrigin
-            rememberedConnectionWarning = nil
+            if rememberedConnectionOrigin != origin { rememberedConnectionOrigin = origin }
+            if rememberedConnectionWarning != nil { rememberedConnectionWarning = nil }
         } catch {
-            rememberedConnectionOrigin = nil
+            guard rememberedLookupID == id, !Task.isCancelled else { return }
+            if rememberedConnectionOrigin != nil { rememberedConnectionOrigin = nil }
             rememberedConnectionWarning = "The remembered connection could not be read. Unlock this iPhone, choose a current session file, or forget the remembered connection."
         }
     }
 
+    private func invalidateRememberedLookup() {
+        rememberedLookupID = UUID()
+        rememberedLookup?.cancel()
+        rememberedLookup = nil
+    }
+
     /// Explicit tap approves only the exact origin displayed. Re-read in case the item changed.
     func reconnectRemembered(expectedOrigin: String) throws {
+        invalidateRememberedLookup()
         guard canRememberConnection, var bytes = try connectionVault.read() else { throw OwnerConnectionVaultError.unavailable }
         defer { bytes.resetBytes(in: 0..<bytes.count) }
         let choice = try OwnerConnectionImport(data: bytes)
@@ -484,6 +508,7 @@ final class OwnerResearchStore: ObservableObject {
     /// Deletes only this app's remembered credential, never private research or read markers.
     /// A live memory session is unchanged; Disconnect separately clears that session as well.
     func forgetRememberedConnection() {
+        invalidateRememberedLookup()
         clearPendingRemembering()
         guard canRememberConnection else { return }
         do {
@@ -504,6 +529,7 @@ final class OwnerResearchStore: ObservableObject {
     private func finishConnectionRetention() {
         defer { clearPendingRemembering() }
         if let intent = pendingRemembering {
+            invalidateRememberedLookup()
             do {
                 try intent.store(in: connectionVault)
                 rememberedConnectionOrigin = intent.origin
@@ -512,6 +538,7 @@ final class OwnerResearchStore: ObservableObject {
                 rememberedConnectionWarning = "Connected for this session, but remembering this connection could not be confirmed. Unlock this iPhone and check that a device passcode is set. Check the remembered connection before reconnecting."
             }
         } else if forgetRememberedOnSuccess && canRememberConnection {
+            invalidateRememberedLookup()
             do {
                 try connectionVault.remove()
                 rememberedConnectionOrigin = nil

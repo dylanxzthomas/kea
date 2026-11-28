@@ -4,6 +4,7 @@ import Foundation
     var bytes: Data?
     var reads = 0, writes = 0, removals = 0
     var readFails = false, writeFails = false, removeFails = false
+    var deferredRead: (() async throws -> Data?)?
     var adapter: OwnerConnectionVault {
         OwnerConnectionVault(isAvailable: true, read: {
             self.reads += 1
@@ -17,7 +18,7 @@ import Foundation
             self.removals += 1
             if self.removeFails { throw OwnerConnectionVaultError.operationFailed }
             self.bytes = nil
-        })
+        }, deferredRead: deferredRead)
     }
 }
 
@@ -80,7 +81,7 @@ import Foundation
         let (unavailable, _) = make(nil, unavailableDirectory)
         check(!unavailable.canRememberConnection && unavailable.connection == .disconnected && unavailableDirectory.calls == 0,
               "Legacy/synthetic Store constructors have unavailable vault and no startup network")
-        unavailable.loadRememberedConnection(); unavailable.forgetRememberedConnection()
+        await unavailable.loadRememberedConnection(); unavailable.forgetRememberedConnection()
         rejects("Unavailable retention never silently falls back") { try unavailable.connect(address: local, sessionToken: token, remember: true) }
         check(unavailableDirectory.factories == 0, "Unavailable Remember fails before connection construction")
         try unavailable.connect(address: local, sessionToken: token); await settle()
@@ -123,7 +124,7 @@ import Foundation
         let returnDirectory = AuthoredDirectory(companies), (reopened, _) = make(vault, returnDirectory)
         check(reopened.connection == .disconnected && vault.reads == readsAtRelaunch && returnDirectory.calls == 0,
               "Relaunch does not read credential or reconnect automatically")
-        reopened.loadRememberedConnection()
+        await reopened.loadRememberedConnection()
         check(reopened.rememberedConnectionOrigin == remote && returnDirectory.calls == 0, "Connection screen can load exact origin without networking")
         let writesBeforeReconnect = vault.writes, removesBeforeReconnect = vault.removals
         try reopened.reconnectRemembered(expectedOrigin: remote); await settle()
@@ -194,17 +195,38 @@ import Foundation
         check(failedVault.bytes == nil && failed.rememberedConnectionWarning == nil, "Explicit Forget retry can remove the single item")
 
         failedVault.bytes = savedBytes; failedVault.readFails = true
-        failed.loadRememberedConnection()
+        await failed.loadRememberedConnection()
         check(failed.rememberedConnectionWarning != nil && failed.rememberedConnectionOrigin == nil, "Locked/unreadable vault reports unavailable metadata without connecting")
-        failedVault.readFails = false; failed.loadRememberedConnection()
+        failedVault.readFails = false; await failed.loadRememberedConnection()
         check(failed.rememberedConnectionOrigin == remote && failed.rememberedConnectionWarning == nil, "Successful local reread clears stale read-error warning")
         let invalidValues = [Data("{\"schema\":\"future-owner-session-v99\"}".utf8), try payload("http://untrusted.invalid"), Data(repeating: 120, count: 4_097)]
         for bytes in invalidValues {
             failedVault.bytes = bytes; let writes = failedVault.writes, removals = failedVault.removals, calls = failedDirectory.calls
-            failed.loadRememberedConnection()
+            await failed.loadRememberedConnection()
             check(failed.rememberedConnectionWarning != nil && failed.rememberedConnectionOrigin == nil && failedVault.bytes == bytes && failedVault.writes == writes && failedVault.removals == removals && failedDirectory.calls == calls,
                   "Malformed/newer/unsafe remembered payload is preserved without storage repair or networking")
         }
+        let pendingVault = AuthoredVault(), pendingDirectory = AuthoredDirectory(companies)
+        pendingVault.bytes = savedBytes
+        var delayedStatus: CheckedContinuation<Data?, Never>?
+        var delayedReads = 0
+        pendingVault.deferredRead = {
+            delayedReads += 1
+            return await withCheckedContinuation { delayedStatus = $0 }
+        }
+        let (pending, _) = make(pendingVault, pendingDirectory)
+        let firstRead = Task { await pending.loadRememberedConnection() }
+        await settle()
+        let secondRead = Task { await pending.loadRememberedConnection() }
+        await settle()
+        check(delayedReads == 1 && delayedStatus != nil && pendingVault.reads == 0 && pendingDirectory.calls == 0,
+              "Concurrent screens share one suspending local status read")
+        pending.forgetRememberedConnection()
+        delayedStatus?.resume(returning: savedBytes)
+        await firstRead.value
+        await secondRead.value
+        check(pending.rememberedConnectionOrigin == nil && pending.rememberedConnectionWarning == nil && pendingVault.bytes == nil,
+              "A late status read cannot restore a forgotten connection")
         let opaque = try OwnerConnectionImport(data: savedBytes).rememberingIntent()
         check(!String(describing: opaque).contains(token) && !String(reflecting: opaque).contains(token), "Pending remembered payload has redacted descriptions")
         opaque.discard(); rejects("Discarded pending opt-in cannot be stored") { try opaque.store(in: vault.adapter) }
