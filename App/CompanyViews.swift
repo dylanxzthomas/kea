@@ -2440,19 +2440,46 @@ struct IncludedSECComparisonPage: View {
     var suggestedPeer: SECListing? = nil
     var startingPeriod: ReportedScreenPeriod = .annual
     @EnvironmentObject private var store: ResearchStore
+    @State private var prepared: (request: Request, listing: SECListing?, peer: SECListing?)?
+
+    private struct Request: Equatable {
+        let listing: SECListing
+        let peer: SECListing?
+    }
 
     var body: some View {
-        if store.mode != .demo, let canonical = Self.canonicalListing(listing), Self.hasFigures(canonical) {
-            ScrollView {
-                SECPeerComparisonSection(first: canonical, suggestedPeer: exactPeer, startingPeriod: startingPeriod)
-                    .padding(20).readableWidth()
+        let request = store.mode != .demo ? Request(listing: listing, peer: suggestedPeer) : nil
+        Group {
+            if let request, prepared?.request != request {
+                ProgressView("Reading included SEC figures")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).canvasBackground()
+                    .navigationTitle("Compare \(listing.symbol)").navigationBarTitleDisplayMode(.inline)
+            } else if request != nil, let prepared, let canonical = prepared.listing {
+                ScrollView {
+                    SECPeerComparisonSection(first: canonical, suggestedPeer: prepared.peer, startingPeriod: startingPeriod)
+                        .padding(20).readableWidth()
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .canvasBackground()
+                .navigationTitle("Compare \(canonical.symbol)")
+                .navigationBarTitleDisplayMode(.inline)
+            } else {
+                RouteUnavailableView(title: "Comparison unavailable", message: "Return to Companies and choose a stock with included SEC figures.")
             }
-            .scrollDismissesKeyboard(.interactively)
-            .canvasBackground()
-            .navigationTitle("Compare \(canonical.symbol)")
-            .navigationBarTitleDisplayMode(.inline)
-        } else {
-            RouteUnavailableView(title: "Comparison unavailable", message: "Return to Companies and choose a stock with included SEC figures.")
+        }
+        .task(id: request) {
+            guard let request, prepared?.request != request else { return }
+            let pair = await Task.detached(priority: .userInitiated) {
+                let first = Self.canonicalListing(request.listing).flatMap { Self.hasFigures($0) ? $0 : nil }
+                let peer = request.peer.flatMap(Self.canonicalListing).flatMap { candidate -> SECListing? in
+                    guard let first, SECPeerComparison.rejection(first: first, candidate: candidate) == nil,
+                          Self.hasFigures(candidate) else { return nil }
+                    return candidate
+                }
+                return (first, peer)
+            }.value
+            guard !Task.isCancelled else { return }
+            prepared = (request, pair.0, pair.1)
         }
     }
 
@@ -2464,17 +2491,13 @@ struct IncludedSECComparisonPage: View {
         ReportedScreenPeriod.allCases.contains { !SECListingSeries.includedMetrics(listing, period: $0).isEmpty }
     }
 
-    private var exactPeer: SECListing? {
-        guard let suggestedPeer, let canonical = Self.canonicalListing(suggestedPeer),
-              SECPeerComparison.rejection(first: listing, candidate: canonical) == nil, Self.hasFigures(canonical) else { return nil }
-        return canonical
-    }
 }
 
 /// Compare this SEC listing with a peer from the included or connected listing directory.
 private struct SECPeerComparisonSection: View {
     let first: SECListing
     let firstReceipt: SECListingDetailReceipt?
+    let firstReceiptRevision: UUID?
     let suggestedPeer: SECListing?
     let connectsToDirectory: Bool
     let openingQuarter: SECPeerComparison.QuarterlyRelease?
@@ -2489,6 +2512,7 @@ private struct SECPeerComparisonSection: View {
     @State private var search: (request: SearchRequest, phase: Search)?
     @State private var peerRead: (request: PeerRequest, phase: PeerPhase)?
     @State private var checkedPeer: CheckedPeer?
+    @State private var preparedComparison: PreparedComparison?
     @State private var monitoredReleases: (session: UUID, items: [OwnerFilingWatch.Item])?
     @State private var metricID: String?
     @State private var choosingMetric = false
@@ -2502,6 +2526,7 @@ private struct SECPeerComparisonSection: View {
     @State private var searchAttempt = 0
     @State private var peerAttempt = 0
     @State private var industry: (session: UUID, receipt: SECIndustryPeers)?
+    @State private var includedIndustry: (listing: SECListing, receipt: SECIndustryPeers?)?
     @State private var updatedPeer = false
     @State private var source: Source?
     @State private var exportDocument: ComparisonCSVDocument?
@@ -2525,6 +2550,27 @@ private struct SECPeerComparisonSection: View {
         let listingID: String
         let series: [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]]
         let releases: [OwnerFilingWatch.Item]
+        let revision = UUID()
+    }
+    private struct ComparisonRequest: Equatable {
+        let first: SECListing
+        let peer: SECListing
+        let session: UUID?
+        let anchorRevision: UUID?
+        let peerRevision: UUID?
+
+        func hasSameScope(as other: Self) -> Bool {
+            first == other.first && peer == other.peer && session == other.session
+                && (anchorRevision == nil || other.anchorRevision != nil)
+                && (peerRevision == nil || other.peerRevision != nil)
+        }
+    }
+    private struct PreparedComparison {
+        let request: ComparisonRequest
+        let anchor: [ReportedScreenPeriod: Series]
+        let peer: [ReportedScreenPeriod: Series]
+        let anchorReleases: [OwnerFilingWatch.Item]
+        let peerReleases: [OwnerFilingWatch.Item]
     }
     private enum ChartScale: String {
         case reported = "Reported"
@@ -2544,11 +2590,13 @@ private struct SECPeerComparisonSection: View {
         var id: URL { url }
     }
 
-    init(first: SECListing, firstReceipt: SECListingDetailReceipt? = nil, suggestedPeer: SECListing? = nil,
+    init(first: SECListing, firstReceipt: SECListingDetailReceipt? = nil, firstReceiptRevision: UUID? = nil,
+         suggestedPeer: SECListing? = nil,
          startingPeriod: ReportedScreenPeriod = .annual, connectsToDirectory: Bool? = nil,
          openingQuarter: SECPeerComparison.QuarterlyRelease? = nil) {
         self.first = first
         self.firstReceipt = firstReceipt
+        self.firstReceiptRevision = firstReceiptRevision
         self.suggestedPeer = suggestedPeer
         self.connectsToDirectory = connectsToDirectory ?? (firstReceipt != nil)
         self.openingQuarter = openingQuarter
@@ -2571,6 +2619,18 @@ private struct SECPeerComparisonSection: View {
         return .init(session: owner.sessionID, listing: peer, attempt: peerAttempt)
     }
 
+    private func verifiedPeer(for peer: SECListing) -> CheckedPeer? {
+        guard connected, let checkedPeer, checkedPeer.session == owner.sessionID,
+              checkedPeer.listingID == peer.id else { return nil }
+        return checkedPeer
+    }
+
+    private var comparisonRequest: ComparisonRequest? {
+        guard let peer else { return nil }
+        return .init(first: first, peer: peer, session: connected ? owner.sessionID : nil,
+                     anchorRevision: connected ? firstReceiptRevision : nil, peerRevision: verifiedPeer(for: peer)?.revision)
+    }
+
     private func monitoredCompany(_ listing: SECListing) -> ResearchCompany? {
         guard IncludedSECComparisonPage.canonicalListing(listing)?.id == listing.id else { return nil }
         let symbol = listing.id == "0001652044:GOOGL:Nasdaq" ? "GOOG" : listing.symbol
@@ -2584,15 +2644,15 @@ private struct SECPeerComparisonSection: View {
         return owner.sessionID
     }
 
-    private func verifiedSeries(_ receipt: SECListingDetailReceipt?) -> [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]] {
+    private static func verifiedSeries(_ receipt: SECListingDetailReceipt?, now: Date) -> [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]] {
         guard let receipt, receipt.financialsRetrievedAt != nil else { return [:] }
         return Dictionary(uniqueKeysWithValues: ReportedScreenPeriod.allCases.compactMap { period in
-            let figures = SECListingSeries.metrics(receipt, period: period == .annual ? .annual : .quarterly, now: .now, includePeerStatements: true)
+            let figures = SECListingSeries.metrics(receipt, period: period == .annual ? .annual : .quarterly, now: now, includePeerStatements: true)
             return figures.isEmpty ? nil : (period, figures)
         })
     }
 
-    private func series(_ listing: SECListing, verified: [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]]) -> [ReportedScreenPeriod: Series] {
+    private static func series(_ listing: SECListing, verified: [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]]) -> [ReportedScreenPeriod: Series] {
         let archivedListing = IncludedSECComparisonPage.canonicalListing(listing) ?? listing
         return Dictionary(uniqueKeysWithValues: ReportedScreenPeriod.allCases.map { period in
             let figures = verified[period] ?? []
@@ -2604,7 +2664,7 @@ private struct SECPeerComparisonSection: View {
     private var industryPeers: SECIndustryPeers? {
         if connected, let industry, industry.session == owner.sessionID, industry.receipt.listing.id == first.id,
            industry.receipt.status == .available { return industry.receipt }
-        return IncludedReportedScreens.industryPeers(for: first)
+        return includedIndustry?.listing == first ? includedIndustry?.receipt : nil
     }
 
     private func setPeer(_ listing: SECListing?) {
@@ -2614,6 +2674,7 @@ private struct SECPeerComparisonSection: View {
         updatedPeer = true
         peerRead = nil
         checkedPeer = nil
+        preparedComparison = nil
         metricID = nil
         choosingMetric = false
         chartScale = nil
@@ -2626,10 +2687,19 @@ private struct SECPeerComparisonSection: View {
     }
 
     var body: some View {
+        let figuresRequest = comparisonRequest
         VStack(alignment: .leading, spacing: 12) {
             if let peer {
                 peerHeading(peer)
-                comparison(peer)
+                if let figuresRequest, let preparedComparison, preparedComparison.request.hasSameScope(as: figuresRequest) {
+                    comparison(peer, using: preparedComparison, preparingRefresh: preparedComparison.request != figuresRequest)
+                } else {
+                    if let openingQuarter {
+                        SectionHeader(title: "Quarter from earnings")
+                        releaseRow(first, quarter: openingQuarter, identifier: "sec.peer.openingQuarter.anchor")
+                    }
+                    ProgressView("Preparing reported figures").font(.kea(.footnote))
+                }
             } else {
                 if let openingQuarter {
                     SectionHeader(title: "Compare this quarter", detail: "Choose a peer for the quarter ended \(ResearchDate.display(openingQuarter.revenue.current.periodEnd)).")
@@ -2647,6 +2717,14 @@ private struct SECPeerComparisonSection: View {
         }
         .task(id: searchRequest) { if let request = searchRequest { await runSearch(request) } }
         .task(id: peerRequest) { if let request = peerRequest { await readPeer(request) } }
+        .task(id: figuresRequest) { if let figuresRequest { await prepareComparison(figuresRequest) } }
+        .task(id: peer == nil ? first : nil) {
+            guard peer == nil, includedIndustry?.listing != first else { return }
+            let listing = first
+            let receipt = await Task.detached(priority: .userInitiated) { IncludedReportedScreens.industryPeers(for: listing) }.value
+            guard !Task.isCancelled else { return }
+            includedIndustry = (listing, receipt)
+        }
         .task(id: releaseMonitorSession) {
             guard let session = releaseMonitorSession, monitoredReleases?.session != session,
                   let watch = try? await owner.readFilingWatch(), !Task.isCancelled, releaseMonitorSession == session else { return }
@@ -2668,6 +2746,22 @@ private struct SECPeerComparisonSection: View {
             guard let receipt = try? await owner.readIndustryPeers(first), !Task.isCancelled, owner.sessionID == session else { return }
             industry = (session, receipt)
         }
+    }
+
+    private func prepareComparison(_ request: ComparisonRequest) async {
+        guard comparisonRequest == request, preparedComparison?.request != request else { return }
+        let receipt = request.session != nil ? firstReceipt : nil
+        let checked = verifiedPeer(for: request.peer)
+        let data = await Task.detached(priority: .userInitiated) {
+            let now = Date.now
+            let anchor = Self.series(request.first, verified: Self.verifiedSeries(receipt, now: now))
+            let peer = Self.series(request.peer, verified: checked?.series ?? [:])
+            return PreparedComparison(request: request, anchor: anchor, peer: peer,
+                                      anchorReleases: receipt?.listing.id == request.first.id ? receipt?.validatedEarningsReleases(now: now) ?? [] : [],
+                                      peerReleases: checked?.releases ?? [])
+        }.value
+        guard !Task.isCancelled, comparisonRequest == request else { return }
+        preparedComparison = data
     }
 
     private func peerHeading(_ peer: SECListing) -> some View {
@@ -2757,20 +2851,18 @@ private struct SECPeerComparisonSection: View {
         }
     }
 
-    @ViewBuilder private func comparison(_ peer: SECListing) -> some View {
-        let anchor = series(first, verified: connected ? verifiedSeries(firstReceipt) : [:])
-        let retained = checkedPeer.flatMap { value in
-            connected && value.session == owner.sessionID && value.listingID == peer.id ? value : nil
-        }
-        let figures = series(peer, verified: retained?.series ?? [:])
+    @ViewBuilder private func comparison(_ peer: SECListing, using data: PreparedComparison, preparingRefresh: Bool) -> some View {
+        let anchor = data.anchor
+        let figures = data.peer
         let available = ReportedScreenPeriod.allCases.reversed().filter {
             anchor[$0]?.figures.isEmpty == false && figures[$0]?.figures.isEmpty == false
         }
         let selected = available.contains(period) ? period : available.first
-        let phase = peerRequest.flatMap { peerRead?.request == $0 ? peerRead?.phase : .checking }
+        let phase: PeerPhase? = preparingRefresh ? .checking
+            : peerRequest.flatMap { peerRead?.request == $0 ? peerRead?.phase : .checking }
         if let openingQuarter {
             selectedQuarter(openingQuarter, peer: peer, peerFigures: figures[.quarterly]?.figures ?? [],
-                            peerReleases: retained?.releases ?? [], checking: phase == .checking)
+                            peerReleases: data.peerReleases, checking: phase == .checking)
         }
         if let selected, let lhs = anchor[selected], let rhs = figures[selected] {
             if openingQuarter != nil { SectionHeader(title: "Financial statement history") }
@@ -2797,7 +2889,8 @@ private struct SECPeerComparisonSection: View {
                     .accessibilityIdentifier("sec.peer.periodLabel")
             }
             if selected == .quarterly {
-                earningsReleases(peer: peer, anchor: lhs, peerSeries: rhs, peerReleases: retained?.releases ?? [])
+                earningsReleases(peer: peer, anchor: lhs, peerSeries: rhs,
+                                 anchorReleases: data.anchorReleases, peerReleases: data.peerReleases)
             }
             reportedComparison(lhs, rhs, period: selected, peer: peer)
             if selected == .quarterly {
@@ -2827,9 +2920,9 @@ private struct SECPeerComparisonSection: View {
         }
     }
 
-    @ViewBuilder private func earningsReleases(peer: SECListing, anchor: Series, peerSeries: Series, peerReleases: [OwnerFilingWatch.Item]) -> some View {
+    @ViewBuilder private func earningsReleases(peer: SECListing, anchor: Series, peerSeries: Series,
+                                               anchorReleases: [OwnerFilingWatch.Item], peerReleases: [OwnerFilingWatch.Item]) -> some View {
         let now = Date.now
-        let anchorReleases = connected && firstReceipt?.listing.id == first.id ? firstReceipt?.validatedEarningsReleases(now: now) ?? [] : []
         let firstStatement = SECPeerComparison.latestQuarterlyStatement(in: anchor.figures, listing: first)
         let peerStatement = SECPeerComparison.latestQuarterlyStatement(in: peerSeries.figures, listing: peer)
         let firstRelease = earningsRelease(first, after: firstStatement?.point.periodEnd, retained: anchorReleases, now: now)
@@ -3557,11 +3650,15 @@ private struct SECPeerComparisonSection: View {
             let result = try await owner.readSECListing(request.listing)
             try Task.checkCancellation()
             guard peerRequest == request else { return }
-            let figures = verifiedSeries(result)
+            let (figures, releases) = await Task.detached(priority: .userInitiated) {
+                let now = Date.now
+                return (Self.verifiedSeries(result, now: now), result?.validatedEarningsReleases(now: now) ?? [])
+            }.value
+            try Task.checkCancellation()
+            guard peerRequest == request else { return }
             let retained = checkedPeer.flatMap { value in
                 value.session == request.session && value.listingID == request.listing.id ? value : nil
             }
-            let releases = result?.validatedEarningsReleases(now: .now) ?? []
             checkedPeer = .init(session: request.session, listingID: request.listing.id,
                                 series: (retained?.series ?? [:]).merging(figures) { _, updated in updated },
                                 releases: releases.isEmpty ? retained?.releases ?? [] : releases)
@@ -3793,6 +3890,7 @@ private struct SECListingReader: View {
     @EnvironmentObject private var router: AppRouter
     @Environment(\.locale) private var locale
     @State private var state: StateOfRead = .loading
+    @State private var comparisonReceiptRevision: UUID?
     @State private var pass = 0
     @StateObject private var activity = CompanyOverviewActivity()
     /// Bundled figures for the preview shown until the connected read finishes; prepared once off the main thread.
@@ -3928,7 +4026,8 @@ private struct SECListingReader: View {
                         }
                     Hairline()
                     VStack(alignment: .leading, spacing: 18) { figures(receipt) }.id(Anchor.financials)
-                    SECPeerComparisonSection(first: listing, firstReceipt: receipt).id(Anchor.compare)
+                    SECPeerComparisonSection(first: listing, firstReceipt: receipt, firstReceiptRevision: comparisonReceiptRevision)
+                        .id(Anchor.compare)
                     Hairline()
                     analystEntry.id(Anchor.analysts)
                     insiderEntry
@@ -3945,6 +4044,7 @@ private struct SECListingReader: View {
             do {
                 let result = try await owner.readSECListing(listing)
                 try Task.checkCancellation()
+                comparisonReceiptRevision = result.map { _ in UUID() }
                 state = result.map(StateOfRead.loaded) ?? .missing
             } catch is CancellationError { return }
             catch { if !Task.isCancelled { state = .failed } }
@@ -6814,7 +6914,7 @@ struct ListedPeerComparison: View {
     private let openingQuarter: SECPeerComparison.QuarterlyRelease?
     @EnvironmentObject private var owner: OwnerResearchStore
     @State private var phase: Phase = .checking
-    @State private var checked: (session: UUID, receipt: SECListingDetailReceipt)?
+    @State private var checked: (session: UUID, receipt: SECListingDetailReceipt, revision: UUID)?
     @State private var attempt = 0
 
     private enum Phase { case checking, available, unavailable, failed }
@@ -6847,9 +6947,11 @@ struct ListedPeerComparison: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                let listing = verified?.listing ?? included ?? (openingQuarter == nil ? nil : exact)
+                let receipt = verified
+                let listing = receipt?.listing ?? included ?? (openingQuarter == nil ? nil : exact)
                 if let listing {
-                    SECPeerComparisonSection(first: listing, firstReceipt: verified, suggestedPeer: suggestedPeer,
+                    SECPeerComparisonSection(first: listing, firstReceipt: receipt,
+                                             firstReceiptRevision: receipt == nil ? nil : checked?.revision, suggestedPeer: suggestedPeer,
                                              startingPeriod: startingPeriod,
                                              connectsToDirectory: true, openingQuarter: openingQuarter)
                         .id(listing.id)
@@ -6892,7 +6994,7 @@ struct ListedPeerComparison: View {
             try Task.checkCancellation()
             guard session == owner.sessionID else { return }
             guard let result, result.financialsRetrievedAt != nil else { phase = .unavailable; return }
-            checked = (session, result)
+            checked = (session, result, UUID())
             phase = .available
         } catch is CancellationError {
             return
