@@ -500,6 +500,15 @@ import Combine
         precondition(delivered.count == 1 && delivered[0].session == store.sessionID
                      && delivered[0].retrievedAt == receiptClock.formatted(.iso8601) && delivered[0].accountCount == 2,
                      "one validated snapshot from a coalesced read reaches listeners in the same session")
+        let portfolioReadTime = receiptClock
+        receiptClock = portfolioReadTime.addingTimeInterval(119)
+        precondition(store.brokeragePortfolioReadDelay == 1 && !store.brokeragePortfolioReadIsDue,
+                     "switching tabs near the interval boundary waits only for the remainder")
+        receiptClock = portfolioReadTime.addingTimeInterval(120)
+        precondition(store.brokeragePortfolioReadDelay == 0 && store.brokeragePortfolioReadIsDue)
+        receiptClock = portfolioReadTime.addingTimeInterval(-1)
+        precondition(store.brokeragePortfolioReadIsDue, "adjusting the device clock cannot strand the refresh")
+        receiptClock = portfolioReadTime
         let fundingSession = store.sessionID
         let interval = BrokerageActivity.BalanceInterval(after: "2026-11-25", through: "2026-11-26")!
         let review = BrokerageActivity.BalanceFundingReview(deposits: 50, withdrawals: -10, hasOtherMovements: false,

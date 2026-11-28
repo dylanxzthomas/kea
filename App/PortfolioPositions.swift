@@ -3402,7 +3402,7 @@ struct PortfolioChangesSection: View {
                 if origin == .portfolio, linkedDigest == nil { SectionHeader(title: "What changed") }
                 CorporateTransactionEntry(issuers: transactionIssuers)
                 if let result = current {
-                    if slots.isEmpty {
+                    if slots.isEmpty && !result.checkingWider {
                         Text(result.checkedThrough == nil || unreadableAccounts > 0 ? "Complete filing coverage is unavailable."
                                                                                      : "No recent filings from these holdings.")
                             .font(.kea(.footnote)).foregroundStyle(Palette.muted)
@@ -3417,7 +3417,8 @@ struct PortfolioChangesSection: View {
                             .font(.kea(.caption)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
                     }
                     if result.checkingWider {
-                        ProgressView("Checking other holdings").font(.kea(.caption))
+                        ProgressView("Checking holdings filings").font(.kea(.caption))
+                            .accessibilityIdentifier("portfolio.changes.checking")
                     } else {
                         coverageDetails(result.checkedThrough, missing: result.missingSymbols, earlierMonitor: result.showingEarlierMonitor)
                     }
@@ -3740,6 +3741,34 @@ struct PortfolioChangesSection: View {
         .accessibilityIdentifier("portfolio.change.quarter.\(symbol)")
     }
 
+    @MainActor private func showPreviouslyVerifiedFilings(for requested: Key, readID: UUID) async {
+        let watch = owner.currentFilingWatch
+        let listingWatch = owner.currentListingWatch
+        let archive = owner.currentListedEarningsArchive
+        let at = Date.now
+        let holdings = PortfolioChanges.addingUncoveredDirectoryListings(requested.scope, watch: watch,
+                                                                       listingWatch: listingWatch, now: at)
+        let retained = owner.retainedHeldSECFilings(for: holdings.listings, expectedIssuers: holdings.expectedIssuers)
+        let rejected = owner.rejectedHeldSECFilings(for: holdings.listings, expectedIssuers: holdings.expectedIssuers)
+        guard watch != nil || listingWatch != nil || archive != nil || !retained.isEmpty || !rejected.isEmpty else { return }
+        let archiveListings = includedListings(in: holdings).filter(IncludedListedEarnings.supports)
+        let directory = owner.companies
+        let newestFirst = linkedFilingsNewestFirst
+        let changes = await Task.detached(priority: .userInitiated) {
+            PortfolioChanges.select(watch: watch, directory: directory, scope: holdings, listed: rejected,
+                                    listingWatch: listingWatch, retained: retained, archive: archive,
+                                    archiveListings: archiveListings, session: requested.session, readAt: at,
+                                    latestMaterialFirst: newestFirst)
+        }.value
+        let rejectedIDs = Set(rejected.map(\.id))
+        guard !Task.isCancelled, owner.isConnected, requested == key, activeRead == readID,
+              !changes.isEmpty || !rejectedIDs.isEmpty,
+              rejectedIDs == Set(owner.rejectedHeldSECFilings(for: holdings.listings, expectedIssuers: holdings.expectedIssuers).map(\.id))
+        else { return }
+        // The first rows may come from checked records, but the fresh coverage date waits for the new read.
+        result = (requested, changes, nil, true, false, rejectedIDs, [])
+    }
+
     /// Only while the originating tab root is visible and connected; a new session or scope always reads once.
     @MainActor private func read(explicit: Bool = false) async {
         let requested = key
@@ -3752,9 +3781,9 @@ struct PortfolioChangesSection: View {
         defer { if activeRead == readID { activeRead = nil } }
         policy.began(session: requested.session, at: Date())
         async let companyRead: OwnerFilingWatch? = requested.scope.companies.isEmpty ? nil : try? owner.readFilingWatch()
-        if !owner.listingWatchUnsupported {
-            _ = try? await owner.readListingWatch()
-        }
+        async let followedRead: SECListingWatchReceipt? = owner.listingWatchUnsupported ? nil : try? owner.readListingWatch()
+        if newScope { await showPreviouslyVerifiedFilings(for: requested, readID: readID) }
+        _ = await followedRead
         let listingWatch = owner.currentListingWatch
         let freshWatch = await companyRead
         guard !Task.isCancelled, owner.isConnected, requested == key else { return }

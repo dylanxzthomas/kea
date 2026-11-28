@@ -63,6 +63,12 @@ struct UpdatesView: View {
         return owner.sessionID
     }
 
+    private var followedReadSession: UUID? {
+        // The linked holdings feed already reads the listing watch as part of checking its exact scope.
+        guard FilingScope(rawValue: filingScopeRaw) != .holdings else { return nil }
+        return listingReadSession
+    }
+
     private var showsNow: Bool {
         router.tab == .updates && router.updates.isEmpty && section.wrappedValue == .now
             && scenePhase == .active && store.mode != .demo
@@ -108,8 +114,8 @@ struct UpdatesView: View {
         .keaTabTitle("Updates")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
         .fullScreenCover(item: $workspace) { OwnerWorkspaceView(start: $0) }
-        .task(id: listingReadSession) {
-            guard let session = listingReadSession else { return }
+        .task(id: followedReadSession) {
+            guard let session = followedReadSession else { return }
             await readFollowedFilings(session: session)
         }
         .task(id: query) {
@@ -126,7 +132,7 @@ struct UpdatesView: View {
     }
 
     @MainActor private func readFollowedFilings(session: UUID) async {
-        while !Task.isCancelled, listingReadSession == session, !owner.listingWatchUnsupported {
+        while !Task.isCancelled, followedReadSession == session, !owner.listingWatchUnsupported {
             do {
                 try await owner.readListingWatch()
                 listingReadFailed = false
@@ -523,20 +529,24 @@ private struct LinkedHoldingsFilingUpdates: View {
 
     @MainActor private func readWhileVisible() async {
         while visible, owner.isConnected, !Task.isCancelled {
-            await read()
-            do { try await Task.sleep(for: .seconds(OwnerResearchStore.brokerageRefreshInterval)) }
+            let remaining = owner.brokeragePortfolioReadDelay
+            let delay: TimeInterval
+            if retries == handledRetry, remaining > 0, failed || owner.recentBrokeragePortfolio != nil {
+                if !hasReadHoldings, owner.recentBrokeragePortfolio != nil { hasReadHoldings = true }
+                delay = remaining
+            } else {
+                handledRetry = retries
+                await read()
+                let next = owner.brokeragePortfolioReadDelay
+                delay = next > 0 ? next : OwnerResearchStore.brokerageRefreshInterval
+            }
+            do { try await Task.sleep(for: .seconds(delay)) }
             catch { return }
         }
     }
 
     @MainActor private func read() async {
         guard visible, owner.isConnected, !Task.isCancelled else { return }
-        let requestedRetry = retries != handledRetry
-        handledRetry = retries
-        if !requestedRetry, !owner.brokeragePortfolioReadIsDue, failed || owner.recentBrokeragePortfolio != nil {
-            if owner.recentBrokeragePortfolio != nil { hasReadHoldings = true }
-            return
-        }
         let session = owner.sessionID
         do {
             guard let result = try await owner.readBrokeragePortfolio(), result.status != .unavailable else {

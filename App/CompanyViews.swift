@@ -2483,11 +2483,11 @@ struct IncludedSECComparisonPage: View {
         }
     }
 
-    static func canonicalListing(_ listing: SECListing) -> SECListing? {
+    nonisolated static func canonicalListing(_ listing: SECListing) -> SECListing? {
         IncludedReportedScreens.comparisonListing(symbol: listing.symbol, cik: listing.cik, exchange: listing.exchange)
     }
 
-    private static func hasFigures(_ listing: SECListing) -> Bool {
+    private nonisolated static func hasFigures(_ listing: SECListing) -> Bool {
         ReportedScreenPeriod.allCases.contains { !SECListingSeries.includedMetrics(listing, period: $0).isEmpty }
     }
 
@@ -2644,7 +2644,7 @@ private struct SECPeerComparisonSection: View {
         return owner.sessionID
     }
 
-    private static func verifiedSeries(_ receipt: SECListingDetailReceipt?, now: Date) -> [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]] {
+    private nonisolated static func verifiedSeries(_ receipt: SECListingDetailReceipt?, now: Date) -> [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]] {
         guard let receipt, receipt.financialsRetrievedAt != nil else { return [:] }
         return Dictionary(uniqueKeysWithValues: ReportedScreenPeriod.allCases.compactMap { period in
             let figures = SECListingSeries.metrics(receipt, period: period == .annual ? .annual : .quarterly, now: now, includePeerStatements: true)
@@ -2652,7 +2652,7 @@ private struct SECPeerComparisonSection: View {
         })
     }
 
-    private static func series(_ listing: SECListing, verified: [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]]) -> [ReportedScreenPeriod: Series] {
+    private nonisolated static func series(_ listing: SECListing, verified: [ReportedScreenPeriod: [SECListingDetailReceipt.Metric]]) -> [ReportedScreenPeriod: Series] {
         let archivedListing = IncludedSECComparisonPage.canonicalListing(listing) ?? listing
         return Dictionary(uniqueKeysWithValues: ReportedScreenPeriod.allCases.map { period in
             let figures = verified[period] ?? []

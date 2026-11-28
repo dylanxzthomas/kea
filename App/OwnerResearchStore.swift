@@ -1220,9 +1220,13 @@ final class OwnerResearchStore: ObservableObject {
         return receipt
     }
 
-    var brokeragePortfolioReadIsDue: Bool {
-        lastBrokerageRead.map { now().timeIntervalSince($0) >= Self.brokerageRefreshInterval } ?? true
+    var brokeragePortfolioReadDelay: TimeInterval {
+        guard let lastBrokerageRead else { return 0 }
+        let elapsed = now().timeIntervalSince(lastBrokerageRead)
+        return elapsed < 0 ? 0 : max(0, Self.brokerageRefreshInterval - elapsed)
     }
+
+    var brokeragePortfolioReadIsDue: Bool { brokeragePortfolioReadDelay == 0 }
 
     private func retainBrokeragePortfolio(_ receipt: BrokeragePortfolioReceipt?) {
         let accounts = receipt?.accounts ?? []
