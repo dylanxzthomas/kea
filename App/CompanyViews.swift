@@ -1223,11 +1223,8 @@ struct SECListingView: View {
             FundResearchView(fund: fund).id(listing.id)
         } else if listing.valid && store.mode != .demo && owner.isConnected && (!prefersIncluded || embeddedListing != nil) {
             SECListingReader(listing: listing).id("\(owner.sessionID)|\(listing.id)")
-        } else if listing.valid && store.mode != .demo,
-                  IncludedListedFinancialHistory.history(for: listing) != nil
-                    || !IncludedReportedScreens.facts(for: listing, period: .quarterly).isEmpty
-                    || !IncludedReportedScreens.facts(for: listing, period: .annual).isEmpty {
-            IncludedSECListingReader(listing: listing).id(listing.id)
+        } else if listing.valid && store.mode != .demo {
+            IncludedSECListingRoute(listing: listing).id(listing)
         } else {
             RouteUnavailableView(title: "SEC listing unavailable",
                                  message: "Return to Companies to find a listing on your connected private desk.")
@@ -1239,6 +1236,47 @@ struct SECListingView: View {
         self.selected = nil
         if let originTab { router.switchListing(to: selected, from: listing, in: originTab) }
         else { embeddedListing = selected }
+    }
+}
+
+private struct IncludedSECListingRoute: View {
+    let listing: SECListing
+    @State private var available: Bool?
+
+    var body: some View {
+        Group {
+            if let available {
+                if available {
+                    IncludedSECListingReader(listing: listing)
+                } else {
+                    RouteUnavailableView(title: "SEC listing unavailable",
+                                         message: "Return to Companies to find a listing on your connected private desk.")
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    SectionHeader(title: listing.name, detail: "\(listing.symbol) · \(listing.exchange)")
+                    ProgressView("Reading included SEC reports").font(.kea(.footnote))
+                }
+                .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .canvasBackground()
+                .navigationTitle(listing.symbol)
+                .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+        .task(id: listing) {
+            guard available == nil else { return }
+            let requested = listing
+            let result = await Task.detached(priority: .userInitiated) {
+                let hasFigures = ReportedScreenPeriod.allCases.contains {
+                    !IncludedReportedScreens.facts(for: requested, period: $0).isEmpty
+                }
+                // Prepare the archives before the research view asks for their figures.
+                let hasHistory = IncludedListedFinancialHistory.history(for: requested) != nil
+                return hasFigures || hasHistory
+            }.value
+            guard !Task.isCancelled else { return }
+            available = result
+        }
     }
 }
 

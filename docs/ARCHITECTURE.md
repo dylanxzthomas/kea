@@ -75,6 +75,8 @@ The included archive has a compact listing directory for exact issuer and exchan
 
 Updates loads the signed-out filing list once per follow selection and day, then uses the same rows to choose and render the lead. Connected Updates also checks the identity of the accepted follow receipt and the set of filing events already shown by the brief monitor. The Screener loads its included rankings off the main thread for the selected metric, period, thresholds and industry. It continues to prefer current or retained private results for that exact selection.
 
+An included company route shows its listing identity while it checks the bundled financial records in the background. The company switcher owns each read by exact listing identity, so a slow read cannot fill another listing’s page.
+
 ### Detailed route map
 
 ```mermaid
