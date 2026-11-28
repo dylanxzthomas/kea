@@ -3,11 +3,23 @@ import CryptoKit
 
 /// Listing identity only. The original receipts still supply every displayed financial figure.
 struct IncludedArchiveDirectory: Codable {
+    struct HistoryRange: Codable {
+        let offset: Int
+        let length: Int
+
+        func range(in archive: Data) -> Range<Data.Index>? {
+            guard offset >= 0, length > 0, offset <= archive.count, length <= archive.count - offset else { return nil }
+            let start = archive.startIndex + offset
+            return start..<(start + length)
+        }
+    }
+
     let screenHash: String
     let historyHash: String
     let latestScreen: Date?
     let listings: [SECListing]
     let historyListings: [SECListing]
+    var historyRanges: [String: HistoryRange]? = nil
 
     static let resource = "Listing-directory"
     static let screens = "Stock-screens"
@@ -45,6 +57,13 @@ struct IncludedArchiveDirectory: Codable {
               Set(index.listings.map(\.id)).count == index.listings.count,
               Set(index.historyListings.map(\.id)).count == index.historyListings.count,
               index.listings.allSatisfy(\.valid), index.historyListings.allSatisfy(\.valid) else { return nil }
+        if let indexed = index.historyRanges {
+            guard indexed.count <= IncludedListedFinancialHistory.listingLimit,
+                  Set(indexed.keys) == Set(index.historyListings.map(\.id)) else { return nil }
+            let ranges = indexed.values.compactMap { $0.range(in: histories) }.sorted { $0.lowerBound < $1.lowerBound }
+            guard ranges.count == indexed.count,
+                  zip(ranges, ranges.dropFirst()).allSatisfy({ $0.upperBound <= $1.lowerBound }) else { return nil }
+        }
         return index
     }
 
@@ -181,17 +200,17 @@ enum IncludedFinancialHistory {
 }
 
 enum IncludedListedFinancialHistory {
-    private static let validatedListings = IncludedReceiptChecks<Bool>()
-    private static let available: [String: SECListingDetailReceipt] = {
-        guard let data = IncludedArchiveDirectory.read(IncludedArchiveDirectory.histories) else { return [:] }
-        return decode(data)
-    }()
+    static let listingLimit = 72
+    private static let archiveByteLimit = 4_000_000
+    private static let validatedListings = IncludedReceiptChecks<SECListingDetailReceipt?>()
+    private static let archive = IncludedArchiveDirectory.read(IncludedArchiveDirectory.histories)
+    private static let available = archive.map(decode) ?? [:]
 
     static func decode(_ data: Data) -> [String: SECListingDetailReceipt] {
         // Match the listed-history exporter’s caps before decoding the bundled receipts.
-        guard data.count <= 4_000_000,
+        guard data.count <= archiveByteLimit,
               let entries = try? ResearchJSON.decoder.decode([String: SECListingDetailReceipt].self, from: data),
-              entries.count <= 72 else { return [:] }
+              entries.count <= listingLimit else { return [:] }
         return entries.filter { $0.key == $0.value.listing.id }
     }
 
@@ -203,16 +222,26 @@ enum IncludedListedFinancialHistory {
     private static let listingsByID = Dictionary(uniqueKeysWithValues: listings.map { ($0.id, $0) })
 
     static func history(for listing: SECListing) -> SECListingDetailReceipt? {
-        guard let receipt = available[listing.id], receipt.listing == listing else { return nil }
-        let verified = validatedListings.value(for: listing.id) {
-            valid(receipt, for: listing, now: .now)
+        guard listingsByID[listing.id] == listing else { return nil }
+        return validatedListings.value(for: listing.id) {
+            let index = IncludedArchiveDirectory.bundled?.historyRanges?[listing.id]
+            let indexed = archive.flatMap { data in index.flatMap { decode(data, range: $0, for: listing) } }
+            guard let receipt = indexed ?? available[listing.id], receipt.listing == listing,
+                  valid(receipt, for: listing, now: .now) else { return nil }
+            return receipt
         }
-        return verified ? receipt : nil
+    }
+
+    static func decode(_ archive: Data, range: IncludedArchiveDirectory.HistoryRange, for listing: SECListing) -> SECListingDetailReceipt? {
+        guard archive.count <= archiveByteLimit, let bytes = range.range(in: archive),
+              let receipt = try? ResearchJSON.decoder.decode(SECListingDetailReceipt.self, from: archive[bytes]),
+              receipt.listing == listing else { return nil }
+        return receipt
     }
 
     static func exactComparison(for listing: SECListing, filing: SECListingDetailReceipt.Filing,
                                 now: Date) -> SECListingDetailReceipt.ReportedChanges.Report? {
-        guard let archivedListing = available[listing.id]?.listing else { return nil }
+        guard let archivedListing = listingsByID[listing.id] else { return nil }
         return history(for: archivedListing)?.archivedReportedChange(for: filing, now: now)
     }
 

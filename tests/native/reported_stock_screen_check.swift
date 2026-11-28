@@ -127,6 +127,27 @@ import Foundation
         let historyListings = IncludedListedFinancialHistory.decode(histories).values.map(\.listing).sorted { $0.id < $1.id }
         precondition(index.historyListings == historyListings)
         precondition(index.listings == IncludedArchiveDirectory.identities(included, historyListings: historyListings))
+        let ranges = index.historyRanges!
+        let archived = try JSONSerialization.jsonObject(with: histories) as! [String: Any]
+        for listing in historyListings {
+            let location = ranges[listing.id]!
+            let bytes = location.range(in: histories)!
+            let row = try JSONSerialization.jsonObject(with: histories[bytes]) as! NSDictionary
+            precondition(row.isEqual(archived[listing.id]))
+            precondition(IncludedListedFinancialHistory.decode(histories, range: location, for: listing)?.listing == listing)
+        }
+        let sample = historyListings[0], other = historyListings[1]
+        precondition(IncludedListedFinancialHistory.decode(histories, range: ranges[sample.id]!, for: other) == nil)
+        precondition(IncludedListedFinancialHistory.decode(histories, range: .init(offset: Int.max, length: 2), for: sample) == nil)
+        var olderIndex = try JSONSerialization.jsonObject(with: indexBytes) as! [String: Any]
+        olderIndex.removeValue(forKey: "historyRanges")
+        let olderIndexBytes = try JSONSerialization.data(withJSONObject: olderIndex)
+        precondition(IncludedArchiveDirectory.verified(olderIndexBytes, screens: includedData, histories: histories, now: .now)?.historyListings == historyListings)
+        var displaced = ranges
+        displaced[other.id] = ranges[sample.id]
+        olderIndex["historyRanges"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(displaced))
+        let overlappingIndex = try JSONSerialization.data(withJSONObject: olderIndex)
+        precondition(IncludedArchiveDirectory.verified(overlappingIndex, screens: includedData, histories: histories, now: .now) == nil)
         let screenDates = included.compactMap { OwnerFilingCheckValidator.timestamp($0.asOf) }
         precondition(index.latestScreen == screenDates.max())
         let firstScreen = screenDates.min()!
