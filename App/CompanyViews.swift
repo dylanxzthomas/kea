@@ -274,6 +274,44 @@ enum IncludedListingSearch {
 }
 // END FOUNDATION INCLUDED LISTING SEARCH
 
+// BEGIN FOUNDATION INCLUDED PEER SUGGESTIONS
+/// Included peer suggestions (CLAUDE-128). The empty peer search derives suggestions from
+/// `IncludedListedFinancialHistory.listings`, whose first use reads and hashes the bundled directory. Until that
+/// read has happened, the suggestions are prepared off the main thread; the derivation itself is unchanged.
+enum IncludedPeerSuggestions {
+    typealias Suggestions = (title: String, listings: [SECListing])
+
+    /// Suggestions for exactly one first stock; `suggestions == nil` is a verified "no suggested group".
+    struct Prepared {
+        let listing: SECListing
+        let suggestions: Suggestions?
+    }
+
+    enum Phase {
+        case preparing
+        case ready(Suggestions?)
+        var isPreparing: Bool { if case .preparing = self { true } else { false } }
+    }
+
+    /// The phase for `listing` without reading the directory on the calling thread. Suggestions prepared for
+    /// another first stock are never returned.
+    static func phase(for listing: SECListing, prepared: Prepared?) -> Phase {
+        if let prepared, prepared.listing == listing { return .ready(prepared.suggestions) }
+        guard IncludedListingSearch.isDirectoryReady else { return .preparing }
+        return .ready(SECPeerComparison.suggestedPeers(for: listing, in: IncludedListedFinancialHistory.listings))
+    }
+
+    /// Reads the directory once (so a typed query matches in place afterwards), then derives the suggestions,
+    /// both off the calling thread.
+    static func prepare(_ listing: SECListing) async -> Prepared {
+        await IncludedListingSearch.prepareDirectory()
+        return await Task.detached(priority: .userInitiated) {
+            Prepared(listing: listing, suggestions: SECPeerComparison.suggestedPeers(for: listing, in: IncludedListedFinancialHistory.listings))
+        }.value
+    }
+}
+// END FOUNDATION INCLUDED PEER SUGGESTIONS
+
 private struct SECListingSearchSection: View {
     struct Key: Hashable { let session: UUID; let query: String }
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -2605,6 +2643,9 @@ private struct SECPeerComparisonSection: View {
     @State private var peerAttempt = 0
     @State private var industry: (session: UUID, receipt: SECIndustryPeers)?
     @State private var includedIndustry: (listing: SECListing, receipt: SECIndustryPeers?)?
+    /// Included suggestions and matches read off the main thread while the bundled directory wasn't ready.
+    @State private var includedSuggestions: IncludedPeerSuggestions.Prepared?
+    @State private var includedSearch: IncludedListingSearch.Prepared?
     @State private var updatedPeer = false
     @State private var source: Source?
     @State private var exportDocument: ComparisonCSVDocument?
@@ -2739,6 +2780,51 @@ private struct SECPeerComparisonSection: View {
         })
     }
 
+    private struct IncludedRequest: Equatable {
+        let first: SECListing
+        let query: String
+        let preparing: Bool
+    }
+
+    /// One render's included phase while choosing a peer: suggestions for the empty query, matches for a typed one.
+    private struct IncludedState {
+        let request: IncludedRequest
+        let suggestions: IncludedPeerSuggestions.Phase?
+        let matches: IncludedListingSearch.Phase?
+    }
+
+    /// Computed once per render, so the rows shown and the preparation task's key come from the same phase.
+    private var includedState: IncludedState? {
+        guard peer == nil else { return nil }
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            let phase = IncludedPeerSuggestions.phase(for: first, prepared: includedSuggestions)
+            return .init(request: .init(first: first, query: trimmed, preparing: phase.isPreparing), suggestions: phase, matches: nil)
+        }
+        let phase = includedMatches(trimmed)
+        return .init(request: .init(first: first, query: trimmed, preparing: phase == .preparing), suggestions: nil, matches: phase)
+    }
+
+    /// Included matches for a typed query; an invalid query is a verified empty result, never preparing.
+    private func includedMatches(_ trimmed: String) -> IncludedListingSearch.Phase {
+        SECListing.validQuery(trimmed) ? IncludedListingSearch.phase(for: trimmed, prepared: includedSearch) : .ready([])
+    }
+
+    /// Stores a result for any render that showed preparing, even when the directory became ready in between.
+    private func prepareIncluded(_ request: IncludedRequest) async {
+        guard request.preparing else { return }
+        if request.query.isEmpty {
+            let result = await IncludedPeerSuggestions.prepare(request.first)
+            guard !Task.isCancelled, result.listing == first else { return }
+            includedSuggestions = result
+        } else {
+            guard IncludedListingSearch.needsPreparedResult(query: request.query, rendered: .preparing, prepared: includedSearch) else { return }
+            let result = await IncludedListingSearch.prepare(request.query)
+            guard !Task.isCancelled, result.query == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+            includedSearch = result
+        }
+    }
+
     private var industryPeers: SECIndustryPeers? {
         if connected, let industry, industry.session == owner.sessionID, industry.receipt.listing.id == first.id,
            industry.receipt.status == .available { return industry.receipt }
@@ -2766,6 +2852,7 @@ private struct SECPeerComparisonSection: View {
 
     var body: some View {
         let figuresRequest = comparisonRequest
+        let included = includedState
         VStack(alignment: .leading, spacing: 12) {
             if let peer {
                 peerHeading(peer)
@@ -2790,10 +2877,11 @@ private struct SECPeerComparisonSection: View {
                     .onSubmit { peerSearchFocused = false }
                     .padding(10).background(Palette.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .accessibilityIdentifier("sec.peer.search")
-                results
+                if let included { results(included) }
             }
         }
         .task(id: searchRequest) { if let request = searchRequest { await runSearch(request) } }
+        .task(id: included?.request) { if let request = included?.request { await prepareIncluded(request) } }
         .task(id: peerRequest) { if let request = peerRequest { await readPeer(request) } }
         .task(id: figuresRequest) { if let figuresRequest { await prepareComparison(figuresRequest) } }
         .task(id: peer == nil ? first : nil) {
@@ -2862,12 +2950,16 @@ private struct SECPeerComparisonSection: View {
         }
     }
 
-    @ViewBuilder private var results: some View {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    @ViewBuilder private func results(_ included: IncludedState) -> some View {
+        let trimmed = included.request.query
         if trimmed.isEmpty {
             Text("Find a listed company by ticker or name to compare its reported financials.")
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
-            let suggestions = SECPeerComparison.suggestedPeers(for: first, in: IncludedListedFinancialHistory.listings)
+            let suggestionPhase = included.suggestions ?? .preparing
+            let suggestions: IncludedPeerSuggestions.Suggestions? = if case .ready(let found) = suggestionPhase { found } else { nil }
+            if suggestionPhase.isPreparing {
+                ProgressView("Finding suggested peers").font(.kea(.footnote)).foregroundStyle(Palette.muted)
+            }
             if let suggestions {
                 SectionHeader(title: suggestions.title)
                 ForEach(suggestions.listings) { listing in peerOption(listing) }
@@ -2887,9 +2979,17 @@ private struct SECPeerComparisonSection: View {
                 }
             }
         } else {
-            let local = IncludedReportedScreens.listings(matching: trimmed)
-            let phase = searchRequest.flatMap { search?.request == $0 ? search?.phase : .searching }
-            let remote: [SECListing] = if case .found(let listings)? = phase { listings } else { [] }
+            let localPhase = included.matches ?? .preparing
+            let local: [SECListing] = if case .ready(let found) = localPhase { found } else { [] }
+            let connectedPhase = searchRequest.flatMap { search?.request == $0 ? search?.phase : .searching }
+            // Until the included directory is read, an empty list isn't a verified "no match": signed out or with a
+            // connected result in hand, keep searching. Connected failures still show, with their retry.
+            let phase: Search? = switch (localPhase, connectedPhase) {
+            case (.preparing, nil), (.preparing, .found?): .searching
+            default: connectedPhase
+            }
+            // Verified connected rows stay visible while the bundled archive is still being read.
+            let remote: [SECListing] = if case .found(let listings)? = connectedPhase { listings } else { [] }
             let listings = SECPeerComparison.searchMatches(included: local, verified: remote, query: trimmed)
             ForEach(listings) { peerOption($0) }
             switch phase {
