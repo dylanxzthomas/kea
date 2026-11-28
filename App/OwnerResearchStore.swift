@@ -250,6 +250,12 @@ final class OwnerResearchStore: ObservableObject {
     private var listingDetailReads: [String: Task<SECListingDetailReceipt?, Error>] = [:]
     private var listedEarningsRead: Task<ListedEarningsArchiveReceipt?, Error>?
     private(set) var currentListedEarningsArchive: ListedEarningsArchiveReceipt?
+    private struct FilingWatchRead {
+        let id = UUID()
+        var task: Task<OwnerFilingWatch?, Error>?
+        var observed = false
+    }
+    private var filingWatchRead: FilingWatchRead?
     private var heldFilingReads: [String: HeldSECFilingReceipt.Entry] = [:]
     private var heldFilingRequests: [String: UUID] = [:]
     private var brokeragePortfolioRead: (epoch: Int, task: Task<BrokeragePortfolioReceipt?, Error>)?
@@ -407,6 +413,7 @@ final class OwnerResearchStore: ObservableObject {
         listingDetailReads.removeAll()
         listedEarningsRead?.cancel(); listedEarningsRead = nil
         currentListedEarningsArchive = nil
+        filingWatchRead?.task?.cancel(); filingWatchRead = nil
         heldFilingReads.removeAll()
         heldFilingRequests.removeAll()
         brokeragePortfolioRead?.task.cancel(); brokeragePortfolioRead = nil
@@ -708,19 +715,44 @@ final class OwnerResearchStore: ObservableObject {
         return response
     }
 
-    /// Read the server's stored monitoring receipt with the current private session.
+    /// Read the server's stored monitoring receipt. Readers of the same private session share an in-flight check.
     func readFilingWatch() async throws -> OwnerFilingWatch? {
         try Task.checkCancellation()
         guard isConnected else { throw CancellationError() }
         guard let read = loaders?.filingWatch else { return nil }
-        let capturedSession = sessionID, registry = companies
-        let response = try await read()
+        let session = sessionID
+        let id: UUID, task: Task<OwnerFilingWatch?, Error>
+        if let pending = filingWatchRead, let active = pending.task {
+            id = pending.id
+            task = active
+        } else {
+            let registry = companies
+            task = Task { [weak self] in
+                let response = try await read()
+                try Task.checkCancellation()
+                guard let self, self.isConnected, self.sessionID == session else { throw CancellationError() }
+                let checked = self.now()
+                try await Task.detached { try response?.validate(companies: registry, now: checked) }.value
+                return response
+            }
+            let pending = FilingWatchRead(task: task)
+            filingWatchRead = pending
+            id = pending.id
+        }
+        defer { if filingWatchRead?.id == id { filingWatchRead?.task = nil } }
+        let response: OwnerFilingWatch?
+        do { response = try await task.value }
+        catch {
+            try Task.checkCancellation()
+            guard isConnected, session == sessionID else { throw CancellationError() }
+            throw error
+        }
         try Task.checkCancellation()
-        guard isConnected, sessionID == capturedSession else { throw CancellationError() }
-        try response?.validate(companies: registry, now: now())
-        if let response {
+        guard isConnected, sessionID == session else { throw CancellationError() }
+        if let response, filingWatchRead?.id == id, filingWatchRead?.observed == false {
+            filingWatchRead?.observed = true
             if currentFilingWatch != response { currentFilingWatch = response }
-            didReadFilingWatch?(response, capturedSession)
+            didReadFilingWatch?(response, session)
         }
         return response
     }

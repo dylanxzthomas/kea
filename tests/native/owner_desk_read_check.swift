@@ -108,10 +108,20 @@ import Foundation
         let currentWatch = try receipt(schema: "owner-filing-watch-v1")
         let accepted = Task { try await owner.readFilingWatch() }
         try await waitFor { reader.monitor.count == 1 }
+        var waitingForMonitor = false
+        let joined = Task {
+            waitingForMonitor = true
+            return try await owner.readFilingWatch()
+        }
+        try await waitFor { waitingForMonitor }
+        check(reader.monitor.count == 1, "Two active screens share one monitor request")
+        accepted.cancel()
         reader.monitor[0].resume(returning: currentWatch)
-        _ = try await accepted.value
+        do { _ = try await accepted.value; preconditionFailure("Cancelled monitor subscriber was accepted") }
+        catch is CancellationError { checks += 1 }
+        check(try await joined.value == currentWatch, "The remaining screen receives the same verified receipt")
         check(observedSessions == [owner.sessionID] && owner.currentFilingWatch == currentWatch,
-              "A validated monitor receipt triggers the observer and supplies current-session evidence")
+              "A shared verified monitor receipt triggers one observer and supplies current-session evidence")
         let invalid = Task { try await owner.readFilingWatch() }
         try await waitFor { reader.monitor.count == 2 }
         reader.monitor[1].resume(returning: try receipt(schema: "unrecognized"))
