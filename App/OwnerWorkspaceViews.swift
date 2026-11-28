@@ -1081,6 +1081,7 @@ struct OwnerLeadFigure: View {
 /// Explicit session entry. Remembering is opt-in and never reconnects by itself.
 /// Tokens stay out of published state, ordinary persistence and reading-data exports.
 struct OwnerConnectionView: View {
+    var closePortfolioSetup: (() -> Void)? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dismiss) private var dismiss
     @State private var address = ""
@@ -1103,6 +1104,30 @@ struct OwnerConnectionView: View {
     }
 
     var body: some View {
+        Group {
+            if let closePortfolioSetup { portfolioSetup(close: closePortfolioSetup) }
+            else { connectionForm }
+        }
+        .canvasBackground()
+        .onAppear {
+            if address.isEmpty { address = owner.server }
+            owner.loadRememberedConnection() // Local Keychain only; never connects or sends a request.
+        }
+        .onDisappear { clearForm() }
+        .onChange(of: owner.connection) { _, state in
+            if submitted, state == .connected, owner.rememberedConnectionWarning == nil {
+                if let closePortfolioSetup { closePortfolioSetup() } else { dismiss() }
+            }
+        }
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json], allowsMultipleSelection: false) { result in
+            switch result {
+            case .success(let urls): if let url = urls.first { connect(sessionFile: url) }
+            case .failure: entryError = "No connection file was read."
+            }
+        }
+    }
+
+    private var connectionForm: some View {
         Form {
             Section {
                 Text("Research your companies").font(.display(.title2))
@@ -1130,11 +1155,7 @@ struct OwnerConnectionView: View {
                 remoteReview(stagedImport)
             } else {
                 Section {
-                    Button {
-                        entryError = nil
-                        submitted = false
-                        showImporter = true
-                    } label: {
+                    Button(action: chooseFile) {
                         Label("Choose session file", systemImage: "doc.badge.gearshape")
                     }
                     .fontWeight(.semibold)
@@ -1188,30 +1209,81 @@ struct OwnerConnectionView: View {
             .font(.kea(.subheadline)).foregroundStyle(.secondary)
         }
         .scrollContentBackground(.hidden)
-        .canvasBackground()
         .navigationTitle("Connection")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") {
-            owner.cancelPendingConnectionRemembering()
-            clearStagedImport(); token = ""; rememberConnection = false; dismiss()
+            clearForm()
+            dismiss()
         }.fontWeight(.semibold) } }
-        .onAppear {
-            if address.isEmpty { address = owner.server }
-            owner.loadRememberedConnection() // Local Keychain only; never connects or sends a request.
-        }
-        .onDisappear {
-            clearStagedImport(); token = ""; rememberConnection = false
-            owner.cancelPendingConnectionRemembering()
-        }
-        .onChange(of: owner.connection) { _, state in
-            if submitted, state == .connected, owner.rememberedConnectionWarning == nil { dismiss() }
-        }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json], allowsMultipleSelection: false) { result in
-            switch result {
-            case .success(let urls): if let url = urls.first { connect(sessionFile: url) }
-            case .failure: entryError = "No session file was read."
+    }
+
+    private func portfolioSetup(close: @escaping () -> Void) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if owner.isConnected {
+                    Text("Kea is connected").font(.display(.title2))
+                    if let warning = owner.rememberedConnectionWarning {
+                        Text(warning).font(.kea(.subheadline)).foregroundStyle(Palette.caution)
+                    }
+                    Button("Show my portfolio", action: close).buttonStyle(PrimaryButtonStyle())
+                } else if owner.connection == .connecting {
+                    ProgressView("Connecting to Kea…").tint(Palette.focus)
+                } else if let stagedImport {
+                    Text("Review your connection").font(.display(.title2))
+                    Text(stagedImport.displayOrigin).font(.mono(.subheadline, weight: .semibold))
+                        .textSelection(.enabled).accessibilityLabel("Server origin: " + stagedImport.displayOrigin)
+                    Text("Kea sends the connection credential only to this server. Continue if you recognize it.")
+                        .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                    if owner.canRememberConnection {
+                        Toggle("Remember connection on this iPhone", isOn: $rememberConnection)
+                            .font(.kea(.body)).tint(Palette.focus)
+                        Text("Save it to this iPhone’s Keychain for one-tap access next time.")
+                            .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                    }
+                    Button("Connect and show my portfolio") { confirmRemote(stagedImport) }
+                        .buttonStyle(PrimaryButtonStyle())
+                    Button("Choose a different file") { clearStagedImport(); chooseFile() }
+                        .buttonStyle(SecondaryButtonStyle())
+                } else {
+                    Text("Get back to your holdings").font(.display(.title2))
+                    Text("Choose your Kea connection file in Files. Accounts you already linked will appear after Kea connects.")
+                        .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
+                    if case .failed(let message) = owner.connection {
+                        Label(message, systemImage: "exclamationmark.triangle")
+                            .font(.kea(.subheadline)).foregroundStyle(Palette.caution)
+                    }
+                    if let entryError {
+                        Label(entryError, systemImage: "exclamationmark.triangle")
+                            .font(.kea(.subheadline)).foregroundStyle(Palette.caution)
+                    }
+                    Button(action: chooseFile) {
+                        Label("Choose Kea connection file", systemImage: "doc.badge.gearshape")
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .accessibilityIdentifier("portfolio.connection.chooseFile")
+                    Text("If you use Tailscale to reach Kea, turn it on first. The Mac hosting Kea needs to be awake.")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(20).readableWidth()
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            KeaPanelBar(title: "Restore linked accounts") { clearForm(); close() }
+        }
+        .privacySensitive()
+    }
+
+    private func chooseFile() {
+        entryError = nil
+        submitted = false
+        showImporter = true
+    }
+
+    private func clearForm() {
+        clearStagedImport()
+        token = ""
+        rememberConnection = false
+        owner.cancelPendingConnectionRemembering()
     }
 
     /// Bounded, one-time read through the security-scoped URL the owner picked. The bytes are
@@ -1261,17 +1333,7 @@ struct OwnerConnectionView: View {
                 .accessibilityLabel("Server origin: " + choice.displayOrigin)
             Text("Connecting sends this private session token to this exact HTTPS origin. Continue only for your intended owner server. System certificate validation stays enabled and redirects are refused.")
                 .font(.kea(.subheadline)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Button("Connect") {
-                entryError = nil
-                stagedImport = nil
-                defer { choice.discard() }
-                do {
-                    try owner.connectRemote(approved: choice, remember: rememberConnection)
-                    submitted = true
-                } catch {
-                    entryError = "The reviewed connection could not be started. No connection was changed. Choose the session file again."
-                }
-            }
+            Button("Connect") { confirmRemote(choice) }
             .fontWeight(.semibold)
             .accessibilityHint("Sends the session token only to the exact server origin shown above")
             Button("Cancel", role: .cancel) { clearStagedImport() }
@@ -1282,6 +1344,18 @@ struct OwnerConnectionView: View {
             Text(owner.canRememberConnection
                  ? "Nothing has been sent by this import. Connecting reads the company directory; it does not start research, source checks or AI. Remember applies only after this exact connection is verified."
                  : "Nothing has been sent by this import. Connecting reads the company directory; it does not start research, source checks or AI. This connection is kept in memory only on this device.")
+        }
+    }
+
+    private func confirmRemote(_ choice: OwnerConnectionImport) {
+        entryError = nil
+        stagedImport = nil
+        defer { choice.discard() }
+        do {
+            try owner.connectRemote(approved: choice, remember: rememberConnection)
+            submitted = true
+        } catch {
+            entryError = "The reviewed connection could not be started. Choose the connection file again."
         }
     }
 

@@ -1,28 +1,25 @@
 # Kea on iPhone
 
-Kea build 4 is installed on the paired iPhone. Build 6 adds Updates, company switching and Financials. See [build status](BUILD-STATUS.md) for the installation checkpoint.
+Open **Portfolio → Linked accounts** to see your brokerage accounts. See [build status](BUILD-STATUS.md) for the current iPhone installation.
 
 ## The three pieces
 
 | Piece | What it is | Where it runs |
 |---|---|---|
-| **Kea app** | Briefs, sources, questions and saves. | Your iPhone |
-| **Kea server** | Stores the briefs, serves financial figures, checks filings and handles cited Ask requests. It holds the OpenAI key. | Your Mac |
+| **Kea app** | Your linked accounts, holdings, filings and research. | Your iPhone |
+| **Kea server** | Keeps your brokerage link and serves account data, filings and research. | Your Mac |
 | **Tailscale** | The private connection between the phone and the Mac. | Mac and iPhone |
 
-## Where things stand today
+## Restore your linked accounts
 
-The Mac runs Kea on your private Tailscale connection. Your received connection file is called **Research connection.json**. You already confirmed the GOOG brief, cited Ask and Save → Continue on the iPhone.
+The brokerage link lives on your Mac. The iPhone restores access to that same link using the Kea connection file. Turn on **Tailscale** on your iPhone and keep the Mac running.
 
-In Tailscale on the phone, find the received **Research connection.json** and save it to Files on the iPhone. Then import it using the steps below. The file's server address must match the operator's exact private HTTPS node address; do not paste its token into chat or include the file in reading-data exports.
+1. In Kea, open **Portfolio → Linked accounts**. If you see **Reconnect linked accounts**, tap it to load your portfolio.
+2. If you see **Restore linked accounts**, open it and choose **Research connection.json** from Files. On build 81, tap **Connect Kea → Choose session file** instead. If you received the file in Tailscale, save it to Files first.
+3. Check that the displayed address is your Mac’s private server. Opt in to **Remember connection on this iPhone** if you want one-tap access next time. On build 81, turn on **Remember new connection on this iPhone** before choosing the file.
+4. Tap **Connect and show my portfolio**, or **Connect** on build 81. Kea returns to the linked accounts after it verifies the connection.
 
-## Connecting, once the session file exists
-
-1. Open Kea, then **Private desk → Connect → Choose session file**.
-2. Pick the session file. The app shows the server's HTTPS address for you to check before anything is sent.
-3. Before tapping **Connect**, you may switch on **Remember new connection on this iPhone**. It is off unless you choose it; with it off, you choose the file again after the app restarts. Tap **Connect** only if the displayed address is your Mac. Remember saves only after that exact connection succeeds.
-
-The session file holds only the app's session for your server. It never contains the OpenAI key, which stays on the Mac.
+Keep the file private. It grants access to your Kea server and is separate from your Robinhood sign-in.
 
 ## A useful five-minute loop
 
@@ -32,7 +29,7 @@ The session file holds only the app's session for your server. It never contains
 4. **Optional Ask.** Tap **Ask** in the top bar, or scroll to *Ask about this brief* and tap **Ask a question**. **Explain this brief** fills in a question. Tap **Ask** in that panel to submit one paid request about the open version and get an answer with source citations.
 5. **Save it** (box icon, top right). The next time you open the app, **Continue** takes you back to that version, even without a connection.
 
-## Research and financials in build 6
+## Research and financials
 
 1. Open **Updates → Check SEC filings**. Tap a filing to open the original or the exact brief linked to it.
 2. Open **Companies**, choose a ticker, then tap **Financials**. Switch between annual and quarterly figures. Tap a figure to open the filing in Kea.
@@ -48,5 +45,5 @@ The session file holds only the app's session for your server. It never contains
 
 - Private AI briefs link to their evidence and indicate when human review is unverified.
 - Updates shows the filing date and brief generation date separately.
-- SEC checks run on request. News and Alerts are marked pending in build 6.
+- The private server checks followed SEC filings while it is running. Updates shows the latest verified check.
 - Save keeps the exact brief and its permitted evidence. The current connection holds Ask conversations in memory.

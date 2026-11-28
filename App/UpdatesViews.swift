@@ -983,6 +983,7 @@ private struct UpdatesPrivateBriefs: View {
 struct UpdatesConnectionPrompt: View {
     var filingSymbol: String? = nil
     var portfolio: Bool = false
+    var openConnection: (() -> Void)? = nil
     @EnvironmentObject private var owner: OwnerResearchStore
     @State private var showConnection = false
     @State private var reconnectFailure: String?
@@ -998,14 +999,15 @@ struct UpdatesConnectionPrompt: View {
             }
         }
         .onAppear { owner.loadRememberedConnection() }
-        .sheet(isPresented: $showConnection) { NavigationStack { OwnerConnectionView() } }
+        .sheet(isPresented: $showConnection) {
+            if portfolio { OwnerConnectionView(closePortfolioSetup: { showConnection = false }) }
+            else { NavigationStack { OwnerConnectionView() } }
+        }
     }
 
     private func description(for state: UpdatesReconnect.State) -> String {
         if portfolio {
-            if state.failure != nil { return "Try connecting to Kea again to load your brokerage accounts." }
-            return state.action == .connect ? "Connect Kea to see your linked brokerage accounts."
-                                            : "Reconnect Kea to see your brokerage holdings and activity."
+            return "Restore access to see the brokerage accounts you already linked."
         }
         if let filingSymbol {
             return "Connect your private desk to open this \(filingSymbol) filing."
@@ -1020,6 +1022,7 @@ struct UpdatesConnectionPrompt: View {
                                            rememberedOrigin: owner.rememberedConnectionOrigin,
                                            rememberedWarning: owner.rememberedConnectionWarning)
         return VStack(alignment: .leading, spacing: 10) {
+            if portfolio { Text("This iPhone is disconnected").font(.display(.title3, weight: .semibold)) }
             if let failure = state.failure {
                 // The store's sanitized message, unchanged.
                 Label(failure, systemImage: "exclamationmark.triangle")
@@ -1048,7 +1051,7 @@ struct UpdatesConnectionPrompt: View {
                         reconnectFailure = "The remembered connection could not be started. Nothing was sent to a different origin. Unlock this iPhone, check the origin above, or choose a current session file."
                     }
                 } label: {
-                    Label("Reconnect", systemImage: "arrow.clockwise")
+                    Label(portfolio ? "Reconnect linked accounts" : "Reconnect", systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .accessibilityHint(portfolio
@@ -1057,21 +1060,23 @@ struct UpdatesConnectionPrompt: View {
                 if let reconnectFailure {
                     Text(reconnectFailure).font(.kea(.footnote)).foregroundStyle(Palette.caution).fixedSize(horizontal: false, vertical: true)
                 }
-                Button("Other connection options") { showConnection = true }
+                Button(portfolio ? "Use a connection file" : "Other connection options", action: presentConnection)
                     .buttonStyle(SecondaryButtonStyle())
             case .connect:
-                Button {
-                    showConnection = true
-                } label: {
-                    Label(portfolio ? "Connect Kea" : "Connect", systemImage: "lock.open")
+                Button(action: presentConnection) {
+                    Label(portfolio ? "Restore linked accounts" : "Connect", systemImage: "lock.open")
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                .accessibilityHint("Opens the verified connection sheet")
+                .accessibilityHint(portfolio ? "Opens setup for your Kea connection file" : "Opens the verified connection sheet")
             }
         }
         .onChange(of: owner.rememberedConnectionOrigin) { _, _ in reconnectFailure = nil }
     }
 
+    private func presentConnection() {
+        if let openConnection { openConnection() }
+        else { showConnection = true }
+    }
 }
 
 // BEGIN FOUNDATION UPDATES NOW LEAD

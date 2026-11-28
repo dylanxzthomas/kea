@@ -231,7 +231,8 @@ flowchart TD
     SharedBrokerageRead --> LinkedFilingGlance
     SharedBrokerageRead --> LinkedUpdatesAccount["Updates · one linked account or all accounts"]
     LinkedUpdatesAccount --> LinkedFilingGlance
-    LinkedAccounts --> PortfolioReconnect["Private session · reconnect at the remembered address or choose a session file"]
+    LinkedAccounts --> PortfolioReconnect["Restore linked accounts · review a connection file in Kea’s side panel or reconnect at the remembered address"]
+    PortfolioReconnect --> SharedBrokerageRead
     LinkedAccounts --> LinkedActivityPeriods["Brokerage activity · exact account, bounded 90-day request and 100-row pages"]
     LinkedAccounts --> CombinedBalances["Same-currency combined balances · exact shared UTC report date"]
     CombinedBalances --> RetainedCurrencyHistory["Temporary refresh failure or no shared dates · retain the chart in the same account and currency scope"]

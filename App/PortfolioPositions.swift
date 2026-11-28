@@ -4131,6 +4131,8 @@ struct PortfolioHomeView: View {
     @State private var importRequested = false
     @State private var hidesLinkedSources = false
     @State private var linkedAccountScope = "all"
+    @State private var showsPortfolioConnection = false
+    @State private var portfolioConnectionCoversContent = false
 
     private enum Source: String { case linked, manual }
 
@@ -4149,7 +4151,11 @@ struct PortfolioHomeView: View {
                                         openManual: { savedSource = Source.manual.rawValue }, openManualImport: {
                                             importRequested = true
                                             savedSource = Source.manual.rawValue
-                                        }, portfolioCoverageChanged: { hidesLinkedSources = $0 }, portfolioScope: $linkedAccountScope)
+                                        }, portfolioCoverageChanged: { hidesLinkedSources = $0 }, portfolioScope: $linkedAccountScope,
+                                        openPortfolioConnection: {
+                                            portfolioConnectionCoversContent = true
+                                            showsPortfolioConnection = true
+                                        })
                     .id(owner.sessionID)
             case .manual:
                 PortfolioPositionsView(embedded: true, importRequested: $importRequested, openCompany: openCompany,
@@ -4169,6 +4175,11 @@ struct PortfolioHomeView: View {
                 ToolbarItem(placement: .topBarLeading) { Wordmark() }
             }
             ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() }
+        }
+        .toolbar(portfolioConnectionCoversContent || hidesLinkedSources ? .hidden : .automatic, for: .navigationBar, .tabBar)
+        // This panel lives above the account subtree, which is replaced as soon as authentication begins.
+        .keaSidePanel(isPresented: $showsPortfolioConnection, onDismiss: { portfolioConnectionCoversContent = false }) { close in
+            OwnerConnectionView(closePortfolioSetup: close)
         }
     }
 
@@ -7248,6 +7259,7 @@ private struct LinkedBrokerageAccounts: View {
     var sample: BrokerageSample? = nil
     var portfolioCoverageChanged: ((Bool) -> Void)? = nil
     var portfolioScope: Binding<String>? = nil
+    var openPortfolioConnection: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     /// Expanded Positions by stock rows; view state only, never saved.
     @State private var expandedStocks: Set<String> = []
@@ -7357,9 +7369,9 @@ private struct LinkedBrokerageAccounts: View {
                     SampleBanner(text: "Fictional sample accounts, positions, prices and balances.")
                 }
                 if sample == nil && !owner.isConnected {
-                    UpdatesConnectionPrompt(portfolio: true)
+                    UpdatesConnectionPrompt(portfolio: true, openConnection: openPortfolioConnection)
                         .accessibilityIdentifier("brokerage.privateConnection")
-                    manualEntry
+                    if !embedded { manualEntry }
                     sampleEntry
                 } else {
                     switch state {
