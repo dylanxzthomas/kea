@@ -131,6 +131,10 @@ struct CompaniesView: View {
             }
         }
         .task(id: quote) { await readQuotes(quote) }
+        .task(id: store.mode == .demo) {
+            guard store.mode != .demo else { return }
+            await IncludedListingSearch.prepareDirectory()
+        }
         .keaTabTitle("Companies")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
     }
@@ -210,6 +214,66 @@ struct CompaniesView: View {
     }
 }
 
+// BEGIN FOUNDATION INCLUDED LISTING SEARCH
+/// Included listing search (CLAUDE-127). The first query reads and verifies the bundled listing directory,
+/// which takes tens of milliseconds, so that read happens once off the main thread. Matches still come from
+/// `IncludedReportedScreens.listings(matching:)`, so ticker, venue and issuer identity is unchanged.
+enum IncludedListingSearch {
+    /// Included matches for exactly one query.
+    struct Prepared: Equatable {
+        let query: String
+        let listings: [SECListing]
+    }
+
+    /// `.preparing` while the directory is still being read; `.ready([])` is a verified empty result.
+    enum Phase: Equatable {
+        case preparing
+        case ready([SECListing])
+    }
+
+    private static let lock = NSLock()
+    private static var directoryReady = false
+
+    static var isDirectoryReady: Bool { lock.withLock { directoryReady } }
+
+    /// The phase for `query` without reading the directory on the calling thread. A result prepared for another
+    /// query is never reused.
+    static func phase(for query: String, prepared: Prepared?) -> Phase {
+        if let prepared, prepared.query == query { return .ready(prepared.listings) }
+        guard isDirectoryReady else { return .preparing }
+        return .ready(IncludedReportedScreens.listings(matching: query))
+    }
+
+    /// Whether a section that rendered `rendered` for `query` must store prepared matches. This depends on the
+    /// rendered phase, not on readiness now: if the directory warmup finished after a `.preparing` render, the
+    /// section still stores a result so it renders again instead of keeping its searching row.
+    static func needsPreparedResult(query: String, rendered: Phase?, prepared: Prepared?) -> Bool {
+        SECListing.validQuery(query) && rendered == .preparing && prepared?.query != query
+    }
+
+    /// Matches for `query`, reading the bundled directory off the calling thread if this is the first use.
+    static func prepare(_ query: String) async -> Prepared {
+        await Task.detached(priority: .userInitiated) { matchesMarkingReady(query) }.value
+    }
+
+    /// Reads the directory once, before the first keystroke, when the search screen appears.
+    static func prepareDirectory() async {
+        guard !isDirectoryReady else { return }
+        // Any valid query initializes the directory; its result is discarded.
+        _ = await prepare("A")
+    }
+
+    private static func matchesMarkingReady(_ query: String) -> Prepared {
+        // `listings(matching:)` returns early for an invalid query without reading the directory.
+        guard SECListing.validQuery(query) else { return Prepared(query: query, listings: []) }
+        let listings = IncludedReportedScreens.listings(matching: query)
+        // A valid query has initialized the directory once `listings(matching:)` returns, so later reads are quick.
+        lock.withLock { directoryReady = true }
+        return Prepared(query: query, listings: listings)
+    }
+}
+// END FOUNDATION INCLUDED LISTING SEARCH
+
 private struct SECListingSearchSection: View {
     struct Key: Hashable { let session: UUID; let query: String }
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -222,6 +286,8 @@ private struct SECListingSearchSection: View {
     var requestedStatement: FinancialHistorySelection.Statement? = nil
     @State private var state: SearchState = .searching
     @State private var attempt = 0
+    /// Included matches read off the main thread when the bundled directory wasn't ready yet.
+    @State private var prepared: IncludedListingSearch.Prepared?
 
     private enum SearchState { case searching, unsupported, unavailable, found([SECListing]) }
 
@@ -231,10 +297,12 @@ private struct SECListingSearchSection: View {
     }
 
     var body: some View {
+        // The phase this render shows; the preparation task is keyed on it.
+        let phase: IncludedListingSearch.Phase? = SECListing.validQuery(query) ? IncludedListingSearch.phase(for: query, prepared: prepared) : nil
         VStack(alignment: .leading, spacing: 8) {
-            if SECListing.validQuery(query) {
+            if let phase {
                 let funds = requestedStatement == nil ? FundResearch.localMatches(query).filter { $0.id != excluding } : []
-                let archived = IncludedReportedScreens.listings(matching: query)
+                let archived: [SECListing] = if case .ready(let found) = phase { found } else { [] }
                 let listings = visibleListings(archived: archived, funds: funds)
                 let hasMatch = !listings.isEmpty || !funds.isEmpty || curated.contains { $0.matchesDirectoryQuery(query) }
                 if !funds.isEmpty {
@@ -252,13 +320,22 @@ private struct SECListingSearchSection: View {
                         Hairline()
                     }
                 }
-                listingStatus(hasMatch: hasMatch)
+                listingStatus(hasMatch: hasMatch, preparing: phase == .preparing)
             } else {
                 Text("Search by ticker or company name using up to 96 characters.")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 12)
+        .task(id: phase == .preparing) {
+            // A render that showed preparing always gets a stored result, read off the main thread, even when the
+            // directory warmup finished in between; later queries match in place.
+            guard IncludedListingSearch.needsPreparedResult(query: query, rendered: phase, prepared: prepared) else { return }
+            let requested = query
+            let result = await IncludedListingSearch.prepare(requested)
+            guard !Task.isCancelled, result.query == query else { return }
+            prepared = result
+        }
         .task(id: included ? nil : attempt) {
             guard !included, SECListing.validQuery(query) else { return }
             state = .searching
@@ -302,10 +379,11 @@ private struct SECListingSearchSection: View {
         }
     }
 
-    @ViewBuilder private func listingStatus(hasMatch: Bool) -> some View {
-        switch included ? .found([]) : state {
+    @ViewBuilder private func listingStatus(hasMatch: Bool, preparing: Bool) -> some View {
+        // Until the included directory is read, an empty list isn't a verified "no match".
+        switch preparing && !hasMatch ? SearchState.searching : included ? .found([]) : state {
         case .searching:
-            ProgressView(hasMatch ? "Checking for more SEC listings" : "Searching SEC listings")
+            ProgressView(hasMatch ? "Checking for more SEC listings" : included ? "Searching included SEC listings" : "Searching SEC listings")
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
         case .unsupported:
             Text(hasMatch ? "Showing included results." : "No included match. The connected SEC directory is unavailable.")
