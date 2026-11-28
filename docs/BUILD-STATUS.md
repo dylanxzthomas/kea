@@ -2,6 +2,8 @@
 
 ## November 28 development
 
+Combined iPhone build 92 compiled from `f99fa93`. Package verification matched 141 frozen source files and 45 bundle files, with the same executable and debugger-symbol UUID. It passed strict signing and resource checks at 12:15 AM Pacific with the existing development profile. In the simulator, the linked Portfolio chart switched from the combined value to the selected account, a partial funding check recovered, and the dense chart maintained its exact dated readouts. The paired iPhone’s tunnel was unavailable at 12:16 AM. Its last confirmed installation remains build 82.
+
 The Screener checks whether a selected company has comparison figures using the bundled directory. Opening the listing’s figures loads only the ranked receipts in which it appears. In seven cold Mac runs per version, availability for Dell took a median 15 ms compared with 351 ms before. Availability and figure preparation together took 269 ms compared with 353 ms. Every output row, period and original SEC address matched. Native checks verified the indexed exact listing coverage for all 18 receipts and rejected an out-of-range listing position. The backend suite ran 1,178 tests with four skips. This change follows build 92.
 
 The combined portfolio chart uses balances and dates parsed during its history validation. For five fictional accounts sharing 366 dates per account, the Mac preparation median fell from 22.45 ms to 16.55 ms over nine runs each. Every combined date, balance, account scope and retrieval timestamp matched. The native brokerage history suite passed again. The private filing monitor completed at 12:00:28 AM Pacific with $18.852268 in remaining AI allowance.
