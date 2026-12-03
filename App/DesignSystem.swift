@@ -73,15 +73,14 @@ enum ChangeTint {
         return shades[band.rawValue]
     }
 
-    // Ordered from subtle to strong. Currency uses emerald and cool red. Rates use leaf and warm red.
-    private static let amountGain: [Color] = [Color(light: 0x3A6459, dark: 0x83B9AA),
-        Color(light: 0x09614B, dark: 0x59D69A), Color(light: 0x00523D, dark: 0x43EE9E)]
-    private static let amountLoss: [Color] = [Color(light: 0x874856, dark: 0xD49AA8),
-        Color(light: 0x9D2544, dark: 0xF3798F), Color(light: 0x941031, dark: 0xFF6D81)]
-    private static let percentGain: [Color] = [Color(light: 0x4A633A, dark: 0xA5BC92),
-        Color(light: 0x3A6122, dark: 0x9DDA76), Color(light: 0x2C5312, dark: 0xACF274)]
-    private static let percentLoss: [Color] = [Color(light: 0x874C42, dark: 0xD7A497),
-        Color(light: 0xA1362B, dark: 0xFD9B87), Color(light: 0x962218, dark: 0xFF8A78)]
+    // One green and one red across the whole app, the same hues as the analyst's Strong Buy and
+    // Strong Avoid. Magnitude no longer changes the hue: readers saw the shades as different colors.
+    private static let gain = Color(light: 0x0A7A4E, dark: 0x3DDC97)
+    private static let loss = Color(light: 0xB3261E, dark: 0xFF6B6B)
+    private static let amountGain: [Color] = [gain, gain, gain]
+    private static let amountLoss: [Color] = [loss, loss, loss]
+    private static let percentGain: [Color] = [gain, gain, gain]
+    private static let percentLoss: [Color] = [loss, loss, loss]
 
     static func paired(amount: String?, percent: String?, amountChange: Decimal?, percentChange: Decimal?) -> Text {
         let amountTint = amountChange.map { forAmount($0, relativePercent: percentChange) } ?? Palette.muted

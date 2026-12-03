@@ -582,14 +582,20 @@ final class OwnerResearchAPIClient {
 
     func analystChat(messages: [AnalystChatTurn], focus: String?) async throws -> AnalystChatReply? {
         struct Body: Encodable { let messages: [AnalystChatTurn]; let ticker: String? }
-        var turns = Array(messages.suffix(12))
+        // The server accepts request bodies up to 4,096 bytes: keep the latest turns, trim Kea's own.
+        var turns = messages.suffix(6).map { turn in
+            turn.role == "assistant" && turn.text.count > 350 ? AnalystChatTurn(role: turn.role, text: String(turn.text.prefix(350))) : turn
+        }
         var body = try JSONEncoder().encode(Body(messages: turns, ticker: focus))
-        while body.count > 24_000, turns.count > 1 {
+        while body.count > 3_900, turns.count > 1 {
             turns.removeFirst()
             body = try JSONEncoder().encode(Body(messages: turns, ticker: focus))
         }
+        guard body.count <= 4_096 else { throw OwnerResearchError.invalidResponse }
         let envelope: AnalystChatEnvelope = try await send(method: "POST", path: "owner/v1/analyst-chat", body: body, accepted: [200])
-        return envelope.reply
+        let reply = envelope.reply
+        return envelope.status == "offline" && reply.status == nil
+            ? AnalystChatReply(text: reply.text, actions: reply.actions, suggestions: reply.suggestions, status: "offline") : reply
     }
 
     private static func validTicker(_ ticker: String) -> Bool {

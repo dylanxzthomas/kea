@@ -28,11 +28,18 @@ struct AnalystDesk: Decodable, Equatable {
         var gap: Double? { impliedAnnualReturn.map { $0 - requiredReturn } }
     }
 
+    struct Analyzable: Decodable, Equatable {
+        let ticker: String
+        let cik: String?
+    }
+
     let schemaVersion: String?
     let generatedAt: String?
     let budget: Budget?
     let companies: [Company]
     let runs: [AnalystRun]?
+    /// Companies whose evidence is prepared; only these can be analyzed now.
+    var canAnalyze: [Analyzable]? = nil
 
     func company(_ ticker: String) -> Company? { companies.first { $0.ticker.caseInsensitiveCompare(ticker) == .orderedSame } }
 }
@@ -73,7 +80,10 @@ struct AnalystChatReply: Decodable, Equatable {
     let status: String?
 }
 
-struct AnalystChatEnvelope: Decodable { let reply: AnalystChatReply }
+struct AnalystChatEnvelope: Decodable {
+    let status: String?
+    let reply: AnalystChatReply
+}
 
 struct AnalystChatTurn: Encodable, Equatable {
     let role: String
@@ -253,7 +263,11 @@ final class AnalystDeskStore: ObservableObject {
                 track(run)
             } catch OwnerQuestionError.conflict {
                 guard current == generation else { return }
-                messages.append(.init(role: .kea, text: AnalystVoice.cannotRun(ticker, budget: desk?.budget)))
+                if let prepared = desk?.canAnalyze, !prepared.contains(where: { $0.ticker.caseInsensitiveCompare(ticker) == .orderedSame }) {
+                    messages.append(.init(role: .kea, text: "I can't take on \(ticker) yet: I only analyze companies whose ten years of filed figures I've already assembled, and \(ticker) isn't one of them. That list grows as the server adds coverage."))
+                } else {
+                    messages.append(.init(role: .kea, text: AnalystVoice.cannotRun(ticker, budget: desk?.budget)))
+                }
             } catch {
                 guard current == generation else { return }
                 messages.append(.init(role: .kea, text: "I couldn't start on \(ticker) just now: the server didn't accept the request. Try again in a minute.", offline: true))

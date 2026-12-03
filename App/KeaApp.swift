@@ -449,6 +449,7 @@ struct ResearchRootView: View {
     @SceneStorage("research.navigation") private var navigationData: Data?
     @State private var restored = false
     @State private var showPlayingBriefing = false
+    @State private var keyboardShown = false
     @State private var selectedComparison: (ticker: String, period: FinancialHistorySelection.Period)?
     @ObservedObject private var speech = DigestSpeechSession.shared
 
@@ -492,11 +493,21 @@ struct ResearchRootView: View {
     }
 
     @ViewBuilder private var tabs: some View {
-        if #available(iOS 26.1, *) {
-            tabStacks.tabViewBottomAccessory(isEnabled: speech.script != nil) { briefingBar }
-        } else {
+        // The system tab bar is hidden; each tab reserves room for Kea's bar so content and the
+        // analyst's composer end above it. The bar itself sits on top.
+        ZStack(alignment: .bottom) {
             tabStacks
+            VStack(spacing: 0) {
+                if speech.script != nil { briefingBar.padding(.horizontal, 12).padding(.bottom, 6) }
+                if !keyboardShown { KeaTabBar() }
+            }
         }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardShown = true }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardShown = false }
+    }
+
+    private var tabBarReserve: CGFloat {
+        (keyboardShown ? 0 : KeaTabBar.reservedHeight) + (speech.script != nil ? 62 : 0)
     }
 
     private var tabStacks: some View {
@@ -504,7 +515,8 @@ struct ResearchRootView: View {
             NavigationStack(path: $router.portfolio) {
                 PortfolioHomeView().withRouteDestinations(in: .portfolio)
             }
-            .modifier(BriefingBarBackport(shown: speech.script != nil, bar: briefingBar))
+            .toolbar(.hidden, for: .tabBar)
+            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: tabBarReserve) }
             .tabItem { Label("Portfolio", systemImage: "chart.pie") }
             .tag(AppTab.portfolio)
 
@@ -521,25 +533,30 @@ struct ResearchRootView: View {
                     }
                 }
             }
-            .modifier(BriefingBarBackport(shown: speech.script != nil, bar: briefingBar))
+            .toolbar(.hidden, for: .tabBar)
+            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: tabBarReserve) }
             .tabItem { Label("Today", systemImage: "newspaper") }
             .tag(AppTab.today)
 
             NavigationStack(path: $router.analyst) {
                 AnalystTabView().withRouteDestinations(in: .analyst)
             }
-            .modifier(BriefingBarBackport(shown: speech.script != nil, bar: briefingBar))
-            .tabItem { Label("Kea", systemImage: "sparkle") }
+            .toolbar(.hidden, for: .tabBar)
+            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: tabBarReserve) }
+            .tabItem { Label("Kea", systemImage: "bird") }
             .tag(AppTab.analyst)
 
             NavigationStack(path: $router.companies) {
                 CompaniesView().withRouteDestinations(in: .companies)
             }
-            .modifier(BriefingBarBackport(shown: speech.script != nil, bar: briefingBar))
+            .toolbar(.hidden, for: .tabBar)
+            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: tabBarReserve) }
             .tabItem { Label("Companies", systemImage: "list.bullet") }
             .tag(AppTab.companies)
 
-            SettingsView(close: { router.show(.today) })
+            SettingsView(close: { router.show(.today) }, isTab: true)
+                .toolbar(.hidden, for: .tabBar)
+            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: tabBarReserve) }
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag(AppTab.settings)
         }
@@ -632,9 +649,12 @@ extension View {
     }
 }
 
+/// Settings has its own tab now; the old per-screen gear is no longer drawn.
 struct SettingsToolbarButton: View {
     @EnvironmentObject private var router: AppRouter
-    var body: some View {
+    var body: some View { EmptyView() }
+
+    private var legacyBody: some View {
         Button { router.show(.settings) } label: {
             Image(systemName: "gearshape").frame(minWidth: 44, minHeight: 44)
         }

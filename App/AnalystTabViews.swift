@@ -37,8 +37,7 @@ struct AnalystTabView: View {
         }
         .canvasBackground()
         .safeAreaInset(edge: .bottom, spacing: 0) { composer }
-        .keaTabTitle("Kea")
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { refreshButton } }
+        .toolbar(.hidden, for: .navigationBar)
         .task { await analyst.loadIfNeeded() }
         .refreshable { await analyst.refresh() }
     }
@@ -187,31 +186,12 @@ private struct AnalystHeader: View {
     }
 }
 
-/// Kea's mark in conversation: a small field of the brand light, alive while it works.
+/// Kea in conversation: the brand bird as a small character.
 struct AnalystAvatar: View {
     var size: CGFloat = 30
     var live = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulse = false
-
-    var body: some View {
-        ZStack {
-            Circle().fill(RadialGradient(colors: [AnalystStyle.ice, AnalystStyle.ultramarine, Color(hex: 0x040525)],
-                                         center: UnitPoint(x: 0.72, y: 0.78), startRadius: 0, endRadius: size * 0.75))
-            Circle().strokeBorder(AnalystStyle.edge.opacity(0.45), lineWidth: 1)
-            Text("K").font(.display(size: size * 0.44, weight: .semibold)).foregroundStyle(KeaBrand.ice)
-        }
-        .frame(width: size, height: size)
-        .overlay {
-            if live && !reduceMotion {
-                Circle().strokeBorder(AnalystStyle.ice.opacity(pulse ? 0 : 0.7), lineWidth: 2)
-                    .scaleEffect(pulse ? 1.45 : 1)
-                    .animation(.easeOut(duration: 1.4).repeatForever(autoreverses: false), value: pulse)
-                    .onAppear { pulse = true }
-            }
-        }
-        .accessibilityHidden(true)
-    }
+    var thinking = false
+    var body: some View { KeaBirdAvatar(size: size, mood: live ? .working : thinking ? .thinking : .idle) }
 }
 
 // MARK: - Calls
@@ -297,7 +277,7 @@ private struct AnalystMessageRow: View {
             HStack {
                 Spacer(minLength: 48)
                 Text(message.text)
-                    .font(.kea(.body))
+                    .font(.kea(.callout))
                     .foregroundStyle(Palette.ink)
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(Palette.raised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -308,9 +288,9 @@ private struct AnalystMessageRow: View {
                 AnalystAvatar(size: 28)
                 VStack(alignment: .leading, spacing: 12) {
                     Text(message.text)
-                        .font(.kea(.body))
+                        .font(.kea(.callout))
                         .foregroundStyle(Palette.ink)
-                        .lineSpacing(3)
+                        .lineSpacing(4)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                     ForEach(message.calls, id: \.self) { ticker in
@@ -424,7 +404,7 @@ private struct AnalystThinkingRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
-            AnalystAvatar(size: 28, live: true)
+            AnalystAvatar(size: 28, thinking: true)
             HStack(spacing: 5) {
                 ForEach(0..<3) { index in
                     Circle().fill(Palette.muted).frame(width: 7, height: 7)
