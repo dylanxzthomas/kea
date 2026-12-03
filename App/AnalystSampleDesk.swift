@@ -71,6 +71,15 @@ enum AnalystSampleDesk {
                 }
                 return AnalystChatReply(text: AnalystVoice.overview(calls), actions: [],
                                         suggestions: ["Walk me through \(calls.first?.company ?? "your best idea")"], status: live ? nil : "offline")
+            },
+            trace: { ticker in
+                #if DEBUG
+                guard let dir = UserDefaults.standard.string(forKey: "kea.publishedDir"),
+                      let data = FileManager.default.contents(atPath: dir + "/traces/" + ticker + ".json") else { return nil }
+                return try? ResearchJSON.decoder.decode(AnalystTrace.self, from: data)
+                #else
+                return nil
+                #endif
             })
     }
 }
