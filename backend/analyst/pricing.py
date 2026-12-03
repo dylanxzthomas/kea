@@ -301,28 +301,53 @@ def reprice_memo(memo: dict, close, *, spread: float) -> dict:
 
 AV_SOURCE = "Alpha Vantage close (personal use)"
 AV_URL = "https://www.alphavantage.co/query"
-AV_DAILY_CAP = 20
+# The free tier allows 25 requests a day. Keep one spare; charts and quotes may use all but the
+# last AV_ANALYST_RESERVE, which are kept for the analyst's re-pricing.
+AV_DAILY_CAP = 24
+AV_ANALYST_RESERVE = 6
+AV_SERIES_POINTS = 120
+# The free tier also rejects bursts (more than about one request a second), and a failed read is
+# retried after a pause rather than written off for the day.
+AV_MIN_INTERVAL = 1.5
+AV_RETRY_SECONDS = 10 * 60
 
 
 class AlphaVantageCloses:
-    """Latest completed daily close per ticker from Alpha Vantage's TIME_SERIES_DAILY.
+    """Daily closes per ticker from Alpha Vantage, shared by the analyst and the market routes.
 
-    Alpha Vantage's terms allow personal, non-commercial use, which covers this private pilot and
-    is named in the source text. The free tier is respected: one close per ticker per trading day
-    is cached on disk, at most AV_DAILY_CAP requests are made per calendar day (New York), and on
-    any error or past the cap the caller falls back to the stored close. The key is never logged.
+    One client and one on-disk cache serve analyst re-pricing, company charts and quotes, so a
+    ticker costs at most one TIME_SERIES_DAILY request per trading day across all of them (plus one
+    TIME_SERIES_WEEKLY request on a day a one-year chart is asked for). outputsize=full is a paid
+    feature on this key, so daily history is the free "compact" window of about 100 trading days.
+
+    Alpha Vantage's terms allow personal, non-commercial use, which covers this private pilot and is
+    named in the source text. At most AV_DAILY_CAP requests are made per New York calendar day; the
+    last AV_ANALYST_RESERVE are kept for the analyst. On any error or past the cap the cached values
+    (or nothing) are returned and the caller falls back. The key is never logged.
     """
 
-    def __init__(self, api_key: str, *, state_path: Path | None = None, now=utc_now, fetch=None, cap: int = AV_DAILY_CAP):
+    def __init__(self, api_key: str, *, state_path: Path | None = None, now=utc_now, fetch=None,
+                 cap: int = AV_DAILY_CAP, reserve: int = AV_ANALYST_RESERVE, monotonic=None, sleep=None,
+                 min_interval: float = AV_MIN_INTERVAL):
+        import time as _time
+        self._monotonic = monotonic or _time.monotonic
+        self._sleep = sleep or _time.sleep
+        self._min_interval = min_interval
+        self._last_request = None
+        self._pace = threading.Lock()
+        self._retry_at = {}
         self._key = api_key
         self._path = Path(state_path) if state_path else None
         self._now = now
         self._fetch_json = fetch or self._http
         self._cap = cap
+        self._reserve = min(reserve, cap)
         self._lock = threading.Lock()
         state = self._load()
         self._closes = {t: c for t, c in (state.get("closes") or {}).items() if _valid_close(c)}
         self._requests = state.get("requests") if isinstance(state.get("requests"), dict) else {}
+        self._daily = {t: v for t, v in (state.get("daily") or {}).items() if isinstance(v, dict) and isinstance(v.get("points"), list)}
+        self._weekly = {t: v for t, v in (state.get("weekly") or {}).items() if isinstance(v, dict) and isinstance(v.get("points"), list)}
 
     @property
     def configured(self) -> bool:
@@ -344,38 +369,95 @@ class AlphaVantageCloses:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             handle, temporary = tempfile.mkstemp(dir=self._path.parent, prefix=self._path.name, suffix=".tmp")
             with os.fdopen(handle, "w") as stream:
-                json.dump({"schema_version": "analyst-av-closes-v1", "closes": self._closes, "requests": self._requests}, stream, indent=1)
+                json.dump({"schema_version": "analyst-av-closes-v2", "closes": self._closes, "requests": self._requests,
+                           "daily": self._daily, "weekly": self._weekly}, stream)
             os.replace(temporary, self._path)
         except OSError:
             pass
 
-    def requests_today(self) -> int:
-        day = self._now().astimezone(NEW_YORK).date().isoformat()
-        return int(self._requests.get(day, 0))
+    def _today(self) -> str:
+        return self._now().astimezone(NEW_YORK).date().isoformat()
 
-    def latest_close(self, ticker: str):
-        if not self._key:
-            return None
+    def requests_today(self) -> int:
+        return int(self._requests.get(self._today(), 0))
+
+    def _take_request(self, priority: bool) -> bool:
+        """Under the lock: spend one of today's requests if the budget for this caller allows."""
+        day = self._today()
+        used = int(self._requests.get(day, 0))
+        limit = self._cap if priority else self._cap - self._reserve
+        if used >= limit:
+            return False
+        self._requests = {day: used + 1}
+        self._save()
+        return True
+
+    # -- daily closes ------------------------------------------------------------------------
+
+    def _ensure_daily(self, ticker: str, *, priority: bool) -> None:
+        """Fetches the compact daily series at most once per ticker per day, when it is behind."""
         want = expected_session(self._now()).isoformat()
-        day = self._now().astimezone(NEW_YORK).date().isoformat()
+        day = self._today()
         with self._lock:
             known = self._closes.get(ticker)
-            if known and known["date"] >= want:
-                return dict(known)
-            checked = known and known.get("checked_on") == day
-            if checked or int(self._requests.get(day, 0)) >= self._cap:
-                return dict(known) if known else None
-            self._requests = {day: int(self._requests.get(day, 0)) + 1}
-            self._save()
-        fresh = self._read(ticker, want)
+            series = self._daily.get(ticker)
+            fresh = known and known["date"] >= want and series and series["points"] and series["points"][-1][0] >= want
+            checked = (series or {}).get("checked_on") == day or (known and known.get("checked_on") == day and series)
+            waiting = self._monotonic() < self._retry_at.get(("daily", ticker), float("-inf"))
+            if fresh or checked or waiting or not self._take_request(priority):
+                return
+        points = self._read_series("TIME_SERIES_DAILY", "Time Series (Daily)", ticker, want)
         with self._lock:
-            if fresh and (not known or fresh["date"] >= known["date"]):
-                self._closes[ticker] = {**fresh, "checked_on": day}
-            elif known:
-                self._closes[ticker] = {**known, "checked_on": day}
+            if points:
+                self._daily[ticker] = {"points": points[-AV_SERIES_POINTS:], "checked_on": day}
+                last_day, last_price = points[-1]
+                if not known or last_day >= known["date"]:
+                    self._closes[ticker] = {"price": last_price, "date": last_day, "source": AV_SOURCE, "checked_on": day}
+            else:
+                # Not marked checked: a rate-limit or network failure is retried after a pause.
+                self._retry_at[("daily", ticker)] = self._monotonic() + AV_RETRY_SECONDS
             self._save()
+
+    def latest_close(self, ticker: str):
+        """The analyst's read: priority over charts and quotes for the day's requests."""
+        if not self._key:
+            return None
+        self._ensure_daily(ticker, priority=True)
+        with self._lock:
             current = self._closes.get(ticker)
             return {k: current[k] for k in ("price", "date", "source")} if current else None
+
+    def daily_series(self, ticker: str) -> list:
+        """[(date, close), ...] oldest first, up to about 100 trading days. Charts and quotes."""
+        if not self._key:
+            return []
+        self._ensure_daily(ticker, priority=False)
+        with self._lock:
+            return [tuple(p) for p in (self._daily.get(ticker) or {}).get("points") or []]
+
+    def weekly_series(self, ticker: str) -> list:
+        """[(week-ending date, close), ...] for the last year, refreshed at most once a day."""
+        if not self._key:
+            return []
+        want = expected_session(self._now()).isoformat()
+        day = self._today()
+        with self._lock:
+            cached = self._weekly.get(ticker)
+            stale = not cached or cached.get("checked_on") != day
+            if stale and self._monotonic() < self._retry_at.get(("weekly", ticker), float("-inf")):
+                stale = False
+            if stale and not self._take_request(False):
+                stale = False
+        if stale:
+            points = self._read_series("TIME_SERIES_WEEKLY", "Weekly Time Series", ticker, want)
+            with self._lock:
+                if points:
+                    self._weekly[ticker] = {"points": points[-54:], "checked_on": day}
+                else:
+                    self._retry_at[("weekly", ticker)] = self._monotonic() + AV_RETRY_SECONDS
+                self._save()
+        with self._lock:
+            return [tuple(p) for p in (self._weekly.get(ticker) or {}).get("points") or []]
 
     def refresh(self, tickers) -> None:
         for ticker in tickers:
@@ -387,23 +469,32 @@ class AlphaVantageCloses:
         with request.urlopen(request.Request(url, headers={"User-Agent": "Kea analyst"}), timeout=20) as response:
             return json.loads(response.read(2_000_000))
 
-    def _read(self, ticker: str, want: str):
+    def _paced(self) -> None:
+        with self._pace:
+            if self._last_request is not None:
+                wait = self._min_interval - (self._monotonic() - self._last_request)
+                if wait > 0:
+                    self._sleep(wait)
+            self._last_request = self._monotonic()
+
+    def _read_series(self, function: str, field: str, ticker: str, want: str) -> list:
+        self._paced()
         try:
-            body = self._fetch_json({"function": "TIME_SERIES_DAILY", "symbol": ticker, "outputsize": "compact", "apikey": self._key})
+            body = self._fetch_json({"function": function, "symbol": ticker, "outputsize": "compact", "apikey": self._key})
         except Exception:
-            return None
-        series = body.get("Time Series (Daily)") if isinstance(body, dict) else None
+            return []
+        series = body.get(field) if isinstance(body, dict) else None
         if not isinstance(series, dict):
-            return None   # rate-limit notes and errors come back as other keys
-        done = sorted(day for day in series if isinstance(day, str) and len(day) == 10 and day <= want)
-        for day in reversed(done):
+            return []   # rate-limit notes and errors come back as other keys
+        points = []
+        for day in sorted(d for d in series if isinstance(d, str) and len(d) == 10 and d <= want):
             try:
                 price = float(series[day]["4. close"])
             except (KeyError, TypeError, ValueError):
                 continue
             if price > 0:
-                return {"price": round(price, 4), "date": day, "source": AV_SOURCE}
-        return None
+                points.append([day, round(price, 4)])
+        return points
 
 
 class FallbackCloses:
