@@ -121,3 +121,33 @@ struct AnalystNewsScan: Decodable, Equatable {
     var isRunning: Bool { status == "running" }
 }
 
+
+/// analyst-lenses-v1: fixed, published rule sets that re-rank the covered companies by a style.
+struct AnalystLenses: Decodable, Equatable {
+    struct Call: Decodable, Equatable {
+        let label: String?
+        let impliedAnnualReturn: Double?
+        let requiredReturn: Double?
+    }
+    struct Company: Decodable, Equatable, Identifiable {
+        let ticker: String
+        let company: String?
+        let cik: String?
+        let passes: Bool
+        let reason: String?
+        let figures: [String: Double]?
+        let call: Call?
+        var id: String { ticker }
+    }
+    struct Lens: Decodable, Equatable, Identifiable {
+        let key: String
+        let title: String
+        let rule: String?
+        let companies: [Company]?
+        var id: String { key }
+        var passing: [Company] { (companies ?? []).filter(\.passes) }
+        var nearMisses: [Company] { (companies ?? []).filter { !$0.passes } }
+    }
+    let generatedAt: String?
+    let lenses: [Lens]
+}

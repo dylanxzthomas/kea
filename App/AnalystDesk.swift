@@ -119,6 +119,7 @@ struct OwnerAnalystTransport {
     var trace: ((String) async throws -> AnalystTrace?)? = nil
     var news: ((String) async throws -> AnalystNewsScan?)? = nil
     var startNews: ((String, String?) async throws -> AnalystNewsScan?)? = nil
+    var lenses: (() async throws -> AnalystLenses?)? = nil
 }
 
 // MARK: - Conversation
@@ -167,6 +168,7 @@ final class AnalystDeskStore: ObservableObject {
         self.transport = transport
         isSample = sample
         storageKey = sample ? "kea.analyst.conversation.sample" : "kea.analyst.conversation"
+        lenses = nil
         desk = nil
         memos = [:]
         runs = [:]
@@ -233,6 +235,13 @@ final class AnalystDeskStore: ObservableObject {
     func trace(_ ticker: String) async -> AnalystTrace? {
         guard let load = transport?.trace else { return nil }
         return try? await load(ticker.uppercased())
+    }
+
+    @Published private(set) var lenses: AnalystLenses?
+
+    func loadLenses() async {
+        guard lenses == nil, let load = transport?.lenses else { return }
+        lenses = try? await load()
     }
 
     func newsScan(_ ticker: String) async -> AnalystNewsScan? {

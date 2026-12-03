@@ -23,6 +23,7 @@ struct AnalystTabView: View {
                         AnalystUnavailableCard(message: message)
                     default:
                         if !analyst.calls.isEmpty { callsRail }
+                        AnalystLensRow()
                     }
                     conversation
                     Color.clear.frame(height: 4).id("bottom")
@@ -628,5 +629,114 @@ struct KeaTodayTake: View {
             Text(call.impliedAnnualReturn.map { AnalystMemoFormat.percent($0, decimals: 1) } ?? "")
                 .font(.mono(.subheadline)).foregroundStyle(KeaBrand.ice)
         }
+    }
+}
+
+
+/// Strategy lenses under today's calls: each re-ranks the covered companies by one style.
+private struct AnalystLensRow: View {
+    @EnvironmentObject private var analyst: AnalystDeskStore
+    @EnvironmentObject private var router: AppRouter
+
+    var body: some View {
+        Group {
+            if let lenses = analyst.lenses?.lenses, !lenses.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("LOOK THROUGH A LENS").font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(lenses) { lens in
+                                Button { router.push(.analystLens(lens.key), in: .analyst) } label: {
+                                    HStack(spacing: 6) {
+                                        Text(lens.title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                                        Text("\(lens.passing.count)").font(.mono(.caption, weight: .semibold)).foregroundStyle(AnalystStyle.ice)
+                                    }
+                                    .padding(.horizontal, 14).padding(.vertical, 9)
+                                    .background(Palette.surface, in: Capsule())
+                                    .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .task { await analyst.loadLenses() }
+    }
+}
+
+/// One lens: its rule, the companies that pass with the figures that made them pass, and the
+/// near misses with what they missed.
+struct AnalystLensView: View {
+    @EnvironmentObject private var analyst: AnalystDeskStore
+    @EnvironmentObject private var router: AppRouter
+    let key: String
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let lens = analyst.lenses?.lenses.first(where: { $0.key == key }) {
+                    Text(lens.title).font(.display(size: 34, weight: .light)).foregroundStyle(Palette.ink)
+                    if let rule = lens.rule { Text(rule).font(.kea(.subheadline)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true) }
+                    group("PASSES", lens.passing, passing: true)
+                    group("NEAR MISSES", lens.nearMisses, passing: false)
+                } else {
+                    ProgressView().tint(AnalystStyle.ice)
+                }
+            }
+            .padding(18)
+            .readableWidth()
+        }
+        .canvasBackground()
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await analyst.loadLenses() }
+    }
+
+    @ViewBuilder private func group(_ title: String, _ companies: [AnalystLenses.Company], passing: Bool) -> some View {
+        if !companies.isEmpty {
+            Text(title).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted).padding(.top, 6)
+            ForEach(companies) { item in
+                Button {
+                    if analyst.desk?.company(item.ticker) != nil { router.push(.analystMemo(item.ticker), in: .analyst) }
+                    else { analyst.open(about: item.ticker, name: item.company ?? item.ticker, cik: item.cik); router.analyst = [] }
+                } label: {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(item.company ?? item.ticker).font(.kea(.headline)).foregroundStyle(Palette.ink).lineLimit(1)
+                            Text(item.ticker).font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
+                            Spacer(minLength: 6)
+                            if let label = item.call?.label {
+                                Text(label).font(.kea(.caption, weight: .semibold)).foregroundStyle(KeaSignal.rating(label))
+                                    .padding(.horizontal, 8).padding(.vertical, 3)
+                                    .background(KeaSignal.rating(label).opacity(0.12), in: Capsule())
+                            }
+                        }
+                        if let reason = item.reason {
+                            Text(reason).font(.kea(.footnote)).foregroundStyle(passing ? Palette.ink : Palette.muted).fixedSize(horizontal: false, vertical: true)
+                        }
+                        if let figures = item.figures, !figures.isEmpty {
+                            FlowLayout(spacing: 6) {
+                                ForEach(figures.keys.sorted(), id: \.self) { name in
+                                    Text("\(name.replacingOccurrences(of: "_", with: " ")) \(Self.format(figures[name] ?? 0))")
+                                        .font(.mono(.caption2, weight: .medium)).foregroundStyle(Palette.muted)
+                                        .padding(.horizontal, 8).padding(.vertical, 4)
+                                        .background(Palette.raised, in: Capsule())
+                                }
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(RowPressStyle())
+            }
+        }
+    }
+
+    /// Ratios under 3 read as percents; larger figures as plain numbers.
+    static func format(_ value: Double) -> String {
+        abs(value) < 3 ? String(format: "%.1f%%", value * 100) : String(format: "%.1f", value)
     }
 }

@@ -618,6 +618,10 @@ final class OwnerResearchAPIClient {
         } catch OwnerResearchError.serverStatus(let status) where status == 405 || status == 501 { return nil }
     }
 
+    func analystLenses() async throws -> AnalystLenses? {
+        try await optionalOwnerRead(path: "owner/v1/analyst-lenses", query: [])
+    }
+
     private static func validTicker(_ ticker: String) -> Bool {
         (1...10).contains(ticker.count) && ticker.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }
     }
