@@ -38,7 +38,15 @@ struct AnalystTabView: View {
         .canvasBackground()
         .safeAreaInset(edge: .bottom, spacing: 0) { composer }
         .toolbar(.hidden, for: .navigationBar)
-        .task { await analyst.loadIfNeeded() }
+        .task {
+            await analyst.loadIfNeeded()
+            #if DEBUG
+            if let ask = UserDefaults.standard.string(forKey: "kea.askOnLaunch") {
+                UserDefaults.standard.removeObject(forKey: "kea.askOnLaunch")
+                analyst.send(ask)
+            }
+            #endif
+        }
         .refreshable { await analyst.refresh() }
     }
 

@@ -530,6 +530,8 @@ struct ResearchRootView: View {
                     NavigationStack(path: $router.updates) {
                         UpdatesView().withRouteDestinations(in: .updates)
                             .safeAreaInset(edge: .top, spacing: 0) { TodayPageSwitch() }
+                            // The Today/Updates switch names the page; a second title above it only competed.
+                            .toolbar(.hidden, for: .navigationBar)
                     }
                 } else {
                     NavigationStack(path: $router.today) {
