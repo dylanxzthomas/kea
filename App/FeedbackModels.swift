@@ -82,7 +82,7 @@ struct FeedbackClient: Sendable {
             upload.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
             upload.setValue(anonKey, forHTTPHeaderField: "apikey")
             upload.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
-            upload.setValue("true", forHTTPHeaderField: "x-upsert")
+            // No x-upsert: each path is unique, and screenshots stay insert-only (no read or update policy).
             upload.httpBody = image
             upload.timeoutInterval = 30
             let (_, status) = try await transport(upload)
