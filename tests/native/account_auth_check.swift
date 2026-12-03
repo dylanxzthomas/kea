@@ -96,30 +96,58 @@ final class AuthStubProtocol: URLProtocol {
         // PostgREST writes carry the user's token, upsert preferences and the plan's column names.
         let data = SupabaseDataClient(baseURL: base, anonKey: "anon-placeholder", session: session)
         AuthStubProtocol.handler = { _ in (201, Data()) }
-        try await data.upsertProfile(.init(id: "u-1", first_name: "Dylan", onboarding_flow: "default", onboarding_variant: "default-account-first",
-                                           onboarding_completed_at: "2026-12-03T10:00:00Z", referred_by_code: nil), token: "a1")
+        // Profiles: the trigger creates the row; users PATCH only their three columns.
+        try await data.updateProfile(userID: "u-1", .init(first_name: "Dylan", onboarding_variant: "default/default-account-first",
+                                                          onboarding_completed_at: "2026-12-03T10:00:00Z"), token: "a1")
         request = AuthStubProtocol.seen.last!
-        precondition(request.url?.path == "/rest/v1/profiles" && request.url?.query == "on_conflict=id")
+        precondition(request.httpMethod == "PATCH" && request.url?.path == "/rest/v1/profiles" && request.url?.query == "id=eq.u-1")
         precondition(request.value(forHTTPHeaderField: "Authorization") == "Bearer a1")
-        precondition(request.value(forHTTPHeaderField: "Prefer")?.contains("merge-duplicates") == true)
-        AuthStubProtocol.handler = { request in
-            request.url?.path == "/rest/v1/watchlists" ? (201, json([["id": "w-1"]])) : (201, Data())
-        }
-        try await data.createDefaultWatchlist(userID: "u-1", items: [("NVDA", "0001045810", "onboarding")], token: "a1")
-        let items = AuthStubProtocol.seen.last!
-        precondition(items.url?.path == "/rest/v1/watchlist_items")
-        let rows = (try JSONSerialization.jsonObject(with: items.httpBody ?? Data())) as! [[String: Any]]
-        precondition(rows.first?["watchlist_id"] as? String == "w-1" && rows.first?["ticker"] as? String == "NVDA")
-        let watchlist = AuthStubProtocol.seen[AuthStubProtocol.seen.count - 2]
-        let created = (try JSONSerialization.jsonObject(with: watchlist.httpBody ?? Data())) as! [[String: Any]]
-        precondition(created.first?["id"] == nil, "a new watchlist row must not send an id")
+        precondition(request.value(forHTTPHeaderField: "Prefer") == "return=minimal")
+        precondition(Set(body(request).keys) == ["first_name", "onboarding_variant", "onboarding_completed_at"])
 
-        // Referral preview works signed out (anon bearer).
-        AuthStubProtocol.handler = { _ in (200, json(["inviter_first_name": "Dylan", "tickers": ["NVDA", "MSFT"]])) }
+        // Investor profile uses the schema's column names.
+        try await data.upsertInvestorProfile(.init(user_id: "u-1", experience: "few_years", goals: ["find_stocks"], horizon: "five_plus",
+                                                   risk_comfort: "buy_more", check_in_frequency: nil, holdings: [], brokerage_linked: false), token: "a1")
+        request = AuthStubProtocol.seen.last!
+        let investor = (try JSONSerialization.jsonObject(with: request.httpBody ?? Data())) as! [[String: Any]]
+        precondition(investor.first?["risk_comfort"] as? String == "buy_more" && investor.first?["brokerage_linked"] as? Bool == false)
+        precondition(investor.first?["drawdown_response"] == nil && investor.first?["linked_brokerage"] == nil)
+
+        // The trigger's default watchlist is found and reused; bad tickers and sources never go out.
+        AuthStubProtocol.handler = { request in
+            request.url?.path == "/rest/v1/watchlists" && request.httpMethod == "GET" ? (200, json([["id": "w-1"]])) : (201, Data())
+        }
+        let beforeWatchlist = AuthStubProtocol.seen.count
+        try await data.createDefaultWatchlist(userID: "u-1", items: [("nvda", "0001045810", "onboarding"), ("MSFT", nil, "inviter"),
+                                                                     ("bad ticker", nil, "onboarding"), ("AAPL", nil, "nonsense"),
+                                                                     ("NVDA", nil, "inviter")], token: "a1")
+        let watchlistCalls = Array(AuthStubProtocol.seen[beforeWatchlist...])
+        precondition(watchlistCalls.count == 2, "lookup then items; no second default list")
+        precondition(watchlistCalls[0].httpMethod == "GET" && watchlistCalls[0].url?.query == "select=id&is_default=eq.true")
+        let rows = (try JSONSerialization.jsonObject(with: watchlistCalls[1].httpBody ?? Data())) as! [[String: Any]]
+        precondition(rows.map { $0["ticker"] as? String } == ["NVDA", "MSFT"])
+        precondition(rows.first?["watchlist_id"] as? String == "w-1" && rows.first?["cik"] as? String == "0001045810")
+        // Only when no default exists is one created.
+        AuthStubProtocol.handler = { request in
+            if request.url?.path == "/rest/v1/watchlists" { return request.httpMethod == "GET" ? (200, json([])) : (201, json([["id": "w-2"]])) }
+            return (201, Data())
+        }
+        try await data.createDefaultWatchlist(userID: "u-1", items: [("TSM", nil, "onboarding")], token: "a1")
+        let created = AuthStubProtocol.seen[AuthStubProtocol.seen.count - 2]
+        precondition(created.httpMethod == "POST" && created.url?.path == "/rest/v1/watchlists")
+        let createdRows = (try JSONSerialization.jsonObject(with: created.httpBody ?? Data())) as! [[String: Any]]
+        precondition(createdRows.first?["id"] == nil)
+        precondition(SupabaseDataClient.validTicker("BRK.B") && !SupabaseDataClient.validTicker("1ABC") && !SupabaseDataClient.validTicker("ABCDEFGHIJK"))
+
+        // Referral preview works signed out (anon bearer) and reads {valid, first_name, tickers}.
+        AuthStubProtocol.handler = { _ in (200, json(["valid": true, "first_name": "Dylan", "tickers": ["NVDA", "MSFT"]])) }
         let preview = try await data.referralPreview(code: "DYLAN")
         request = AuthStubProtocol.seen.last!
         precondition(request.url?.path == "/rest/v1/rpc/referral_preview" && request.value(forHTTPHeaderField: "Authorization") == "Bearer anon-placeholder")
         precondition(preview == ReferralPreview(inviterFirstName: "Dylan", tickers: ["NVDA", "MSFT"]))
+        AuthStubProtocol.handler = { _ in (200, json(["valid": false])) }
+        let unknown = try await data.referralPreview(code: "NOPE123")
+        precondition(unknown.inviterFirstName == nil)
 
         // Invite links and codes.
         precondition(InviteLink.code(from: URL(string: "kea://invite/dylan")!, inviteBase: nil) == "DYLAN")

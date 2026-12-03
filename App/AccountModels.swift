@@ -53,10 +53,12 @@ struct InvestorProfile: Codable, Equatable, Sendable {
     var experience: String?
     var goals: [String] = []
     var horizon: String?
-    var drawdownResponse: String?
-    var linkedBrokerage: Bool = false
+    /// What they'd do after a 20% drop: 'sell', 'wait' or 'buy_more' (the schema's risk_comfort).
+    var riskComfort: String?
+    var holdings: [String] = []
+    var brokerageLinked: Bool = false
 
-    var isEmpty: Bool { firstName == nil && experience == nil && goals.isEmpty && horizon == nil && drawdownResponse == nil }
+    var isEmpty: Bool { firstName == nil && experience == nil && goals.isEmpty && horizon == nil && riskComfort == nil }
 }
 
 // MARK: - Onboarding

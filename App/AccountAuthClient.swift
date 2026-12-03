@@ -124,20 +124,20 @@ private struct SessionReply: Decodable {
 // MARK: - PostgREST
 
 /// The rows onboarding writes, through PostgREST with the user's own token (row-level security
-/// limits every call to the signed-in user). Column names match docs/ACCOUNTS-AND-GROWTH-PLAN.md
-/// and supabase/migrations.
+/// limits every call to the signed-in user). Matches supabase/migrations/20261203000000_kea_accounts.sql:
+/// the auth trigger creates the profile and the default watchlist; users may only update three
+/// profile columns; the inviter is recorded by `accept_referral`.
 struct SupabaseDataClient: Sendable {
     let baseURL: URL
     let anonKey: String
     var session: URLSession = .shared
 
-    struct ProfileRow: Encodable {
-        let id: String
+    /// The only profile columns a user may change.
+    struct ProfileUpdate: Encodable {
         let first_name: String?
-        let onboarding_flow: String
+        /// "<flow>/<variant>", at most 40 characters.
         let onboarding_variant: String
         let onboarding_completed_at: String?
-        let referred_by_code: String?
     }
 
     struct ResponseRow: Encodable {
@@ -147,8 +147,8 @@ struct SupabaseDataClient: Sendable {
         let step_index: Int
         let seconds_on_step: Double
         let skipped: Bool
+        /// "<flow>/<variant>"
         let variant: String
-        let flow: String
     }
 
     struct InvestorRow: Encodable {
@@ -156,17 +156,19 @@ struct SupabaseDataClient: Sendable {
         let experience: String?
         let goals: [String]
         let horizon: String?
-        let drawdown_response: String?
-        let linked_brokerage: Bool
+        let risk_comfort: String?
+        let check_in_frequency: String?
+        let holdings: [String]
+        let brokerage_linked: Bool
     }
 
     struct NewWatchlistRow: Encodable { let user_id: String; let name: String; let is_default: Bool }
     struct WatchlistRow: Decodable { let id: String }
     struct WatchlistItemRow: Encodable { let watchlist_id: String; let user_id: String; let ticker: String; let cik: String?; let source: String }
 
-    func upsertProfile(_ row: ProfileRow, token: String) async throws {
-        try await write("rest/v1/profiles", query: [URLQueryItem(name: "on_conflict", value: "id")], body: [row], token: token,
-                        prefer: "resolution=merge-duplicates,return=minimal")
+    func updateProfile(userID: String, _ update: ProfileUpdate, token: String) async throws {
+        try await write("rest/v1/profiles", method: "PATCH", query: [URLQueryItem(name: "id", value: "eq." + userID)], body: update,
+                        token: token, prefer: "return=minimal")
     }
 
     func insertResponses(_ rows: [ResponseRow], token: String) async throws {
@@ -179,21 +181,44 @@ struct SupabaseDataClient: Sendable {
                         token: token, prefer: "resolution=merge-duplicates,return=minimal")
     }
 
-    /// Creates the user's default watchlist and its first companies.
+    static let itemSources: Set<String> = ["manual", "onboarding", "company_page", "kea_suggestion", "inviter", "brokerage"]
+
+    /// `^[A-Z][A-Z0-9.\-]{0,9}$`, the schema's ticker rule.
+    static func validTicker(_ ticker: String) -> Bool {
+        guard let first = ticker.first, first.isASCII, first.isUppercase, first.isLetter, (1...10).contains(ticker.count) else { return false }
+        return ticker.dropFirst().allSatisfy { $0.isASCII && ($0.isUppercase || $0.isNumber || $0 == "." || $0 == "-") }
+    }
+
+    /// Adds the first companies to the default watchlist the sign-up trigger created
+    /// (creating one only if it is somehow missing).
     func createDefaultWatchlist(userID: String, items: [(ticker: String, cik: String?, source: String)], token: String) async throws {
-        let created: [WatchlistRow] = try await send("rest/v1/watchlists", method: "POST",
-                                                     body: [NewWatchlistRow(user_id: userID, name: "My watchlist", is_default: true)],
-                                                     token: token, prefer: "return=representation")
-        guard let id = created.first?.id, !id.isEmpty else { throw AccountAuthError.invalidResponse }
-        let rows = items.map { WatchlistItemRow(watchlist_id: id, user_id: userID, ticker: $0.ticker, cik: $0.cik, source: $0.source) }
+        let existing: [WatchlistRow] = try await get("rest/v1/watchlists",
+                                                     query: [URLQueryItem(name: "select", value: "id"), URLQueryItem(name: "is_default", value: "eq.true")],
+                                                     token: token)
+        var id = existing.first?.id
+        if id == nil {
+            let created: [WatchlistRow] = try await send("rest/v1/watchlists", method: "POST",
+                                                         body: [NewWatchlistRow(user_id: userID, name: "My watchlist", is_default: true)],
+                                                         token: token, prefer: "return=representation")
+            id = created.first?.id
+        }
+        guard let id, !id.isEmpty else { throw AccountAuthError.invalidResponse }
+        var seen = Set<String>()
+        let rows = items.compactMap { item -> WatchlistItemRow? in
+            let ticker = item.ticker.uppercased()
+            guard Self.validTicker(ticker), Self.itemSources.contains(item.source), seen.insert(ticker).inserted else { return nil }
+            let cik = item.cik.flatMap { $0.count == 10 && $0.allSatisfy(\.isNumber) ? $0 : nil }
+            return WatchlistItemRow(watchlist_id: id, user_id: userID, ticker: ticker, cik: cik, source: item.source)
+        }
         if !rows.isEmpty { try await write("rest/v1/watchlist_items", body: rows, token: token, prefer: "return=minimal") }
     }
 
     /// Anyone (even signed out) may preview an invite: the inviter's first name and a few tickers.
     func referralPreview(code: String) async throws -> ReferralPreview {
-        struct Reply: Decodable { let inviter_first_name: String?; let tickers: [String]? }
+        struct Reply: Decodable { let valid: Bool?; let first_name: String?; let tickers: [String]? }
         let reply: Reply = try await send("rest/v1/rpc/referral_preview", method: "POST", body: ["code": code], token: nil, prefer: nil)
-        return ReferralPreview(inviterFirstName: reply.inviter_first_name, tickers: reply.tickers ?? [])
+        guard reply.valid != false else { return ReferralPreview(inviterFirstName: nil, tickers: []) }
+        return ReferralPreview(inviterFirstName: reply.first_name ?? "A friend", tickers: reply.tickers ?? [])
     }
 
     func acceptReferral(code: String, source: ReferralSource, token: String) async throws {
@@ -206,8 +231,20 @@ struct SupabaseDataClient: Sendable {
 
     // MARK: Transport
 
-    private func write<Body: Encodable>(_ path: String, query: [URLQueryItem] = [], body: Body, token: String, prefer: String?) async throws {
-        let _: EmptyReply = try await send(path, method: "POST", query: query, body: body, token: token, prefer: prefer)
+    private func write<Body: Encodable>(_ path: String, method: String = "POST", query: [URLQueryItem] = [], body: Body, token: String,
+                                        prefer: String?) async throws {
+        let _: EmptyReply = try await send(path, method: method, query: query, body: body, token: token, prefer: prefer)
+    }
+
+    private func get<Reply: Decodable>(_ path: String, query: [URLQueryItem], token: String) async throws -> Reply {
+        var components = URLComponents(url: baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false)
+        components?.queryItems = query
+        guard let url = components?.url else { throw AccountAuthError.notConfigured }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        request.setValue(anonKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return try await SupabaseAuthClient.perform(request, session: session)
     }
 
     private func send<Body: Encodable, Reply: Decodable>(_ path: String, method: String, query: [URLQueryItem] = [], body: Body,
@@ -237,7 +274,7 @@ struct AccountTransport: Sendable {
     var signInWithApple: @Sendable (String, String) async throws -> AccountSession
     var refresh: @Sendable (AccountSession) async throws -> AccountSession
     var signOut: @Sendable (AccountSession) async throws -> Void
-    var upsertProfile: @Sendable (SupabaseDataClient.ProfileRow, String) async throws -> Void
+    var updateProfile: @Sendable (String, SupabaseDataClient.ProfileUpdate, String) async throws -> Void
     var insertResponses: @Sendable ([SupabaseDataClient.ResponseRow], String) async throws -> Void
     var upsertInvestorProfile: @Sendable (SupabaseDataClient.InvestorRow, String) async throws -> Void
     var createDefaultWatchlist: @Sendable (String, [(ticker: String, cik: String?, source: String)], String) async throws -> Void
@@ -254,7 +291,7 @@ struct AccountTransport: Sendable {
             signInWithApple: { try await auth.signInWithApple(idToken: $0, rawNonce: $1) },
             refresh: { try await auth.refresh($0) },
             signOut: { try await auth.signOut($0) },
-            upsertProfile: { try await data.upsertProfile($0, token: $1) },
+            updateProfile: { try await data.updateProfile(userID: $0, $1, token: $2) },
             insertResponses: { try await data.insertResponses($0, token: $1) },
             upsertInvestorProfile: { try await data.upsertInvestorProfile($0, token: $1) },
             createDefaultWatchlist: { try await data.createDefaultWatchlist(userID: $0, items: $1, token: $2) },
@@ -283,7 +320,7 @@ struct AccountTransport: Sendable {
             signInWithApple: { _, _ in try await Task.sleep(for: delay); return session },
             refresh: { _ in session },
             signOut: { _ in },
-            upsertProfile: { _, _ in },
+            updateProfile: { _, _, _ in },
             insertResponses: { _, _ in },
             upsertInvestorProfile: { _, _ in },
             createDefaultWatchlist: { _, _, _ in },

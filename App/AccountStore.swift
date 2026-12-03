@@ -201,7 +201,7 @@ final class AccountStore: ObservableObject {
             case .experience: profile.experience = values.first
             case .goals: profile.goals = values
             case .horizon: profile.horizon = values.first
-            case .drawdown: profile.drawdownResponse = values.first
+            case .drawdown: profile.riskComfort = values.first
             case .firstName: break
             default: break
             }
@@ -384,19 +384,20 @@ final class AccountStore: ObservableObject {
         guard let transport, let current = await validSession() else { return }
         let token = current.accessToken
         let formatter = ISO8601DateFormatter()
+        // The schema keeps flow and variant together: "<flow>/<variant>".
+        let arm = String("\(flow.rawValue)/\(variant.rawValue)".prefix(40))
         do {
-            try await transport.upsertProfile(.init(id: current.userID, first_name: profile.firstName, onboarding_flow: flow.rawValue,
-                                                    onboarding_variant: variant.rawValue,
-                                                    onboarding_completed_at: formatter.string(from: .now),
-                                                    referred_by_code: invite?.code), token)
+            try await transport.updateProfile(current.userID, .init(first_name: profile.firstName.map { String($0.prefix(40)) },
+                                                                    onboarding_variant: arm,
+                                                                    onboarding_completed_at: formatter.string(from: .now)), token)
             try await transport.insertResponses(answers.map {
                 .init(user_id: current.userID, question_key: $0.questionKey, answer: $0.questionKey == Step.firstName.rawValue ? [] : $0.answer,
-                      step_index: $0.stepIndex, seconds_on_step: $0.secondsOnStep, skipped: $0.skipped,
-                      variant: variant.rawValue, flow: flow.rawValue)
+                      step_index: $0.stepIndex, seconds_on_step: $0.secondsOnStep, skipped: $0.skipped, variant: arm)
             }, token)
             try await transport.upsertInvestorProfile(.init(user_id: current.userID, experience: profile.experience, goals: profile.goals,
-                                                            horizon: profile.horizon, drawdown_response: profile.drawdownResponse,
-                                                            linked_brokerage: profile.linkedBrokerage), token)
+                                                            horizon: profile.horizon, risk_comfort: profile.riskComfort,
+                                                            check_in_frequency: nil, holdings: profile.holdings,
+                                                            brokerage_linked: profile.brokerageLinked), token)
             var items = chosen.map { (ticker: $0.key, cik: $0.value, source: "onboarding") }
             if inviterList, let preview {
                 items += preview.tickers.filter { chosen[$0] == nil }.map { (ticker: $0, cik: nil, source: "inviter") }
