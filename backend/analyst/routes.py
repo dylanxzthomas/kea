@@ -1,0 +1,94 @@
+"""HTTP routes for the analyst desk, called from the private assistant handler.
+
+GET  /owner/v1/analyst-desk
+GET  /owner/v1/analyst-memo?ticker=X
+GET  /owner/v1/analyst-runs?ticker=X
+POST /owner/v1/analyst-runs   {"ticker": "MSFT", "cik": "0000789019" | null}
+POST /owner/v1/analyst-chat   {"messages": [{"role": "user"|"assistant", "text": str}], "ticker": str (optional)}
+
+Authentication, framing, rate limits and the 4,096-byte request body bound are the
+inherited owner handler's; these functions only validate and answer.
+"""
+from __future__ import annotations
+
+from urllib.parse import parse_qs, urlsplit
+
+from .desk import RunRefused, valid_cik, valid_ticker
+
+DESK_ROUTE = "/owner/v1/analyst-desk"
+MEMO_ROUTE = "/owner/v1/analyst-memo"
+RUNS_ROUTE = "/owner/v1/analyst-runs"
+CHAT_ROUTE = "/owner/v1/analyst-chat"
+GET_ROUTES = frozenset({DESK_ROUTE, MEMO_ROUTE, RUNS_ROUTE})
+POST_ROUTES = frozenset({RUNS_ROUTE, CHAT_ROUTE})
+
+
+def _ticker_query(query: str) -> str:
+    values = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=1)
+    if set(values) != {"ticker"} or len(values["ticker"]) != 1 or not valid_ticker(values["ticker"][0]):
+        raise ValueError("Invalid ticker query.")
+    return values["ticker"][0]
+
+
+def handles_get(path: str) -> bool:
+    return urlsplit(path).path in GET_ROUTES
+
+
+def handle_get(handler, desk) -> None:
+    if desk is None:
+        handler.send_json(404, {"error": "The analyst desk is not enabled on this server."})
+        return
+    try:
+        if len(handler.path) > 512:
+            raise ValueError()
+        target = urlsplit(handler.path)
+        if target.scheme or target.netloc or target.fragment:
+            raise ValueError()
+        if target.path == DESK_ROUTE:
+            if target.query:
+                raise ValueError()
+            handler.send_json(200, desk.desk())
+            return
+        ticker = _ticker_query(target.query)
+    except ValueError:
+        handler.send_json(400, {"error": "The analyst request is invalid."})
+        return
+    try:
+        if target.path == MEMO_ROUTE:
+            memo = desk.memo(ticker)
+            if memo is None:
+                handler.send_json(404, {"error": f"Kea hasn't published an analysis of {ticker} yet."})
+            else:
+                handler.send_json(200, memo)
+        else:
+            handler.send_json(200, {"run": desk.run(ticker)})
+    except Exception:
+        handler.send_json(503, {"error": "The analyst desk could not be read."})
+
+
+def handle_post(handler, path: str, body, desk, chat) -> None:
+    if desk is None:
+        handler.send_json(404, {"error": "The analyst desk is not enabled on this server."})
+        return
+    if path == RUNS_ROUTE:
+        if (not isinstance(body, dict) or not set(body) <= {"ticker", "cik"} or not valid_ticker(body.get("ticker"))
+                or (body.get("cik") is not None and not valid_cik(body.get("cik")))):
+            handler.send_json(400, {"error": "Send a ticker and an optional ten-digit CIK."})
+            return
+        try:
+            run = desk.start_run(body["ticker"], body.get("cik"))
+        except RunRefused as exc:
+            handler.send_json(409, {"error": str(exc)})
+            return
+        handler.send_json(202, {"run": run})
+        return
+    if path == CHAT_ROUTE:
+        if chat is None:
+            handler.send_json(404, {"error": "Talking with the analyst is not enabled on this server."})
+            return
+        try:
+            handler.send_json(200, chat.respond(body))
+        except ValueError as exc:
+            handler.send_json(400, {"error": str(exc)})
+        return
+    handler.send_json(404, {"error": "Endpoint not found."})

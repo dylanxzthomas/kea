@@ -1,0 +1,1247 @@
+{
+ "ticker": "LRCX",
+ "company": "Lam Research",
+ "cik": "0000707549",
+ "written_on": "2026-11-26",
+ "share_price": 185.01,
+ "price_date": "2026-11-25",
+ "label": "Hold",
+ "rank": 24,
+ "ranked_among": 61,
+ "conviction": "medium",
+ "conviction_failed_checks": [
+  "the view is the same under every market calibration"
+ ],
+ "implied_annual_return": 0.0748,
+ "required_return": 0.0728,
+ "buy_below": 140.05,
+ "priced_about_right_at": 191.29,
+ "avoid_above": 283.93,
+ "target_prices": [
+  {
+   "target": 0.06,
+   "price": 243.18
+  },
+  {
+   "target": 0.08,
+   "price": 169.71
+  },
+  {
+   "target": 0.1,
+   "price": 126.92
+  },
+  {
+   "target": 0.12,
+   "price": 99.31
+  },
+  {
+   "target": 0.15,
+   "price": 72.85
+  }
+ ],
+ "holding_periods": [
+  {
+   "years": 1,
+   "expected_annual_return": 0.1092
+  },
+  {
+   "years": 3,
+   "expected_annual_return": 0.0733
+  },
+  {
+   "years": 5,
+   "expected_annual_return": 0.0711
+  },
+  {
+   "years": 10,
+   "expected_annual_return": 0.0662
+  }
+ ],
+ "earnings_basis": "reported",
+ "earnings_per_share_used": 6.71,
+ "what_the_price_assumes": "At $185.01 the market pays 27.6 times trailing earnings but only about 19.5 times next year's expected earnings, so it assumes today's record profits are close to the top of the cycle. That is roughly nine years of 12–13% growth, which is about what Lam's record supports, so the price is close to fair.",
+ "reasons": [
+  {
+   "text": "Earnings are stepping up (the guide and consensus imply about $9.4–9.5 for FY27), so the 19.5 times forward multiple is far less rich than 27.6 times trailing, and a de-rating of more than half from the June high already reflects fear of a turn.",
+   "citations": [
+    "RR-4",
+    "RR-5",
+    "N-consensus",
+    "N-19",
+    "N-12"
+   ]
+  },
+  {
+   "text": "The price pays for about nine years at 12–13% growth, about what Lam's record (return on equity above 44% for six years, nine-year revenue growth of 12.55%) and the base rates support, so there is no clear mispricing in either direction.",
+   "citations": [
+    "AR-1",
+    "AR-3",
+    "N-26",
+    "D1-7"
+   ]
+  },
+  {
+   "text": "The skew is not strong enough for a Buy: memory is 46% of mix, four customers are 55% of revenue, China is 35% and at risk, the tax rate is rising from 12% to about 16.5%, cash conversion lags earnings and insiders sold $107M with no buying.",
+   "citations": [
+    "QR-6",
+    "AR-40",
+    "QR-35",
+    "QR-12",
+    "AR-47",
+    "AR-13",
+    "AR-70"
+   ]
+  }
+ ],
+ "risks": [
+  {
+   "text": "A memory or AI-capex digestion, with the top four customers (55% of revenue) delaying orders after fixed costs and headcount (24,300) have been added.",
+   "citations": [
+    "AR-40",
+    "QR-42",
+    "QR-41",
+    "B-4"
+   ]
+  },
+  {
+   "text": "The MATCH Act or new BIS rules remove sales to served Chinese customers (35% of the September quarter) and help domestic Chinese suppliers.",
+   "citations": [
+    "N-17",
+    "QR-34",
+    "D3-5",
+    "N-31"
+   ]
+  },
+  {
+   "text": "Receivables of $5.66B and inventory of $4.55B reflect pulled-forward demand and cash conversion stays low, so a write-down, credit loss or payout cut would hit the 85%-of-free-cash-flow return plan.",
+   "citations": [
+    "RR-13",
+    "RR-14",
+    "AR-11",
+    "AR-28",
+    "QR-15"
+   ]
+  },
+  {
+   "text": "Supply constraints (cleanroom space, components, rare-earth controls suspended only until November 2026) cap shipments and push revenue out.",
+   "citations": [
+    "N-6",
+    "AR-24",
+    "D1-4"
+   ]
+  },
+  {
+   "text": "The upside is missed: if the AI build and WFE forecasts of $217B (2027) and $279B (2028) come true, a Hold underperforms.",
+   "citations": [
+    "D1-7",
+    "B-3",
+    "N-23"
+   ]
+  }
+ ],
+ "change_conditions": [
+  {
+   "condition": "December-quarter revenue below the low end of the guide, or a March guide midpoint below $8.6B, would move the view toward Avoid. Revenue at or above $8.9B with a March guide above $9.2B would move it toward Buy.",
+   "measure": "Total revenue and next-quarter guidance in the Lam results release",
+   "threshold": "Revenue below $8.2B or March guide midpoint below $8.6B (Avoid). Revenue above $8.9B with March guide above $9.2B (Buy).",
+   "check_by": "2027-01-31",
+   "reported_in": "Lam results release and 8-K for the December 2026 quarter (expected about Jan. 27, 2027)"
+  },
+  {
+   "condition": "Gross margin rolls over, showing that mix gains are reversing.",
+   "measure": "U.S. GAAP gross margin as a percent of revenue",
+   "threshold": "Below 51% (against a 52.5% ±1 point guide) is negative. 54% or more supports the bull case.",
+   "check_by": "2027-01-31",
+   "reported_in": "Lam results release for the December 2026 quarter"
+  },
+  {
+   "condition": "China is higher than management's 'meaningfully lower' guide, or export rules extend to customers Lam serves today.",
+   "measure": "China as a percent of revenue in the 10-Q geographic table, and the status of the MATCH Act and any BIS rule",
+   "threshold": "Above 33% of December-quarter revenue, or a law or rule covering served customers",
+   "check_by": "2027-02-15",
+   "reported_in": "Lam 10-Q for the December 2026 quarter, and Congress and BIS announcements"
+  },
+  {
+   "condition": "Support revenue declines sequentially, showing it is not cycle-proof. Strong growth supports the base case.",
+   "measure": "Customer support-related revenue and other",
+   "threshold": "Below $2.4B is negative. Above $2.6B is positive (September quarter $2.49B).",
+   "check_by": "2027-01-31",
+   "reported_in": "Lam results release for the December 2026 quarter"
+  },
+  {
+   "condition": "Memory customers' announced capex falls short of the outlook behind $200B+ WFE, or memory share of systems revenue falls sharply.",
+   "measure": "Micron, Samsung and SK hynix capex guidance and Lam's memory share of systems revenue",
+   "threshold": "2027 capex guidance flat or lower, or memory below 35% of Lam systems revenue (from 46%)",
+   "check_by": "2027-02-15",
+   "reported_in": "Customers' earnings calls in December 2026 to January 2027 and Lam's 10-Q"
+  }
+ ],
+ "cases": [
+  {
+   "name": "bear",
+   "weight": 0.225,
+   "earnings_growth": 0.04,
+   "return_on_new_investment": 0.15,
+   "advantage_years": 5.0,
+   "implied_return": 0.0419,
+   "revenue": "FY27 near $33B on the guide, then a 20–25% fall to about $26–27B by FY29 as memory customers cut and China is restricted, with a partial recovery later.",
+   "margin": "Operating margin falls from about 40% to about 29–32%. Tax stays near 16.5%, so net margin is about 25–27%.",
+   "share_count": "Buybacks continue at about 2% a year but at lower earnings, so EPS is little helped.",
+   "arithmetic": "About $27B of revenue at a 26% net margin gives about $7B of net income. On about 1.2B shares that is EPS near $6–7, roughly flat on today's $6.71, which fits 2% a year.",
+   "citations": [
+    "AR-40",
+    "B-1",
+    "QR-6",
+    "QR-41",
+    "N-17",
+    "N-47",
+    "B-4",
+    "AR-5",
+    "D4-12"
+   ]
+  },
+  {
+   "name": "base",
+   "weight": 0.475,
+   "earnings_growth": 0.135,
+   "return_on_new_investment": 0.325,
+   "advantage_years": 8.5,
+   "implied_return": 0.0766,
+   "revenue": "FY27 about $35B (the guide and consensus imply roughly $8.2–9.3B a quarter), then about 8–9% a year, with one flat year, to about $60–67B by year nine. WFE rises from the mid-$150Bs to more than $200B in 2027 and grows more slowly after that.",
+   "margin": "Operating margin about 38–40% in good years and mid-30s mid-cycle. Tax is about 16.5%, so net margin is about 31–32% against 31.3% in FY26.",
+   "share_count": "About 2% a year of net shrinkage, from the $25B authorization and about 85% of free cash flow returned, to about 1.0–1.05B shares.",
+   "arithmetic": "Average revenue growth of about 11% a year from the trailing base (the FY27 step-up plus slower years) at a roughly flat net margin adds about 11% to net income. Share shrinkage adds about 2%, giving about 13% EPS growth, or about $20 by year nine. The smoothed path gives about $9.7 at year three, only slightly above the current run-rate, so it absorbs a pause.",
+   "citations": [
+    "RR-4",
+    "RR-5",
+    "RR-3",
+    "N-25",
+    "N-26",
+    "D1-7",
+    "D1-11",
+    "D1-12",
+    "D4-6",
+    "CU-1",
+    "AR-14",
+    "B-3"
+   ]
+  },
+  {
+   "name": "bull",
+   "weight": 0.3,
+   "earnings_growth": 0.19,
+   "return_on_new_investment": 0.375,
+   "advantage_years": 7.5,
+   "implied_return": 0.0909,
+   "revenue": "FY27 about $36B, then about $44B and $50B+ in FY28–29, reaching about $75–78B by year eight, with Lam holding a share of WFE near today's.",
+   "margin": "Operating margin 40–42% and gross margin in the mid-50s. Tax is near 16.5%, so net margin is about 33–34%.",
+   "share_count": "About 2% a year of net shrinkage, with the $25B authorization used earlier at lower prices.",
+   "arithmetic": "About 14–15% average revenue growth from the trailing base, a net margin rising from 32% to about 34%, and 2% share shrinkage give about 18% EPS growth. Year-eight EPS is about $25 and year-three EPS about $11.",
+   "citations": [
+    "B-3",
+    "D1-7",
+    "D1-9",
+    "D1-10",
+    "N-25",
+    "N-28",
+    "D4-6",
+    "N-35",
+    "D1-4"
+   ]
+  }
+ ],
+ "competitors": {
+  "text": "Applied Materials is the main rival in deposition and etch, with Tokyo Electron, Hitachi, Screen, Semes and ASM International also named. Applied reported a record $10.41B quarter (+53%), semiconductor systems non-GAAP operating margin of 39%, services growth of 26% and a guide above consensus. So Lam is growing in line with its peer, with no evidence of share gain and mix as the margin driver. KLA guides to $4.7B and a 62.5% gross margin. Export controls give competitors not subject to them an advantage, and Chinese domestic suppliers gain where Lam is barred.",
+  "citations": [
+   "AR-21",
+   "C1-1",
+   "C1-3",
+   "C1-6",
+   "C1-7",
+   "C2-2",
+   "C2-3",
+   "PA-11",
+   "QR-40",
+   "N-31"
+  ]
+ },
+ "consensus": {
+  "view": "Analysts rate the stock Moderate Buy to Strong Buy, with an average price target of about $357.57 and FY27 EPS of about $9.48, up from $5.82 in FY26.",
+  "differs": true,
+  "how": "I agree the near-term EPS is about $9.4–9.5, but that figure is only firmly supported for one quarter by guidance. I differ on the stock. A $357 target is nearly double the price, follows a price that has since fallen, and implies no cycle or China loss. Weighting bear, base and bull at 20/50/30 puts my estimated expected return near the required 7.28%, which supports Hold. It is unclear whether estimates have been updated since the selloff.",
+  "citations": [
+   "N-consensus",
+   "N-20",
+   "N-21",
+   "RR-5"
+  ]
+ },
+ "single_source_claims": [
+  "N-19",
+  "N-27",
+  "N-47",
+  "D3-2",
+  "D1-4",
+  "D1-11",
+  "D1-12",
+  "D2-3",
+  "D2-9",
+  "D3-5",
+  "D4-6",
+  "D4-12",
+  "B-3",
+  "N-6",
+  "N-31"
+ ],
+ "sources": [
+  {
+   "id": "QR-1",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-27",
+   "filed": "2026-10-22",
+   "quote": "Systems revenue increased by $2.19 billion, or 62%, in the three months ended September 27, 2026 compared to the same period in 2025"
+  },
+  {
+   "id": "RR-7",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-21",
+   "filed": "2026-10-21",
+   "quote": "Systems revenue $ 5,732,907 $ 4,249,848 $ 3,547,565"
+  },
+  {
+   "id": "RR-4",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-21",
+   "filed": "2026-10-21",
+   "quote": "Revenue $8.60 Billion +/- $400 Million"
+  },
+  {
+   "id": "N-25",
+   "kind": "news",
+   "claim": "Lam Research forecast December-quarter revenue of $8.6 billion and a preliminary 2027 wafer fab equipment (WFE) market above $200 billion, led by DRAM, then leading-edge foundry logic, then NAND.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://finance.yahoo.com/markets/stocks/articles/lam-research-q1-earnings-call-000412173.html",
+    "https://www.tradingkey.com/news/transcripts/262230688-tradingkey"
+   ]
+  },
+  {
+   "id": "N-26",
+   "kind": "news",
+   "claim": "Lam expects calendar 2026 WFE spending in the mid-$150 billion range, so its 2027 outlook is roughly 30% higher.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://finance.yahoo.com/markets/stocks/articles/lam-research-q1-earnings-call-000412173.html",
+    "https://www.techtimes.com/articles/330113/20261105/lam-research-authorizes-record-25-billion-buyback-ai-chip-boom-breaks-margin-records.htm"
+   ]
+  },
+  {
+   "id": "D1-7",
+   "kind": "news",
+   "claim": "Applied Materials said on 2026-11-12 that it expects WFE demand to grow more than 30% in 2027. It guided fiscal Q1 2027 revenue to $11.1B plus or minus $0.5B, about 58% above a year earlier at the midpoint.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://za.investing.com/news/stock-market-news/earnings-call-transcript-applied-materials-tops-q4-2026-forecasts-as-ai-demand-lifts-outlook-93CH-4572393",
+    "https://www.benzinga.com/markets/large-cap/26/11/63231559/applied-materials-sees-another-record-year-in-2027"
+   ]
+  },
+  {
+   "id": "D1-12",
+   "kind": "news",
+   "claim": "Per a Micron executive, most of the fiscal 2027 construction capex increase versus prior plans is for cleanrooms that come online in late 2028 and beyond. SK hynix reportedly set 2026 capex at about KRW 84.4T and is discussing HBM4 equipment orders.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.manufacturingmag.com/article/where-sk-hynix-samsung-and-micron-are-adding-hbm4-capacity"
+   ]
+  },
+  {
+   "id": "D1-4",
+   "kind": "news",
+   "claim": "Lam's slides say cleanroom space availability and supply chain constraints on certain components limit the industry's ability to fully meet end demand. Lam expects calendar 2026 systems revenue to grow well over 40%.",
+   "corroboration": "single source",
+   "urls": [
+    "https://filecache.investorroom.com/mr5ir_lamresearch2/1520/Q1_2027-slides_final.pdf"
+   ]
+  },
+  {
+   "id": "B-3",
+   "kind": "news",
+   "claim": "On 2026-11-17 Bernstein raised its WFE forecast to $156B for 2026, $217B for 2027 (+39.3%) and $279B for 2028. Its China memory WFE growth assumptions are +84%, +78% and +68% for 2026 to 2028. Bernstein itself names export controls as the variable.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.vlsi.kr/en/bernstein-wfe-2028-en/"
+   ]
+  },
+  {
+   "id": "RR-3",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-21",
+   "filed": "2026-10-21",
+   "quote": "U.S. GAAP gross margin as a percent of revenue of 52.3%, U.S. GAAP operating margin as a percent of revenue of 40.0%, and U.S. GAAP diluted EPS of $2.19."
+  },
+  {
+   "id": "RR-5",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-21",
+   "filed": "2026-10-21",
+   "quote": "Net income per diluted share $2.33 +/- $0.15"
+  },
+  {
+   "id": "QR-8",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-27",
+   "filed": "2026-10-22",
+   "quote": "Gross margin as a percentage of revenue increased in the September 2026 quarter compared to the June 2026 quarter, driven mainly by favorable customer and product mix."
+  },
+  {
+   "id": "QR-9",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-27",
+   "filed": "2026-10-22",
+   "quote": "Research & development (“R&D”) $ 666,398 $ 642,922 $ 576,446"
+  },
+  {
+   "id": "D2-3",
+   "kind": "news",
+   "claim": "The 10-Q attributes the sequential gross margin rise to favorable customer and product mix. It attributes the year-over-year rise mainly to favorable product mix plus efficiencies from higher volumes.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.sec.gov/Archives/edgar/data/0000707549/000070754926000054/lrcx-20260927.htm"
+   ]
+  },
+  {
+   "id": "C1-6",
+   "kind": "document",
+   "document": "Applied Materials Inc /De results release (competitor)",
+   "period": "2026-11-12",
+   "filed": "2026-11-12",
+   "quote": "Non-GAAP operating margin 39.0 % 29.6 % 36.6 % 32.5 %"
+  },
+  {
+   "id": "D2-9",
+   "kind": "news",
+   "claim": "Applied's Semiconductor Systems non-GAAP gross margin was 55.2% in fiscal Q4 2026, up 240 basis points year over year, and its non-GAAP operating margin was 39%. This was the 14th straight quarter of year-over-year gross margin expansion.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.investing.com/news/transcripts/earnings-call-transcript-applied-materials-tops-q4-2026-forecasts-as-ai-demand-lifts-outlook-93CH-5023634"
+   ]
+  },
+  {
+   "id": "QR-35",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-27",
+   "filed": "2026-10-22",
+   "quote": "represented approximately 35%, 34%, and 34% of our total revenue for the three months ended September 27, 2026"
+  },
+  {
+   "id": "QR-7",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-27",
+   "filed": "2026-10-22",
+   "quote": "primarily driven by the timing of mature node investments within the China region"
+  },
+  {
+   "id": "N-7",
+   "kind": "news",
+   "claim": "China supplied 35% of Lam's September-quarter revenue, and management expects that share to shrink in the December quarter.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.gurufocus.com/news/9227981/lam-research-stocks-fall-568-as-china-exposure-weighs-on-chip-toolmakers",
+    "https://thedailyscout.com/s/3uX03pPwRUY"
+   ]
+  },
+  {
+   "id": "N-17",
+   "kind": "news",
+   "claim": "Lam shares fell 6.48% in the Nov. 23–24 selloff as investors focused on proposed U.S. legislation (the MATCH Act) to tighten chip-equipment export controls on China. Sources differ on the day: one says Nov. 23 with a close of $196.16, the other says Tuesday (Nov. 24).",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://thedailyscout.com/s/3uX03pPwRUY",
+    "https://www.gurufocus.com/news/9227981/lam-research-stocks-fall-568-as-china-exposure-weighs-on-chip-toolmakers"
+   ]
+  },
+  {
+   "id": "N-47",
+   "kind": "news",
+   "claim": "China made up 35% of Lam's revenue in the September 2026 quarter, up from 26% in June, and Lam expects the share to be meaningfully lower in the December quarter, mainly because Chinese-owned chipmakers will buy less.",
+   "corroboration": "single source",
+   "urls": [
+    "https://trefis.com/stock/lrcx/articles/627570/what-just-happened-to-lam-research-stock-since-may/2026-11-23"
+   ]
+  },
+  {
+   "id": "D3-5",
+   "kind": "news",
+   "claim": "The MATCH Act (Multilateral Alignment of Technology Controls on Hardware) passed the House Foreign Affairs Committee on April 22, 2026, and China's Ministry of Commerce said it would severely disrupt the global chip supply chain.",
+   "corroboration": "single source",
+   "urls": [
+    "https://thenextweb.com/news/china-us-chip-export-controls-match-act"
+   ]
+  },
+  {
+   "id": "AR-5",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-06-28",
+   "filed": "2026-08-07",
+   "quote": "Revenue in China, which includes global customers and domestic Chinese customers with manufacturing facilities in China, represented approximately 34%, 34%, and 42% of our total revenue"
+  },
+  {
+   "id": "RR-8",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-21",
+   "filed": "2026-10-21",
+   "quote": "Customer support-related revenue and other 2,486,511 2,472,390 1,776,608"
+  },
+  {
+   "id": "QR-3",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-27",
+   "filed": "2026-10-22",
+   "quote": "Customer support-related revenue and other increased by $709.9 million, or 40%, in the three months ended September 27, 2026"
+  },
+  {
+   "id": "D4-6",
+   "kind": "news",
+   "claim": "Lam guided CSBG revenue to grow more than 30% in calendar 2026 (36% in the first nine months) and more than 15% in calendar 2027.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.benzinga.com/news/26/10/62514820/lam-research-q1-2027-earnings-call-transcript"
+   ]
+  },
+  {
+   "id": "D4-10",
+   "kind": "news",
+   "claim": "Applied Materials' Applied Global Services revenue was a record $1.896B in the fiscal quarter ended 2026-10-25, up 26% year on year, with records in both services and spares.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://ir.appliedmaterials.com/static-files/14fd85ae-ff29-4756-879c-c899da301ae6",
+    "https://talkmarkets.com/article/applied-materials-q4-fiscal-2026-earnings-record-revenue-of-1041-billion"
+   ]
+  },
+  {
+   "id": "C1-7",
+   "kind": "document",
+   "document": "Applied Materials Inc /De results release (competitor)",
+   "period": "2026-11-12",
+   "filed": "2026-11-12",
+   "quote": "Revenue $ 1,896 $ 1,506 $ 6,901 $ 5,742"
+  },
+  {
+   "id": "QR-6",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-27",
+   "filed": "2026-10-22",
+   "quote": "Foundry 46 % 44 % 60 %"
+  },
+  {
+   "id": "AR-40",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-06-28",
+   "filed": "2026-08-07",
+   "quote": "four customers accounted for approximately 16%, 15%, 12%, and 12% of total revenues, respectively."
+  },
+  {
+   "id": "B-1",
+   "kind": "news",
+   "claim": "In FY2026 (year to 2026-06-28) four customers made up 55% of Lam's revenue: Micron 16%, Samsung 15%, SK hynix 12% and TSMC 12%. This compares with 32% in FY2025 and 17% in FY2024.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://technosight.substack.com/p/lam-research-corp-lrcx-september",
+    "https://www.moatexplorer.com/lam-research/major-clients/four-customers-55-of-revenue/"
+   ]
+  },
+  {
+   "id": "B-2",
+   "kind": "news",
+   "claim": "Memory was 46% of Lam's September 2026 quarter systems revenue (NAND 26%, DRAM 20%). In the June 2026 quarter NAND had doubled sequentially to 23% of systems revenue from 12%, driven by conversions to 256-layer and above for enterprise SSDs.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.cestriancapitalresearch.com/lam-research-q1-fy6-27-earnings-review/",
+    "https://www.fool.com/earnings/call-transcripts/2026/08/07/lam-research-lrcx-q4-2026-earnings-call-transcript/"
+   ]
+  },
+  {
+   "id": "D1-11",
+   "kind": "news",
+   "claim": "Micron said fiscal 2026 capex would exceed $25B and that fiscal 2027 spending would rise by more than $10B on top of that.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.tradingkey.com/analysis/stocks/us-stocks/261698602-micron-mu-earnings-after-hours-memory-hbm-tradingkey"
+   ]
+  },
+  {
+   "id": "B-4",
+   "kind": "news",
+   "claim": "A November 2026 note said hyperscaler capex growth is expected to slow from 105% in 2026 to 73% in 2027. The pre-market report said a 'digestion phase' in AI orders and Lam's heavy NAND/DRAM exposure were weighing on the shares.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://neoreports.substack.com/p/daily-ai-investment-brief-261118",
+    "https://api.finexus.net/api/news/earnings/129205/html"
+   ]
+  },
+  {
+   "id": "N-27",
+   "kind": "news",
+   "claim": "In the September quarter, Lam's memory systems revenue hit a record and rose 120% year over year, and NAND was 26% of systems revenue versus 23% in the June quarter.",
+   "corroboration": "single source",
+   "urls": [
+    "https://finance.yahoo.com/markets/stocks/articles/lam-research-q1-earnings-call-000412173.html"
+   ]
+  },
+  {
+   "id": "N-consensus",
+   "kind": "news",
+   "claim": "Analysts rate the stock Moderate Buy to Strong Buy depending on the aggregator, with average 12-month price targets of about $355–$376 against a share price near $175–$185 after the November selloff. Fiscal 2027 EPS consensus was about $9.48–$9.54 after the October results, up from $5.82 in fiscal 2026, and the sources do not show whether estimates have changed since the late-November drop.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.marketbeat.com/stocks/NASDAQ/LRCX/forecast/",
+    "https://stockanalysis.com/stocks/lrcx/",
+    "https://www.investing.com/equities/lam-research-corp-consensus-estimates",
+    "https://www.defenseworld.net/2026/10/24/erste-group-bank-forecasts-higher-earnings-for-lam-research.html",
+    "https://in.investing.com/news/stock-market-news/lam-research-earnings-analysis-questions-answered-and-next-catalysts-93CH-5649161"
+   ]
+  },
+  {
+   "id": "N-19",
+   "kind": "news",
+   "claim": "The stock lost 40.9% from Aug. 24 to Nov. 20, 2026, against a 9.5% drop for the S&P 500. Its highest close of the year was $433.33 on June 30, 2026.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.trefis.com/stock/lrcx/articles/627786/what-is-driving-lam-research-stock/2026-11-23&gsessionid=WXMWMno1f_lG4xGbj-UwAXRHEJ1OW-L4MLH_CPmk50ggp7I9uFZTsw"
+   ]
+  },
+  {
+   "id": "N-12",
+   "kind": "news",
+   "claim": "Lam shares fell 16.4% on Nov. 5, 2026, the biggest one-day drop of the period, and no company filing or announcement explained it.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.trefis.com/stock/lrcx/articles/627786/what-is-driving-lam-research-stock/2026-11-23&gsessionid=WXMWMno1f_lG4xGbj-UwAXRHEJ1OW-L4MLH_CPmk50ggp7I9uFZTsw",
+    "https://www.el-fondo.com/en/news/lam-research-drops-106-amid-a-broad-semiconductor-selloff"
+   ]
+  },
+  {
+   "id": "AR-1",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-06-28",
+   "filed": "2026-08-07",
+   "quote": "Fiscal year 2026 revenue increased 26.0% compared to fiscal year 2025, driven by strong customer demand for semiconductor equipment systems, particularly from customers within the foundry market segment"
+  },
+  {
+   "id": "AR-3",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-06-28",
+   "filed": "2026-08-07",
+   "quote": "Foundry 54 % 45 %\nMemory 39 % 42 %\nLogic/integrated device manufacturing 7 % 13 %"
+  },
+  {
+   "id": "QR-12",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-27",
+   "filed": "2026-10-22",
+   "quote": "the income tax expense from a change in U.S. tax law in the September 2026 quarter"
+  },
+  {
+   "id": "AR-47",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-06-28",
+   "filed": "2026-08-07",
+   "quote": "The impact of the tax incentive decreased worldwide taxes by approximately $967.9 million, $584.8 million, and $416.3 million for fiscal years 2026, 2025, and 2024"
+  },
+  {
+   "id": "AR-13",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-06-28",
+   "filed": "2026-08-07",
+   "quote": "The decrease of $315.6 million in net cash provided by operating activities during fiscal year 2026 compared to fiscal year 2025 was primarily due to fluctuations in accounts receivable and deferred gross profit"
+  },
+  {
+   "id": "AR-70",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-06-28",
+   "filed": "2026-08-07",
+   "quote": "On May 5, 2026, Seshasayee (Sesha) Varadarajan, Chief Operating Officer of the Company, adopted a Rule 10b5-1 Trading Arrangement"
+  },
+  {
+   "id": "QR-42",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-27",
+   "filed": "2026-10-22",
+   "quote": "Employee headcount as of September 27, 2026 was approximately 24,300."
+  },
+  {
+   "id": "QR-41",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-27",
+   "filed": "2026-10-22",
+   "quote": "or we may expand our capacity and resources too rapidly and/or beyond what is appropriate for the actual demand environment, which could result in excess fixed costs"
+  },
+  {
+   "id": "QR-34",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-27",
+   "filed": "2026-10-22",
+   "quote": "has expanded an existing rule (referred to as the foreign direct product rule) in a manner that could cause foreign-made wafers"
+  },
+  {
+   "id": "N-31",
+   "kind": "news",
+   "claim": "A Lam executive said Chinese equipment suppliers benefit from export controls that bar Lam from serving some Chinese customers, but Lam's share remains high among the Chinese customers it can serve.",
+   "corroboration": "single source",
+   "urls": [
+    "https://finance.yahoo.com/technology/ai/articles/lam-research-sees-sold-chip-160333077.html"
+   ]
+  },
+  {
+   "id": "RR-13",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-21",
+   "filed": "2026-10-21",
+   "quote": "Accounts receivable, net 5,658,379 5,339,682 3,633,034"
+  },
+  {
+   "id": "RR-14",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-21",
+   "filed": "2026-10-21",
+   "quote": "Inventories 4,550,544 4,276,111 4,095,054"
+  },
+  {
+   "id": "AR-11",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-06-28",
+   "filed": "2026-08-07",
+   "quote": "increases in accounts receivable of $1.96 billion and inventory of $93.9 million"
+  },
+  {
+   "id": "AR-28",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-06-28",
+   "filed": "2026-08-07",
+   "quote": "If future customer demand or market conditions are less favorable than the Company’s projections, additional inventory write-downs may be required"
+  },
+  {
+   "id": "QR-15",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-27",
+   "filed": "2026-10-22",
+   "quote": "increases in accrued expenses and other liabilities of $832.7 million, accounts payable of $289.8 million and deferred gross profit of $150.2 million."
+  },
+  {
+   "id": "N-6",
+   "kind": "news",
+   "claim": "Management said the December guidance would have been a bit higher without supply constraints, some shipments slip into the March quarter, and cleanroom space and component limits are flagged into 2027. BofA called the problem transitory.",
+   "corroboration": "single source",
+   "urls": [
+    "https://in.investing.com/news/stock-market-news/lam-research-earnings-analysis-questions-answered-and-next-catalysts-93CH-5649161"
+   ]
+  },
+  {
+   "id": "AR-24",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-06-28",
+   "filed": "2026-08-07",
+   "quote": "which have been suspended in part until November 2026 (unless extended)"
+  },
+  {
+   "id": "N-23",
+   "kind": "news",
+   "claim": "Applied Materials guided fiscal Q1 revenue to about $11.1 billion, above the $10.89 billion consensus estimate, and its CEO expects wafer fab equipment demand to rise more than 30% in 2027.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://finance.yahoo.com/markets/stocks/articles/another-record-applied-materials-ceo-095954899.html",
+    "https://www.vlsi.kr/en/amat-fy2026q4-earnings-14-facts-en/"
+   ]
+  },
+  {
+   "id": "AR-21",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-06-28",
+   "filed": "2026-08-07",
+   "quote": "Our primary competitor in the dielectric and metals deposition market is Applied Materials, Inc."
+  },
+  {
+   "id": "C1-1",
+   "kind": "document",
+   "document": "Applied Materials Inc /De results release (competitor)",
+   "period": "2026-11-12",
+   "filed": "2026-11-12",
+   "quote": "Record quarterly revenue $10.41 billion, up 53 percent year over year"
+  },
+  {
+   "id": "C1-3",
+   "kind": "document",
+   "document": "Applied Materials Inc /De results release (competitor)",
+   "period": "2026-11-12",
+   "filed": "2026-11-12",
+   "quote": "we are on track to grow our Semiconductor Systems business more than 40 percent in our calendar 2026"
+  },
+  {
+   "id": "C2-2",
+   "kind": "document",
+   "document": "Kla Corp results release (competitor)",
+   "period": "2026-10-28",
+   "filed": "2026-10-28",
+   "quote": "Total revenues are expected to be in a range of $4.7 billion +/- $200 million"
+  },
+  {
+   "id": "C2-3",
+   "kind": "document",
+   "document": "Kla Corp results release (competitor)",
+   "period": "2026-10-28",
+   "filed": "2026-10-28",
+   "quote": "Non-GAAP gross margin is expected to be in a range of 62.5% +/- 1.0%"
+  },
+  {
+   "id": "PA-11",
+   "kind": "document",
+   "document": "Last year's annual report",
+   "period": "2025-06-29",
+   "filed": "2025-08-11",
+   "quote": "This provides an advantage to our international competitors that are not subject to these restrictions."
+  },
+  {
+   "id": "QR-40",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-27",
+   "filed": "2026-10-22",
+   "quote": "We also face competition from our own customers, who in some instances have established affiliated entities that manufacture equipment similar to ours."
+  },
+  {
+   "id": "N-20",
+   "kind": "news",
+   "claim": "After the October results, several brokers cut price targets, including B. Riley to $310 from $338 on Nov. 9. Bernstein held $350 on Nov. 2, Goldman Sachs held $380 on Oct. 22, and DBS held $416 on Oct. 23.",
+   "corroboration": "single source",
+   "urls": [
+    "https://stockanalysis.com/stocks/lrcx/forecast/",
+    "https://stockanalysis.com/stocks/lrcx/"
+   ]
+  },
+  {
+   "id": "N-21",
+   "kind": "news",
+   "claim": "Lam's next earnings report is estimated for Jan. 27, 2027. Consensus for that December quarter is EPS of $2.32 and revenue of $8.55 billion, just under the guidance midpoints. Consensus for the March quarter is $2.43 EPS and $8.86 billion revenue.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://in.investing.com/news/stock-market-news/lam-research-earnings-analysis-questions-answered-and-next-catalysts-93CH-5649161",
+    "https://www.el-fondo.com/en/news/lam-research-drops-106-amid-a-broad-semiconductor-selloff"
+   ]
+  },
+  {
+   "id": "D4-12",
+   "kind": "news",
+   "claim": "In a prior flat-guidance period, Lam's CSBG revenue was almost $1.8B in the December 2024 quarter, consistent with September 2024 and 20% above December 2023.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.fool.com/earnings/call-transcripts/2025/01/29/lam-research-lrcx-q4-2024-earnings-call-transcript/"
+   ]
+  },
+  {
+   "id": "CU-1",
+   "kind": "document",
+   "document": "8-K reports since the last periodic report",
+   "period": "since 2026-10-22",
+   "filed": "2026-11-05",
+   "quote": "The company is authorized to repurchase up to $25 billion of common stock; this authorization supplements the remaining balances from the prior authorization."
+  },
+  {
+   "id": "AR-14",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-06-28",
+   "filed": "2026-08-07",
+   "quote": "higher capital expenditures to support lab investments in the United States and global growth in manufacturing facilities."
+  },
+  {
+   "id": "D1-9",
+   "kind": "news",
+   "claim": "Applied Materials said demand for advanced semiconductors remains much higher than supply and that multi-year investments in new fab capacity are needed. It said foundry-logic, DRAM and advanced packaging are the fastest-growing WFE areas in 2027.",
+   "corroboration": "single source",
+   "urls": [
+    "https://ir.appliedmaterials.com/static-files/14fd85ae-ff29-4756-879c-c899da301ae6"
+   ]
+  },
+  {
+   "id": "D1-10",
+   "kind": "news",
+   "claim": "Goldman Sachs models 2027 WFE at $218B, according to an Investing.com summary.",
+   "corroboration": "single source",
+   "urls": [
+    "https://in.investing.com/news/stock-market-news/applied-materials-earnings-analysis-questions-answered-and-next-catalysts-93CH-5703910"
+   ]
+  },
+  {
+   "id": "N-28",
+   "kind": "news",
+   "claim": "Lam said that shifting NAND production from TLC to SLC-class devices means each percentage point of bit mix shift needs about 2% more installed wafer capacity. It also said it is seeing initial spending on 384-layer-class NAND.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://finance.yahoo.com/markets/stocks/articles/lam-research-q1-earnings-call-000412173.html",
+    "https://www.aol.com/articles/lam-research-lrcx-q1-2027-005815000.html"
+   ]
+  },
+  {
+   "id": "N-35",
+   "kind": "news",
+   "claim": "On the supplier side, Lam's 10-K says its customers' inputs could become harder to obtain because of export controls, tariffs and supplier disruptions. Lam's management said the 2027 WFE outlook depends on equipment availability, fab construction schedules and customers' ability to hire and train staff. Lam has said its mid-50s gross margin target is supported by manufacturing closer to customers and by supply-chain gains.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.tradingkey.com/news/transcripts/262230688-tradingkey",
+    "https://ca.investing.com/news/stock-market-news/lam-research-at-citis-2026-global-tmt-conference-ai-demand-lifts-outlook-93CH-4833097",
+    "https://www.sec.gov/Archives/edgar/data/707549/000070754925000075/lrcx-20250629.htm"
+   ]
+  }
+ ],
+ "documents_read": [
+  {
+   "kind": "Annual report",
+   "period": "2026-06-28",
+   "filed": "2026-08-07",
+   "notes": 72
+  },
+  {
+   "kind": "Quarterly report",
+   "period": "2026-09-27",
+   "filed": "2026-10-22",
+   "notes": 49
+  },
+  {
+   "kind": "Results release",
+   "period": "2026-10-21",
+   "filed": "2026-10-21",
+   "notes": 29
+  },
+  {
+   "kind": "Last year's annual report",
+   "period": "2025-06-29",
+   "filed": "2025-08-11",
+   "notes": 60
+  },
+  {
+   "kind": "Proxy statement",
+   "period": "2026-11-03",
+   "filed": "2026-09-24",
+   "notes": 39
+  },
+  {
+   "kind": "8-K reports since the last periodic report",
+   "period": "since 2026-10-22",
+   "filed": "2026-11-05",
+   "notes": 13
+  },
+  {
+   "kind": "Applied Materials Inc /De results release (competitor)",
+   "period": "2026-11-12",
+   "filed": "2026-11-12",
+   "notes": 21
+  },
+  {
+   "kind": "Kla Corp results release (competitor)",
+   "period": "2026-10-28",
+   "filed": "2026-10-28",
+   "notes": 17
+  }
+ ],
+ "checks": {
+  "quotes_checked": 3,
+  "figures_checked": 35,
+  "citations": 115
+ },
+ "summary": "Kea rates Lam Research Hold with medium conviction: at today's price the business offers about 7.5% a year, more than the 7.3% it should earn for its risk.",
+ "thesis": "Lam is a high-return etch and deposition franchise whose earnings are stepping up sharply: the December quarter is guided to EPS of $2.33 against trailing EPS of $6.71, and consensus puts fiscal 2027 near $9.5. After falling about 57% from the June high (single source, N-19), the stock trades at 27.6 times trailing but about 19.5 times that forward figure. That is close to the market's 18.3 forward multiple, for a memory-heavy cyclical at record margins with four customers at 55% of revenue. I accepted the skeptic's point that the lead's base path from trailing EPS froze three years of growth at today's run-rate, and raised base growth to 13% and bull growth to 18%. My estimate is that the three cases now give roughly 7.5–8% a year over three years, against a 7.28% required return, so the rating is Hold. The price roughly equals the value, and the outcome is skewed by the memory cycle, the AI build and China policy rather than mispriced.",
+ "business": "Lam Research makes etch and deposition machines for chip factories and earns a large and growing recurring stream from servicing the machines it has installed.",
+ "drivers": [
+  {
+   "name": "Systems revenue and fab spending",
+   "why": "Tool shipments drive the cycle and operating leverage, so whether spending keeps rising or rolls over decides whether current earnings are a peak.",
+   "measure": "Systems revenue",
+   "unit": "USD",
+   "latest": "Systems revenue was a record $5.73B in the September quarter (+62% year on year) and the December guide is $8.6B of total revenue. Lam, Applied and Bernstein see 2027 WFE up 30–40%, with cleanroom and component limits capping shipments and pushing the peak out. This is vendor and broker opinion, not customer-reported capex.",
+   "direction": "improving",
+   "what_the_price_assumes": "A market return needs about 8.45% a year of per-share growth for three years with a flat multiple. The fall of about 40% from the August high says the market expects a turn after 2027.",
+   "what_history_shows": "Systems revenue moved closely with operating margin (correlation 0.92 in levels, 0.70 in changes), and total revenue fell 12.85% in FY19 and 14.48% in FY24.",
+   "unknowable": false,
+   "citations": [
+    "QR-1",
+    "RR-7",
+    "RR-4",
+    "N-25",
+    "N-26",
+    "D1-7",
+    "D1-12",
+    "D1-4",
+    "B-3"
+   ],
+   "history": [
+    {
+     "quarter_end": "2023-12-24",
+     "value": 2299286000.0
+    },
+    {
+     "quarter_end": "2024-03-31",
+     "value": 2395817000.0
+    },
+    {
+     "quarter_end": "2024-06-30",
+     "value": 2169885000.0
+    },
+    {
+     "quarter_end": "2024-09-29",
+     "value": 2392730000.0
+    },
+    {
+     "quarter_end": "2024-12-29",
+     "value": 2625649000.0
+    },
+    {
+     "quarter_end": "2025-03-30",
+     "value": 3035276000.0
+    },
+    {
+     "quarter_end": "2025-06-29",
+     "value": 3437625000.0
+    },
+    {
+     "quarter_end": "2025-09-28",
+     "value": 3547565000.0
+    },
+    {
+     "quarter_end": "2025-12-28",
+     "value": 3357493000.0
+    },
+    {
+     "quarter_end": "2026-03-29",
+     "value": 3730582000.0
+    },
+    {
+     "quarter_end": "2026-06-28",
+     "value": 4249848000.0
+    },
+    {
+     "quarter_end": "2026-09-27",
+     "value": 5732907000.0
+    }
+   ]
+  },
+  {
+   "name": "Gross and operating margin",
+   "why": "Gross margin rose from 44.6% in FY23 to 52.3% in the September quarter, so each point is a large share of EPS.",
+   "measure": "U.S. GAAP gross margin as a percent of revenue",
+   "unit": "percent",
+   "latest": "GAAP gross margin is 52.3% and operating margin 40.0%. Mix is the main cause of the rise and volume efficiency second, with tariffs a partial offset. R&D fell to 8.1% of revenue from 10.8%, which is volume leverage that reverses in a downturn.",
+   "direction": "improving",
+   "what_the_price_assumes": "Margins near the December guide (52.5% gross, 40.5% operating). The mid-50s gross target is not clearly priced.",
+   "what_history_shows": "Gross margin moved with operating margin (0.89 in levels, 0.84 in changes) and rose from 41.5% to 52.3% over sixteen quarters in steps. Operating margin once fell 7 points in a single quarter (31.8% to 24.4%, December 2022 to March 2023).",
+   "unknowable": false,
+   "citations": [
+    "RR-3",
+    "RR-5",
+    "QR-8",
+    "QR-9",
+    "D2-3",
+    "C1-6",
+    "D2-9"
+   ],
+   "history": [
+    {
+     "quarter_end": "2023-12-24",
+     "value": 46.8
+    },
+    {
+     "quarter_end": "2024-03-31",
+     "value": 47.5
+    },
+    {
+     "quarter_end": "2024-06-30",
+     "value": 47.5
+    },
+    {
+     "quarter_end": "2024-09-29",
+     "value": 48.0
+    },
+    {
+     "quarter_end": "2024-12-29",
+     "value": 47.4
+    },
+    {
+     "quarter_end": "2025-03-30",
+     "value": 49.0
+    },
+    {
+     "quarter_end": "2025-06-29",
+     "value": 50.1
+    },
+    {
+     "quarter_end": "2025-09-28",
+     "value": 50.4
+    },
+    {
+     "quarter_end": "2025-12-28",
+     "value": 49.6
+    },
+    {
+     "quarter_end": "2026-03-29",
+     "value": 49.8
+    },
+    {
+     "quarter_end": "2026-06-28",
+     "value": 51.7
+    },
+    {
+     "quarter_end": "2026-09-27",
+     "value": 52.3
+    }
+   ]
+  },
+  {
+   "name": "China share and export controls",
+   "why": "China was 34% of FY26 revenue, and US rules or the proposed MATCH Act could remove part of it and strengthen Chinese suppliers.",
+   "measure": "China revenue as a percent of total revenue",
+   "unit": "percent",
+   "latest": "China was 35% of the September quarter, up from 26% in June on mature-node timing. Management expects a meaningfully lower share in December (single source). MATCH Act fears drove the last two selloff days.",
+   "direction": "worsening",
+   "what_the_price_assumes": "After an 11.8% two-day fall the price seems to assume some loss, but the file gives no number for its size.",
+   "what_history_shows": "The measure is not in the quarterly release, so it has no verified history. China fell from 42% of revenue in FY24 to 34% in FY25 and FY26 while revenue and margins still grew.",
+   "unknowable": false,
+   "citations": [
+    "QR-35",
+    "QR-7",
+    "N-7",
+    "N-17",
+    "N-47",
+    "D3-5",
+    "AR-5"
+   ],
+   "history": []
+  },
+  {
+   "name": "Installed-base support revenue",
+   "why": "Spares and upgrades on installed tools ($8.35B in FY26, +20.2%) should be steadier than systems and give a floor to earnings.",
+   "measure": "Customer support-related revenue and other",
+   "unit": "USD",
+   "latest": "Support revenue was $2.49B in the September quarter (+40% year on year, +0.6% on June), helped by non-leading-edge equipment and spares. Management guides growth above 30% in 2026 and above 15% in 2027 (single source), and Applied's services grew 26%.",
+   "direction": "improving",
+   "what_the_price_assumes": "The line holds at about $2.49B a quarter. It was flat in the September quarter after four straight records.",
+   "what_history_shows": "It moved with results in level only (0.86) and was not cycle-proof: it fell from $1.73B in December 2022 to $1.40B in March 2024.",
+   "unknowable": false,
+   "citations": [
+    "RR-8",
+    "QR-3",
+    "D4-6",
+    "D4-10",
+    "C1-7"
+   ],
+   "history": [
+    {
+     "quarter_end": "2023-12-24",
+     "value": 1458973000.0
+    },
+    {
+     "quarter_end": "2024-03-31",
+     "value": 1397741000.0
+    },
+    {
+     "quarter_end": "2024-06-30",
+     "value": 1701622000.0
+    },
+    {
+     "quarter_end": "2024-09-29",
+     "value": 1775246000.0
+    },
+    {
+     "quarter_end": "2024-12-29",
+     "value": 1750398000.0
+    },
+    {
+     "quarter_end": "2025-03-30",
+     "value": 1684899000.0
+    },
+    {
+     "quarter_end": "2025-06-29",
+     "value": 1733768000.0
+    },
+    {
+     "quarter_end": "2025-09-28",
+     "value": 1776608000.0
+    },
+    {
+     "quarter_end": "2025-12-28",
+     "value": 1987298000.0
+    },
+    {
+     "quarter_end": "2026-03-29",
+     "value": 2110906000.0
+    },
+    {
+     "quarter_end": "2026-06-28",
+     "value": 2472390000.0
+    },
+    {
+     "quarter_end": "2026-09-27",
+     "value": 2486511000.0
+    }
+   ]
+  },
+  {
+   "name": "Memory customer capex and memory pricing (NAND/DRAM, HBM)",
+   "why": "Memory is nearly half of systems revenue and four customers are 55% of revenue, so their capex follows memory prices, the most cyclical input.",
+   "measure": null,
+   "unit": null,
+   "latest": "Memory rose to 46% of the September quarter mix from 34% a year earlier, and NAND doubled in one quarter on conversions. Micron says fiscal 2027 capex rises by more than $10B, with most cleanroom space arriving in late 2028 or later (single source). No memory price data was found.",
+   "direction": "unclear",
+   "what_the_price_assumes": "No sharp memory capex cut, though the selloff reflects fear of an AI 'digestion phase'.",
+   "what_history_shows": "The file has no history for this measure. Lam's revenue fell in FY19 and FY24 when memory spending dropped.",
+   "unknowable": false,
+   "citations": [
+    "QR-6",
+    "AR-40",
+    "B-1",
+    "B-2",
+    "D1-11",
+    "D1-12",
+    "B-4",
+    "N-27"
+   ],
+   "history": []
+  }
+ ],
+ "runs_averaged": 2,
+ "runs_agree": true,
+ "runs_disagreement": null,
+ "single_run_implied_returns": [
+  0.0759,
+  0.0734
+ ],
+ "implied_gap": 0.002
+}
