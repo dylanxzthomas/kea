@@ -36,3 +36,14 @@ def call_with_search(model: str, system: str, task: str, *, tag: dict, max_searc
                      effort: str = "medium", max_tokens: int = 16000):
     return _client(tag).call_with_search(model, system, task, role=str(tag.get("role", "search")), max_searches=max_searches,
                                          effort=effort, max_tokens=max_tokens)
+
+
+def budget_object():
+    """The configured budget, for steps that make their own clients (fanout.py)."""
+    if _budget is None:
+        raise ProviderError("The analyst pipeline is not configured.")
+    return _budget
+
+
+def transport():
+    return _transport

@@ -85,8 +85,8 @@ class Pipeline:
         except Exception:
             raise PipelineFailure("The SEC filings could not be fetched just now. Nothing was spent on writing; try again later.") from None
         release = next((d for d in docs if d["kind"] == "results-release"), None)
-        progress("researching", f"Searching recent news, competitors and analyst views on {name}.")
-        found = news_step.gather_wide(cik, name, ticker, today, release and release["filed"], setup)
+        progress("researching", f"Searching about twenty news topics on {name} at once and reading every page.")
+        found = news_step.gather_news(cik, name, ticker, today, release and release["filed"], setup)
         progress("reading", "Reading last year's report, the proxy, recent 8-Ks, earlier calls and competitors' results.")
         docs, insiders = wide.fetch(cik, ticker, docs, today, found["competitors"])
         read = reader.read_all(cik, docs, "haiku", setup)
