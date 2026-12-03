@@ -1801,10 +1801,10 @@ struct CompanyPositionsEntry: View {
     }
 
     var body: some View {
-        let manual = book.map { context.manual($0.portfolios, directory: directory) } ?? []
+        let manual = [CompanyPositionContext.Manual]()
         let linked = linked
         VStack(alignment: .leading, spacing: 0) {
-            if store.mode != .demo && (owner.isConnected || !manual.isEmpty) {
+            if store.mode != .demo && owner.isConnected {
                 Button {
                     showPositions = true
                 } label: {
@@ -1894,7 +1894,8 @@ private struct CompanyPositionsSheet: View {
     }
 
     var body: some View {
-        let manual = context.manual(book.portfolios, directory: directory)
+        // Manual portfolios are no longer part of Kea; only linked holdings appear here.
+        let manual = [CompanyPositionContext.Manual]()
         let current = owner.isConnected ? owner.recentBrokeragePortfolio : nil
         let brokerage = CompanyPositionContext.brokerageRead(current?.accounts ?? [], previous: owner.lastReportedBrokerageDetails)
         let linked = context.linked(brokerage.accounts, directory: directory)
@@ -1973,7 +1974,7 @@ private struct CompanyPositionsSheet: View {
                                     .font(.kea(.footnote)).foregroundStyle(Palette.muted)
                             }
                         } else if brokerage.accounts.isEmpty, manual.isEmpty, !book.loadError {
-                            Text("Add shares in Portfolio or link a brokerage to see them here.")
+                            Text("Link a brokerage in Portfolio to see your shares here.")
                                 .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                         }
                     }
@@ -4395,30 +4396,28 @@ struct PortfolioHomeView: View {
 
     private enum Source: String { case linked, manual }
 
-    private var source: Source {
-        guard store.mode != .demo else { return .manual }
-        let hasLink = owner.isConnected || owner.rememberedConnectionOrigin != nil
-        return savedSource.flatMap(Source.init(rawValue:)) ?? (hasLink ? .linked : .manual)
-    }
+    /// Kea has two modes: a linked brokerage portfolio, or the analyst alone. Manual portfolios are
+    /// no longer offered; only fictional Sample mode still shows its sample holdings here.
+    private var source: Source { store.mode == .demo ? .manual : .linked }
 
     var body: some View {
         VStack(spacing: 0) {
-            if source != .linked || !hidesLinkedSources { sourceSelector }
+            if store.mode == .demo { sourceSelector }
             switch source {
+            #if DEBUG
+            case .linked where UserDefaults.standard.bool(forKey: "kea.portfolioSample") && BrokerageSample.demo != nil:
+                LinkedBrokerageAccounts(embedded: true, openCompany: nil, sample: BrokerageSample.demo)
+            #endif
             case .linked:
                 LinkedBrokerageAccounts(embedded: true, openCompany: openCompany,
-                                        openManual: { savedSource = Source.manual.rawValue }, openManualImport: {
-                                            importRequested = true
-                                            savedSource = Source.manual.rawValue
-                                        }, portfolioCoverageChanged: { hidesLinkedSources = $0 }, portfolioScope: $linkedAccountScope,
+                                        portfolioCoverageChanged: { hidesLinkedSources = $0 }, portfolioScope: $linkedAccountScope,
                                         openPortfolioConnection: {
                                             portfolioConnectionCoversContent = true
                                             showsPortfolioConnection = true
                                         })
                     .id(owner.sessionID)
             case .manual:
-                PortfolioPositionsView(embedded: true, importRequested: $importRequested, openCompany: openCompany,
-                                       openLinked: store.mode == .demo ? nil : { savedSource = Source.linked.rawValue })
+                PortfolioPositionsView(embedded: true, importRequested: $importRequested, openCompany: openCompany, openLinked: nil)
             }
         }
         .task(id: store.mode) {
@@ -7355,6 +7354,272 @@ private struct HoldingRowLabel: View {
     }
 }
 
+/// Which change every linked holding row shows. Kept across launches and shared by all rows.
+enum HoldingChangePeriod: String, CaseIterable {
+    case day, total
+    var title: String { self == .day ? "Today" : "Total" }
+    var spoken: String { self == .day ? "since the previous close" : "since purchase, against cost" }
+}
+
+enum HoldingChangeMeasure: String { case percent, amount }
+
+/// One holding's figures, only as far as the data supports them. Missing is nil, never zero.
+struct LinkedHoldingFigures: Equatable {
+    var value: Decimal?
+    var valueText: String?
+    var context: String
+    /// Percent units: 1.5 means 1.5 percent.
+    var dayPercent: Decimal?
+    var dayAmount: Decimal?
+    var totalAmount: Decimal?
+    var totalPercent: Decimal?
+    var currency = "USD"
+
+    static func make(position: BrokeragePortfolioReceipt.Position, mark: LinkedPositionMark?,
+                     brokerage: (amount: Decimal, currency: String)?, context: String, locale: Locale) -> Self {
+        if let mark {
+            var figures = Self(value: mark.value, valueText: money(mark.value, "USD", locale), context: context + "|USD|market")
+            if let percent = mark.dailyPercent, percent != -100, !percent.isNaN {
+                figures.dayPercent = percent
+                figures.dayAmount = mark.value * percent / (100 + percent)
+            }
+            if let change = mark.change, !change.isNaN {
+                figures.totalAmount = change
+                if let basis = mark.costBasisMagnitude, basis > 0 { figures.totalPercent = change / basis * 100 }
+            }
+            return figures
+        }
+        if let brokerage {
+            var figures = Self(value: brokerage.amount, valueText: money(brokerage.amount, brokerage.currency, locale),
+                               context: context + "|\(brokerage.currency)|brokerage", currency: brokerage.currency)
+            if let change = position.brokerageCostChange {
+                figures.totalAmount = change.amount
+                figures.totalPercent = change.fraction * 100
+            }
+            return figures
+        }
+        return Self(context: context)
+    }
+
+    /// The sum of several lots of one stock; a figure appears only when every lot has it.
+    static func combine(_ lots: [Self], context: String, locale: Locale) -> Self {
+        guard !lots.isEmpty else { return Self(context: context) }
+        let values = lots.compactMap(\.value)
+        let sameCurrency = Set(lots.map(\.currency)).count == 1
+        var combined = Self(context: context, currency: lots[0].currency)
+        if values.count == lots.count, sameCurrency {
+            let total = values.reduce(0, +)
+            combined.value = total
+            combined.valueText = money(total, lots[0].currency, locale)
+            combined.context = context + "|\(lots[0].currency)"
+        }
+        let days = lots.compactMap(\.dayAmount)
+        if days.count == lots.count, let value = combined.value {
+            let day = days.reduce(0, +)
+            combined.dayAmount = day
+            let opening = value - day
+            if opening != 0 { combined.dayPercent = day / abs(opening) * 100 }
+        }
+        let totals = lots.compactMap(\.totalAmount)
+        if totals.count == lots.count, let value = combined.value {
+            let total = totals.reduce(0, +)
+            combined.totalAmount = total
+            let basis = value - total
+            if basis != 0 { combined.totalPercent = total / abs(basis) * 100 }
+        }
+        return combined
+    }
+
+    func change(_ period: HoldingChangePeriod) -> (amount: Decimal?, percent: Decimal?) {
+        period == .day ? (dayAmount, dayPercent) : (totalAmount, totalPercent)
+    }
+
+    static func money(_ value: Decimal, _ currency: String, _ locale: Locale) -> String {
+        value.formatted(.currency(code: currency).locale(locale).presentation(currency == "USD" ? .standard : .isoCode)
+            .precision(.fractionLength(2)))
+    }
+}
+
+/// The holding's one change pill. A tap switches every row between percent and dollars.
+struct HoldingChangeChip: View {
+    let figures: LinkedHoldingFigures
+    @AppStorage("portfolio.holdingChange.period") private var periodRaw = HoldingChangePeriod.day.rawValue
+    @AppStorage("portfolio.holdingChange.measure") private var measureRaw = HoldingChangeMeasure.percent.rawValue
+    @Environment(\.locale) private var locale
+
+    private var period: HoldingChangePeriod { HoldingChangePeriod(rawValue: periodRaw) ?? .day }
+    private var measure: HoldingChangeMeasure { HoldingChangeMeasure(rawValue: measureRaw) ?? .percent }
+
+    var body: some View {
+        Button {
+            measureRaw = measure == .percent ? HoldingChangeMeasure.amount.rawValue : HoldingChangeMeasure.percent.rawValue
+        } label: { chip }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibility)
+        .accessibilityHint("Switches every holding between percent and dollars")
+    }
+
+    @ViewBuilder private var chip: some View {
+        let change = figures.change(period)
+        if measure == .percent, let percent = change.percent {
+            KeaChangePill(change: percent, text: MarketFormat.percent(percent, locale: locale), measure: .percent)
+        } else if measure == .amount, let amount = change.amount {
+            KeaChangePill(change: amount, text: amount.formatted(.currency(code: figures.currency).locale(locale)
+                .presentation(figures.currency == "USD" ? .standard : .isoCode).precision(.fractionLength(2))
+                .sign(strategy: .always(showZero: false))), measure: .amount, relativePercent: change.percent)
+        } else {
+            Text("—").font(.kea(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+                .padding(.horizontal, 12).padding(.vertical, 5)
+                .background(Capsule().fill(Palette.surface))
+        }
+    }
+
+    private var accessibility: String {
+        let change = figures.change(period)
+        let unavailable = "\(period.title) change unavailable"
+        if measure == .percent { return change.percent.map { "\(MarketFormat.percent($0, locale: locale)) \(period.spoken)" } ?? unavailable }
+        return change.amount.map { "\(LinkedHoldingFigures.money($0, figures.currency, locale)) \(period.spoken)" } ?? unavailable
+    }
+}
+
+/// Today or Total for every holding row, with a reminder that the chips switch units.
+struct HoldingChangePeriodControl: View {
+    @AppStorage("portfolio.holdingChange.period") private var periodRaw = HoldingChangePeriod.day.rawValue
+    @AppStorage("portfolio.holdingChange.measure") private var measureRaw = HoldingChangeMeasure.percent.rawValue
+
+    var body: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 2) {
+                ForEach(HoldingChangePeriod.allCases, id: \.self) { option in
+                    let selected = periodRaw == option.rawValue
+                    Button { periodRaw = option.rawValue } label: {
+                        Text(option.title).font(.kea(.caption, weight: .semibold))
+                            .foregroundStyle(selected ? Palette.canvas : Palette.muted)
+                            .padding(.horizontal, 12).frame(minHeight: 30)
+                            .background { if selected { Capsule().fill(Palette.ink) } }
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(3)
+            .background(Palette.surface, in: Capsule())
+            Spacer(minLength: 4)
+            Text(measureRaw == HoldingChangeMeasure.percent.rawValue ? "Tap a chip for $" : "Tap a chip for %")
+                .font(.kea(.caption)).foregroundStyle(Palette.muted)
+        }
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("portfolio.holdingChange.period")
+    }
+}
+
+/// One linked holding: who, what it's worth, how it moved. Every row has the same shape.
+struct LinkedHoldingRowLabel: View {
+    let ticker: String
+    let name: String
+    let figures: LinkedHoldingFigures
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(ticker).font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                Text(name).font(.kea(.footnote)).foregroundStyle(Palette.muted).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Group {
+                if let text = figures.valueText, let value = figures.value {
+                    FinancialNumberText(text: text, value: value, contextID: figures.context)
+                } else {
+                    Text("—").foregroundStyle(Palette.muted)
+                }
+            }
+            .font(.mono(.subheadline, weight: .medium))
+            .foregroundStyle(Palette.ink)
+            .lineLimit(1)
+            .fixedSize()
+        }
+        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+/// The two ways to use Kea, offered whenever no brokerage is linked.
+struct PortfolioModeChooser: View {
+    var linking = false
+    let link: () -> Void
+    let useAnalyst: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("How do you want to use Kea?").font(.display(.title2)).foregroundStyle(Palette.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Link your brokerage to see your holdings with Kea's research beside them, or skip it and work with Kea, your analyst.")
+                    .font(.kea(.subheadline)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            Button(action: link) {
+                card(symbol: "link", title: linking ? "Opening SnapTrade…" : "Link your brokerage",
+                     detail: "Read-only through SnapTrade. Kea sees holdings and balances; it can't trade or move money.", featured: true)
+            }
+            .buttonStyle(RowPressStyle())
+            .disabled(linking)
+            .accessibilityIdentifier("portfolio.mode.link")
+            Button(action: useAnalyst) {
+                card(symbol: "sparkle", title: "Just use Kea, the analyst",
+                     detail: "No portfolio needed. Ask for a call on any company and get the reasoning behind it.", featured: false)
+            }
+            .buttonStyle(RowPressStyle())
+            .accessibilityIdentifier("portfolio.mode.analyst")
+        }
+    }
+
+    private func card(symbol: String, title: String, detail: String, featured: Bool) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: symbol)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(featured ? KeaBrand.ice : Palette.ink)
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(featured ? Color.white.opacity(0.12) : Palette.raised))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.kea(.headline)).foregroundStyle(featured ? KeaBrand.ice : Palette.ink)
+                Text(detail).font(.kea(.footnote)).foregroundStyle(featured ? KeaBrand.welcomeMuted : Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.kea(.caption, weight: .semibold))
+                .foregroundStyle(featured ? KeaBrand.welcomeMuted : Palette.faint).padding(.top, 14)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(PortfolioModeCardBackground(featured: featured))
+        .multilineTextAlignment(.leading)
+    }
+}
+
+private struct PortfolioModeCardBackground: ViewModifier {
+    let featured: Bool
+    func body(content: Content) -> some View {
+        if featured { content.keaFluidField(cornerRadius: 20) }
+        else { content.background(Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous)) }
+    }
+}
+
+/// The analyst-only mode as a single line, beside a reconnect prompt.
+struct PortfolioAnalystOnlyLink: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Label("Or just use Kea, the analyst", systemImage: "sparkle")
+                .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("portfolio.mode.analystLink")
+    }
+}
+
 private struct ImportedHoldingValue: View {
     let position: PortfolioPosition
 
@@ -7707,8 +7972,13 @@ private struct LinkedBrokerageAccounts: View {
                     SampleBanner(text: "Fictional sample accounts, positions, prices and balances.")
                 }
                 if sample == nil && (!owner.isConnected || owner.brokerageAccessRejected) {
+                    if embedded && !owner.brokerageAccessRejected && owner.rememberedConnectionOrigin == nil && owner.connection != .connecting {
+                        PortfolioModeChooser(link: { openPortfolioConnection?() }, useAnalyst: { router.show(.analyst) })
+                    } else {
                     UpdatesConnectionPrompt(portfolio: true, openConnection: openPortfolioConnection)
                         .accessibilityIdentifier("brokerage.privateConnection")
+                    if embedded { PortfolioAnalystOnlyLink { router.show(.analyst) } }
+                    }
                     if owner.brokerageAccessRejected {
                         Button(checkingAccountAccess ? "Checking access…" : "Check access again") {
                             checkingAccountAccess = true
@@ -7721,8 +7991,10 @@ private struct LinkedBrokerageAccounts: View {
                         .buttonStyle(SecondaryButtonStyle())
                         .accessibilityIdentifier("brokerage.retryAccess")
                     }
-                    if !embedded { manualEntry }
-                    sampleEntry
+                    if !embedded {
+                        manualEntry
+                        sampleEntry
+                    }
                 } else {
                     switch visibleAccounts {
                     case .loading:
@@ -7732,9 +8004,13 @@ private struct LinkedBrokerageAccounts: View {
                                           message: "Finish setting up SnapTrade on your private Kea server, then refresh here.")
                         Link("See SnapTrade setup options", destination: URL(string: "https://docs.snaptrade.com/docs/authentication-methods")!)
                             .buttonStyle(SecondaryButtonStyle())
-                        manualEntry
-                        watchlistRoute
-                        sampleEntry
+                        if embedded {
+                            PortfolioAnalystOnlyLink { router.show(.analyst) }
+                        } else {
+                            manualEntry
+                            watchlistRoute
+                            sampleEntry
+                        }
                     case .failed:
                         accountReadFailure
                     case .received(let session, _) where sample == nil && session == owner.sessionID && owner.recentBrokeragePortfolio == nil:
@@ -8046,12 +8322,24 @@ private struct LinkedBrokerageAccounts: View {
                 .font(.kea(.footnote)).foregroundStyle(Palette.muted)
         }
         if receipt.accounts.isEmpty {
-            SectionStatusView(status: .empty, title: "Ready to link a brokerage",
-                              message: "Choose a brokerage and approve read-only access through SnapTrade.")
-            connectSection(title: "Connect a brokerage", dashboard: false)
-            manualEntry
-            watchlistRoute
-            sampleEntry
+            if embedded && sample == nil {
+                PortfolioModeChooser(linking: connect == .opening, link: {
+                    guard portalAttempt == nil, chooserSession == nil else { return }
+                    chooserSession = owner.sessionID
+                    choosingBroker = true
+                }, useAnalyst: { router.show(.analyst) })
+                if let note = connectNote {
+                    Text(note).font(.kea(.footnote)).foregroundStyle(connect == .returned ? Palette.muted : Palette.caution)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                SectionStatusView(status: .empty, title: "Ready to link a brokerage",
+                                  message: "Choose a brokerage and approve read-only access through SnapTrade.")
+                connectSection(title: "Connect a brokerage", dashboard: false)
+                manualEntry
+                watchlistRoute
+                sampleEntry
+            }
         } else {
             if !embedded || receipt.accounts.count > 1 || scope != "all" {
                 Picker("Account", selection: scopeSelection) {
@@ -8074,6 +8362,13 @@ private struct LinkedBrokerageAccounts: View {
                     connectionWarning(account)
                 }
             }
+            #if DEBUG
+            if UserDefaults.standard.bool(forKey: "kea.portfolioHoldingsFirst") {
+                let preview = PositionsByStock.make(accounts: selected, directory: pricing.directory, mark: pricing.mark)
+                positionsByStock(preview)
+                if let account = selected.first { accountHoldings(account, pricing: pricing) }
+            }
+            #endif
             if embedded, !selected.isEmpty {
                 CombinedBrokerageHistoryView(accounts: selected.map { .init(id: $0.id, name: $0.name) },
                                              sampleRead: sample.map { sample in { sample.history($0) } }, presentation: .inline,
@@ -8292,7 +8587,7 @@ private struct LinkedBrokerageAccounts: View {
         if !holdings.isEmpty || unsupported > 0 {
             if let summary = LinkedAccountPricing.summary(positions: connectedHoldings, unsupported: excluded, mark: pricing.mark) {
                 if !summary.total.isNaN {
-                    if accounts.contains(where: { $0.reportedNetValue != nil }) {
+                    if embedded || accounts.contains(where: { $0.reportedNetValue != nil }) {
                         LabeledContent("Value of priced holdings", value: markAmount(summary.total)).monospacedDigit()
                     } else {
                         PortfolioHeadlineValue(label: "Value of priced holdings", text: markAmount(summary.total), value: summary.total,
@@ -8429,6 +8724,7 @@ private struct LinkedBrokerageAccounts: View {
                 let coverage = summary.hasCompleteHoldings ? "Across all accounts"
                     : "Holdings reported by \(summary.reportedAccounts) of \(summary.totalAccounts) accounts"
                 SectionHeader(title: title, detail: sample == nil ? coverage : "Fictional sample · " + coverage)
+                HoldingChangePeriodControl()
                 ForEach(summary.rows) { row in
                     stockRow(row)
                     Hairline()
@@ -8444,33 +8740,59 @@ private struct LinkedBrokerageAccounts: View {
     }
 
     @ViewBuilder private func stockRow(_ row: PositionsByStock.Row) -> some View {
-        let shares = row.netShares.formatted(.number.precision(.fractionLength(0...6)))
-        let snapshot = row.brokerageValue
-        let quoted = row.marketValue
-        VStack(alignment: .leading, spacing: 4) {
-            stockTitle(row)
-            Text("\(shares) shares net · \(row.accountCount == 1 ? "1 account" : "\(row.accountCount) accounts")")
-                .font(.kea(.subheadline)).monospacedDigit()
-            if let value = quoted {
-                LabeledContent("Market value", value: markAmount(value)).monospacedDigit()
-            } else if let snapshot {
-                LabeledContent("Brokerage estimate", value: markAmount(snapshot.amount)).monospacedDigit()
-                Text("Holdings synced \(ResearchDate.display(snapshot.day)) UTC")
-                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
-            } else {
-                Text(aggregateHoldingAvailability(row))
-                    .font(.kea(.caption)).foregroundStyle(Palette.muted)
-            }
-            if row.lots.count > 1 || row.accountCount > 1 {
-                stockAccounts(row, showQuote: quoted != nil || snapshot == nil)
-            } else if sample == nil, let lot = row.lots.first {
-                stockLotButton(lot) {
-                    Text("Position details · \(lot.accountName)").font(.kea(.footnote, weight: .semibold))
+        let figures = LinkedHoldingFigures.combine(row.lots.map { lot in
+            LinkedHoldingFigures.make(position: lot.position, mark: lot.mark,
+                                      brokerage: lot.brokerage.flatMap { estimate in lot.position.currency.map { (amount: estimate.amount, currency: $0) } },
+                                      context: "lot", locale: locale)
+        }, context: "linked|\(owner.sessionID)|stock|\(row.id)", locale: locale)
+        let expanded = expandedStocks.contains(row.id)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                stockLink(row) { LinkedHoldingRowLabel(ticker: row.ticker, name: row.name, figures: figures) }
+                HoldingChangeChip(figures: figures)
+                    .frame(minWidth: 84, alignment: .trailing)
+                Button {
+                    if row.lots.count == 1, sample == nil, let lot = row.lots.first {
+                        openHoldingDetails(HoldingSelection(session: owner.sessionID, accountID: lot.accountID, position: lot.position))
+                    } else {
+                        withMotion(Motion.disclose, reduceMotion: reduceMotion) { expandedStocks.formSymmetricDifference([row.id]) }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.kea(.body, weight: .semibold))
+                        .foregroundStyle(Palette.muted)
+                        .frame(width: 32, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(row.lots.count > 1 ? "\(row.ticker) by account" : "\(row.ticker) position details")
+            }
+            if expanded && row.lots.count > 1 {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(row.lots) { lot in stockLot(lot, showQuote: row.marketValue != nil || row.brokerageValue == nil) }
+                }
+                .padding(.leading, 12).padding(.bottom, 8)
+                .transition(Motion.disclosure(reduceMotion: reduceMotion))
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("brokerage.byStock.row.\(row.id)")
+    }
+
+    /// The row's way into research; fictional sample rows never open research.
+    @ViewBuilder private func stockLink<Label: View>(_ row: PositionsByStock.Row, @ViewBuilder label: () -> Label) -> some View {
+        switch row.instrument {
+        case .company(let company) where sample == nil && openCompany != nil:
+            Button { openCompany?(company.symbol) } label: { label() }
+                .buttonStyle(RowPressStyle()).foregroundStyle(Palette.ink)
+                .accessibilityHint("Open company research")
+        case .listing(let held) where sample == nil:
+            NavigationLink { BrokerageListingDestination(holding: held) } label: { label() }
+                .buttonStyle(RowPressStyle()).foregroundStyle(Palette.ink)
+                .accessibilityHint("Find SEC research for this holding")
+        default:
+            label()
+        }
     }
 
     private func stockAccounts(_ row: PositionsByStock.Row, showQuote: Bool) -> some View {
@@ -8655,6 +8977,9 @@ private struct LinkedBrokerageAccounts: View {
         return LazyVStack(alignment: .leading, spacing: 0) {
             SectionHeader(title: previous == nil && !accountRefreshFailed ? "Holdings" : "Last reported holdings",
                           detail: asOf(previous?.asOf ?? account.positionsAsOf)).padding(.bottom, 4)
+            if account.positions?.isEmpty == false || datedAccount?.positions?.isEmpty == false {
+                HoldingChangePeriodControl().padding(.bottom, 4)
+            }
             if let positions = account.positions {
                 if positions.isEmpty && count == 0 { Text("No positions reported.") }
                 ForEach(positions) { position in
@@ -8732,9 +9057,9 @@ private struct LinkedBrokerageAccounts: View {
         let fund = sample == nil ? FundResearch.heldListing(for: position).flatMap(FundResearch.matches) : nil
         let canOpenResearch = fund != nil || exchange != nil || (openCompany != nil && company != nil)
         let shares = "\(position.quantity) \(position.quantity == "1" ? "share" : "shares")"
-        let amount = linkedAmount(position, account: account, selection: selection, pricing: pricing, synced: synced, lastReported: lastReported)
-        let summary = HoldingRowLabel(ticker: position.ticker, subtitle: shares, amount: amount)
-        return HStack(spacing: 4) {
+        let figures = linkedFigures(position, account: account, selection: selection, pricing: pricing, synced: synced, lastReported: lastReported)
+        let summary = LinkedHoldingRowLabel(ticker: position.ticker, name: position.name, figures: figures)
+        return HStack(spacing: 8) {
             Group {
                 if let fund {
                     NavigationLink {
@@ -8753,20 +9078,31 @@ private struct LinkedBrokerageAccounts: View {
             .buttonStyle(RowPressStyle())
             .foregroundStyle(Palette.ink)
             .accessibilityLabel("\(position.ticker) · \(position.name)")
-            .accessibilityValue([shares, amount?.accessibilityValue].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityValue([shares, figures.valueText].compactMap { $0 }.joined(separator: ", "))
             .accessibilityHint(canOpenResearch ? "Open research" : "Show position details")
-            if canOpenResearch {
-                Button { openHoldingDetails(selection) } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.kea(.body, weight: .semibold))
-                        .foregroundStyle(Palette.muted)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(position.ticker) position details")
+            HoldingChangeChip(figures: figures)
+                .frame(minWidth: 84, alignment: .trailing)
+            Button { openHoldingDetails(selection) } label: {
+                Image(systemName: "ellipsis")
+                    .font(.kea(.body, weight: .semibold))
+                    .foregroundStyle(Palette.muted)
+                    .frame(width: 32, height: 44)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(position.ticker) position details")
         }
+    }
+
+    private func linkedFigures(_ position: BrokeragePortfolioReceipt.Position, account: BrokeragePortfolioReceipt.Account,
+                               selection: HoldingSelection, pricing: BrokerageQuoteLookup, synced: Date?, lastReported: Bool) -> LinkedHoldingFigures {
+        let datedOnly = lastReported || BrokerageHoldingEstimate.needsReconnect(account)
+        let mark = datedOnly ? nil : pricing.mark(position)
+        let brokerage = BrokerageHoldingEstimate.dated(position, synced: synced).flatMap { snapshot in
+            position.currency.map { (amount: snapshot.amount, currency: $0) }
+        }
+        return .make(position: position, mark: mark, brokerage: brokerage,
+                     context: "linked|\(selection.session)|\(selection.scopeID)", locale: locale)
     }
 
     private func linkedAmount(_ position: BrokeragePortfolioReceipt.Position, account: BrokeragePortfolioReceipt.Account,

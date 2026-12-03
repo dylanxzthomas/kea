@@ -1478,7 +1478,9 @@ struct CombinedBrokerageHistoryView: View {
                     ForEach(combined.groups) { Text($0.currency).tag($0.currency) }
                 }.pickerStyle(.segmented)
             }
-            if let current, !group.points.isEmpty, !matchesEndpoint { balanceHeadline(current) }
+            // Inline on Portfolio the chart's own readout is the one headline value; a second
+            // balance above it repeated nearly the same number.
+            if !inline, let current, !group.points.isEmpty, !matchesEndpoint { balanceHeadline(current) }
             if let reason = group.retention, let last = group.points.last {
                 VStack(alignment: .leading, spacing: 0) {
                     let date = ResearchDate.display(last.date)
@@ -1566,7 +1568,7 @@ struct CombinedBrokerageHistoryView: View {
                     PortfolioValueReadout(value: selected, change: change, currency: group.currency,
                                           formattedValue: displayValue,
                                           context: "combined-history|\(source.rawValue)|\(group.currency)|\(selection.range.rawValue)|\(selected.date)",
-                                          integrated: inline, compact: inlineBalance != nil && !matchesEndpoint)
+                                          integrated: inline, compact: !inline && inlineBalance != nil && !matchesEndpoint)
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(showsCurrent ? liveBalanceIdentifier(group.currency) : "brokerage.history.reading")
@@ -1602,7 +1604,7 @@ struct CombinedBrokerageHistoryView: View {
                 if inline {
                     historyRanges
                     portfolioCash
-                    if matchesEndpoint, let current = inlineBalance {
+                    if let current = inlineBalance {
                         Text(showsCurrent ? "\(current.syncText(locale: locale)) · Chart dates UTC"
                              : "Latest \(current.text(locale: locale)) · \(current.syncText(locale: locale))")
                             .font(.kea(.caption)).foregroundStyle(Palette.muted)
