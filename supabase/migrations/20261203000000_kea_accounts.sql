@@ -178,6 +178,8 @@ create table public.events_mirror (
     user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
     event text not null check (event ~ '^[a-z][a-z0-9_]{0,59}$'),
     properties jsonb not null default '{}'::jsonb check (pg_column_size(properties) <= 4096),
+    -- The app's id for the event, so a retried upload is stored once.
+    client_event_id text unique check (client_event_id is null or char_length(client_event_id) <= 64),
     session_id text check (session_id is null or char_length(session_id) <= 64),
     app_version text check (app_version is null or char_length(app_version) <= 20),
     occurred_at timestamptz not null default now(),
