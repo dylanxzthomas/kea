@@ -224,7 +224,7 @@ struct SettingsRow: View {
             if let symbol {
                 // Decorative, at a fixed size: a scaled symbol in a fixed column ran into the title
                 // at accessibility sizes.
-                Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(tint == Palette.ink ? Palette.ink : tint)
+                KeaSymbol(name: symbol, size: 14).font(.system(size: 14, weight: .semibold)).foregroundStyle(tint == Palette.ink ? Palette.ink : tint)
                     .frame(width: 30, height: 30)
                     .background(Palette.raised, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .accessibilityHidden(true)
@@ -362,7 +362,7 @@ struct SettingsView: View {
                             SettingsRow(title: "Contract state previews", symbol: "testtube.2", trailing: .chevron)
                         }.buttonStyle(RowPressStyle())
                         NavigationLink { KeaCharacterSheet() } label: {
-                            SettingsRow(title: "Kea character sheet", symbol: "bird", trailing: .chevron)
+                            SettingsRow(title: "Kea character sheet", symbol: "kea.bird", trailing: .chevron)
                         }.buttonStyle(RowPressStyle())
                         NavigationLink { AnalystMemoPreviewGallery() } label: {
                             SettingsRow(title: "Analyst memos (test output)", symbol: "text.document", trailing: .chevron)
@@ -673,7 +673,7 @@ private struct KeaSettingsIdentity: View {
                 mode(title: "Portfolio", detail: linked ? "Brokerage linked" : "Link a brokerage", symbol: "chart.pie", active: linked) {
                     router.portfolio = []; router.show(.portfolio)
                 }
-                mode(title: "Analyst", detail: callsDetail, symbol: "bird", active: true) {
+                mode(title: "Analyst", detail: callsDetail, symbol: "kea.bird", active: true) {
                     router.analyst = []; router.show(.analyst)
                 }
             }
@@ -692,7 +692,7 @@ private struct KeaSettingsIdentity: View {
     private func mode(title: String, detail: String, symbol: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 15, weight: .semibold))
+                KeaSymbol(name: symbol, size: 15).font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(active ? AnalystStyle.ice : KeaBrand.welcomeMuted)
                 Text(title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(KeaBrand.ice)
                 Text(detail).font(.kea(.caption)).foregroundStyle(KeaBrand.welcomeMuted).lineLimit(2)
@@ -764,7 +764,7 @@ private struct KeaAnalystSettings: View {
             }
             .buttonStyle(RowPressStyle())
             NavigationLink { KeaCharacterSheet() } label: {
-                SettingsRow(title: "Meet Kea", symbol: "bird", trailing: .chevron)
+                SettingsRow(title: "Meet Kea", symbol: "kea.bird", trailing: .chevron)
             }
             .buttonStyle(RowPressStyle())
             Button { confirmClear = true } label: {

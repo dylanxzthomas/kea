@@ -7570,7 +7570,7 @@ struct PortfolioModeChooser: View {
             .disabled(linking)
             .accessibilityIdentifier("portfolio.mode.link")
             Button(action: useAnalyst) {
-                card(symbol: "bird", title: "Just use Kea, the analyst",
+                card(symbol: "kea.bird", title: "Just use Kea, the analyst",
                      detail: "No portfolio needed. Ask for a call on any company and get the reasoning behind it.", featured: false)
             }
             .buttonStyle(RowPressStyle())
@@ -7580,7 +7580,7 @@ struct PortfolioModeChooser: View {
 
     private func card(symbol: String, title: String, detail: String, featured: Bool) -> some View {
         HStack(alignment: .top, spacing: 14) {
-            Image(systemName: symbol)
+            KeaSymbol(name: symbol, size: 20)
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(featured ? KeaBrand.ice : Palette.ink)
                 .frame(width: 44, height: 44)
@@ -7614,7 +7614,7 @@ struct PortfolioAnalystOnlyLink: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Label("Or just use Kea, the analyst", systemImage: "bird")
+            Label { Text("Or just use Kea, the analyst") } icon: { KeaSymbol(name: "kea.bird", size: 15) }
                 .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                 .frame(minHeight: 44)
         }

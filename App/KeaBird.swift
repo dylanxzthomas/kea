@@ -195,66 +195,95 @@ struct KeaCharacterSheet: View {
 /// the middle. Replaces the floating system bar, which read as a separate object on every screen.
 struct KeaTabBar: View {
     /// The bar's height above the home indicator, which each tab reserves.
-    static let reservedHeight: CGFloat = 60
+    static let reservedHeight: CGFloat = 74
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var analyst: AnalystDeskStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var glass
+    /// The bar's own copy of the selection, so only the bar animates when the tab changes.
+    @State private var highlighted: AppTab?
 
     private struct Item: Identifiable { let tab: AppTab; let title: String; let symbol: String; var id: AppTab { tab } }
     private let leading = [Item(tab: .portfolio, title: "Portfolio", symbol: "chart.pie"), Item(tab: .today, title: "Today", symbol: "newspaper")]
     private let trailing = [Item(tab: .companies, title: "Companies", symbol: "list.bullet"), Item(tab: .settings, title: "Settings", symbol: "gearshape")]
 
+    /// The same spring the system tab bar's glass uses to settle: quick to leave, soft to land.
+    private var flow: Animation? { reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.78, blendDuration: 0.1) }
+    private var current: AppTab { highlighted ?? router.tabBarSelection }
+
     var body: some View {
-        HStack(alignment: .bottom, spacing: 0) {
+        // One floating piece of glass, like the system bar it replaces; content flows beneath it.
+        HStack(alignment: .center, spacing: 0) {
             ForEach(leading) { button($0) }
             center
             ForEach(trailing) { button($0) }
         }
         .padding(.horizontal, 6)
-        .padding(.top, 8)
-        .background {
-            Palette.canvas
-                .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 0.5) }
-                .ignoresSafeArea(edges: .bottom)
+        .padding(.vertical, 6)
+        .background { barGlass }
+        .padding(.horizontal, 14)
+        .padding(.bottom, 4)
+        .onAppear { highlighted = router.tabBarSelection }
+        .onChange(of: router.tabBarSelection) { _, tab in
+            withAnimation(flow) { highlighted = tab }
+        }
+    }
+
+    @ViewBuilder private var barGlass: some View {
+        let shape = Capsule()
+        if #available(iOS 26.0, *) {
+            shape.fill(Color.clear).glassEffect(.regular, in: shape)
+                .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
+        } else {
+            shape.fill(.regularMaterial)
+                .overlay(shape.strokeBorder(Palette.hairline.opacity(0.7), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
         }
     }
 
     private func button(_ item: Item) -> some View {
-        let selected = router.tabBarSelection == item.tab
+        let selected = current == item.tab
         return Button { select(item.tab) } label: {
             VStack(spacing: 4) {
                 Image(systemName: item.symbol)
                     .font(.system(size: 19, weight: selected ? .semibold : .regular))
                     .symbolVariant(selected ? .fill : .none)
+                    .symbolEffect(.bounce.down.byLayer, options: .speed(1.4), value: selected && !reduceMotion)
                     .frame(height: 24)
-                Text(item.title).font(.kea(.caption2, weight: selected ? .semibold : .medium)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(item.title).font(.kea(.caption, weight: selected ? .semibold : .medium)).lineLimit(1).minimumScaleFactor(0.75)
             }
             .foregroundStyle(selected ? Palette.ink : Palette.muted)
-            .frame(maxWidth: .infinity, minHeight: 48)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background {
+                if selected { SelectionLens(namespace: glass).padding(.horizontal, 2) }
+            }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KeaTabPress())
         .accessibilityLabel(item.title)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 
     private var center: some View {
-        let selected = router.tabBarSelection == .analyst
+        let selected = current == .analyst
         let working = analyst.runs.values.contains(where: \.isActive)
         let mood: KeaBirdAvatar.Mood = working ? .working : analyst.isThinking ? .thinking : analyst.deskState == .idle || analyst.desk != nil ? .idle : .sleeping
         return Button { select(.analyst) } label: {
             VStack(spacing: 3) {
-                KeaBirdAvatar(size: 50, mood: mood)
-                    .overlay(Circle().strokeBorder(selected ? AnalystStyle.ice : Color.clear, lineWidth: 2).padding(-3))
+                KeaBirdAvatar(size: 46, mood: mood)
+                    .background {
+                        if selected { SelectionLens(namespace: glass).padding(-5) }
+                    }
                     .shadow(color: AnalystStyle.ultramarine.opacity(0.5), radius: 10, y: 4)
-                    .offset(y: -6)
-                    .padding(.bottom, -6)
-                Text("Kea").font(.kea(.caption2, weight: .semibold)).foregroundStyle(selected ? Palette.ink : Palette.muted)
+                    .scaleEffect(selected && !reduceMotion ? 1.05 : 1)
+                    .offset(y: -10)
+                    .padding(.bottom, -10)
+                Text("Kea").font(.kea(.caption, weight: .semibold)).foregroundStyle(selected ? Palette.ink : Palette.muted)
             }
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KeaTabPress())
         .accessibilityLabel("Kea, your analyst")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
@@ -271,6 +300,30 @@ struct KeaTabBar: View {
             }
         }
         router.tabBarSelection = tab
+    }
+}
+
+/// The lens under the selected tab: a lighter pane of glass that slides and stretches between tabs
+/// on the bar's spring (one view moved with matchedGeometryEffect, so it travels instead of fading).
+private struct SelectionLens: View {
+    let namespace: Namespace.ID
+    var body: some View {
+        Capsule()
+            .fill(LinearGradient(colors: [Color.white.opacity(0.16), Color.white.opacity(0.06)], startPoint: .top, endPoint: .bottom))
+            .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.white.opacity(0.35), Color.white.opacity(0.05)],
+                                                           startPoint: .top, endPoint: .bottom), lineWidth: 0.75))
+            .shadow(color: AnalystStyle.ice.opacity(0.18), radius: 8)
+            .matchedGeometryEffect(id: "kea.tab.selection", in: namespace)
+    }
+}
+
+/// A soft squeeze under the finger, like the system bar's glass.
+private struct KeaTabPress: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.92 : 1)
+            .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
 
@@ -336,5 +389,21 @@ struct KeaPersonaAvatar: View {
                 .offset(x: size * 0.08, y: -size * 0.06)
         }
         .accessibilityLabel(persona.title)
+    }
+}
+
+/// An icon slot that takes an SF Symbol name, or "kea.bird" for Kea's own mark, so every place the
+/// analyst appears uses the same bird.
+struct KeaSymbol: View {
+    let name: String
+    var size: CGFloat = 17
+    var body: some View {
+        if name == "kea.bird" {
+            KeaBirdShape()
+                .fill(style: FillStyle(eoFill: true))
+                .frame(width: size * 1.3, height: size * 1.3)
+        } else {
+            Image(systemName: name)
+        }
     }
 }

@@ -590,6 +590,14 @@ struct ResearchRootView: View {
             if UserDefaults.standard.bool(forKey: "kea.allCalls") { router.analyst = [.analystCalls] }
             if let trace = UserDefaults.standard.string(forKey: "kea.startTrace") { router.analyst = [.analystTrace(trace)] }
             if let lens = UserDefaults.standard.string(forKey: "kea.startLens") { router.analyst = [.analystLens(lens)] }
+            if UserDefaults.standard.bool(forKey: "kea.cycleTabs") {
+                Task { @MainActor in
+                    for tab in [AppTab.today, .analyst, .companies, .settings, .portfolio, .analyst] {
+                        try? await Task.sleep(for: .seconds(1.6))
+                        router.tabBarSelection = tab
+                    }
+                }
+            }
             if let route = UserDefaults.standard.string(forKey: "kea.startCompany") { router.push(.company(route), in: tab) }
             return
         }

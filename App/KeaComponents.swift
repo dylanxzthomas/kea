@@ -94,7 +94,7 @@ struct KeaGlanceCard: View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         Button(action: action) {
             VStack(alignment: .leading, spacing: 10) {
-                Image(systemName: symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.focus)
+                KeaSymbol(name: symbol, size: 16).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.focus)
                     .frame(height: 22, alignment: .leading)   // one icon slot, so titles share a baseline
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {

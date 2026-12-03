@@ -73,7 +73,7 @@ struct CompaniesView: View {
                         KeaGlanceCard(title: "Compare stocks", detail: "Reported figures side by side", symbol: "square.split.2x1",
                                       action: presentComparison)
                         .accessibilityIdentifier("companies.compare")
-                        KeaGlanceCard(title: "Kea's calls", detail: "Every rating, price and date", symbol: "bird") {
+                        KeaGlanceCard(title: "Kea's calls", detail: "Every rating, price and date", symbol: "kea.bird") {
                             router.analyst = [.analystCalls]
                             router.show(.analyst)
                         }
