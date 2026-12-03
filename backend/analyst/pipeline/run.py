@@ -66,6 +66,8 @@ class Pipeline:
         self.prices = prices
         self.today = today
         self.coverage = coverage()
+        # Companies outside the frozen set get evidence built on demand from the SEC's public filings.
+        self.any_filer = True
         self.last_trace = None
 
     def take_trace(self):
@@ -110,16 +112,26 @@ class Pipeline:
         from .check import check_figures
         from .memo_prompts import CHAIR_PRO, FORENSIC, LEAD_PRO, SKEPTIC, rules
 
-        if ticker not in self.coverage:
-            raise PipelineFailure(f"Kea doesn't have {ticker}'s financial history prepared yet, so it can't analyze it today.")
-        cik = cik or self.coverage[ticker]
-        if self.coverage[ticker] != cik:
-            raise PipelineFailure(f"The SEC identity sent for {ticker} doesn't match Kea's records.")
         today = self.today or date.today().isoformat()
         setup = f"kea-{today}"
-        evidence = json.loads((EVIDENCE / f"{cik}.json").read_text())
-        close = self.prices.latest_close(ticker) if self.prices is not None else None
-        evidence = pricing.reprice_evidence(evidence, close)
+        if ticker in self.coverage:
+            cik = cik or self.coverage[ticker]
+            if self.coverage[ticker] != cik:
+                raise PipelineFailure(f"The SEC identity sent for {ticker} doesn't match Kea's records.")
+            evidence = json.loads((EVIDENCE / f"{cik}.json").read_text())
+            close = self.prices.latest_close(ticker) if self.prices is not None else None
+            evidence = pricing.reprice_evidence(evidence, close)
+        else:
+            if not cik:
+                raise PipelineFailure(f"Kea needs {ticker}'s SEC identity (CIK) to assemble its filed figures.")
+            from .evidence_build import EvidenceUnavailable, OnDemandEvidence
+            from .paths import LAB
+            progress("reading", "Assembling ten years of filed figures")
+            builder = OnDemandEvidence(LAB / "evidence", fetch=documents._sec_get, prices=self.prices, today=today)
+            try:
+                evidence = builder.load_or_build(ticker, cik)
+            except EvidenceUnavailable as exc:
+                raise PipelineFailure(str(exc)) from None
         collected["price"] = evidence["share_price"]
         name = evidence["company"]["short_name"]
         collected.update(cik=cik, name=name, today=today, setup=setup)

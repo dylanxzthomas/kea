@@ -106,7 +106,8 @@ class PipelineTests(unittest.TestCase):
             self.run_with(patches)
 
     def test_uncovered_and_mismatched_companies_are_refused(self):
-        with self.assertRaisesRegex(PipelineFailure, "prepared"):
+        # Outside the prepared set, a company needs its CIK so its figures can be assembled on demand.
+        with self.assertRaisesRegex(PipelineFailure, "SEC identity"):
             self.pipeline("ZZZZ", None, lambda *a: None)
         with self.assertRaisesRegex(PipelineFailure, "match"):
             self.pipeline("NVDA", "0000000001", lambda *a: None)

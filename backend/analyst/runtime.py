@@ -39,9 +39,14 @@ def build_analyst(config, *, api_key, budget, sec_client=None, environ=None, mar
     state = Path(environ.get("KEA_ANALYST_STATE") or (Path(config.job_db).parent / "analyst-desk"))
     lab_budget = None
     pipeline = None
-    # The server's Alpaca IEX service, when configured: new analyses and published calls use the latest daily close.
-    from .pricing import MarketCloses
-    prices = MarketCloses(market_data, state_path=state / "closes.json") if market_data is not None else None
+    # Latest daily closes for new analyses and published calls: the server's Alpaca IEX service when it has
+    # keys, then Alpha Vantage (personal use) with the key in the analyst's env file. Neither: stored closes.
+    from .claude import read_env_file
+    from .pricing import AlphaVantageCloses, FallbackCloses, MarketCloses
+    alpaca = MarketCloses(market_data, state_path=state / "closes.json") if market_data is not None else None
+    av_key = read_env_file(environ.get("KEA_ANALYST_ENV")).get("ALPHAVANTAGE_API_KEY") if environ.get("KEA_ANALYST_ENV") else None
+    alpha = AlphaVantageCloses(av_key, state_path=state / "av-closes.json") if av_key else None
+    prices = FallbackCloses(alpaca, alpha) if (alpaca or alpha) else None
     if environ.get("KEA_ANALYST_ENV"):
         try:
             estimate = float(environ.get("KEA_ANALYST_ESTIMATE_USD", "7"))
