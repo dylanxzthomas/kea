@@ -1,0 +1,350 @@
+import Foundation
+import SwiftUI
+
+// MARK: - Wire models (analyst-desk-v1). Every rating, return and price comes from backend code.
+
+struct AnalystDesk: Decodable, Equatable {
+    struct Budget: Decodable, Equatable {
+        let remainingUsd: Double?
+        let perAnalysisUsdEstimate: Double?
+        let canRun: Bool
+    }
+
+    struct Company: Decodable, Equatable, Identifiable {
+        let ticker: String
+        let company: String
+        let cik: String?
+        let label: String
+        let conviction: String
+        let impliedAnnualReturn: Double?
+        let requiredReturn: Double
+        let sharePrice: Double?
+        let priceDate: String?
+        let writtenOn: String?
+        let summary: String?
+        let runsAgree: Bool?
+        var id: String { ticker }
+        /// Implied minus required: how far today's price sits from what the analyst asks of it.
+        var gap: Double? { impliedAnnualReturn.map { $0 - requiredReturn } }
+    }
+
+    let schemaVersion: String?
+    let generatedAt: String?
+    let budget: Budget?
+    let companies: [Company]
+    let runs: [AnalystRun]?
+
+    func company(_ ticker: String) -> Company? { companies.first { $0.ticker.caseInsensitiveCompare(ticker) == .orderedSame } }
+}
+
+struct AnalystRun: Decodable, Equatable, Identifiable {
+    let ticker: String
+    let cik: String?
+    let status: String
+    let step: String?
+    let startedAt: String?
+    let finishedAt: String?
+    let costUsd: Double?
+    let error: String?
+    var id: String { ticker }
+    var isActive: Bool { !["published", "failed"].contains(status) }
+    var isPublished: Bool { status == "published" }
+
+    /// The pipeline's stages in order, for the progress card.
+    static let stages: [(key: String, title: String)] = [
+        ("queued", "Queued"), ("reading", "Reading the filings"), ("researching", "Checking the news"),
+        ("writing", "Building the cases"), ("checking", "Checking every figure"), ("published", "Published")
+    ]
+    var stageIndex: Int { Self.stages.firstIndex { $0.key == status } ?? 0 }
+}
+
+struct AnalystRunEnvelope: Decodable { let run: AnalystRun? }
+
+struct AnalystChatReply: Decodable, Equatable {
+    struct Action: Decodable, Equatable, Hashable {
+        let kind: String
+        let ticker: String
+        let cik: String?
+        let label: String
+    }
+    let text: String
+    let actions: [Action]?
+    let suggestions: [String]?
+    let status: String?
+}
+
+struct AnalystChatEnvelope: Decodable { let reply: AnalystChatReply }
+
+struct AnalystChatTurn: Encodable, Equatable {
+    let role: String
+    let text: String
+}
+
+/// The private server's analyst, or a stand-in for tests and previews.
+struct OwnerAnalystTransport {
+    var desk: () async throws -> AnalystDesk?
+    var memo: (String) async throws -> AnalystMemo?
+    var startRun: (String, String?) async throws -> AnalystRun?
+    var run: (String) async throws -> AnalystRun?
+    var chat: ([AnalystChatTurn], String?) async throws -> AnalystChatReply?
+}
+
+// MARK: - Conversation
+
+struct AnalystMessage: Identifiable, Equatable {
+    enum Role: Equatable { case kea, you }
+    let id = UUID()
+    let role: Role
+    var text: String
+    var actions: [AnalystChatReply.Action] = []
+    var calls: [String] = []
+    var runTicker: String?
+    var offline = false
+}
+
+@MainActor
+final class AnalystDeskStore: ObservableObject {
+    enum DeskState: Equatable { case idle, loading, loaded, unavailable(String) }
+
+    @Published private(set) var desk: AnalystDesk?
+    @Published private(set) var deskState: DeskState = .idle
+    @Published private(set) var messages: [AnalystMessage] = []
+    @Published private(set) var runs: [String: AnalystRun] = [:]
+    @Published private(set) var isThinking = false
+    @Published private(set) var suggestions: [String] = []
+    @Published private(set) var isSample = false
+    /// Set by company pages: the ticker the next conversation is about.
+    @Published var focus: String?
+
+    private var transport: OwnerAnalystTransport?
+    private var memos: [String: AnalystMemo] = [:]
+    private var polling: [String: Task<Void, Never>] = [:]
+    private var generation = 0
+
+    var calls: [AnalystDesk.Company] {
+        (desk?.companies ?? []).sorted { ($0.gap ?? -9) > ($1.gap ?? -9) }
+    }
+
+    func adopt(_ transport: OwnerAnalystTransport?, sample: Bool) {
+        generation += 1
+        polling.values.forEach { $0.cancel() }
+        polling = [:]
+        self.transport = transport
+        isSample = sample
+        desk = nil
+        memos = [:]
+        runs = [:]
+        messages = []
+        suggestions = []
+        deskState = .idle
+    }
+
+    func loadIfNeeded() async {
+        guard deskState == .idle else { return }
+        await refresh()
+    }
+
+    func refresh() async {
+        guard let transport else {
+            deskState = .unavailable("Connect your private Kea server to talk to your analyst.")
+            return
+        }
+        let current = generation
+        if desk == nil { deskState = .loading }
+        do {
+            let fresh = try await transport.desk()
+            guard current == generation else { return }
+            guard let fresh else {
+                deskState = .unavailable("Your Kea server doesn't have the analyst yet. Update the server to turn it on.")
+                return
+            }
+            desk = fresh
+            deskState = .loaded
+            for run in fresh.runs ?? [] { track(run) }
+            if messages.isEmpty { greet() }
+        } catch {
+            guard current == generation else { return }
+            if desk == nil { deskState = .unavailable((error as? LocalizedError)?.errorDescription ?? "Kea couldn't reach your analyst.") }
+        }
+    }
+
+    func memo(_ ticker: String) async -> AnalystMemo? {
+        if let cached = memos[ticker.uppercased()] { return cached }
+        guard let transport else { return nil }
+        let loaded = try? await transport.memo(ticker.uppercased())
+        if let loaded { memos[ticker.uppercased()] = loaded }
+        return loaded
+    }
+
+    // MARK: Talking
+
+    func send(_ raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !isThinking else { return }
+        messages.append(.init(role: .you, text: text))
+        suggestions = []
+        let focusTicker = focus
+        Task { await reply(to: text, focus: focusTicker) }
+    }
+
+    /// Opens a conversation about one company, from its page.
+    func open(about ticker: String, name: String, cik: String?) {
+        focus = ticker
+        let known = desk?.company(ticker)
+        if let last = messages.last, last.role == .kea, last.calls == [ticker] || last.actions.contains(where: { $0.ticker == ticker }) { return }
+        if let known {
+            messages.append(.init(role: .kea, text: AnalystVoice.recap(known), calls: [known.ticker]))
+            suggestions = ["What would change your mind on \(name)?", "What's the bear case?", "How does it compare?"]
+        } else {
+            messages.append(.init(role: .kea,
+                                  text: "I haven't written up \(name) yet. Want me to dig in? I'll read the latest filings, earnings call and news, build a bull, base and bear case, and check every figure before I give you a call.",
+                                  actions: [.init(kind: "run_analysis", ticker: ticker, cik: cik, label: "Analyze \(ticker)")]))
+            suggestions = ["What do you look at first?", "Show me your current calls"]
+        }
+    }
+
+    private func reply(to text: String, focus: String?) async {
+        let current = generation
+        isThinking = true
+        defer { if current == generation { isThinking = false } }
+        let history = messages.suffix(12).map { AnalystChatTurn(role: $0.role == .you ? "user" : "assistant", text: $0.text) }
+        if let transport, let answer = try? await transport.chat(history, focus), current == generation {
+            messages.append(.init(role: .kea, text: answer.text, actions: answer.actions ?? [], offline: answer.status == "offline"))
+            suggestions = Array((answer.suggestions ?? []).prefix(3))
+            return
+        }
+        guard current == generation else { return }
+        messages.append(localReply(to: text))
+    }
+
+    /// When the server can't talk, Kea still answers from the desk it already has.
+    private func localReply(to text: String) -> AnalystMessage {
+        let lower = text.lowercased()
+        if let match = calls.first(where: { lower.contains($0.ticker.lowercased()) || lower.contains($0.company.lowercased()) }) {
+            return .init(role: .kea, text: AnalystVoice.recap(match), calls: [match.ticker], offline: true)
+        }
+        if lower.contains("analy"), let ticker = text.split(separator: " ").map(String.init).last(where: { $0.count <= 5 && $0 == $0.uppercased() && $0.allSatisfy(\.isLetter) }) {
+            return .init(role: .kea, text: "Happy to. Starting on \(ticker) takes a few minutes; I'll let you know here when the call is ready.",
+                         actions: [.init(kind: "run_analysis", ticker: ticker, cik: nil, label: "Analyze \(ticker)")], offline: true)
+        }
+        return .init(role: .kea, text: AnalystVoice.overview(calls), calls: calls.prefix(3).map(\.ticker), offline: true)
+    }
+
+    private func greet() {
+        messages.append(.init(role: .kea, text: AnalystVoice.greeting(calls, now: .now)))
+        var prompts: [String] = []
+        if let best = calls.first { prompts.append("Walk me through \(best.company)") }
+        if let worst = calls.last, calls.count > 1, (worst.gap ?? 0) < 0 { prompts.append("Why avoid \(worst.company)?") }
+        prompts.append("Analyze a new company")
+        suggestions = prompts
+    }
+
+    // MARK: Running an analysis
+
+    func canRun() -> Bool { desk?.budget?.canRun ?? true }
+
+    func startAnalysis(ticker: String, cik: String?) {
+        guard let transport, runs[ticker]?.isActive != true else { return }
+        let current = generation
+        Task {
+            do {
+                guard let run = try await transport.startRun(ticker, cik), current == generation else { return }
+                messages.append(.init(role: .kea, text: AnalystVoice.started(ticker), runTicker: ticker))
+                track(run)
+            } catch OwnerQuestionError.conflict {
+                guard current == generation else { return }
+                messages.append(.init(role: .kea, text: AnalystVoice.cannotRun(ticker, budget: desk?.budget)))
+            } catch {
+                guard current == generation else { return }
+                messages.append(.init(role: .kea, text: "I couldn't start on \(ticker) just now: the server didn't accept the request. Try again in a minute.", offline: true))
+            }
+        }
+    }
+
+    private func track(_ run: AnalystRun) {
+        runs[run.ticker] = run
+        guard run.isActive, polling[run.ticker] == nil, let transport else { return }
+        let current = generation
+        polling[run.ticker] = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(6))
+                guard let self, current == self.generation, !Task.isCancelled else { return }
+                guard let latest = try? await transport.run(run.ticker) else { continue }
+                self.runs[run.ticker] = latest
+                if !latest.isActive {
+                    self.polling[run.ticker] = nil
+                    await self.finish(latest)
+                    return
+                }
+            }
+        }
+    }
+
+    private func finish(_ run: AnalystRun) async {
+        if run.isPublished {
+            memos[run.ticker] = nil
+            await refresh()
+            if let company = desk?.company(run.ticker) {
+                messages.append(.init(role: .kea, text: AnalystVoice.published(company), calls: [company.ticker]))
+            }
+        } else {
+            messages.append(.init(role: .kea, text: "I stopped the \(run.ticker) analysis without publishing it. \(run.error ?? "A check failed, so I'd rather not put my name on it.")"))
+        }
+    }
+}
+
+// MARK: - Voice
+
+/// How Kea talks: warm, direct, a little dry. Figures only ever come from the desk.
+enum AnalystVoice {
+    static func greeting(_ calls: [AnalystDesk.Company], now: Date) -> String {
+        let hour = Calendar.current.component(.hour, from: now)
+        let hello = hour < 12 ? "Good morning." : hour < 17 ? "Good afternoon." : "Evening."
+        guard let best = calls.first else {
+            return "\(hello) My desk is empty right now. Name a company and I'll go read everything it has filed lately and come back with a call."
+        }
+        var text = "\(hello) I'm keeping \(calls.count) \(calls.count == 1 ? "company" : "companies") under watch. "
+        text += "\(best.company) is the one I like most: \(pricing(best)), so it's my \(best.label)."
+        if let worst = calls.last, calls.count > 1, worst.ticker != best.ticker, (worst.gap ?? 0) < 0 {
+            text += " \(worst.company) is where I'd be careful: \(pricing(worst))."
+        }
+        text += " Want the full story on either, or should I look at something new?"
+        return text
+    }
+
+    static func recap(_ company: AnalystDesk.Company) -> String {
+        var text = "\(company.company) is a \(company.label) with \(company.conviction) conviction. "
+        text += pricing(company).prefix(1).uppercased() + pricing(company).dropFirst() + "."
+        if let summary = company.summary, !summary.isEmpty { text += " " + summary }
+        if company.runsAgree == false { text += " Fair warning: my two independent runs on this one didn't fully agree, so treat the conviction lightly." }
+        return text
+    }
+
+    static func overview(_ calls: [AnalystDesk.Company]) -> String {
+        guard !calls.isEmpty else { return "I don't have any calls written up yet. Give me a ticker and I'll start." }
+        let list = calls.prefix(4).map { "\($0.company) (\($0.label))" }.joined(separator: ", ")
+        return "Here's where I stand: \(list). I can open any of those, or run a fresh analysis on a company you're curious about."
+    }
+
+    static func started(_ ticker: String) -> String {
+        "On it. I'm pulling \(ticker)'s latest filings, earnings call and news now, then I'll build the cases and check every figure twice. This usually takes a few minutes; you can leave and come back."
+    }
+
+    static func published(_ company: AnalystDesk.Company) -> String {
+        "Done with \(company.company). My call is \(company.label), \(company.conviction) conviction: \(pricing(company)). The full memo, with every source, is one tap away."
+    }
+
+    static func cannotRun(_ ticker: String, budget: AnalystDesk.Budget?) -> String {
+        if let budget, !budget.canRun {
+            let cost = budget.perAnalysisUsdEstimate.map { String(format: " A full analysis costs about $%.0f.", $0) } ?? ""
+            return "I'd love to look at \(ticker), but my research budget is used up.\(cost) Raise the analyst budget on the server and I'll get going."
+        }
+        return "I'm already working on \(ticker). I'll post the call here as soon as it's checked."
+    }
+
+    private static func pricing(_ company: AnalystDesk.Company) -> String {
+        guard let implied = company.impliedAnnualReturn else { return "I can't price it on today's numbers" }
+        let price = company.sharePrice.map { "at \(AnalystMemoFormat.price($0)) " } ?? ""
+        return "\(price)it's priced to return about \(AnalystMemoFormat.percent(implied, decimals: 1)) a year against the \(AnalystMemoFormat.percent(company.requiredReturn, decimals: 1)) I'd want"
+    }
+}

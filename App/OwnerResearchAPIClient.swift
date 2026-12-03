@@ -555,6 +555,47 @@ final class OwnerResearchAPIClient {
         return try await get(path: "assistant/v1/jobs", query: [.init(name: "job_id", value: id)])
     }
 
+    // MARK: Analyst (analyst-desk-v1)
+
+    func analystDesk() async throws -> AnalystDesk? {
+        try await optionalOwnerRead(path: "owner/v1/analyst-desk", query: [])
+    }
+
+    func analystMemo(ticker: String) async throws -> AnalystMemo? {
+        guard Self.validTicker(ticker) else { throw OwnerResearchError.invalidResponse }
+        return try await optionalOwnerRead(path: "owner/v1/analyst-memo", query: [.init(name: "ticker", value: ticker)])
+    }
+
+    func startAnalystRun(ticker: String, cik: String?) async throws -> AnalystRun? {
+        guard Self.validTicker(ticker) else { throw OwnerResearchError.invalidResponse }
+        struct Body: Encodable { let ticker: String; let cik: String? }
+        let body = try JSONEncoder().encode(Body(ticker: ticker, cik: cik))
+        let envelope: AnalystRunEnvelope = try await send(method: "POST", path: "owner/v1/analyst-runs", body: body, accepted: [200, 202])
+        return envelope.run
+    }
+
+    func analystRun(ticker: String) async throws -> AnalystRun? {
+        guard Self.validTicker(ticker) else { throw OwnerResearchError.invalidResponse }
+        let envelope: AnalystRunEnvelope? = try await optionalOwnerRead(path: "owner/v1/analyst-runs", query: [.init(name: "ticker", value: ticker)])
+        return envelope?.run
+    }
+
+    func analystChat(messages: [AnalystChatTurn], focus: String?) async throws -> AnalystChatReply? {
+        struct Body: Encodable { let messages: [AnalystChatTurn]; let ticker: String? }
+        var turns = Array(messages.suffix(12))
+        var body = try JSONEncoder().encode(Body(messages: turns, ticker: focus))
+        while body.count > 24_000, turns.count > 1 {
+            turns.removeFirst()
+            body = try JSONEncoder().encode(Body(messages: turns, ticker: focus))
+        }
+        let envelope: AnalystChatEnvelope = try await send(method: "POST", path: "owner/v1/analyst-chat", body: body, accepted: [200])
+        return envelope.reply
+    }
+
+    private static func validTicker(_ ticker: String) -> Bool {
+        (1...10).contains(ticker.count) && ticker.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }
+    }
+
     private func post<Body: Encodable, T: Decodable>(path: String, body: Body) async throws -> T {
         let encoded = try JSONEncoder().encode(body)
         guard encoded.count <= 8_192 else { throw OwnerResearchError.invalidResponse }
@@ -574,7 +615,7 @@ final class OwnerResearchAPIClient {
         guard var components = URLComponents(url: baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false) else { throw OwnerResearchError.invalidConnection }
         if !query.isEmpty { components.queryItems = query }
         guard let url = components.url else { throw OwnerResearchError.invalidConnection }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: path.hasSuffix("analyst-chat") ? 60 : 15)
         request.httpMethod = method
         for (field, value) in headers { request.setValue(value, forHTTPHeaderField: field) }
         request.setValue("application/json", forHTTPHeaderField: "Accept")

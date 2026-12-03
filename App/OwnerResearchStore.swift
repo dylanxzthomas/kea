@@ -48,6 +48,8 @@ struct OwnerResearchLoaders {
     var reportingCalendar: ((Set<String>) async throws -> IssuerCalendarReceipt?)?
     /// Optional private assistant. Only explicit question and research actions use it.
     var assistant: OwnerAssistantTransport?
+    /// The researched analyst: published calls, new analyses and conversation.
+    var analyst: OwnerAnalystTransport?
 
     init(client: OwnerResearchAPIClient) {
         companies = { try await client.companies() }
@@ -99,6 +101,12 @@ struct OwnerResearchLoaders {
             submitQuestion: { try await client.submitQuestion($0) },
             submitResearch: { try await client.submitResearch($0) },
             job: { try await client.assistantJob(id: $0) })
+        analyst = OwnerAnalystTransport(
+            desk: { try await client.analystDesk() },
+            memo: { try await client.analystMemo(ticker: $0) },
+            startRun: { try await client.startAnalystRun(ticker: $0, cik: $1) },
+            run: { try await client.analystRun(ticker: $0) },
+            chat: { try await client.analystChat(messages: $0, focus: $1) })
     }
 
     init(companies: @escaping () async throws -> [ResearchCompany],
@@ -326,6 +334,8 @@ final class OwnerResearchStore: ObservableObject {
     }
 
     var isConnected: Bool { connection == .connected }
+    /// The analyst on the connected private server, if this session has one.
+    var analystTransport: OwnerAnalystTransport? { isConnected ? loaders?.analyst : nil }
     var priorityCompanies: [ResearchCompany] {
         Self.prioritySymbols.compactMap { symbol in companies.first { $0.symbol == symbol } }
     }

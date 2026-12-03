@@ -8,6 +8,7 @@ struct KeaApp: App {
     @StateObject private var store = ResearchStore()
     @StateObject private var ownerStore = OwnerResearchStore(connectionVault: .device)
     @StateObject private var router = AppRouter()
+    @StateObject private var analystStore = AnalystDeskStore()
     @StateObject private var priceAlertChecks = PriceAlertChecks()
     @StateObject private var linkedFilingStore = LinkedHoldingsFilingStore()
     @ObservedObject private var filingAlerts = FilingAlertStore.shared
@@ -25,6 +26,7 @@ struct KeaApp: App {
                 .environmentObject(store)
                 .environmentObject(ownerStore)
                 .environmentObject(router)
+                .environmentObject(analystStore)
                 .environmentObject(priceAlertChecks)
                 .environmentObject(linkedFilingStore)
                 .environmentObject(reportingNotifications)
@@ -40,7 +42,11 @@ struct KeaApp: App {
                 .onChange(of: ownerStore.sessionID) { _, session in
                     priceAlertChecks.reset()
                     linkedFilingStore.reset(for: session)
+                    adoptAnalyst()
                 }
+                .onChange(of: ownerStore.isConnected) { _, _ in adoptAnalyst() }
+                .onChange(of: store.mode) { _, _ in adoptAnalyst() }
+                .onAppear { adoptAnalyst() }
                 .onReceive(ownerStore.brokeragePortfolioUpdates) { result in
                     guard ownerStore.isConnected, result.session == ownerStore.sessionID else { return }
                     linkedFilingStore.accept(result.receipt, session: result.session, directory: ownerStore.companies)
@@ -69,6 +75,23 @@ struct KeaApp: App {
         }
         .backgroundTask(.appRefresh(Self.filingRefreshID)) {
             await checkFilingsInBackground()
+        }
+    }
+
+    /// The analyst follows the connected private server; sample mode gets a labeled sample desk.
+    @MainActor private func adoptAnalyst() {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-kea.analystFixture") {
+            analystStore.adopt(AnalystSampleDesk.transport(live: true), sample: false)
+            return
+        }
+        #endif
+        if let transport = ownerStore.analystTransport {
+            analystStore.adopt(transport, sample: false)
+        } else if store.mode == .demo {
+            analystStore.adopt(AnalystSampleDesk.transport(live: false), sample: true)
+        } else {
+            analystStore.adopt(nil, sample: false)
         }
     }
 
@@ -285,9 +308,12 @@ enum Route: Hashable, Codable {
     case brief(String)
     /// The saved snapshot first — the version the reader kept.
     case savedBrief(String)
+    case analystMemo(String)
 }
 
-enum AppTab: String, Codable { case portfolio, today, companies, updates, saved }
+/// Updates lives inside the Today tab and Saved has no tab of its own; both cases remain so
+/// older saved navigation and existing routes keep working.
+enum AppTab: String, Codable { case portfolio, today, companies, updates, saved, analyst, settings }
 
 private struct LocalCompanyNavigationKey: EnvironmentKey {
     static let defaultValue: Binding<[Route]>? = nil
@@ -310,6 +336,7 @@ final class AppRouter: ObservableObject {
         // Scenes saved before Updates have no entry for this navigation stack.
         var updates: [Route]? = nil
         var portfolio: [Route]? = nil
+        var analyst: [Route]? = nil
     }
 
     @Published var tab: AppTab = .portfolio
@@ -318,6 +345,8 @@ final class AppRouter: ObservableObject {
     @Published var companies: [Route] = []
     @Published var updates: [Route] = []
     @Published var saved: [Route] = []
+    @Published var analyst: [Route] = []
+    @Published var settings: [Route] = []
     @Published var showSettings = false
     @Published var showComparison = false
     struct ComparisonStart {
@@ -380,13 +409,24 @@ final class AppRouter: ObservableObject {
         case .companies: \.companies
         case .updates: \.updates
         case .saved: \.saved
+        case .analyst: \.analyst
+        case .settings: \.settings
         }
     }
 
-    func show(_ tab: AppTab) { self.tab = tab }
+    func show(_ tab: AppTab) { self.tab = tab == .saved ? .today : tab }
+
+    /// The tab bar item a tab belongs to: Updates is a page of Today.
+    var tabBarSelection: AppTab {
+        get { tab == .updates || tab == .saved ? .today : tab }
+        set {
+            if newValue == .today && tab == .updates { return }
+            tab = newValue
+        }
+    }
 
     var snapshot: Snapshot {
-        Snapshot(tab: tab, today: today, companies: companies, saved: saved, updates: updates, portfolio: portfolio)
+        Snapshot(tab: tab, today: today, companies: companies, saved: saved, updates: updates, portfolio: portfolio, analyst: analyst)
     }
 
     func restore(_ snapshot: Snapshot) {
@@ -395,8 +435,9 @@ final class AppRouter: ObservableObject {
         companies = snapshot.companies
         updates = snapshot.updates ?? []
         saved = snapshot.saved
+        analyst = snapshot.analyst ?? []
         let opensOldHome = snapshot.portfolio == nil && snapshot.tab == .today && snapshot.today.isEmpty
-        tab = opensOldHome ? .portfolio : snapshot.tab
+        tab = opensOldHome ? .portfolio : snapshot.tab == .saved ? .today : snapshot.tab
     }
 }
 
@@ -446,6 +487,7 @@ struct ResearchRootView: View {
         .onChange(of: router.companies) { _, _ in persistNavigation() }
         .onChange(of: router.updates) { _, _ in persistNavigation() }
         .onChange(of: router.saved) { _, _ in persistNavigation() }
+        .onChange(of: router.analyst) { _, _ in persistNavigation() }
         .onChange(of: router.tab) { _, _ in persistNavigation() }
     }
 
@@ -458,7 +500,7 @@ struct ResearchRootView: View {
     }
 
     private var tabStacks: some View {
-        TabView(selection: $router.tab) {
+        TabView(selection: $router.tabBarSelection) {
             NavigationStack(path: $router.portfolio) {
                 PortfolioHomeView().withRouteDestinations(in: .portfolio)
             }
@@ -466,12 +508,29 @@ struct ResearchRootView: View {
             .tabItem { Label("Portfolio", systemImage: "chart.pie") }
             .tag(AppTab.portfolio)
 
-            NavigationStack(path: $router.today) {
-                TodayView().withRouteDestinations(in: .today)
+            Group {
+                if router.tab == .updates {
+                    NavigationStack(path: $router.updates) {
+                        UpdatesView().withRouteDestinations(in: .updates)
+                            .safeAreaInset(edge: .top, spacing: 0) { TodayPageSwitch() }
+                    }
+                } else {
+                    NavigationStack(path: $router.today) {
+                        TodayView().withRouteDestinations(in: .today)
+                            .safeAreaInset(edge: .top, spacing: 0) { TodayPageSwitch() }
+                    }
+                }
             }
             .modifier(BriefingBarBackport(shown: speech.script != nil, bar: briefingBar))
             .tabItem { Label("Today", systemImage: "newspaper") }
             .tag(AppTab.today)
+
+            NavigationStack(path: $router.analyst) {
+                AnalystTabView().withRouteDestinations(in: .analyst)
+            }
+            .modifier(BriefingBarBackport(shown: speech.script != nil, bar: briefingBar))
+            .tabItem { Label("Kea", systemImage: "sparkle") }
+            .tag(AppTab.analyst)
 
             NavigationStack(path: $router.companies) {
                 CompaniesView().withRouteDestinations(in: .companies)
@@ -480,20 +539,9 @@ struct ResearchRootView: View {
             .tabItem { Label("Companies", systemImage: "list.bullet") }
             .tag(AppTab.companies)
 
-            NavigationStack(path: $router.updates) {
-                UpdatesView().withRouteDestinations(in: .updates)
-            }
-            .modifier(BriefingBarBackport(shown: speech.script != nil, bar: briefingBar))
-            .tabItem { Label("Updates", systemImage: "bell") }
-            .tag(AppTab.updates)
-
-            NavigationStack(path: $router.saved) {
-                SavedView().withRouteDestinations(in: .saved)
-            }
-            .modifier(BriefingBarBackport(shown: speech.script != nil, bar: briefingBar))
-            .tabItem { Label("Saved", systemImage: "bookmark") }
-            .badge(store.saved.count)
-            .tag(AppTab.saved)
+            SettingsView(close: { router.show(.today) })
+                .tabItem { Label("Settings", systemImage: "gearshape") }
+                .tag(AppTab.settings)
         }
     }
 
@@ -513,6 +561,14 @@ struct ResearchRootView: View {
     private func restoreNavigation() {
         guard !restored else { return }
         restored = true
+        #if DEBUG
+        if let start = UserDefaults.standard.string(forKey: "kea.startTab"), let tab = AppTab(rawValue: start) {
+            router.tab = tab
+            if let memo = UserDefaults.standard.string(forKey: "kea.startMemo") { router.analyst = [.analystMemo(memo)] }
+            if let route = UserDefaults.standard.string(forKey: "kea.startCompany") { router.push(.company(route), in: tab) }
+            return
+        }
+        #endif
         guard let navigationData, let snapshot = try? JSONDecoder().decode(AppRouter.Snapshot.self, from: navigationData) else { return }
         router.restore(snapshot)
     }
@@ -568,6 +624,7 @@ extension View {
                     CompanyView(symbol: symbol, originTab: tab, startingSection: .financials, startingFinancials: selection).id(symbol)
                 case .brief(let id): BriefRouteView(id: id, preferSaved: false)
                 case .savedBrief(let id): BriefRouteView(id: id, preferSaved: true)
+                case .analystMemo(let ticker): AnalystMemoRouteView(ticker: ticker).id(ticker)
                 }
             }
             .environment(\.localCompanyNavigation, localCompanyNavigation)
@@ -578,7 +635,7 @@ extension View {
 struct SettingsToolbarButton: View {
     @EnvironmentObject private var router: AppRouter
     var body: some View {
-        Button { router.showSettings = true } label: {
+        Button { router.show(.settings) } label: {
             Image(systemName: "gearshape").frame(minWidth: 44, minHeight: 44)
         }
         .accessibilityLabel("Settings")

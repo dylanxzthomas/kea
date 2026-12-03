@@ -126,6 +126,8 @@ struct SupportHelpView: View {
         case .companies: router.companies = []
         case .updates: router.updates = []
         case .saved: router.saved = []
+        case .analyst: router.analyst = []
+        case .settings: break
         }
         router.show(tab)
     }
