@@ -118,9 +118,20 @@ class Pipeline:
             cik = cik or self.coverage[ticker]
             if self.coverage[ticker] != cik:
                 raise PipelineFailure(f"The SEC identity sent for {ticker} doesn't match Kea's records.")
-            evidence = json.loads((EVIDENCE / f"{cik}.json").read_text())
-            close = self.prices.latest_close(ticker) if self.prices is not None else None
-            evidence = pricing.reprice_evidence(evidence, close)
+            from .evidence_build import EvidenceUnavailable, OnDemandEvidence, choose_evidence
+            from .paths import LAB
+            frozen = json.loads((EVIDENCE / f"{cik}.json").read_text())
+            builder = OnDemandEvidence(LAB / "evidence", fetch=documents._sec_get, prices=self.prices, today=today)
+
+            def reprice(ev):
+                close = self.prices.latest_close(ticker) if self.prices is not None else None
+                return pricing.reprice_evidence(ev, close)
+            try:
+                evidence, origin = choose_evidence(frozen, ticker=ticker, cik=cik, builder=builder, reprice=reprice)
+            except EvidenceUnavailable as exc:
+                raise PipelineFailure(str(exc)) from None
+            if origin == "rebuilt":
+                progress("reading", "Assembling ten years of filed figures")
         else:
             if not cik:
                 raise PipelineFailure(f"Kea needs {ticker}'s SEC identity (CIK) to assemble its filed figures.")

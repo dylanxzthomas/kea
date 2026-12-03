@@ -183,7 +183,10 @@ def financials(facts: dict) -> dict:
             row[label + "_growth_vs_year_ago"] = _ratio(row[label] - before, abs(before)) if row[label] is not None and before else None
         quarters.append(row)
     last4 = ends[-4:]
-    consecutive = len(last4) == 4 and all(80 <= _days(a, b) <= 100 for a, b in zip(last4, last4[1:]))
+    # Gaps up to 120 days allow 52-53-week retailers whose fourth quarter is 16 weeks (Costco);
+    # the four quarter ends must still span about a year.
+    consecutive = (len(last4) == 4 and all(80 <= _days(a, b) <= 120 for a, b in zip(last4, last4[1:]))
+                   and 250 <= _days(last4[0], last4[-1]) <= 300)
     ttm = None
     if consecutive:
         ttm = {"four_quarters_ending": last4[-1]}
@@ -480,6 +483,30 @@ def validate(evidence: dict) -> list[str]:
     return problems
 
 
+def choose_evidence(frozen: dict, *, ticker: str, cik: str, builder, reprice):
+    """Frozen evidence when it is complete and current; otherwise a fresh build.
+
+    A frozen file is rebuilt when it lacks anything the pipeline needs (Costco's has no trailing
+    twelve months) or when the company has filed a 10-Q or 10-K since the file was frozen. If the
+    rebuild fails, a complete frozen file is still used; an incomplete one stops the run.
+    Returns (evidence, origin) with origin "frozen" or "rebuilt"."""
+    problems = validate(frozen)
+    stale = False
+    if not problems:
+        try:
+            stale = builder.filed_since(cik, frozen.get("frozen_on"))
+        except Exception:
+            stale = False
+    if not problems and not stale:
+        return reprice(frozen), "frozen"
+    try:
+        return builder.load_or_build(ticker, cik), "rebuilt"
+    except EvidenceUnavailable:
+        if problems:
+            raise
+        return reprice(frozen), "frozen"
+
+
 class OnDemandEvidence:
     """Builds and caches evidence for companies outside the frozen set. `fetch(url) -> bytes` is
     the pipeline's sec.gov fetcher; `prices` is the analyst's close source."""
@@ -492,6 +519,15 @@ class OnDemandEvidence:
 
     def _path(self, cik: str) -> Path:
         return self.cache_dir / f"{cik}.json"
+
+    def filed_since(self, cik: str, frozen_on) -> bool:
+        """True when the SEC shows a 10-Q or 10-K filed after `frozen_on` (one submissions read)."""
+        if not frozen_on:
+            return True
+        recent = (json.loads(self._fetch(SUBMISSIONS.format(cik=cik))).get("filings") or {}).get("recent") or {}
+        latest = max((d for f, d in zip(recent.get("form") or [], recent.get("filingDate") or [])
+                      if f in ("10-Q", "10-K", "10-Q/A", "10-K/A") and isinstance(d, str)), default=None)
+        return bool(latest and latest > str(frozen_on))
 
     def load_or_build(self, ticker: str, cik: str) -> dict:
         today = self._today or date.today().isoformat()
