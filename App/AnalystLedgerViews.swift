@@ -216,9 +216,39 @@ struct AnalystReasoningSection: View {
                     Kicker(text: "WHAT DECIDES THE VALUE")
                     ForEach(drivers) { driver in driverCard(driver) }
                 }
+                crossCheck
                 runs
             }
         }
+    }
+
+    @ViewBuilder private var crossCheck: some View {
+        if let check = memo.crossChecks, check.reverseDcfGrowth != nil || check.ownerEarningsYield != nil {
+            VStack(alignment: .leading, spacing: 10) {
+                Kicker(text: "A SECOND MODEL")
+                HStack(spacing: 0) {
+                    figure(check.reverseDcfGrowth.map { AnalystMemoFormat.percent($0, decimals: 1) } ?? "—", "cash-flow growth the price needs")
+                    figure(check.baseCaseGrowth.map { AnalystMemoFormat.percent($0, decimals: 1) } ?? "—", "my base case")
+                    figure(check.ownerEarningsYield.map { AnalystMemoFormat.percent($0, decimals: 1) } ?? "—", "owner-earnings yield")
+                }
+                if let note = check.note {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: check.agrees == false ? "exclamationmark.triangle" : "checkmark.circle")
+                            .foregroundStyle(check.agrees == false ? KeaSignal.avoid : AnalystStyle.ice)
+                        Text(note).font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .surface(padding: 14)
+        }
+    }
+
+    private func figure(_ value: String, _ caption: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value).font(.mono(.headline, weight: .medium)).foregroundStyle(Palette.ink)
+            Text(caption).font(.kea(.caption2)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder private var runs: some View {

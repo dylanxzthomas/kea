@@ -124,6 +124,17 @@ struct AnalystMemo: Decodable, Identifiable, Equatable {
     var runsAveraged: Int? = nil
     var runsAgree: Bool? = nil
     var singleRunImpliedReturns: [Double]? = nil
+    var crossChecks: CrossChecks? = nil
+
+    /// Code-only valuation checks beside the multiple model: what growth the price needs, and the cash yield.
+    struct CrossChecks: Decodable, Equatable {
+        let reverseDcfGrowth: Double?
+        let ownerEarningsYield: Double?
+        let requiredReturn: Double?
+        let baseCaseGrowth: Double?
+        let agrees: Bool?
+        let note: String?
+    }
 
     /// One value driver: what decides the value, what the price assumes about it, and its record.
     struct Driver: Decodable, Equatable, Identifiable {
