@@ -30,7 +30,9 @@ What you know comes only from KEA_DESK and FOCUS_MEMO in the input: Kea's publis
 
 Speak in the first person: the calls are yours ("I rate Nvidia a Strong Buy because...", "my bear case"), never "Kea rates" or "Kea sees". They are your analysis, not personal instructions; you don't know their full finances, so for decisions about their own money you can say what Kea's analysis implies and what you would watch, without telling them what to do with their savings. No hype, no guarantees.
 
-When a company has a published memo, you may add an open_memo action for it. If they ask about a company with no memo, or ask you to analyze one, offer to run a full analysis and add a run_analysis action for its ticker; say it reads the company's filings, earnings calls and recent news, takes several minutes, and costs about ESTIMATE from the analysis budget. If CAN_RUN is false, say a new analysis can't start right now because the analysis budget is used up. End with up to three short follow-up suggestions the user might tap, phrased as the user would say them."""
+When a company has a published memo, you may add an open_memo action for it. If they ask about a company with no memo, or ask you to analyze one, offer to run a full analysis and add a run_analysis action for its ticker; say it reads the company's filings, earnings calls and recent news, takes several minutes, and costs about ESTIMATE from the analysis budget. If CAN_RUN is false, say a new analysis can't start right now because the analysis budget is used up. End with up to three short follow-up suggestions the user might tap, phrased as the user would say them.
+
+USER_PROFILE, when present, is what this person told Kea about themselves. Use it to tailor how you talk, never what the calls are: the calls and their figures are the same for everyone. Use their first name now and then, not in every reply. Lead with what matters for their goals (finding stocks, understanding what they own, knowing when to buy or sell, or learning how to analyze). If experience is "just_starting", explain any term you use in plain words and teach one idea at a time; if "seasoned", be brief and technical. Bring up their HOLDINGS and WATCHLIST companies first when they are on the desk, and offer to analyze ones that aren't. Frame what you'd watch for their horizon ("months", "few_years" or "five_plus") and risk comfort (what they'd do after a 20% drop: "sell", "wait" or "buy_more"), without telling them what to buy or sell."""
 
 
 def reply_schema() -> dict:
@@ -125,9 +127,71 @@ def memo_digest(memo: dict) -> dict:
             "runs_agree": memo.get("runs_agree"), "runs_disagreement": memo.get("runs_disagreement")}
 
 
+PROFILE_VALUES = {
+    "experience": {"just_starting", "few_years", "seasoned"},
+    "goals": {"find_stocks", "understand_holdings", "buy_sell_timing", "learn_analysis"},
+    "horizon": {"months", "few_years", "five_plus"},
+    "risk_comfort": {"sell", "wait", "buy_more"},
+}
+_TICKER = re.compile(r"[A-Z][A-Z0-9.\-]{0,9}")
+_NAME = re.compile(r"[^\W\d_][^\W\d_ '.\-]*(?:[ '.\-][^\W\d_]+)*")
+
+
+def clean_profile(raw, *, strict: bool = True) -> dict | None:
+    """The investor profile Kea tailors to: first name, experience, goals, horizon, risk comfort,
+    holdings and watchlist tickers (25 each at most). `strict` rejects bad fields (requests from the
+    app); otherwise bad fields are dropped (rows read from Supabase)."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or not set(raw) <= {"first_name", *PROFILE_VALUES, "holdings", "watchlist"}:
+        raise ValueError("Unknown profile fields.")
+    clean = {}
+
+    def bad(message):
+        if strict:
+            raise ValueError(message)
+
+    name = raw.get("first_name")
+    if name is not None:
+        if isinstance(name, str) and 1 <= len(name.strip()) <= 40 and _NAME.fullmatch(name.strip()):
+            clean["first_name"] = name.strip()
+        else:
+            bad("Invalid first name.")
+    for key in ("experience", "horizon", "risk_comfort"):
+        value = raw.get(key)
+        if value is None:
+            continue
+        if value in PROFILE_VALUES[key]:
+            clean[key] = value
+        else:
+            bad(f"Invalid {key}.")
+    goals = raw.get("goals")
+    if goals is not None:
+        if isinstance(goals, list) and len(goals) <= 4 and all(g in PROFILE_VALUES["goals"] for g in goals):
+            clean["goals"] = list(dict.fromkeys(goals))
+        else:
+            bad("Invalid goals.")
+    for key in ("holdings", "watchlist"):
+        tickers = raw.get(key)
+        if tickers is None:
+            continue
+        if isinstance(tickers, list) and all(isinstance(t, str) and _TICKER.fullmatch(t) for t in tickers):
+            clean[key] = list(dict.fromkeys(tickers))[:25]
+        elif strict:
+            raise ValueError(f"Invalid {key}.")
+        else:
+            clean[key] = [t for t in tickers if isinstance(t, str) and _TICKER.fullmatch(t)][:25] if isinstance(tickers, list) else []
+    return clean or None
+
+
 def validate_request(body) -> tuple[list, str | None]:
-    if not isinstance(body, dict) or not set(body) <= {"messages", "ticker"} or "messages" not in body:
-        raise ValueError("Send messages and an optional ticker.")
+    messages, ticker, _ = validate_request_with_profile(body)
+    return messages, ticker
+
+
+def validate_request_with_profile(body) -> tuple[list, str | None, dict | None]:
+    if not isinstance(body, dict) or not set(body) <= {"messages", "ticker", "profile"} or "messages" not in body:
+        raise ValueError("Send messages, an optional ticker and an optional profile.")
     messages = body["messages"]
     if not isinstance(messages, list) or not 1 <= len(messages) <= 50:
         raise ValueError("Send between one and fifty messages.")
@@ -142,7 +206,7 @@ def validate_request(body) -> tuple[list, str | None]:
     ticker = body.get("ticker")
     if ticker is not None and (not isinstance(ticker, str) or not re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,9}", ticker)):
         raise ValueError("Invalid ticker.")
-    return clean[-MAX_MESSAGES:], ticker
+    return clean[-MAX_MESSAGES:], ticker, clean_profile(body.get("profile"))
 
 
 class AnalystChat:
@@ -168,15 +232,21 @@ class AnalystChat:
                 return symbol
         return None
 
-    def payload(self, messages: list, ticker) -> tuple[str, dict]:
+    def payload(self, messages: list, ticker, profile: dict | None = None) -> tuple[str, dict]:
         desk = self.desk.desk()
         focus = self._focus(desk, messages, ticker)
         memo = self.desk.memo(focus) if focus else None
         budget = desk["budget"]
         estimate = budget.get("per_analysis_usd_estimate")
+        companies = desk["companies"]
+        if profile:
+            # The user's own companies first, so the reply starts where their attention is.
+            mine = set(profile.get("holdings", [])) | set(profile.get("watchlist", []))
+            companies = sorted(companies, key=lambda c: c["ticker"] not in mine)
         data = {"KEA_DESK": [{"ticker": c["ticker"], "company": c["company"], "call": c["label"], "conviction": c["conviction"],
                               "implied_return": _pct(c["implied_annual_return"]), "required_return": _pct(c["required_return"]),
-                              "summary": c["summary"], "written_on": c["written_on"]} for c in desk["companies"]],
+                              "summary": c["summary"], "written_on": c["written_on"]} for c in companies],
+                "USER_PROFILE": profile,
                 "FOCUS_MEMO": memo_digest(memo) if memo else None,
                 "FOCUS_TICKER_WITHOUT_MEMO": ticker if ticker and memo is None else None,
                 "RUNS_IN_PROGRESS": [{"ticker": r["ticker"], "status": r["status"]} for r in desk["runs"] if r["status"] not in ("published", "failed")],
@@ -227,9 +297,10 @@ class AnalystChat:
             actions = []
         return {"text": text, "actions": actions, "suggestions": [f"What's the case for {c['ticker']}?" for c in companies[:2]]}
 
-    def respond(self, body) -> dict:
-        messages, ticker = validate_request(body)
-        data, desk = self.payload(messages, ticker)
+    def respond(self, body, *, profile: dict | None = None) -> dict:
+        """`profile`, when given (the server read it for a signed-in user), replaces any profile in the body."""
+        messages, ticker, sent = validate_request_with_profile(body)
+        data, desk = self.payload(messages, ticker, profile if profile is not None else sent)
         if self.dependencies is None:
             return {"status": "offline", "reply": self.offline(desk, messages, ticker)}
         try:

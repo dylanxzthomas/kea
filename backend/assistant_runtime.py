@@ -682,6 +682,9 @@ def build_runtime(config, *, api_key, token, market_environment=None):
     service.analyst_desk, service.analyst_chat = build_analyst(config, api_key=api_key, budget=budget, sec_client=sec,
                                                                environ=market_environment, market_data=alpaca_data,
                                                                alpha_closes=alpha_closes)
+    # Signed-in Kea users (Supabase): on only when SUPABASE_URL and SUPABASE_ANON_KEY are set.
+    from .accounts import from_environ as kea_accounts
+    service.kea_users, service.kea_usage = kea_accounts(market_environment, state_dir=Path(config.job_db).parent / "kea-users")
     return AssistantRuntime(config, service, token, background_documents=background_documents,
                             issuer_news=issuer_news, issuer_calendar=issuer_calendar)
 

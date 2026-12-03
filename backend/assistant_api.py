@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 import fcntl
 import hashlib
+import hmac
 import json
 import logging
 from pathlib import Path
@@ -24,6 +25,7 @@ from .owner_api import make_handler as owner_handler
 from .owner_brokerage import BROKERAGE_CONNECT_ROUTE, PRIORITY_BROKERS, valid_history_account
 from .owner_listing_watch import LISTING_WATCH_BATCH_ROUTE, LISTING_WATCH_ROUTE, ListingWatchFull
 from .analyst import routes as analyst_routes
+from . import accounts as user_accounts
 from .owner_listings import ListingNotFound
 from .owner_jobs import JobStore, JobCapacity, JobConflict, filing_watch_request_id, filing_watch_retry_request_id
 from .research import ExecutionLimits, _instant
@@ -358,7 +360,41 @@ def make_handler(service, *, token, limiter=None, request_policy=None):
     Base = owner_handler(service.owner, token=token, limiter=limiter,
                          request_policy=request_policy, maximum_request_body_bytes=MAX_BODY_BYTES,
                          extra_post_paths=post_paths)
+    # Signed-in Kea users (Supabase): only when the server is configured for them.
+    users, usage = getattr(service, "kea_users", None), getattr(service, "kea_usage", None)
+    Reader = Base.__mro__[1]
+
     class Handler(Base):
+        kea_user = None
+        kea_profile = None
+        _last_status = None
+
+        def parse_request(self):
+            self.kea_user, self.kea_profile, self._last_status = None, None, None
+            if users is None:
+                return super().parse_request()
+            # The reader's checks (rate limit, origin, framing) run first, as for the owner.
+            if not Reader.parse_request(self):
+                return False
+            values = self.headers.get_all("Authorization", [])
+            candidate = values[0][7:] if len(values) == 1 and values[0].startswith("Bearer ") else ""
+            if self.headers.get_all("Cookie", []):
+                self.send_json(401, {"error": "Private owner authentication is required."})
+                return False
+            if candidate and len(candidate) == len(token) and hmac.compare_digest(candidate, token):
+                return True  # the owner: every route, no daily limits
+            if user_accounts.looks_like_jwt(candidate) and user_accounts.user_route_allowed(self.command, self.path):
+                user = users.verify(candidate)
+                if user is not None:
+                    self.kea_user = user
+                    return True
+            self.send_json(401, {"error": "Sign in to Kea to continue."})
+            return False
+
+        def send_json(self, status, payload, *, retry_after=None):
+            self._last_status = status
+            super().send_json(status, payload, retry_after=retry_after)
+
         def do_GET(self):
             if analyst_routes.handles_get(self.path):
                 analyst_routes.handle_get(self, analyst_desk)
@@ -450,7 +486,21 @@ def make_handler(service, *, token, limiter=None, request_policy=None):
                     self.send_json(200, portal)
                     return
                 if self.path in analyst_paths:
+                    kind = user_accounts.USAGE_KIND.get(self.path) if self.kea_user is not None else None
+                    if kind is not None and usage is not None:
+                        if kind == "chat":
+                            if not usage.take(self.kea_user.id, kind):
+                                self.send_json(429, {"error": user_accounts.USAGE_MESSAGE[kind]})
+                                return
+                        elif usage.remaining(self.kea_user.id).get(kind, 1) <= 0:
+                            self.send_json(429, {"error": user_accounts.USAGE_MESSAGE[kind]})
+                            return
+                    if self.kea_user is not None and self.path == analyst_routes.CHAT_ROUTE:
+                        self.kea_profile = users.profile(self.kea_user)
                     analyst_routes.handle_post(self, self.path, body, analyst_desk, analyst_chat)
+                    # A new analysis or news scan counts only when it actually started.
+                    if kind in ("analysis", "news") and usage is not None and self._last_status == 202:
+                        usage.take(self.kea_user.id, kind)
                     return
                 if self.path == LISTING_WATCH_ROUTE:
                     self.send_listing_filings(service.listing_watch.set_followed(body))

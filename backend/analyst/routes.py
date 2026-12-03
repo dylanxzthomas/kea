@@ -139,7 +139,7 @@ def handle_post(handler, path: str, body, desk, chat) -> None:
             handler.send_json(404, {"error": "Talking with the analyst is not enabled on this server."})
             return
         try:
-            handler.send_json(200, chat.respond(body))
+            handler.send_json(200, chat.respond(body, profile=getattr(handler, "kea_profile", None)))
         except ValueError as exc:
             handler.send_json(400, {"error": str(exc)})
         return
