@@ -106,7 +106,8 @@ struct OwnerResearchLoaders {
             memo: { try await client.analystMemo(ticker: $0) },
             startRun: { try await client.startAnalystRun(ticker: $0, cik: $1) },
             run: { try await client.analystRun(ticker: $0) },
-            chat: { try await client.analystChat(messages: $0, focus: $1) })
+            chat: { try await client.analystChat(messages: $0, focus: $1) },
+            trace: { try await client.analystTrace(ticker: $0) })
     }
 
     init(companies: @escaping () async throws -> [ResearchCompany],

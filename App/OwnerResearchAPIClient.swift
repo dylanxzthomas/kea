@@ -598,6 +598,11 @@ final class OwnerResearchAPIClient {
             ? AnalystChatReply(text: reply.text, actions: reply.actions, suggestions: reply.suggestions, status: "offline") : reply
     }
 
+    func analystTrace(ticker: String) async throws -> AnalystTrace? {
+        guard Self.validTicker(ticker) else { throw OwnerResearchError.invalidResponse }
+        return try await optionalOwnerRead(path: "owner/v1/analyst-trace", query: [.init(name: "ticker", value: ticker)])
+    }
+
     private static func validTicker(_ ticker: String) -> Bool {
         (1...10).contains(ticker.count) && ticker.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }
     }

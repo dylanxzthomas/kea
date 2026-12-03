@@ -104,6 +104,7 @@ struct OwnerAnalystTransport {
     var startRun: (String, String?) async throws -> AnalystRun?
     var run: (String) async throws -> AnalystRun?
     var chat: ([AnalystChatTurn], String?) async throws -> AnalystChatReply?
+    var trace: ((String) async throws -> AnalystTrace?)? = nil
 }
 
 // MARK: - Conversation
@@ -191,6 +192,11 @@ final class AnalystDeskStore: ObservableObject {
         let loaded = try? await transport.memo(ticker.uppercased())
         if let loaded { memos[ticker.uppercased()] = loaded }
         return loaded
+    }
+
+    func trace(_ ticker: String) async -> AnalystTrace? {
+        guard let load = transport?.trace else { return nil }
+        return try? await load(ticker.uppercased())
     }
 
     // MARK: Talking

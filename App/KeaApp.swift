@@ -314,6 +314,7 @@ enum Route: Hashable, Codable {
     case analystMemo(String)
     case analystCalls
     case characterSheet
+    case analystTrace(String)
 }
 
 /// Updates lives inside the Today tab and Saved has no tab of its own; both cases remain so
@@ -665,6 +666,7 @@ extension View {
                 case .analystMemo(let ticker): AnalystMemoRouteView(ticker: ticker).id(ticker)
                 case .analystCalls: AnalystCallsLedgerView()
                 case .characterSheet: KeaCharacterSheet()
+                case .analystTrace(let ticker): AnalystTraceView(ticker: ticker).id(ticker)
                 }
             }
             .environment(\.localCompanyNavigation, localCompanyNavigation)

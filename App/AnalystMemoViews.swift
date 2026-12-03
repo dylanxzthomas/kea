@@ -36,6 +36,19 @@ struct AnalystMemoView: View {
                 cases
                 context
                 checked
+                NavigationLink(value: Route.analystTrace(memo.ticker)) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "point.3.filled.connected.trianglepath.dotted").foregroundStyle(AnalystStyle.ice)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("How this call was built").font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                            Text("Every step, role, calculation and check").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint)
+                    }
+                    .surface(padding: 14)
+                }
+                .buttonStyle(RowPressStyle())
                 disclosure
             }
             .padding(18)
