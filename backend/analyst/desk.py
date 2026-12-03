@@ -200,7 +200,8 @@ class AnalystDesk:
         coverage = getattr(self.pipeline, "coverage", None)
         return {"schema_version": "analyst-desk-v1", "generated_at": self.now(), "budget": self.budget_status(),
                 "companies": companies, "runs": runs,
-                "can_analyze": [{"ticker": t, "cik": c} for t, c in sorted(coverage.items())] if coverage else []}
+                "can_analyze": [{"ticker": t, "cik": c} for t, c in sorted(coverage.items())] if coverage else [],
+                "analyze_any_sec_filer": bool(getattr(self.pipeline, "any_filer", False))}
 
     @staticmethod
     def _row(memo: dict) -> dict:
@@ -259,8 +260,14 @@ class AnalystDesk:
                     raise RunRefused(f"An analysis of {ticker} is already running.")
                 raise RunRefused(f"Kea is already analyzing {current['ticker']}. One analysis runs at a time.")
             coverage = getattr(self.pipeline, "coverage", None)
+            any_filer = bool(getattr(self.pipeline, "any_filer", False))
             if coverage is not None and ticker not in coverage:
-                raise RunRefused(f"Kea doesn't have {ticker}'s financial history prepared yet, so it can't analyze it today.")
+                if not any_filer:
+                    raise RunRefused(f"Kea doesn't have {ticker}'s financial history prepared yet, so it can't analyze it today.")
+                if cik is None:
+                    raise RunRefused(f"Kea needs {ticker}'s SEC identity (CIK) to analyze a company outside its prepared set.")
+            elif coverage is not None and cik is not None and coverage[ticker] != cik:
+                raise RunRefused(f"The SEC identity sent for {ticker} doesn't match Kea's records.")
             if not self.budget.can_cover(self.budget.estimate):
                 raise RunRefused("The analysis budget can't cover another full analysis. Raise the cap to run more.")
             run = {"ticker": ticker, "cik": cik, "status": "queued", "step": "Waiting to start.",

@@ -295,3 +295,137 @@ def reprice_memo(memo: dict, close, *, spread: float) -> dict:
     )
     # Buy below, priced about right and avoid above come from the cases alone; they do not move with the price.
     return out
+
+
+# ---- fallback: Alpha Vantage daily closes --------------------------------------------------
+
+AV_SOURCE = "Alpha Vantage close (personal use)"
+AV_URL = "https://www.alphavantage.co/query"
+AV_DAILY_CAP = 20
+
+
+class AlphaVantageCloses:
+    """Latest completed daily close per ticker from Alpha Vantage's TIME_SERIES_DAILY.
+
+    Alpha Vantage's terms allow personal, non-commercial use, which covers this private pilot and
+    is named in the source text. The free tier is respected: one close per ticker per trading day
+    is cached on disk, at most AV_DAILY_CAP requests are made per calendar day (New York), and on
+    any error or past the cap the caller falls back to the stored close. The key is never logged.
+    """
+
+    def __init__(self, api_key: str, *, state_path: Path | None = None, now=utc_now, fetch=None, cap: int = AV_DAILY_CAP):
+        self._key = api_key
+        self._path = Path(state_path) if state_path else None
+        self._now = now
+        self._fetch_json = fetch or self._http
+        self._cap = cap
+        self._lock = threading.Lock()
+        state = self._load()
+        self._closes = {t: c for t, c in (state.get("closes") or {}).items() if _valid_close(c)}
+        self._requests = state.get("requests") if isinstance(state.get("requests"), dict) else {}
+
+    @property
+    def configured(self) -> bool:
+        return bool(self._key)
+
+    def _load(self) -> dict:
+        if not self._path:
+            return {}
+        try:
+            raw = json.loads(self._path.read_text())
+            return raw if isinstance(raw, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _save(self) -> None:
+        if not self._path:
+            return
+        try:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            handle, temporary = tempfile.mkstemp(dir=self._path.parent, prefix=self._path.name, suffix=".tmp")
+            with os.fdopen(handle, "w") as stream:
+                json.dump({"schema_version": "analyst-av-closes-v1", "closes": self._closes, "requests": self._requests}, stream, indent=1)
+            os.replace(temporary, self._path)
+        except OSError:
+            pass
+
+    def requests_today(self) -> int:
+        day = self._now().astimezone(NEW_YORK).date().isoformat()
+        return int(self._requests.get(day, 0))
+
+    def latest_close(self, ticker: str):
+        if not self._key:
+            return None
+        want = expected_session(self._now()).isoformat()
+        day = self._now().astimezone(NEW_YORK).date().isoformat()
+        with self._lock:
+            known = self._closes.get(ticker)
+            if known and known["date"] >= want:
+                return dict(known)
+            checked = known and known.get("checked_on") == day
+            if checked or int(self._requests.get(day, 0)) >= self._cap:
+                return dict(known) if known else None
+            self._requests = {day: int(self._requests.get(day, 0)) + 1}
+            self._save()
+        fresh = self._read(ticker, want)
+        with self._lock:
+            if fresh and (not known or fresh["date"] >= known["date"]):
+                self._closes[ticker] = {**fresh, "checked_on": day}
+            elif known:
+                self._closes[ticker] = {**known, "checked_on": day}
+            self._save()
+            current = self._closes.get(ticker)
+            return {k: current[k] for k in ("price", "date", "source")} if current else None
+
+    def refresh(self, tickers) -> None:
+        for ticker in tickers:
+            self.latest_close(ticker)
+
+    def _http(self, params: dict):
+        from urllib import parse, request
+        url = AV_URL + "?" + parse.urlencode(params)
+        with request.urlopen(request.Request(url, headers={"User-Agent": "Kea analyst"}), timeout=20) as response:
+            return json.loads(response.read(2_000_000))
+
+    def _read(self, ticker: str, want: str):
+        try:
+            body = self._fetch_json({"function": "TIME_SERIES_DAILY", "symbol": ticker, "outputsize": "compact", "apikey": self._key})
+        except Exception:
+            return None
+        series = body.get("Time Series (Daily)") if isinstance(body, dict) else None
+        if not isinstance(series, dict):
+            return None   # rate-limit notes and errors come back as other keys
+        done = sorted(day for day in series if isinstance(day, str) and len(day) == 10 and day <= want)
+        for day in reversed(done):
+            try:
+                price = float(series[day]["4. close"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if price > 0:
+                return {"price": round(price, 4), "date": day, "source": AV_SOURCE}
+        return None
+
+
+class FallbackCloses:
+    """The first source with a close wins: the server's Alpaca service, then Alpha Vantage."""
+
+    def __init__(self, *sources):
+        self._sources = [s for s in sources if s is not None]
+
+    @property
+    def configured(self) -> bool:
+        return any(getattr(s, "configured", True) for s in self._sources)
+
+    def latest_close(self, ticker: str):
+        for source in self._sources:
+            try:
+                close = source.latest_close(ticker)
+            except Exception:
+                close = None
+            if close:
+                return close
+        return None
+
+    def refresh(self, tickers) -> None:
+        for ticker in tickers:
+            self.latest_close(ticker)

@@ -80,3 +80,10 @@ This is the fastest way to see whether a weak call came from evidence, judgment 
 3. Reverse DCF and owner-earnings cross-checks with the fixed test above ($0).
 4. Loss-maker starting point test (three companies, four runs each, about $30 at measured cost).
 5. Lenses, starting with the three that need no new data.
+
+## Any-company coverage and prices (built December 3, 2026)
+
+- **Prices.** New analyses and published calls use the latest completed daily close: the server's Alpaca IEX service when it has keys, otherwise Alpha Vantage's `TIME_SERIES_DAILY` with the key in the analyst's env file. Alpha Vantage allows personal, non-commercial use only, and the source text says so ("Alpha Vantage close (personal use)"). One close per ticker per trading day is cached in `analyst-desk/av-closes.json`, at most 20 requests a day; past the cap or on an error the stored close is used. A licensed feed is still needed before anyone else uses Kea (see the sources report).
+- **Any SEC filer.** A company outside the 61 frozen evidence files gets its evidence built on demand from the SEC's public companyfacts and submissions APIs (`backend/analyst/pipeline/evidence_build.py`, ported from the lab's builder), cached for 7 days under `analyst-desk/documents/evidence/`. It qualifies with three fiscal years of revenue and net income, four consecutive quarters and a current price; otherwise the run stops with "Kea needs three years of filed results and a current price". The desk now reports `analyze_any_sec_filer: true`; a run needs the ticker and CIK.
+- **Checked live, no model calls:** CrowdStrike (CIK 0001535527) and Deere (0000315189) built and passed the evidence check at their Dec 2 Alpha Vantage closes ($239.25 and $645.51). CrowdStrike's trailing EPS is $0.01, so its multiple is meaningless; it is a loss-maker case like Rivian and needs the code-set starting margin still open in the build plan.
+- **Known gap found:** Costco's frozen evidence file has no trailing-twelve-month block, which a Costco run needs. Rebuilding it on demand would fix it.
