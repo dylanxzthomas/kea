@@ -57,6 +57,8 @@ struct AnalystDesk: Decodable, Equatable {
     let runs: [AnalystRun]?
     /// Companies whose evidence is prepared; only these can be analyzed now.
     var canAnalyze: [Analyzable]? = nil
+    /// The server builds evidence on demand for any US SEC filer, not only the prepared list.
+    var analyzeAnySecFiler: Bool? = nil
 
     func company(_ ticker: String) -> Company? { companies.first { $0.ticker.caseInsensitiveCompare(ticker) == .orderedSame } }
 }
@@ -316,7 +318,7 @@ final class AnalystDeskStore: ObservableObject {
         let key = "kea.analyst.suggested." + Self.dayStamp()
         guard !UserDefaults.standard.bool(forKey: key) else { return }
         let covered = Set(desk.companies.map { $0.ticker.uppercased() })
-        let prepared = desk.canAnalyze.map { Set($0.map { $0.ticker.uppercased() }) }
+        let prepared = desk.analyzeAnySecFiler == true ? nil : desk.canAnalyze.map { Set($0.map { $0.ticker.uppercased() }) }
         var seen = Set<String>()
         func open(_ list: [(ticker: String, name: String)]) -> [(ticker: String, name: String)] {
             list.filter { item in
@@ -354,7 +356,7 @@ final class AnalystDeskStore: ObservableObject {
                 track(run)
             } catch OwnerQuestionError.conflict {
                 guard current == generation else { return }
-                if let prepared = desk?.canAnalyze, !prepared.contains(where: { $0.ticker.caseInsensitiveCompare(ticker) == .orderedSame }) {
+                if desk?.analyzeAnySecFiler != true, let prepared = desk?.canAnalyze, !prepared.contains(where: { $0.ticker.caseInsensitiveCompare(ticker) == .orderedSame }) {
                     messages.append(.init(role: .kea, text: "I can't take on \(ticker) yet: I only analyze companies whose ten years of filed figures I've already assembled, and \(ticker) isn't one of them. That list grows as the server adds coverage."))
                 } else {
                     messages.append(.init(role: .kea, text: AnalystVoice.cannotRun(ticker, budget: desk?.budget)))
