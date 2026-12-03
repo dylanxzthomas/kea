@@ -333,6 +333,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 28) {
                     header
                     KeaSettingsIdentity()
+                    KeaAnalystSettings()
                     source
                     OwnerSettingsSection()
                     SettingsSection(title: "Appearance") {
@@ -741,6 +742,40 @@ struct KeaDataNotesView: View {
                 }
             }
             .surface()
+        }
+    }
+}
+
+
+/// The analyst's running costs and its character, for the owner.
+private struct KeaAnalystSettings: View {
+    @EnvironmentObject private var analyst: AnalystDeskStore
+    @EnvironmentObject private var router: AppRouter
+    @State private var confirmClear = false
+
+    var body: some View {
+        SettingsSection(title: "Analyst", footer: "New analyses draw on the research budget set on your Kea server. Published calls cost nothing to read or discuss beyond a small chat allowance.") {
+            SettingsRow(title: "Research budget left", symbol: "dollarsign.circle",
+                        trailing: .value(analyst.desk?.budget?.remainingUsd.map { String(format: "$%.2f", $0) } ?? "—"))
+            SettingsRow(title: "Cost per analysis", symbol: "gauge.with.dots.needle.50percent",
+                        trailing: .value(analyst.desk?.budget?.perAnalysisUsdEstimate.map { String(format: "about $%.2f", $0) } ?? "—"))
+            Button { router.analyst = [.analystCalls]; router.show(.analyst) } label: {
+                SettingsRow(title: "Calls on the desk", symbol: "list.bullet.rectangle", trailing: .value("\(analyst.desk?.companies.count ?? 0)"))
+            }
+            .buttonStyle(RowPressStyle())
+            NavigationLink { KeaCharacterSheet() } label: {
+                SettingsRow(title: "Meet Kea", symbol: "bird", trailing: .chevron)
+            }
+            .buttonStyle(RowPressStyle())
+            Button { confirmClear = true } label: {
+                SettingsRow(title: "Clear conversation", symbol: "bubble.left.and.exclamationmark.bubble.right", tint: Palette.caution)
+            }
+            .buttonStyle(RowPressStyle())
+            .confirmationDialog("Clear your conversation with Kea?", isPresented: $confirmClear, titleVisibility: .visible) {
+                Button("Clear conversation", role: .destructive) { analyst.clearConversation() }
+            } message: {
+                Text("Calls and memos stay. Only the messages on this iPhone are removed.")
+            }
         }
     }
 }

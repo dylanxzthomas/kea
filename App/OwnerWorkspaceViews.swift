@@ -1446,7 +1446,7 @@ struct OwnerSettingsSection: View {
     @State private var start: OwnerWorkspaceStart?
 
     var body: some View {
-        SettingsSection(title: "Private owner workspace",
+        SettingsSection(title: "Private desk",
                         footer: "Your private, AI-generated briefs are stored separately on this device. Review is not verified.") {
             Button {
                 showOnToday = true
