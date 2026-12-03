@@ -13,6 +13,9 @@ Configuration is by environment so the strict runtime config schema is unchanged
 - KEA_ANALYST_ESTIMATE_USD: the per-analysis estimate used to refuse runs the
   budget cannot cover (default 7).
 
+News scans (analyst-news-v1) use the same budget and ledger; without KEA_ANALYST_ENV,
+stored scans are still served but new ones are refused.
+
 The conversation uses the runtime's existing OpenAI question model and budget
 ledger when owner questions are configured; otherwise it answers offline.
 """
@@ -25,6 +28,7 @@ from pathlib import Path
 from .chat import AnalystChat, OpenAIAnalystChatProvider
 from .claude import LabBudget
 from .desk import AnalystDesk
+from .newsscan import NewsScanner, company_name
 
 
 def build_analyst(config, *, api_key, budget, sec_client=None, environ=None):
@@ -46,6 +50,16 @@ def build_analyst(config, *, api_key, budget, sec_client=None, environ=None):
             from .pipeline import make_pipeline
             pipeline = make_pipeline(lab_budget, sec_client=sec_client, cache_dir=state / "documents")
     desk = AnalystDesk(state, budget=lab_budget, pipeline=pipeline)
+    gather = None
+    if lab_budget is not None and lab_budget.configured:
+        def gather(name, ticker, cik, today):
+            from .pipeline import fanout
+            tag = {"setup": "kea-news-scan", "cik": cik or "", "ticker": ticker}
+            provider = fanout.select_provider(lab_budget, environ=environ, tag=tag)
+            return fanout.gather(name=name, ticker=ticker, today=today, budget=lab_budget, provider=provider, tag=tag)
+    evidence_dir = Path(__file__).resolve().parent / "pipeline" / "assets" / "evidence"
+    desk.news = NewsScanner(state, budget=lab_budget if gather else None, gather=gather,
+                            name_of=lambda ticker, cik: company_name(ticker, cik, desk=desk, evidence_dir=evidence_dir))
     dependencies = None
     questions = getattr(config, "questions", None)
     if questions is not None and api_key:

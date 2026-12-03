@@ -4,6 +4,8 @@ GET  /owner/v1/analyst-desk
 GET  /owner/v1/analyst-memo?ticker=X
 GET  /owner/v1/analyst-runs?ticker=X
 GET  /owner/v1/analyst-trace?ticker=X   (how the call was reached: steps, drivers, roles, calculation, checks)
+GET  /owner/v1/analyst-news?ticker=X    (the latest news scan, analyst-news-v1)
+POST /owner/v1/analyst-news   {"ticker": "MSFT", "cik": "0000789019" | null}  (202 running, 200 reused)
 POST /owner/v1/analyst-runs   {"ticker": "MSFT", "cik": "0000789019" | null}
 POST /owner/v1/analyst-chat   {"messages": [{"role": "user"|"assistant", "text": str}], "ticker": str (optional)}
 
@@ -15,14 +17,16 @@ from __future__ import annotations
 from urllib.parse import parse_qs, urlsplit
 
 from .desk import RunRefused, valid_cik, valid_ticker
+from .newsscan import ScanRefused
 
 DESK_ROUTE = "/owner/v1/analyst-desk"
 MEMO_ROUTE = "/owner/v1/analyst-memo"
 RUNS_ROUTE = "/owner/v1/analyst-runs"
 CHAT_ROUTE = "/owner/v1/analyst-chat"
 TRACE_ROUTE = "/owner/v1/analyst-trace"
-GET_ROUTES = frozenset({DESK_ROUTE, MEMO_ROUTE, RUNS_ROUTE, TRACE_ROUTE})
-POST_ROUTES = frozenset({RUNS_ROUTE, CHAT_ROUTE})
+NEWS_ROUTE = "/owner/v1/analyst-news"
+GET_ROUTES = frozenset({DESK_ROUTE, MEMO_ROUTE, RUNS_ROUTE, TRACE_ROUTE, NEWS_ROUTE})
+POST_ROUTES = frozenset({RUNS_ROUTE, CHAT_ROUTE, NEWS_ROUTE})
 
 
 def _ticker_query(query: str) -> str:
@@ -62,6 +66,13 @@ def handle_get(handler, desk) -> None:
                 handler.send_json(404, {"error": f"Kea hasn't published an analysis of {ticker} yet."})
             else:
                 handler.send_json(200, memo)
+        elif target.path == NEWS_ROUTE:
+            scanner = getattr(desk, "news", None)
+            scan = scanner.read(ticker) if scanner is not None else None
+            if scan is None:
+                handler.send_json(404, {"error": f"Kea hasn't scanned {ticker} news yet."})
+            else:
+                handler.send_json(200, scan)
         elif target.path == TRACE_ROUTE:
             trace = desk.trace(ticker)
             if trace is None:
@@ -89,6 +100,25 @@ def handle_post(handler, path: str, body, desk, chat) -> None:
             handler.send_json(409, {"error": str(exc)})
             return
         handler.send_json(202, {"run": run})
+        return
+    if path == NEWS_ROUTE:
+        if (not isinstance(body, dict) or not set(body) <= {"ticker", "cik"} or not valid_ticker(body.get("ticker"))
+                or (body.get("cik") is not None and not valid_cik(body.get("cik")))):
+            handler.send_json(400, {"error": "Send a ticker and an optional ten-digit CIK."})
+            return
+        scanner = getattr(desk, "news", None)
+        if scanner is None:
+            handler.send_json(409, {"error": "News scans are not enabled on this server."})
+            return
+        try:
+            status, scan = scanner.start(body["ticker"], body.get("cik"))
+        except ScanRefused as exc:
+            handler.send_json(409, {"error": str(exc)})
+            return
+        except Exception:
+            handler.send_json(503, {"error": "The news scan could not be started."})
+            return
+        handler.send_json(status, scan)
         return
     if path == CHAT_ROUTE:
         if chat is None:
