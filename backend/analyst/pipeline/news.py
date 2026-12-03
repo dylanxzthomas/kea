@@ -157,3 +157,20 @@ def gather(cik: str, name: str, ticker: str, today: str, latest_results: str | N
     WORK.mkdir(exist_ok=True)
     path.write_text(json.dumps(news, indent=1))
     return news
+
+
+def gather_news(cik: str, name: str, ticker: str, today: str, latest_results: str | None, setup: str) -> dict:
+    """The pipeline's news step. Code fan-out (fanout.py) by default; KEA_ANALYST_NEWS=model keeps the
+    earlier in-model search. Cached per company and day, so both averaged runs share one gathering."""
+    import os
+    if os.environ.get("KEA_ANALYST_NEWS", "fanout") == "model":
+        return gather_wide(cik, name, ticker, today, latest_results, setup)
+    path = WORK / f"{cik}.{setup}.news-fanout.json"
+    if path.exists():
+        return json.loads(path.read_text())
+    from . import fanout
+    news = fanout.gather(name=name, ticker=ticker, today=today, budget=providers.budget_object(), transport=providers.transport(),
+                         tag={"setup": setup, "cik": cik, "repeat": 1})
+    WORK.mkdir(exist_ok=True)
+    path.write_text(json.dumps(news, indent=1))
+    return news

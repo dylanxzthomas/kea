@@ -64,7 +64,7 @@ class PipelineTests(unittest.TestCase):
         passing = {k: {**v, "pass": True} for k, v in RECORD["checks"].items()}
         patches = [
             mock.patch.object(m["documents"], "fetch_all", return_value=docs),
-            mock.patch.object(m["news"], "gather_wide", return_value={"items": news_items, "consensus": {"id": "N-cons", "corroboration": "corroborated", "sources": []}, "competitors": []}),
+            mock.patch.object(m["news"], "gather_news", return_value={"items": news_items, "consensus": {"id": "N-cons", "corroboration": "corroborated", "sources": []}, "competitors": []}),
             mock.patch.object(m["wide"], "fetch", side_effect=lambda cik, ticker, core, today, comps: (core, None)),
             mock.patch.object(m["reader"], "read_all", return_value=read),
             mock.patch.object(m["latest"], "extract", return_value={}),
