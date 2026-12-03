@@ -369,7 +369,8 @@ struct AnalystMemoView: View {
                     if weak { Text("·  includes single-source news").foregroundStyle(Palette.caution) }
                     Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(Palette.faint).accessibilityHidden(true)
                 }
-                .font(.kea(.caption, weight: .medium)).foregroundStyle(Palette.focus)
+                // Quiet by design: the analysis leads; the evidence is one tap away, not competing with it.
+                .font(.kea(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                 .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
