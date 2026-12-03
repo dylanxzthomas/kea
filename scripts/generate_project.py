@@ -49,12 +49,14 @@ fonts_ref = obj("fonts", 'isa = PBXFileReference; lastKnownFileType = folder; pa
 fonts_build = obj("fonts-build", f"isa = PBXBuildFile; fileRef = {fonts_ref};")
 financials_ref = obj("included-financials", 'isa = PBXFileReference; lastKnownFileType = folder; path = IncludedFinancials; sourceTree = "<group>";')
 financials_build = obj("included-financials-build", f"isa = PBXBuildFile; fileRef = {financials_ref};")
-app_group = obj("app-group", f"isa = PBXGroup; children = {array(references + [assets_ref, info_ref, privacy_ref, launch_ref, fonts_ref, financials_ref])}; path = App; sourceTree = \"<group>\";")
+config_ref = obj("kea-config", 'isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = KeaConfig.plist; sourceTree = "<group>";')
+config_build = obj("kea-config-build", f"isa = PBXBuildFile; fileRef = {config_ref};")
+app_group = obj("app-group", f"isa = PBXGroup; children = {array(references + [assets_ref, info_ref, privacy_ref, launch_ref, fonts_ref, financials_ref, config_ref])}; path = App; sourceTree = \"<group>\";")
 product = obj("product", "isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Kea.app; sourceTree = BUILT_PRODUCTS_DIR;")
 products = obj("products", f"isa = PBXGroup; children = ({product},); name = Products; sourceTree = \"<group>\";")
 main = obj("main", f"isa = PBXGroup; children = ({app_group}, {products},); sourceTree = \"<group>\";")
 sources = obj("sources", f"isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = {array(build_files)}; runOnlyForDeploymentPostprocessing = 0;")
-resources = obj("resources", f"isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = {array([assets_build, privacy_build, launch_build, fonts_build, financials_build])}; runOnlyForDeploymentPostprocessing = 0;")
+resources = obj("resources", f"isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = {array([assets_build, privacy_build, launch_build, fonts_build, financials_build, config_build])}; runOnlyForDeploymentPostprocessing = 0;")
 frameworks = obj("frameworks", "isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;")
 
 project_configs = []
@@ -114,6 +116,8 @@ info = {
     "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
     "NSLocalNetworkUsageDescription": "Connect to the private research server you choose on your local network.",
     "ITSAppUsesNonExemptEncryption": False,
+    # Invite links: kea://invite/CODE opens the referral onboarding.
+    "CFBundleURLTypes": [{"CFBundleURLName": "com.dylanszeto.kea.invite", "CFBundleURLSchemes": ["kea"]}],
 }
 (ROOT / "App" / "Info.plist").write_bytes(plistlib.dumps(info, sort_keys=False))
 (ROOT / "App" / "Assets.xcassets" / "Contents.json").write_text(json.dumps({"info": {"author": "xcode", "version": 1}}, indent=2) + "\n")

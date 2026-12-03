@@ -9,6 +9,7 @@ struct KeaApp: App {
     @StateObject private var ownerStore = OwnerResearchStore(connectionVault: .device)
     @StateObject private var router = AppRouter()
     @StateObject private var analystStore = AnalystDeskStore()
+    @StateObject private var account: AccountStore
     @StateObject private var priceAlertChecks = PriceAlertChecks()
     @StateObject private var linkedFilingStore = LinkedHoldingsFilingStore()
     @ObservedObject private var filingAlerts = FilingAlertStore.shared
@@ -16,17 +17,27 @@ struct KeaApp: App {
     @Environment(\.scenePhase) private var scenePhase
     private static let filingRefreshID = "com.dylanszeto.kea.filing-refresh"
 
-    init() { KeaChrome.applyTypography() }
+    init() {
+        KeaChrome.applyTypography()
+        #if DEBUG
+        _account = StateObject(wrappedValue: AccountStore.debugStore() ?? AccountStore())
+        #else
+        _account = StateObject(wrappedValue: AccountStore())
+        #endif
+    }
 
     var body: some Scene {
         WindowGroup {
-            ResearchRootView()
+            KeaAccountRoot()
                 // Inside the owner store's environment, which the modifiers below provide.
                 .ownerMarketSource()
                 .environmentObject(store)
                 .environmentObject(ownerStore)
                 .environmentObject(router)
                 .environmentObject(analystStore)
+                .environmentObject(account)
+                // Invite links: kea://invite/CODE, or the https invite page once a domain is set.
+                .onOpenURL { account.handle(url: $0) }
                 .environmentObject(priceAlertChecks)
                 .environmentObject(linkedFilingStore)
                 .environmentObject(reportingNotifications)
@@ -468,6 +479,7 @@ struct ResearchRootView: View {
                 OnboardingView()
             }
         }
+
         .keaSidePanel(isPresented: $router.showComparison, onDismiss: finishComparison) { close in
             if let start = router.comparisonStart {
                 CompanyComparisonDesk(initialTicker: start.ticker, initialPeriod: start.period, close: close) { ticker, period in
@@ -730,5 +742,32 @@ struct RouteUnavailableView: View {
     @ViewBuilder private var recoveryActions: some View {
         Button("Go to Today") { router.today = []; router.show(.today) }.buttonStyle(SecondaryButtonStyle())
         Button("Companies") { router.companies = []; router.show(.companies) }.buttonStyle(SecondaryButtonStyle())
+    }
+}
+
+
+/// Accounts first: while someone is signed out or mid-onboarding, the funnel is the whole window
+/// (outside the app's panels and tab chrome); afterwards the app as before.
+struct KeaAccountRoot: View {
+    @EnvironmentObject private var account: AccountStore
+    @EnvironmentObject private var store: ResearchStore
+    @EnvironmentObject private var router: AppRouter
+
+    var body: some View {
+        Group {
+            if account.showsGate {
+                AccountGateView().transition(.opacity)
+            } else {
+                ResearchRootView().transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.35), value: account.showsGate)
+        .onChange(of: account.state) { previous, state in
+            // Finishing the account funnel replaces the old welcome and opens on Kea.
+            guard state == .ready, previous == .needsOnboarding else { return }
+            if !store.onboardingComplete { store.completeOnboarding() }
+            router.analyst = []
+            router.show(.analyst)
+        }
     }
 }

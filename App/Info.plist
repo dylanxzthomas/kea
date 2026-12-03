@@ -63,5 +63,16 @@
 	<string>Connect to the private research server you choose on your local network.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.dylanszeto.kea.invite</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>kea</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>
