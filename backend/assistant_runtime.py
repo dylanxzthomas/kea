@@ -45,7 +45,7 @@ from .owner_generation import (PreparedResearchPlan, PreparedMetadataService,
                                GenerationDependencies, OwnerGenerationService)
 from .owner_quarter_report import OwnerQuarterReport, QuarterReportBusy, QuarterReportUnavailable
 from .owner_jobs import JobStore
-from .owner_market import AlpacaIEXClient, OwnerMarketData
+from .owner_market import AlpacaIEXClient, AlphaVantageMarketData, OwnerMarketData
 from .owner_auto_generation import AutoIssuerPolicy, OwnerAutoGenerationService
 from .source_planner import PassageRule, SelectionRule
 from .question_provider import OpenAIEvidenceQuestionProvider
@@ -634,6 +634,13 @@ def build_runtime(config, *, api_key, token, market_environment=None):
     market_credentials = tuple(market_environment.get(name) for name in market_names)
     if config.market_settings is not None:
         market_data = config.market_settings.owner_data(market_environment, other_credentials=(api_key, token))
+    # Without Alpaca keys, charts and quotes come from the analyst's Alpha Vantage client (one shared
+    # cache, daily closes only, personal use). The analyst still prefers Alpaca when it is configured.
+    from .analyst.runtime import shared_alpha_closes
+    alpha_closes = shared_alpha_closes(config, market_environment)
+    alpaca_data = market_data
+    if market_data is None and alpha_closes is not None:
+        market_data = AlphaVantageMarketData(alpha_closes)
     if config.brokerage_settings is not None:
         brokerage = config.brokerage_settings.owner_brokerage(market_environment,
                                                               other_credentials=(api_key, token, *market_credentials))
@@ -673,7 +680,8 @@ def build_runtime(config, *, api_key, token, market_environment=None):
                                       filing_watch=watch, listing_watch=listing_watch)
     from .analyst.runtime import build_analyst
     service.analyst_desk, service.analyst_chat = build_analyst(config, api_key=api_key, budget=budget, sec_client=sec,
-                                                               environ=market_environment, market_data=market_data)
+                                                               environ=market_environment, market_data=alpaca_data,
+                                                               alpha_closes=alpha_closes)
     return AssistantRuntime(config, service, token, background_documents=background_documents,
                             issuer_news=issuer_news, issuer_calendar=issuer_calendar)
 

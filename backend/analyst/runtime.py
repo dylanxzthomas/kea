@@ -31,12 +31,31 @@ from .desk import AnalystDesk
 from .newsscan import NewsScanner, company_name
 
 
-def build_analyst(config, *, api_key, budget, sec_client=None, environ=None, market_data=None):
-    """Returns (desk, chat), or (None, None) when switched off. Makes no network call."""
+def analyst_state_dir(config, environ) -> Path:
+    return Path(environ.get("KEA_ANALYST_STATE") or (Path(config.job_db).parent / "analyst-desk"))
+
+
+def shared_alpha_closes(config, environ):
+    """The one Alpha Vantage client for this server, or None: the analyst's re-pricing and (without
+    Alpaca keys) the market routes share it, so each ticker costs at most one request a day."""
+    environ = os.environ if environ is None else environ
+    if environ.get("KEA_ANALYST_DESK", "1") == "0" or not environ.get("KEA_ANALYST_ENV"):
+        return None
+    from .claude import read_env_file
+    from .pricing import AlphaVantageCloses
+    key = read_env_file(environ.get("KEA_ANALYST_ENV")).get("ALPHAVANTAGE_API_KEY")
+    return AlphaVantageCloses(key, state_path=analyst_state_dir(config, environ) / "av-closes.json") if key else None
+
+
+def build_analyst(config, *, api_key, budget, sec_client=None, environ=None, market_data=None, alpha_closes=None):
+    """Returns (desk, chat), or (None, None) when switched off. Makes no network call.
+
+    `market_data` is the server's Alpaca service (or None); `alpha_closes` is the shared Alpha Vantage
+    client from `shared_alpha_closes` (built here when not passed)."""
     environ = os.environ if environ is None else environ
     if environ.get("KEA_ANALYST_DESK", "1") == "0":
         return None, None
-    state = Path(environ.get("KEA_ANALYST_STATE") or (Path(config.job_db).parent / "analyst-desk"))
+    state = analyst_state_dir(config, environ)
     lab_budget = None
     pipeline = None
     # Latest daily closes for new analyses and published calls: the server's Alpaca IEX service when it has
@@ -44,8 +63,7 @@ def build_analyst(config, *, api_key, budget, sec_client=None, environ=None, mar
     from .claude import read_env_file
     from .pricing import AlphaVantageCloses, FallbackCloses, MarketCloses
     alpaca = MarketCloses(market_data, state_path=state / "closes.json") if market_data is not None else None
-    av_key = read_env_file(environ.get("KEA_ANALYST_ENV")).get("ALPHAVANTAGE_API_KEY") if environ.get("KEA_ANALYST_ENV") else None
-    alpha = AlphaVantageCloses(av_key, state_path=state / "av-closes.json") if av_key else None
+    alpha = alpha_closes if alpha_closes is not None else shared_alpha_closes(config, environ)
     prices = FallbackCloses(alpaca, alpha) if (alpaca or alpha) else None
     if environ.get("KEA_ANALYST_ENV"):
         try:
