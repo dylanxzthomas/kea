@@ -104,6 +104,7 @@ struct AnalystLedgerRow: View {
                         Text(call.ticker).font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                     }
                     Text(called).font(.kea(.caption)).foregroundStyle(Palette.muted)
+                    sinceCall
                 }
                 Spacer(minLength: 8)
                 HStack(spacing: 5) {
@@ -115,7 +116,7 @@ struct AnalystLedgerRow: View {
                 .padding(.horizontal, 10).padding(.vertical, 5)
                 .background(KeaSignal.rating(call.label).opacity(0.12), in: Capsule())
             }
-            if let price = call.sharePrice, let buy = call.buyBelow, let avoid = call.avoidAbove, avoid > buy {
+            if let price = call.currentPrice ?? call.sharePrice, let buy = call.buyBelow, let avoid = call.avoidAbove, avoid > buy {
                 AnalystPriceBand(price: price, buyBelow: buy, fair: call.pricedAboutRightAt, avoidAbove: avoid)
             }
             HStack(spacing: 16) {
@@ -139,9 +140,22 @@ struct AnalystLedgerRow: View {
 
     private var called: String {
         var parts: [String] = []
-        if let date = call.writtenOn { parts.append("Called \(AnalystMemoFormat.display(date))") }
-        if let price = call.sharePrice { parts.append("at \(AnalystMemoFormat.price(price))") }
+        if let date = call.calledOn ?? call.writtenOn { parts.append("Called \(AnalystMemoFormat.display(date))") }
+        if let price = call.calledPrice ?? call.sharePrice { parts.append("at \(AnalystMemoFormat.price(price))") }
+        if call.labelChangedSinceCall == true, let was = call.calledLabel { parts.append("· was \(was)") }
         return parts.joined(separator: " ")
+    }
+
+    /// Price since the call, from the server's re-pricing; absent until it has a current close.
+    @ViewBuilder private var sinceCall: some View {
+        if call.repriced == true, let now = call.currentPrice, let change = call.sinceCallReturn {
+            HStack(spacing: 6) {
+                Text("Now \(AnalystMemoFormat.price(now))").font(.mono(.caption, weight: .medium)).foregroundStyle(Palette.ink)
+                Text(AnalystMemoFormat.signedPercent(change) + " since call")
+                    .font(.kea(.caption, weight: .semibold)).foregroundStyle(KeaSignal.figure(change))
+                if let date = call.currentPriceDate { Text("· close \(AnalystMemoFormat.display(date))").font(.kea(.caption)).foregroundStyle(Palette.muted) }
+            }
+        }
     }
 
     private func stat(_ value: String, _ caption: String) -> some View {

@@ -30,6 +30,16 @@ struct AnalystDesk: Decodable, Equatable {
         var rankedAmong: Int? = nil
         /// What the company is today, in the analyst's words, with current figures.
         var business: String? = nil
+        /// The call as published, frozen for the track record, and today's re-priced view.
+        var calledOn: String? = nil
+        var calledPrice: Double? = nil
+        var calledLabel: String? = nil
+        var currentPrice: Double? = nil
+        var currentPriceDate: String? = nil
+        var priceSource: String? = nil
+        var repriced: Bool? = nil
+        var sinceCallReturn: Double? = nil
+        var labelChangedSinceCall: Bool? = nil
         var id: String { ticker }
         /// Implied minus required: how far today's price sits from what the analyst asks of it.
         var gap: Double? { impliedAnnualReturn.map { $0 - requiredReturn } }
