@@ -12,6 +12,7 @@ SOURCES = (
     "App/OwnerResearchModels.swift", "App/OwnerFinancialHistory.swift", "App/IncludedFinancialHistory.swift", "App/CompanyMarket.swift", "App/CorporateTransactions.swift", "App/FundResearch.swift", "App/OwnerResearchAPIClient.swift",
     "App/OwnerResearchPersistence.swift", "App/OwnerResearchStore.swift", "App/BrokerageValueHistory.swift", "App/BrokerageActivity.swift",
     "App/OwnerFilingChecks.swift", "App/OwnerFilingWatch.swift", "App/OwnerConnectionPolicy.swift", "App/OwnerConnectionImport.swift", "App/OwnerConnectionVault.swift", "App/OwnerReturnLedger.swift", "App/OwnerQuestionModels.swift", "App/OwnerQuestionStore.swift", "App/OwnerResearchJobStore.swift",
+    "App/AnalystMemo.swift", "App/AnalystDesk.swift",
 )
 CHECKS = ("owner_api", "owner_store", "owner_access", "owner_desk_read", "owner_validation_cache", "owner_refresh", "owner_filings", "owner_financial_history", "owner_questions", "owner_connection_policy", "owner_connection_import", "owner_connection_vault", "owner_connection_platform", "owner_return", "owner_research_jobs", "reported_stock_screen", "valuation_reference", "owner_market", "trailing_financials", "owner_filing_outlook")
 FEATURE_SOURCES = {
