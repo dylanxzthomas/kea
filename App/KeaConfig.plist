@@ -2,19 +2,19 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>SupabaseURL</key>
+	<key>AnalystURL</key>
 	<string></string>
-	<key>SupabaseAnonKey</key>
-	<string></string>
-	<key>PostHogKey</key>
-	<string></string>
-	<key>PostHogHost</key>
-	<string>https://us.i.posthog.com</string>
 	<key>AppleSignInEnabled</key>
 	<false/>
 	<key>InviteBaseURL</key>
 	<string></string>
-	<key>AnalystURL</key>
+	<key>PostHogHost</key>
+	<string>https://us.i.posthog.com</string>
+	<key>PostHogKey</key>
 	<string></string>
+	<key>SupabaseAnonKey</key>
+	<string>eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR3cG9ma3preWtqZWx0bWdncm1vIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYzMTg3NTQsImV4cCI6MjExMTg5NDc1NH0.aqaEt0i1NQaTAeKXddEij37TULT8jqBOx8Cm5PUpdXk</string>
+	<key>SupabaseURL</key>
+	<string>https://dwpofkzkykjeltmggrmo.supabase.co</string>
 </dict>
 </plist>

@@ -9,12 +9,43 @@ struct SupabaseAuthClient: Sendable {
 
     // MARK: Email code
 
-    /// Sends a 6-digit code to the address, creating the user on first use.
+    /// Where the email's sign-in link returns to. Must be in Supabase's Redirect URLs allow list.
+    static let linkRedirect = "kea://auth"
+
+    /// Sends a 6-digit code (and a sign-in link back to `kea://auth`), creating the user on first use.
     func requestEmailCode(_ email: String) async throws {
         guard let address = Self.normalizedEmail(email) else { throw AccountAuthError.invalidEmail }
         struct Body: Encodable { let email: String; let create_user: Bool }
-        let _: EmptyReply = try await post("auth/v1/otp", body: Body(email: address, create_user: true))
+        let _: EmptyReply = try await post("auth/v1/otp", query: [URLQueryItem(name: "redirect_to", value: Self.linkRedirect)],
+                                           body: Body(email: address, create_user: true))
     }
+
+    /// The email's sign-in link lands on `kea://auth#access_token=…&refresh_token=…&expires_at=…`.
+    /// Reads the tokens, then asks Supabase who they belong to (the fragment carries no user).
+    func session(fromLink url: URL) async throws -> AccountSession {
+        let fields = Self.linkFields(url)
+        if fields["error"] != nil || fields["error_code"] != nil { throw AccountAuthError.invalidCode }
+        guard let access = fields["access_token"], !access.isEmpty, let refresh = fields["refresh_token"], !refresh.isEmpty
+        else { throw AccountAuthError.invalidResponse }
+        let user: SessionReply.User = try await get("auth/v1/user", bearer: access)
+        let expiry = fields["expires_at"].flatMap(TimeInterval.init)
+            ?? Date.now.timeIntervalSince1970 + (fields["expires_in"].flatMap(TimeInterval.init) ?? 3_600)
+        guard !user.id.isEmpty else { throw AccountAuthError.invalidResponse }
+        return AccountSession(accessToken: access, refreshToken: refresh, expiresAt: expiry, userID: user.id, email: user.email)
+    }
+
+    /// Fragment (implicit flow) and query fields of a `kea://auth` link.
+    static func linkFields(_ url: URL) -> [String: String] {
+        var fields: [String: String] = [:]
+        let parts = [URLComponents(url: url, resolvingAgainstBaseURL: false)?.query, url.fragment]
+        for part in parts.compactMap({ $0 }) {
+            var c = URLComponents(); c.percentEncodedQuery = part
+            for item in c.queryItems ?? [] { if let v = item.value { fields[item.name] = v } }
+        }
+        return fields
+    }
+
+    static func isAuthLink(_ url: URL) -> Bool { url.scheme?.lowercased() == "kea" && url.host?.lowercased() == "auth" }
 
     func verifyEmailCode(_ email: String, code: String) async throws -> AccountSession {
         guard let address = Self.normalizedEmail(email) else { throw AccountAuthError.invalidEmail }
@@ -55,6 +86,15 @@ struct SupabaseAuthClient: Sendable {
         guard email.count <= 254, parts.count == 2, !parts[0].isEmpty, parts[1].contains("."),
               !parts[1].hasPrefix("."), !parts[1].hasSuffix("."), !email.contains(" ") else { return nil }
         return email
+    }
+
+    func get<Reply: Decodable>(_ path: String, bearer: String) async throws -> Reply {
+        var request = URLRequest(url: baseURL.appendingPathComponent(path), cachePolicy: .reloadIgnoringLocalCacheData,
+                                 timeoutInterval: 20)
+        request.setValue(anonKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer " + bearer, forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return try await Self.perform(request, session: session)
     }
 
     func post<Body: Encodable, Reply: Decodable>(_ path: String, query: [URLQueryItem] = [], body: Body,
@@ -104,7 +144,7 @@ struct SupabaseAuthClient: Sendable {
 
 struct EmptyReply: Decodable {}
 
-private struct SessionReply: Decodable {
+struct SessionReply: Decodable {
     struct User: Decodable { let id: String; let email: String? }
     let access_token: String?
     let refresh_token: String?
@@ -271,6 +311,7 @@ struct SupabaseDataClient: Sendable {
 struct AccountTransport: Sendable {
     var requestEmailCode: @Sendable (String) async throws -> Void
     var verifyEmailCode: @Sendable (String, String) async throws -> AccountSession
+    var sessionFromLink: @Sendable (URL) async throws -> AccountSession
     var signInWithApple: @Sendable (String, String) async throws -> AccountSession
     var refresh: @Sendable (AccountSession) async throws -> AccountSession
     var signOut: @Sendable (AccountSession) async throws -> Void
@@ -288,6 +329,7 @@ struct AccountTransport: Sendable {
         return AccountTransport(
             requestEmailCode: { try await auth.requestEmailCode($0) },
             verifyEmailCode: { try await auth.verifyEmailCode($0, code: $1) },
+            sessionFromLink: { try await auth.session(fromLink: $0) },
             signInWithApple: { try await auth.signInWithApple(idToken: $0, rawNonce: $1) },
             refresh: { try await auth.refresh($0) },
             signOut: { try await auth.signOut($0) },
@@ -316,6 +358,11 @@ struct AccountTransport: Sendable {
                 guard code != "000000" else { throw AccountAuthError.invalidCode }
                 return AccountSession(accessToken: session.accessToken, refreshToken: session.refreshToken, expiresAt: session.expiresAt,
                                       userID: session.userID, email: email)
+            },
+            sessionFromLink: { url in
+                try await Task.sleep(for: delay)
+                guard SupabaseAuthClient.linkFields(url)["access_token"] != nil else { throw AccountAuthError.invalidCode }
+                return session
             },
             signInWithApple: { _, _ in try await Task.sleep(for: delay); return session },
             refresh: { _ in session },

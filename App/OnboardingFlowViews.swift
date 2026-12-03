@@ -340,7 +340,7 @@ private struct OnboardingEmailStep: View {
             StepHeading(title: account.variant == .questionsFirst ? "Save your answers" : "Create your account",
                         subtitle: account.variant == .questionsFirst
                             ? "Kea keeps your answers and watchlist with your account. No password: we'll email you a code."
-                            : "No password. We'll email you a 6-digit code.")
+                            : "No password. We'll email you a sign-in link and code.")
             if account.appleSignInEnabled {
                 SignInWithAppleButton(.continue) { request in
                     nonce = Self.randomNonce()
@@ -403,7 +403,7 @@ private struct OnboardingCodeStep: View {
 
     var body: some View {
         StepScaffold {
-            StepHeading(title: "Check your email", subtitle: "We sent a 6-digit code to \(account.email). It expires in an hour.")
+            StepHeading(title: "Check your email", subtitle: "Tap the link we sent to \(account.email) on this phone, or type the code. It expires in 10 minutes.")
             ZStack {
                 // One hidden field drives six boxes, so paste and one-time-code autofill work.
                 TextField("", text: $code)

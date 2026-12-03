@@ -243,6 +243,17 @@ final class AccountStore: ObservableObject {
         }
     }
 
+    /// The sign-in link from the email (`kea://auth#access_token=…`), opened on this phone.
+    func completeEmailLink(_ url: URL) async {
+        guard let transport, session == nil else { return }
+        KeaAnalytics.shared.track("signup_link_opened", ["method": "email"])
+        await run {
+            let session = try await transport.sessionFromLink(url)
+            if self.email.isEmpty, let address = session.email { self.email = address }
+            self.signedIn(session, method: "email_link")
+        }
+    }
+
     func signInWithApple(idToken: String, rawNonce: String) async {
         guard let transport, appleSignInEnabled else { errorMessage = AccountAuthError.appleSignInUnavailable.errorDescription; return }
         KeaAnalytics.shared.track("signup_method_selected", ["method": "apple"])
@@ -322,6 +333,7 @@ final class AccountStore: ObservableObject {
 
     /// `kea://invite/CODE` or an https invite link. Existing members ignore invites.
     func handle(url: URL) {
+        if SupabaseAuthClient.isAuthLink(url) { Task { await completeEmailLink(url) }; return }
         guard let code = InviteLink.code(from: url, inviteBase: KeaConfig.shared.inviteBaseURL) else { return }
         startReferral(code: code, source: .link)
     }
