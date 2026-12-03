@@ -183,6 +183,7 @@ struct TodayView: View {
                     TodayHeader()
                         // Always present, so the read is tied to Today itself and not to the card it may show.
                         .background { TodayFilingReader(model: latestFiling, enabled: showsWatchedCompanies, refreshToken: filingRefresh) }
+                    KeaTodayTake()
                     if !store.items.isEmpty { TodaySummary(items: store.items, unread: store.items.filter { !store.isRead($0.id) }.count) }
                     if store.mode != .demo { CorporateTransactionEntry(issuers: transactionIssuers) }
                     TodayFilingSection(filings: filings, notRefreshed: latestFiling.notRefreshed)

@@ -564,3 +564,50 @@ struct AnalystCompanyEntry: View {
         .buttonStyle(.plain)
     }
 }
+
+
+/// Kea's take at the top of Today: the best and most cautious calls in one line each, one tap
+/// into the conversation. Hidden until the desk has calls.
+struct KeaTodayTake: View {
+    @EnvironmentObject private var analyst: AnalystDeskStore
+    @EnvironmentObject private var router: AppRouter
+
+    var body: some View {
+        let calls = analyst.calls
+        if let best = calls.first {
+            Button { router.analyst = []; router.show(.analyst) } label: {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 10) {
+                        AnalystAvatar(size: 34, mood: (best.label.lowercased().contains("buy") ? .bullish : .idle))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("KEA'S TAKE").font(.mono(.caption2, weight: .semibold)).foregroundStyle(KeaBrand.welcomeMuted)
+                            Text("\(calls.count) calls on the desk").font(.kea(.caption)).foregroundStyle(KeaBrand.welcomeMuted)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(KeaBrand.welcomeMuted)
+                    }
+                    take(best, prefix: "Best value")
+                    if let worst = calls.last, calls.count > 1, worst.ticker != best.ticker {
+                        take(worst, prefix: "Most cautious")
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .keaFluidField(cornerRadius: 20)
+            }
+            .buttonStyle(RowPressStyle())
+            .accessibilityHint("Opens Kea, your analyst")
+        }
+    }
+
+    private func take(_ call: AnalystDesk.Company, prefix: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(prefix).font(.kea(.caption)).foregroundStyle(KeaBrand.welcomeMuted).frame(width: 92, alignment: .leading)
+            Text(call.company).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(KeaBrand.ice).lineLimit(1)
+            Text(call.label).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(KeaSignal.rating(call.label)).lineLimit(1)
+            Spacer(minLength: 4)
+            Text(call.impliedAnnualReturn.map { AnalystMemoFormat.percent($0, decimals: 1) } ?? "")
+                .font(.mono(.subheadline)).foregroundStyle(KeaBrand.ice)
+        }
+    }
+}

@@ -7510,6 +7510,7 @@ struct HoldingChangePeriodControl: View {
 
 /// One linked holding: who, what it's worth, how it moved. Every row has the same shape.
 struct LinkedHoldingRowLabel: View {
+    @EnvironmentObject private var analystDesk: AnalystDeskStore
     let ticker: String
     let name: String
     let figures: LinkedHoldingFigures
@@ -7517,7 +7518,16 @@ struct LinkedHoldingRowLabel: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(ticker).font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                HStack(spacing: 6) {
+                    Text(ticker).font(.mono(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                    // Kea's call beside the holding, when it has one.
+                    if let call = analystDesk.desk?.company(ticker) {
+                        Text(call.label).font(.kea(.caption2, weight: .semibold)).foregroundStyle(KeaSignal.rating(call.label))
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(KeaSignal.rating(call.label).opacity(0.12), in: Capsule())
+                            .accessibilityLabel("Kea rates it \(call.label)")
+                    }
+                }
                 Text(name).font(.kea(.footnote)).foregroundStyle(Palette.muted).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
