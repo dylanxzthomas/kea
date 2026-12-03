@@ -195,6 +195,7 @@ struct AnalystTraceView: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 Button { withAnimation(Motion.disclose) { openRole = openRole == key ? nil : key } } label: {
                                     HStack {
+                                        if let persona = KeaPersona.from(role: role.role) { KeaPersonaAvatar(persona: persona, size: 28) }
                                         Text(role.role.capitalized).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                                         if let label = role.label { Text(label).font(.kea(.caption, weight: .semibold)).foregroundStyle(KeaSignal.rating(label)) }
                                         Spacer()

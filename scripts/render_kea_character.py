@@ -60,7 +60,25 @@ def svg(name: str) -> str:
 '''
 
 
+PERSONAS = {
+    "lead": (ICE, '<path d="M194 64 L212 46 L218 52 L200 70 L192 72 Z" fill="{c}"/>'),
+    "forensic": ("#A5BAFF", '<circle cx="201" cy="49" r="9" fill="none" stroke="{c}" stroke-width="5"/><path d="M208 56 L216 64" stroke="{c}" stroke-width="6" stroke-linecap="round"/>'),
+    "opposing": (AMBER, '<path d="M190 46 H216 M209 39 L216 46 L209 53 M218 60 H192 M199 53 L192 60 L199 67" stroke="{c}" stroke-width="4.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'),
+    "chair": (GREEN, '<circle cx="204" cy="52" r="15" fill="{c}"/><path d="M197 52 L202 57 L211 47" stroke="{m}" stroke-width="4.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'),
+}
+
+
+def persona_svg(name: str) -> str:
+    ring, glyph = PERSONAS[name]
+    base = svg("idle").replace(f'stroke="{EDGE}" stroke-width="6" stroke-opacity="0.8"', f'stroke="{ring}" stroke-width="7" stroke-opacity="0.95"')
+    badge = f'<circle cx="204" cy="52" r="26" fill="{MIDNIGHT}"/>' + glyph.replace("{c}", ring).replace("{m}", MIDNIGHT)
+    return base.replace("</svg>", badge + "\n</svg>")
+
+
 if __name__ == "__main__":
+    for persona in PERSONAS:
+        ROOT.mkdir(parents=True, exist_ok=True)
+        (ROOT / f"kea-team-{persona}.svg").write_text(persona_svg(persona))
     ROOT.mkdir(parents=True, exist_ok=True)
     for mood in MOODS:
         (ROOT / f"kea-{mood}.svg").write_text(svg(mood))

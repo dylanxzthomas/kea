@@ -154,6 +154,21 @@ struct KeaCharacterSheet: View {
                 HStack { Spacer(); KeaBirdAvatar(size: 120, mood: .idle); Spacer() }
                     .padding(.vertical, 18)
                     .keaFluidField(cornerRadius: 22)
+                Text("THE RESEARCH TEAM").font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
+                    ForEach(KeaPersona.allCases) { persona in
+                        VStack(spacing: 8) {
+                            KeaPersonaAvatar(persona: persona, size: 64)
+                            Text(persona.title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                            Text(persona.job).font(.kea(.caption2)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, minHeight: 170, alignment: .top)
+                        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                }
+                Text("MOODS").font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
                     ForEach(KeaBirdAvatar.Mood.allCases) { mood in
                         VStack(spacing: 8) {
@@ -256,5 +271,70 @@ struct KeaTabBar: View {
             }
         }
         router.tabBarSelection = tab
+    }
+}
+
+/// Kea's research team: the four roles that write every call, each a variant of the same bird.
+enum KeaPersona: String, CaseIterable, Identifiable {
+    case lead, forensic, opposing, chair
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .lead: "Lead analyst"
+        case .forensic: "Forensic checker"
+        case .opposing: "Opposing analyst"
+        case .chair: "Chair"
+        }
+    }
+    var job: String {
+        switch self {
+        case .lead: "Builds the three cases from the filings, calls and news."
+        case .forensic: "Re-checks every figure and quote against the source."
+        case .opposing: "Argues the other side and hunts for what the lead missed."
+        case .chair: "Weighs both, settles the cases and signs the call."
+        }
+    }
+    var badge: String {
+        switch self {
+        case .lead: "pencil"
+        case .forensic: "magnifyingglass"
+        case .opposing: "arrow.left.arrow.right"
+        case .chair: "checkmark.seal.fill"
+        }
+    }
+    var tint: Color {
+        switch self {
+        case .lead: AnalystStyle.ice
+        case .forensic: Color(hex: 0xA5BAFF)
+        case .opposing: KeaSignal.avoid
+        case .chair: KeaSignal.strongBuy
+        }
+    }
+    /// Matches a role name from the trace ("lead", "forensic checker", "opposing analyst", "chair").
+    static func from(role: String) -> KeaPersona? {
+        let r = role.lowercased()
+        if r.contains("lead") { return .lead }
+        if r.contains("forensic") || r.contains("check") { return .forensic }
+        if r.contains("oppos") || r.contains("bear") { return .opposing }
+        if r.contains("chair") { return .chair }
+        return nil
+    }
+}
+
+struct KeaPersonaAvatar: View {
+    let persona: KeaPersona
+    var size: CGFloat = 36
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            KeaBirdAvatar(size: size, mood: .idle)
+                .overlay(Circle().strokeBorder(persona.tint.opacity(0.85), lineWidth: max(1.5, size * 0.04)))
+            Image(systemName: persona.badge)
+                .font(.system(size: size * 0.2, weight: .bold))
+                .foregroundStyle(persona.tint)
+                .padding(size * 0.06)
+                .background(Circle().fill(Color(hex: 0x040525)))
+                .offset(x: size * 0.08, y: -size * 0.06)
+        }
+        .accessibilityLabel(persona.title)
     }
 }
