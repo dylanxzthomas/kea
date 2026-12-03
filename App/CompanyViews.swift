@@ -4529,7 +4529,6 @@ struct CompanyRow: View {
 // MARK: - Company hub
 
 struct CompanyView: View {
-    @EnvironmentObject private var analystDesk: AnalystDeskStore
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.localCompanyNavigation) private var localNavigation
@@ -4559,6 +4558,7 @@ struct CompanyView: View {
 enum HubTab: String, Codable, Hashable { case overview, research, financials, sources }
 
 struct CompanyHub: View {
+    @EnvironmentObject private var analystDesk: AnalystDeskStore
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var owner: OwnerResearchStore
