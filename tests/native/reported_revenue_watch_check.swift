@@ -133,8 +133,14 @@ import Foundation
         try dropsOnly(revenue(["current": ["period_end": "2026-09-27", "amount_millions": "1.23456"]]), "more than 4 decimals")
         try dropsOnly(revenue(["current": ["period_end": "2026-09-27", "amount_millions": "123456789012345"]]), "more than 14 digits")
         try dropsOnly(revenue(), "8-K/A not eligible", form: "8-K/A")
-        try dropsOnly(revenue(["exhibit_url": "https://www.sec.gov/Archives/edgar/data/789019/000078901926000077/x.htm"]), "unsupported issuer",
-                      symbol: "MSFT", cik: "0000789019", eventAcc: "0000789019-26-000077")
+        let msft = try verified(try receipt(item: revenue(["exhibit_url": "https://www.sec.gov/Archives/edgar/data/789019/000078901926000077/x.htm"]),
+                                         symbol: "MSFT", cik: "0000789019", eventAcc: "0000789019-26-000077"))
+        check(msft != nil, "MSFT exact 8-K allowed")
+        // META is a known company without reported-revenue coverage. Keep its source identity consistent
+        // so this case rejects issuer support rather than an unrelated exhibit or accession mismatch.
+        check(OwnerFilingWatch.reportedRevenueIssuers["META"] == nil, "unsupported issuer fixture remains outside coverage")
+        try dropsOnly(revenue(["exhibit_url": "https://www.sec.gov/Archives/edgar/data/1326801/000132680126000077/x.htm"]), "unsupported issuer",
+                      symbol: "META", cik: "0001326801", eventAcc: "0001326801-26-000077")
 
         let tsmCIK = "0001046179", tsmAccession = "0001046179-26-000901"
         let monthURL = "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000901/tsm-revenue20261012.htm"
