@@ -11,7 +11,7 @@
 	<key>PostHogHost</key>
 	<string>https://us.i.posthog.com</string>
 	<key>PostHogKey</key>
-	<string></string>
+	<string>phc_oWmmJ3o8dbhrpSc5t4x6HHEXiHT7cDF775ToK52nCBnp</string>
 	<key>SupabaseAnonKey</key>
 	<string>eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR3cG9ma3preWtqZWx0bWdncm1vIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYzMTg3NTQsImV4cCI6MjExMTg5NDc1NH0.aqaEt0i1NQaTAeKXddEij37TULT8jqBOx8Cm5PUpdXk</string>
 	<key>SupabaseURL</key>
