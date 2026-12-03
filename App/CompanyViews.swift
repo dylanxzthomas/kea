@@ -1563,13 +1563,6 @@ private struct IncludedSECListingReader: View {
                 IncludedListingSourcesLink(listing: listing)
                 IncludedListingWatchButton(listing: listing)
                 ListingPriceAlertsLink(listing: listing)
-                NavigationLink {
-                    PortfolioPositionsView(addingListing: listing, embedded: true)
-                } label: {
-                    Label("Add to portfolio", systemImage: "plus")
-                }
-                .buttonStyle(SecondaryButtonStyle())
-                .accessibilityIdentifier("company.included.addPosition")
                 if prepared.hasComparableFigures {
                     NavigationLink(value: Route.includedSECComparison(listing)) {
                         Label("Compare financials", systemImage: "square.split.2x1")
@@ -4078,7 +4071,10 @@ private struct SECListingReader: View {
 
     private enum Anchor: Hashable { case financials, compare, analysts, filings }
 
-    private var canAddToPortfolio: Bool {
+    /// Manual portfolios are gone (Dec 3): Kea is a linked portfolio or the analyst alone.
+    private var canAddToPortfolio: Bool { false }
+
+    private var legacyCanAddToPortfolio: Bool {
         switch state {
         case .loaded: true
         case .missing: false
@@ -4979,10 +4975,6 @@ struct CompanyHub: View {
                 pushCompanyRoute(.priceAlerts(symbol: company.symbol))
             }
             .accessibilityIdentifier("company.priceAlerts")
-            if !isDemo && watchlist.directory.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) {
-                KeaGlanceCard(title: "Add to portfolio", detail: "Track shares you own", symbol: "plus.circle") { portfolioShown = true }
-                    .accessibilityIdentifier("company.addToPortfolio")
-            }
             KeaGlanceCard(title: "Compare", detail: "Reported figures side by side", symbol: "square.split.2x1", action: presentComparison)
                 .accessibilityIdentifier("company.overview.compare")
         }
