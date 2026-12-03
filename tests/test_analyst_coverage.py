@@ -108,6 +108,20 @@ class EvidenceBuildTests(unittest.TestCase):
         self.assertEqual(ev["multiple_model"]["required_return"], round(eb.required_return() + ev["multiple_model"]["risk_adjustment"]["premium"], 4))
         self.assertEqual(ev["valuation_calculated_by_code"]["market_value"], 4000)
 
+    def test_sixteen_week_fourth_quarter_still_counts(self):
+        f = facts(quarters=False)
+        for start, end in (("2025-09-01", "2025-11-23"), ("2025-11-24", "2026-02-15"), ("2026-02-16", "2026-05-10"), ("2026-05-11", "2026-08-30")):
+            if (eb.date.fromisoformat(end) - eb.date.fromisoformat(start)).days > 100:
+                continue
+            for concept, unit, value in (("Revenues", "USD", 300), ("NetIncomeLoss", "USD", 30), ("EarningsPerShareDiluted", "USD/shares", 0.3)):
+                f["us-gaap"][concept]["units"][unit].append(fact(value, start, end, "10-Q"))
+        f["us-gaap"]["Revenues"]["units"]["USD"].append(fact(1600, "2025-09-01", "2026-08-30"))
+        f["us-gaap"]["NetIncomeLoss"]["units"]["USD"].append(fact(160, "2025-09-01", "2026-08-30"))
+        f["us-gaap"]["EarningsPerShareDiluted"]["units"]["USD/shares"].append(fact(1.6, "2025-09-01", "2026-08-30"))
+        fin = eb.financials(f)
+        self.assertIsNotNone(fin["trailing_twelve_months"])
+        self.assertEqual(fin["trailing_twelve_months"]["four_quarters_ending"], "2026-08-30")
+
     def test_short_names(self):
         self.assertEqual(eb._short("DEERE & CO"), "Deere")
         self.assertEqual(eb._short("CrowdStrike Holdings, Inc."), "CrowdStrike")
@@ -149,6 +163,44 @@ class EvidenceBuildTests(unittest.TestCase):
         with self.assertRaisesRegex(eb.EvidenceUnavailable, "current price"):
             builder.load_or_build("EXMP", "0000000042")
         self.assertEqual(fetched, [])
+
+
+class ChooseEvidenceTests(unittest.TestCase):
+    class Builder:
+        def __init__(self, filed=False, fails=False):
+            self.filed, self.fails, self.built = filed, fails, 0
+        def filed_since(self, cik, frozen_on): return self.filed
+        def load_or_build(self, ticker, cik):
+            self.built += 1
+            if self.fails:
+                raise eb.EvidenceUnavailable(eb.REFUSAL)
+            return eb.build(cik, ticker, facts(), SUBMISSIONS, CLOSE, today="2026-12-03")
+
+    def frozen(self):
+        return eb.build("0000000042", "EXMP", facts(), SUBMISSIONS, CLOSE, today="2026-11-25")
+
+    def test_frozen_file_missing_ttm_is_rebuilt(self):
+        frozen = {**self.frozen(), "trailing_twelve_months": None}
+        builder = self.Builder()
+        evidence, origin = eb.choose_evidence(frozen, ticker="EXMP", cik="0000000042", builder=builder, reprice=lambda e: e)
+        self.assertEqual(origin, "rebuilt")
+        self.assertEqual(eb.validate(evidence), [])
+
+    def test_incomplete_frozen_file_and_failed_rebuild_stops(self):
+        frozen = {**self.frozen(), "trailing_twelve_months": None}
+        with self.assertRaises(eb.EvidenceUnavailable):
+            eb.choose_evidence(frozen, ticker="EXMP", cik="0000000042", builder=self.Builder(fails=True), reprice=lambda e: e)
+
+    def test_newer_10q_prefers_rebuild_but_falls_back_to_complete_frozen(self):
+        _, origin = eb.choose_evidence(self.frozen(), ticker="EXMP", cik="0000000042", builder=self.Builder(filed=True), reprice=lambda e: e)
+        self.assertEqual(origin, "rebuilt")
+        _, origin = eb.choose_evidence(self.frozen(), ticker="EXMP", cik="0000000042", builder=self.Builder(filed=True, fails=True), reprice=lambda e: e)
+        self.assertEqual(origin, "frozen")
+
+    def test_current_complete_frozen_file_is_used(self):
+        builder = self.Builder()
+        _, origin = eb.choose_evidence(self.frozen(), ticker="EXMP", cik="0000000042", builder=builder, reprice=lambda e: e)
+        self.assertEqual((origin, builder.built), ("frozen", 0))
 
 
 class DeskAdmissionTests(unittest.TestCase):
