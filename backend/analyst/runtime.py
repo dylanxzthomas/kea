@@ -66,6 +66,9 @@ def build_analyst(config, *, api_key, budget, sec_client=None, environ=None, mar
             provider = fanout.select_provider(lab_budget, environ=environ, tag=tag)
             return fanout.gather(name=name, ticker=ticker, today=today, budget=lab_budget, provider=provider, tag=tag)
     evidence_dir = Path(__file__).resolve().parent / "pipeline" / "assets" / "evidence"
+    # Strategy lenses read the prepared evidence and anything built on demand (no new SEC calls), daily.
+    from .lenses import Lenses
+    desk.lenses = Lenses(state, desk=desk, evidence_dirs=[evidence_dir, state / "documents" / "evidence"])
     desk.news = NewsScanner(state, budget=lab_budget if gather else None, gather=gather,
                             name_of=lambda ticker, cik: company_name(ticker, cik, desk=desk, evidence_dir=evidence_dir))
     dependencies = None

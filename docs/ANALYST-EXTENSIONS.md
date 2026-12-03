@@ -87,3 +87,23 @@ This is the fastest way to see whether a weak call came from evidence, judgment 
 - **Any SEC filer.** A company outside the 61 frozen evidence files gets its evidence built on demand from the SEC's public companyfacts and submissions APIs (`backend/analyst/pipeline/evidence_build.py`, ported from the lab's builder), cached for 7 days under `analyst-desk/documents/evidence/`. It qualifies with three fiscal years of revenue and net income, four consecutive quarters and a current price; otherwise the run stops with "Kea needs three years of filed results and a current price". The desk now reports `analyze_any_sec_filer: true`; a run needs the ticker and CIK.
 - **Checked live, no model calls:** CrowdStrike (CIK 0001535527) and Deere (0000315189) built and passed the evidence check at their Dec 2 Alpha Vantage closes ($239.25 and $645.51). CrowdStrike's trailing EPS is $0.01, so its multiple is meaningless; it is a loss-maker case like Rivian and needs the code-set starting margin still open in the build plan.
 - **Costco gap fixed:** a frozen file missing anything the pipeline needs (Costco had no trailing twelve months), or older than the company's latest 10-Q or 10-K, is rebuilt on demand; a complete frozen file is kept if the rebuild fails. The trailing check now accepts 16-week fourth quarters. Costco rebuilt live (free calls): Dec 2 close $1,090.29, trailing twelve months to Aug 30, 2026, P/E 52.5.
+
+## Result: strategy lenses (December 3, 2026)
+
+**Built**, $0 model cost: `backend/analyst/lenses.py`, route `GET /owner/v1/analyst-lenses` (analyst-lenses-v1, cached a day on disk). The lenses read the 61 prepared evidence files plus any evidence built on demand (no new SEC calls), and the desk's published calls at today's re-priced values. Every `figures` value is numeric (fractions for ratios); explanations are in `reason`, in Kea's first person.
+
+Run on the real data (61 companies, desk at stored closes):
+
+| Lens | Pass | Near-miss (failed one rule) | Passing |
+|---|---|---|---|
+| Quality compounders | 10 | 18 | AAPL, ADSK, CAT, COST, GOOGL, HD, LRCX, META, MSFT, NVDA |
+| Deep value | 0 | 1 | none; NVDA is within 5% of its buy-below |
+| Dividend growers | 10 | 16 | AAPL, AEP, CAT, HPQ, KLAC, LRCX, MSFT, QCOM, STT, WMT |
+
+Fixes made while checking the output, all kept:
+- **Missing debt tags** (Ford, Southern, The Trade Desk file neither standard debt tag) made capital look tiny and returns huge; such years are now unmeasurable, not passes.
+- **Stock splits** (Apple 2020, Walmart 2024, Nvidia) read as dividend cuts; per-share dividends are now restated using the year's share-count jump (≥1.8x, rounded).
+- **Gaps in dividend history** (Wingstop 2019-2021 untagged) were counted as raises; only the unbroken run of filed years now counts.
+- **Dividends paid not tagged** (Microsoft, Walmart, Qualcomm, latest year) is estimated as dividends per share times diluted shares and flagged `payout_estimated: 1`.
+
+Limits: ROIC is computed (after-tax operating income over equity plus debt minus cash), not reported. AEP passes the dividend lens on a capital-spending figure that looks incomplete for a utility ($3.5B), so utility capex tags need checking before that lens is shown to readers. Banks have no meaningful free cash flow and are reported as not checkable on payout.
