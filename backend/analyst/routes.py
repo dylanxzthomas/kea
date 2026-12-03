@@ -5,6 +5,7 @@ GET  /owner/v1/analyst-memo?ticker=X
 GET  /owner/v1/analyst-runs?ticker=X
 GET  /owner/v1/analyst-trace?ticker=X   (how the call was reached: steps, drivers, roles, calculation, checks)
 GET  /owner/v1/analyst-news?ticker=X    (the latest news scan, analyst-news-v1)
+GET  /owner/v1/analyst-lenses           (strategy lenses over Kea's universe, analyst-lenses-v1)
 POST /owner/v1/analyst-news   {"ticker": "MSFT", "cik": "0000789019" | null}  (202 running, 200 reused)
 POST /owner/v1/analyst-runs   {"ticker": "MSFT", "cik": "0000789019" | null}
 POST /owner/v1/analyst-chat   {"messages": [{"role": "user"|"assistant", "text": str}], "ticker": str (optional)}
@@ -25,7 +26,8 @@ RUNS_ROUTE = "/owner/v1/analyst-runs"
 CHAT_ROUTE = "/owner/v1/analyst-chat"
 TRACE_ROUTE = "/owner/v1/analyst-trace"
 NEWS_ROUTE = "/owner/v1/analyst-news"
-GET_ROUTES = frozenset({DESK_ROUTE, MEMO_ROUTE, RUNS_ROUTE, TRACE_ROUTE, NEWS_ROUTE})
+LENSES_ROUTE = "/owner/v1/analyst-lenses"
+GET_ROUTES = frozenset({DESK_ROUTE, MEMO_ROUTE, RUNS_ROUTE, TRACE_ROUTE, NEWS_ROUTE, LENSES_ROUTE})
 POST_ROUTES = frozenset({RUNS_ROUTE, CHAT_ROUTE, NEWS_ROUTE})
 
 
@@ -54,6 +56,18 @@ def handle_get(handler, desk) -> None:
             if target.query:
                 raise ValueError()
             handler.send_json(200, desk.desk())
+            return
+        if target.path == LENSES_ROUTE:
+            if target.query:
+                raise ValueError()
+            lenses = getattr(desk, "lenses", None)
+            if lenses is None:
+                handler.send_json(404, {"error": "Strategy lenses are not enabled on this server."})
+                return
+            try:
+                handler.send_json(200, lenses.read())
+            except Exception:
+                handler.send_json(503, {"error": "The strategy lenses could not be computed."})
             return
         ticker = _ticker_query(target.query)
     except ValueError:
