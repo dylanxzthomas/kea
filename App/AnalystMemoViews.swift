@@ -49,6 +49,7 @@ struct AnalystMemoView: View {
                     .surface(padding: 14)
                 }
                 .buttonStyle(RowPressStyle())
+                .simultaneousGesture(TapGesture().onEnded { KeaTap.openTrace.log(["ticker": .string(memo.ticker)]) })
                 disclosure
             }
             .padding(18)
@@ -362,7 +363,7 @@ struct AnalystMemoView: View {
             let documents = found.filter { !$0.isNews }.count
             let news = found.count - documents
             let weak = found.contains { $0.isSingleSource }
-            Button { shownSources = SourceList(title: title, sources: found) } label: {
+            Button { KeaTap.openSources.log(["ticker": .string(memo.ticker)]); shownSources = SourceList(title: title, sources: found) } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "quote.opening").imageScale(.small).accessibilityHidden(true)
                     Text(sourceSummary(documents: documents, news: news))

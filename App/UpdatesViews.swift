@@ -112,6 +112,7 @@ struct UpdatesView: View {
         }
         .canvasBackground()
         .keaTabTitle("Updates")
+        .trackScreen("updates")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
         .fullScreenCover(item: $workspace) { OwnerWorkspaceView(start: $0) }
         .task(id: followedReadSession) {

@@ -137,6 +137,7 @@ struct CompaniesView: View {
             await IncludedListingSearch.prepareDirectory()
         }
         .keaTabTitle("Companies")
+        .trackScreen("companies")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
     }
 
@@ -1348,6 +1349,7 @@ struct SECListingView: View {
                 }
             }
         }
+        .trackScreen("listing", ["ticker": .string(current.symbol)])
         .sheet(isPresented: $switcherShown, onDismiss: switchCompany) {
             ListingSwitchPicker(current: current) { next in
                 selected = next
@@ -4544,7 +4546,10 @@ struct CompanyRow: View {
                                 + (move.map { ", " + WatchlistHeatmap.spoken($0, locale: locale).components(separatedBy: ", ").dropFirst(2).joined(separator: ", ") } ?? ""))
             .accessibilityHint("Opens company research")
 
-            FollowButton(isFollowing: isFollowing, name: company.name, compact: true) { watchlist.toggle(company) }
+            FollowButton(isFollowing: isFollowing, name: company.name, compact: true) {
+                (isFollowing ? KeaTap.unfollow : KeaTap.follow).log(["ticker": .string(company.symbol)])
+                watchlist.toggle(company)
+            }
         }
         .padding(.vertical, 12)
     }
@@ -4566,6 +4571,7 @@ struct CompanyView: View {
         let connected = PrivateWatchlistSelection.isActive(connected: owner.isConnected, mode: store.mode)
         let activeSymbol = localCompany?.symbol ?? symbol
         let company = connected ? owner.companies.first { $0.symbol == activeSymbol } : store.company(activeSymbol)
+        Group {
         if let company {
             CompanyHub(company: company, originTab: originTab, startingSection: localCompany?.section ?? startingSection,
                        startingFinancials: localCompany?.financials ?? startingFinancials,
@@ -4576,6 +4582,8 @@ struct CompanyView: View {
         } else {
             RouteUnavailableView(title: "\(activeSymbol) isn't supported yet", message: "This build covers a small set of companies. Pick one from Companies.")
         }
+        }
+        .trackScreen("company", ["ticker": .string(symbol)])
     }
 }
 

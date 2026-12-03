@@ -237,6 +237,7 @@ struct TodayView: View {
             await store.refreshAndWait()
         }
         .navigationTitle("Today")
+        .trackScreen("today")
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: scrollAnchor) { _, anchor in
             guard restoredAnchor else { return }

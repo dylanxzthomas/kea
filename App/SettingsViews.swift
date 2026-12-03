@@ -333,6 +333,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 28) {
                     header
                     KeaSettingsIdentity()
+                    KeaAccountSettings()
                     KeaAnalystSettings()
                     source
                     OwnerSettingsSection()
@@ -341,6 +342,7 @@ struct SettingsView: View {
                             .accessibilityLabel("Theme")
                         Text("Dark is the default.").font(.kea(.footnote)).foregroundStyle(Palette.muted).padding(.top, 8)
                     }
+                    KeaSupportSettings()
                     SettingsSection(title: "Help") {
                         NavigationLink { SupportHelpView() } label: {
                             SettingsRow(title: "Help & support", symbol: "questionmark.circle", trailing: .chevron)
@@ -352,6 +354,7 @@ struct SettingsView: View {
                             SettingsRow(title: "How Kea uses your data", symbol: "hand.raised", trailing: .chevron)
                         }
                         .buttonStyle(RowPressStyle())
+                        KeaAnalyticsToggleRow()
                         RecordedBalancesSettings()
                         RecordedBalancesSettings(statements: true)
                     }
@@ -413,6 +416,7 @@ struct SettingsView: View {
             }
         }
         .tint(Palette.accent)
+        .trackScreen("settings")
     }
 
     /// The way out is where the panel came from: a back control at the leading edge. It stays
@@ -777,5 +781,104 @@ private struct KeaAnalystSettings: View {
                 Text("Calls and memos stay. Only the messages on this iPhone are removed.")
             }
         }
+    }
+}
+
+
+// MARK: - Account, support and analytics
+
+/// The signed-in account: who you are, sign out, and delete everything.
+private struct KeaAccountSettings: View {
+    @ObservedObject private var account = KeaAccountHooks.shared
+    @State private var confirmDelete = false
+    @State private var working = false
+    @State private var problem: String?
+
+    var body: some View {
+        SettingsSection(title: "Account", footer: account.isSignedIn
+                        ? "Deleting your account removes your profile, answers, watchlists and feedback from Kea's servers. It can't be undone."
+                        : nil) {
+            if account.isSignedIn {
+                SettingsRow(title: account.email ?? "Signed in", symbol: "person.crop.circle", trailing: .value("Signed in"))
+                    .accessibilityElement(children: .combine)
+                Button {
+                    working = true
+                    Task { await account.signOut?(); working = false }
+                } label: {
+                    SettingsRow(title: "Sign out", symbol: "rectangle.portrait.and.arrow.right")
+                }
+                .buttonStyle(RowPressStyle())
+                .disabled(working || account.signOut == nil)
+                Button { confirmDelete = true } label: {
+                    SettingsRow(title: "Delete my account", symbol: "trash", tint: Palette.caution)
+                }
+                .buttonStyle(RowPressStyle())
+                .disabled(working || account.deleteAccount == nil)
+                if let problem {
+                    NoticeView(text: problem, symbol: "exclamationmark.triangle", tone: .caution).padding(.vertical, 8)
+                }
+            } else {
+                SettingsRow(title: "Not signed in", symbol: "person.crop.circle.badge.questionmark",
+                            trailing: .value(KeaConfig.shared.accountsEnabled ? "" : "Accounts not set up"))
+            }
+        }
+        // An alert, not a dialog: deleting needs an explicit way out.
+        .alert("Delete your Kea account?", isPresented: $confirmDelete) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) { delete() }
+        } message: {
+            Text("Your profile, answers, watchlists and feedback are removed from Kea's servers and you're signed out. This can't be undone.")
+        }
+    }
+
+    private func delete() {
+        working = true
+        problem = nil
+        Task {
+            do {
+                try await account.deleteAccount?()
+                KeaAnalytics.shared.track("account_deleted")
+                KeaAnalyticsSetup.postHog?.discardQueue()
+                KeaAnalytics.shared.reset()
+            } catch {
+                problem = "Kea couldn't delete the account just now. Check your connection and try again."
+            }
+            working = false
+        }
+    }
+}
+
+/// Report a problem or send an idea, from anywhere in Settings.
+private struct KeaSupportSettings: View {
+    var body: some View {
+        SettingsSection(title: "Support", footer: "You can also shake your iPhone anywhere in Kea to report a problem.") {
+            Button { FeedbackCenter.shared.open(kind: .bug, source: "settings") } label: {
+                SettingsRow(title: "Report a problem", symbol: "ladybug", trailing: .chevron)
+            }
+            .buttonStyle(RowPressStyle())
+            Button { FeedbackCenter.shared.open(kind: .idea, source: "settings") } label: {
+                SettingsRow(title: "Suggest an idea", symbol: "lightbulb", trailing: .chevron)
+            }
+            .buttonStyle(RowPressStyle())
+        }
+    }
+}
+
+/// Product analytics on or off. Off stops sending and clears anything waiting on this iPhone.
+private struct KeaAnalyticsToggleRow: View {
+    @State private var enabled = KeaAnalyticsConsent.isEnabled
+    var body: some View {
+        Toggle(isOn: $enabled) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Share usage analytics").font(.kea(.body)).foregroundStyle(Palette.ink)
+                Text("Which screens you use and how long, to improve Kea. Never what you type or your amounts.")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .tint(Palette.focus)
+        .padding(.vertical, 10)
+        .frame(minHeight: 52)
+        .overlay(alignment: .bottom) { Hairline() }
+        .onChange(of: enabled) { _, value in KeaAnalyticsSetup.setEnabled(value) }
     }
 }
