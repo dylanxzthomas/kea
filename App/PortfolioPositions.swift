@@ -5381,7 +5381,8 @@ struct PortfolioPositionsView: View {
         .background {
             if !embedded || addingListing != nil { Palette.canvas.ignoresSafeArea() }
         }
-        .navigationTitle("Portfolio").navigationBarTitleDisplayMode(.inline)
+        // Embedded in the Portfolio tab, the tab's own large title stands; only the standalone sheet titles itself.
+        .modifier(StandalonePortfolioTitle(active: !embedded))
         .toolbar {
             if !embedded { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
@@ -7559,7 +7560,7 @@ struct PortfolioModeChooser: View {
             .disabled(linking)
             .accessibilityIdentifier("portfolio.mode.link")
             Button(action: useAnalyst) {
-                card(symbol: "sparkle", title: "Just use Kea, the analyst",
+                card(symbol: "bird", title: "Just use Kea, the analyst",
                      detail: "No portfolio needed. Ask for a call on any company and get the reasoning behind it.", featured: false)
             }
             .buttonStyle(RowPressStyle())
@@ -9540,3 +9541,11 @@ private struct BrokerageListingDestination: View {
     }
 }
 #endif
+
+
+private struct StandalonePortfolioTitle: ViewModifier {
+    let active: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if active { content.navigationTitle("Portfolio").navigationBarTitleDisplayMode(.inline) } else { content }
+    }
+}

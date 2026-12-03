@@ -83,6 +83,7 @@ struct KeaApp: App {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-kea.analystFixture") {
             analystStore.adopt(AnalystSampleDesk.transport(live: true), sample: false)
+            Task { await analystStore.loadIfNeeded() }
             return
         }
         #endif
@@ -93,6 +94,8 @@ struct KeaApp: App {
         } else {
             analystStore.adopt(nil, sample: false)
         }
+        // Calls appear on company rows and pages too, so the desk loads with the app, not with the tab.
+        Task { await analystStore.loadIfNeeded() }
     }
 
     private var filingRefreshEnabled: Bool {

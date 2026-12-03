@@ -1138,3 +1138,34 @@ struct FlowLayout: Layout {
         }
     }
 }
+
+
+/// Kea's own search field: a rounded surface with the same hairline as cards, instead of the
+/// system search bar (which also fought the large title for the scroll position).
+struct KeaSearchField: View {
+    @Binding var text: String
+    var prompt: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.muted)
+            TextField(prompt, text: $text)
+                .font(.kea(.body))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($focused)
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.faint)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 14).frame(minHeight: 46)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(focused ? Palette.focus.opacity(0.6) : Palette.hairline.opacity(0.6), lineWidth: 1))
+    }
+}

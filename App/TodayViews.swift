@@ -326,7 +326,7 @@ struct TodayView: View {
             TodayEmptyState(symbol: "wifi.exclamationmark", title: "Couldn't refresh Today",
                             message: "\(message) Nothing was replaced with sample content.",
                             primary: ("Try again", { store.refresh() }),
-                            secondary: store.saved.isEmpty ? ("Connection settings", { router.showSettings = true }) : ("Open Saved (\(store.saved.count))", { router.saved = []; router.show(.saved) }))
+                            secondary: ("Connection settings", { router.show(.settings) }))
         } else if store.items.isEmpty && store.phase == .loaded && !store.warnings.isEmpty {
             // Refreshing re-reads the same publications; the useful next step is a company page,
             // which links to that company's original filings.

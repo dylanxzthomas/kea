@@ -60,6 +60,8 @@ struct CompaniesView: View {
         let movesBySymbol = moves(for: quote)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                KeaSearchField(text: $search, prompt: "Search ticker or company name")
+                    .padding(.top, 4).padding(.bottom, 12)
                 if !privateAccess { directoryStatus.padding(.bottom, 6) }
                 if search.isEmpty {
                     // Explore: the screener, comparison and portfolio as compact cards, not stacked buttons.
@@ -71,8 +73,11 @@ struct CompaniesView: View {
                         KeaGlanceCard(title: "Compare stocks", detail: "Reported figures side by side", symbol: "square.split.2x1",
                                       action: presentComparison)
                         .accessibilityIdentifier("companies.compare")
-                        KeaGlanceCard(title: "Portfolio", detail: "Holdings and value", symbol: "chart.pie") { showsPortfolio = true }
-                            .accessibilityIdentifier("companies.portfolio")
+                        KeaGlanceCard(title: "Kea's calls", detail: "Every rating, price and date", symbol: "bird") {
+                            router.analyst = [.analystCalls]
+                            router.show(.analyst)
+                        }
+                        .accessibilityIdentifier("companies.analystCalls")
                     }
                     .padding(.top, 8)
                     // Named screens with their criteria and top included results (Robinhood B1, A5).
@@ -96,18 +101,15 @@ struct CompaniesView: View {
                     sectionShortcuts(for: exactMatch)
                 }
                 // Keep one row identity while a company moves across the two headings.
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(following + others) { company in
-                        VStack(alignment: .leading, spacing: 0) {
-                            if company.id == following.first?.id {
-                                listHeader("Following", count: following.count)
-                            } else if company.id == others.first?.id {
-                                listHeader(following.isEmpty ? "Supported companies" : "More to research", count: others.count)
-                            }
-                            CompanyRow(company: company, move: movesBySymbol[company.symbol])
-                            if company.id != following.last?.id && company.id != others.last?.id { Hairline() }
-                        }
-                    }
+                // Two cards, Following and the rest, styled like Settings' sections. Rows keep one
+                // identity inside each card while a company moves between them.
+                if !following.isEmpty {
+                    listHeader("Following", count: following.count)
+                    companyCard(following, moves: movesBySymbol)
+                }
+                if !others.isEmpty {
+                    listHeader(following.isEmpty ? "Supported companies" : "More to research", count: others.count)
+                    companyCard(others, moves: movesBySymbol)
                 }
                 if searchesSEC {
                     SECListingSearchSection(query: wantedStatement?.company ?? query, curated: directory,
@@ -120,7 +122,6 @@ struct CompaniesView: View {
             .readableWidth()
         }
         .canvasBackground()
-        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search ticker or company name")
         .sheet(isPresented: $showsPortfolio, onDismiss: {
             if let selectedHolding { router.push(.company(selectedHolding), in: .companies) }
             selectedHolding = nil
@@ -188,13 +189,26 @@ struct CompaniesView: View {
         .accessibilityIdentifier(identifier)
     }
 
+    private func companyCard(_ companies: [ResearchCompany], moves: [String: WatchlistHeatmap.Tile]) -> some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(companies) { company in
+                CompanyRow(company: company, move: moves[company.symbol])
+                if company.id != companies.last?.id { Hairline() }
+            }
+        }
+        .padding(.horizontal, 16)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.hairline.opacity(0.6), lineWidth: 1))
+    }
+
     private func listHeader(_ title: String, count: Int) -> some View {
         HStack {
-            Text(title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+            Text(title.uppercased()).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
             Spacer()
-            Text("\(count)").font(.kea(.subheadline)).foregroundStyle(Palette.muted).monospacedDigit()
+            Text("\(count)").font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
         }
-        .padding(.top, 18).padding(.bottom, 4)
+        .padding(.horizontal, 4)
+        .padding(.top, 22).padding(.bottom, 8)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
@@ -4477,6 +4491,7 @@ private struct SECListingFilingList: View {
 
 struct CompanyRow: View {
     @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var analystDesk: AnalystDeskStore
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.locale) private var locale
     let company: ResearchCompany
@@ -4505,6 +4520,14 @@ struct CompanyRow: View {
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
+                    if let call = analystDesk.desk?.company(company.symbol) {
+                        Text(call.label)
+                            .font(.kea(.caption, weight: .semibold))
+                            .foregroundStyle(KeaSignal.rating(call.label))
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                            .background(KeaSignal.rating(call.label).opacity(0.12), in: Capsule())
+                            .accessibilityLabel("Kea rates it \(call.label)")
+                    }
                     if let move {
                         KeaChangePill(change: move.changePercent, text: WatchlistHeatmap.percentText(move.changePercent, locale: locale))
                             .accessibilityIdentifier("companies.move.\(company.symbol)")
