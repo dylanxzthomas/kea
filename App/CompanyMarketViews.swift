@@ -117,6 +117,8 @@ struct CompanyMarketSection: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     /// Kept across companies, so switching compares like with like.
     @AppStorage("company.market.range") private var rangeRaw = MarketRange.month.rawValue
+    /// Set when the server prices from daily closes (no intraday), so 1D is not offered.
+    @AppStorage("company.market.dailyOnly") private var dailyOnly = false
     @State private var result: (key: String, phase: Phase)?
     @State private var attempt = 0
     @State private var selectedBenchmark: MarketBenchmark.Fund?
@@ -143,7 +145,10 @@ struct CompanyMarketSection: View {
         }
     }
 
-    private var range: MarketRange { MarketRange(rawValue: rangeRaw) ?? .month }
+    private var range: MarketRange {
+        let chosen = MarketRange(rawValue: rangeRaw) ?? .month
+        return dailyOnly && chosen == .day ? .month : chosen
+    }
     private var key: String { "\(isSample ? "sample" : source?.id ?? "none")|\(symbol)|\(range.rawValue)" }
     private var refreshID: String { key + "|\(attempt)" }
     private var phase: Phase? {
@@ -354,7 +359,8 @@ struct CompanyMarketSection: View {
     private var rangePicker: some View {
         MarketRangePicker(selection: Binding(
             get: { range },
-            set: { new in withMotion(reduceMotion: reduceMotion) { rangeRaw = new.rawValue } }))
+            set: { new in withMotion(reduceMotion: reduceMotion) { rangeRaw = new.rawValue } }),
+                          ranges: dailyOnly ? MarketRange.allCases.filter { $0 != .day } : MarketRange.allCases)
     }
 
     private func unavailableMessage(_ snapshot: MarketSnapshot) -> String {
@@ -385,6 +391,8 @@ struct CompanyMarketSection: View {
                 result = (requested, .failed(MarketDataError.mismatchedTicker.errorDescription ?? ""))
                 return
             }
+            // A daily-close source (feed names a "close") can't draw intraday; drop 1D from the picker.
+            if let feed = snapshot.feed { dailyOnly = feed.localizedCaseInsensitiveContains("close") }
             switch snapshot.availability {
             case .notConfigured:
                 result = (requested, .notConfigured)
@@ -880,6 +888,8 @@ private struct MarketSourceLine: View {
 
 struct MarketRangePicker: View {
     @Binding var selection: MarketRange
+    /// Ranges the current price source can draw; daily-close sources have no intraday 1D.
+    var ranges: [MarketRange] = MarketRange.allCases
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -890,7 +900,7 @@ struct MarketRangePicker: View {
     }
 
     private var buttons: some View {
-        ForEach(MarketRange.allCases) { range in
+        ForEach(ranges) { range in
             let selected = range == selection
             Button { selection = range } label: {
                 Text(range.rawValue)
