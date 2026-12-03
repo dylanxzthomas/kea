@@ -43,34 +43,136 @@ struct KeaBirdShape: Shape {
     }
 }
 
-/// The analyst as a small living character: it settles when idle, cocks its head while it
-/// thinks, and glows while an analysis runs. Static under Reduce Motion.
+/// The analyst as a small living character. Every mood is tied to something real (a run in
+/// progress, a call's word, a failure) so the bird's manner never claims more than the evidence.
 struct KeaBirdAvatar: View {
-    enum Mood { case idle, thinking, working }
+    enum Mood: String, CaseIterable, Identifiable {
+        case idle, listening, thinking, working, bullish, cautious, celebrating, puzzled, sleeping
+        var id: String { rawValue }
+        var title: String { rawValue.capitalized }
+        /// When the app uses it. Shown on the character sheet.
+        var use: String {
+            switch self {
+            case .idle: "Resting state: tab bar, greetings."
+            case .listening: "While you type to Kea."
+            case .thinking: "Waiting on a reply."
+            case .working: "An analysis is running."
+            case .bullish: "Speaking about a Buy or Strong Buy call."
+            case .cautious: "Speaking about an Avoid call or low conviction."
+            case .celebrating: "A new analysis just passed its checks."
+            case .puzzled: "A request failed or Kea can't answer."
+            case .sleeping: "Offline: no server connected."
+            }
+        }
+        var ring: Color {
+            switch self {
+            case .bullish, .celebrating: KeaSignal.strongBuy
+            case .cautious: KeaSignal.avoid
+            case .puzzled: KeaSignal.hold
+            case .sleeping: Palette.faint
+            default: AnalystStyle.edge
+            }
+        }
+    }
     var size: CGFloat = 30
     var mood: Mood = .idle
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { context in
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion || mood == .sleeping)) { context in
             let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
-            let bob = sin(t * (mood == .idle ? 1.6 : 3.2)) * size * 0.025
-            let tilt = mood == .thinking ? sin(t * 4.2) * 7 : sin(t * 0.9) * 2
-            let glow = mood == .working ? 0.55 + 0.35 * sin(t * 2.4) : 0.3
+            let motion = Self.motion(mood, t: t, size: size)
             ZStack {
-                Circle().fill(RadialGradient(colors: [AnalystStyle.ice.opacity(0.95), AnalystStyle.ultramarine, Color(hex: 0x040525)],
+                Circle().fill(RadialGradient(colors: [AnalystStyle.ice.opacity(mood == .sleeping ? 0.35 : 0.95), AnalystStyle.ultramarine, Color(hex: 0x040525)],
                                              center: UnitPoint(x: 0.78, y: 0.86), startRadius: 0, endRadius: size * 0.85))
-                Circle().strokeBorder(AnalystStyle.edge.opacity(glow), lineWidth: max(1, size * 0.03))
-                KeaBirdShape()
-                    .fill(KeaBrand.ice, style: FillStyle(eoFill: true))
+                Circle().strokeBorder(mood.ring.opacity(motion.glow), lineWidth: max(1, size * 0.035))
+                KeaBirdShape(showsEye: mood != .sleeping)
+                    .fill(KeaBrand.ice.opacity(mood == .sleeping ? 0.7 : 1), style: FillStyle(eoFill: true))
                     .frame(width: size * 0.66, height: size * 0.66)
-                    .rotationEffect(.degrees(tilt), anchor: UnitPoint(x: 0.3, y: 0.85))
-                    .offset(x: -size * 0.02, y: bob)
-                    .shadow(color: AnalystStyle.ice.opacity(mood == .working ? 0.6 : 0.25), radius: size * 0.08)
+                    .scaleEffect(x: 1, y: motion.squash, anchor: .bottom)
+                    .rotationEffect(.degrees(motion.tilt), anchor: UnitPoint(x: 0.3, y: 0.85))
+                    .offset(x: -size * 0.02, y: motion.bob)
+                    .shadow(color: mood.ring.opacity(0.35), radius: size * 0.08)
+                accent(t: t)
             }
             .frame(width: size, height: size)
         }
         .accessibilityHidden(true)
+    }
+
+    private struct Motion { var bob: CGFloat; var tilt: Double; var glow: Double; var squash: CGFloat }
+
+    private static func motion(_ mood: Mood, t: Double, size: CGFloat) -> Motion {
+        switch mood {
+        case .idle: return .init(bob: sin(t * 1.6) * size * 0.025, tilt: sin(t * 0.9) * 2, glow: 0.35, squash: 1)
+        case .listening: return .init(bob: 0, tilt: -8 + sin(t * 1.2) * 1.5, glow: 0.55, squash: 1)
+        case .thinking: return .init(bob: sin(t * 3.2) * size * 0.02, tilt: sin(t * 4.2) * 7, glow: 0.45, squash: 1)
+        case .working: return .init(bob: sin(t * 3.2) * size * 0.02, tilt: sin(t * 1.3) * 3, glow: 0.55 + 0.35 * sin(t * 2.4), squash: 1)
+        case .bullish: return .init(bob: -abs(sin(t * 2.6)) * size * 0.05, tilt: -4, glow: 0.7, squash: 1)
+        case .cautious: return .init(bob: size * 0.02, tilt: 9, glow: 0.65, squash: 0.94)
+        case .celebrating:
+            let hop = abs(sin(t * 4.0))
+            return .init(bob: -hop * size * 0.08, tilt: sin(t * 4.0) * 6, glow: 0.9, squash: 1 - (1 - hop) * 0.06)
+        case .puzzled: return .init(bob: 0, tilt: 14 + sin(t * 2) * 2, glow: 0.5, squash: 1)
+        case .sleeping: return .init(bob: size * 0.03, tilt: 18, glow: 0.25, squash: 0.92)
+        }
+    }
+
+    @ViewBuilder private func accent(t: Double) -> some View {
+        let glyph: String? = switch mood {
+        case .bullish: "arrow.up.right"
+        case .cautious: "exclamationmark"
+        case .celebrating: "sparkles"
+        case .puzzled: "questionmark"
+        case .sleeping: "zzz"
+        case .listening: "ellipsis"
+        default: nil
+        }
+        if let glyph, size >= 28 {
+            Image(systemName: glyph)
+                .font(.system(size: size * 0.2, weight: .bold))
+                .foregroundStyle(mood == .sleeping || mood == .listening ? KeaBrand.welcomeMuted : mood.ring)
+                .padding(size * 0.05)
+                .background(Circle().fill(Color(hex: 0x040525)))
+                .offset(x: size * 0.36, y: -size * 0.36)
+                .opacity(mood == .celebrating ? 0.6 + 0.4 * sin(t * 5) : 1)
+        }
+    }
+}
+
+/// Every mood side by side, at chat and hero sizes. Debug builds open it from Settings; it is
+/// also the source for the brand sheet's screenshots.
+struct KeaCharacterSheet: View {
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Kea, the analyst").font(.display(size: 34, weight: .light)).foregroundStyle(Palette.ink)
+                    Text("A kea is a clever, curious alpine parrot. Kea the analyst is warm and direct, and its manner always matches the evidence: it never looks more confident than the call.")
+                        .font(.kea(.footnote)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                HStack { Spacer(); KeaBirdAvatar(size: 120, mood: .idle); Spacer() }
+                    .padding(.vertical, 18)
+                    .keaFluidField(cornerRadius: 22)
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
+                    ForEach(KeaBirdAvatar.Mood.allCases) { mood in
+                        VStack(spacing: 8) {
+                            KeaBirdAvatar(size: 64, mood: mood)
+                            Text(mood.title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                            Text(mood.use).font(.kea(.caption2)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, minHeight: 170, alignment: .top)
+                        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                }
+            }
+            .padding(18)
+            .readableWidth()
+        }
+        .canvasBackground()
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -124,9 +226,10 @@ struct KeaTabBar: View {
     private var center: some View {
         let selected = router.tabBarSelection == .analyst
         let working = analyst.runs.values.contains(where: \.isActive)
+        let mood: KeaBirdAvatar.Mood = working ? .working : analyst.isThinking ? .thinking : analyst.deskState == .idle || analyst.desk != nil ? .idle : .sleeping
         return Button { select(.analyst) } label: {
             VStack(spacing: 3) {
-                KeaBirdAvatar(size: 50, mood: working ? .working : .idle)
+                KeaBirdAvatar(size: 50, mood: mood)
                     .overlay(Circle().strokeBorder(selected ? AnalystStyle.ice : Color.clear, lineWidth: 2).padding(-3))
                     .shadow(color: AnalystStyle.ultramarine.opacity(0.5), radius: 10, y: 4)
                     .offset(y: -6)

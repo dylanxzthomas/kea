@@ -4529,6 +4529,7 @@ struct CompanyRow: View {
 // MARK: - Company hub
 
 struct CompanyView: View {
+    @EnvironmentObject private var analystDesk: AnalystDeskStore
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.localCompanyNavigation) private var localNavigation
@@ -4697,7 +4698,8 @@ struct CompanyHub: View {
             // What this company is, before any number: the profile's one sentence, with its business model a tap away.
             if tab == .overview, !isDemo, let profile = CompanyAboutProfile.lookup(company) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(profile.whatItDoes)
+                    // Kea's own current description, with this quarter's figures, when it has analyzed the company.
+                    Text(analystDesk.desk?.company(company.symbol)?.business ?? profile.whatItDoes)
                         .font(.kea(.subheadline)).foregroundStyle(Palette.ink.opacity(0.86))
                         .fixedSize(horizontal: false, vertical: true)
                     Button {

@@ -310,6 +310,7 @@ enum Route: Hashable, Codable {
     case savedBrief(String)
     case analystMemo(String)
     case analystCalls
+    case characterSheet
 }
 
 /// Updates lives inside the Today tab and Saved has no tab of its own; both cases remain so
@@ -578,6 +579,8 @@ struct ResearchRootView: View {
         if let start = UserDefaults.standard.string(forKey: "kea.startTab"), let tab = AppTab(rawValue: start) {
             router.tab = tab
             if let memo = UserDefaults.standard.string(forKey: "kea.startMemo") { router.analyst = [.analystMemo(memo)] }
+            if UserDefaults.standard.bool(forKey: "kea.characterSheet") { router.analyst = [.characterSheet] }
+            if UserDefaults.standard.bool(forKey: "kea.allCalls") { router.analyst = [.analystCalls] }
             if let route = UserDefaults.standard.string(forKey: "kea.startCompany") { router.push(.company(route), in: tab) }
             return
         }
@@ -658,6 +661,7 @@ extension View {
                 case .savedBrief(let id): BriefRouteView(id: id, preferSaved: true)
                 case .analystMemo(let ticker): AnalystMemoRouteView(ticker: ticker).id(ticker)
                 case .analystCalls: AnalystCallsLedgerView()
+                case .characterSheet: KeaCharacterSheet()
                 }
             }
             .environment(\.localCompanyNavigation, localCompanyNavigation)

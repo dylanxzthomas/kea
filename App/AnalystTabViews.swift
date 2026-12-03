@@ -199,7 +199,8 @@ struct AnalystAvatar: View {
     var size: CGFloat = 30
     var live = false
     var thinking = false
-    var body: some View { KeaBirdAvatar(size: size, mood: live ? .working : thinking ? .thinking : .idle) }
+    var mood: KeaBirdAvatar.Mood? = nil
+    var body: some View { KeaBirdAvatar(size: size, mood: mood ?? (live ? .working : thinking ? .thinking : .idle)) }
 }
 
 // MARK: - Calls
@@ -293,7 +294,7 @@ private struct AnalystMessageRow: View {
             }
         case .kea:
             HStack(alignment: .top, spacing: 10) {
-                AnalystAvatar(size: 28)
+                AnalystAvatar(size: 30, mood: mood)
                 VStack(alignment: .leading, spacing: 12) {
                     Text(message.text)
                         .font(.kea(.callout))
@@ -322,6 +323,21 @@ private struct AnalystMessageRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+
+    /// The bird reacts to what the message is about, never louder than the call itself.
+    private var mood: KeaBirdAvatar.Mood {
+        if let ticker = message.runTicker, let run = analyst.runs[ticker] {
+            return run.isActive ? .working : run.isPublished ? .celebrating : .puzzled
+        }
+        if message.offline { return .puzzled }
+        let labels = message.calls.compactMap { analyst.desk?.company($0) }
+        if labels.count == 1, let call = labels.first {
+            let word = call.label.lowercased()
+            if word.contains("avoid") || call.conviction == "low" { return .cautious }
+            if word.contains("buy") { return .bullish }
+        }
+        return .idle
     }
 
     @ViewBuilder private func actionButton(_ action: AnalystChatReply.Action) -> some View {

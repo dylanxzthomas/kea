@@ -360,6 +360,9 @@ struct SettingsView: View {
                         NavigationLink { StatePreviewGallery() } label: {
                             SettingsRow(title: "Contract state previews", symbol: "testtube.2", trailing: .chevron)
                         }.buttonStyle(RowPressStyle())
+                        NavigationLink { KeaCharacterSheet() } label: {
+                            SettingsRow(title: "Kea character sheet", symbol: "bird", trailing: .chevron)
+                        }.buttonStyle(RowPressStyle())
                         NavigationLink { AnalystMemoPreviewGallery() } label: {
                             SettingsRow(title: "Analyst memos (test output)", symbol: "text.document", trailing: .chevron)
                         }.buttonStyle(RowPressStyle())
