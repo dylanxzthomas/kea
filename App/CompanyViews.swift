@@ -4161,6 +4161,7 @@ private struct SECListingReader: View {
                     .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 // Price first, as on directory company pages, through this listing's own exact-identity route.
                 CompanyMarketSection(listing: listing, source: marketSource)
+                AnalystCompanyEntry(ticker: listing.symbol, name: listing.name, cik: listing.cik, originTab: router.tab)
                 listedEarningsSummary
                 if case .loaded = state { sectionLinks(reader) }
                 CorporateTransactionEntry(issuers: [listing.cik], recentOnly: false)
@@ -4706,7 +4707,7 @@ struct CompanyHub: View {
                     Button {
                         withMotion(reduceMotion: reduceMotion) { aboutRequest &+= 1 }
                     } label: {
-                        Label("How it makes money", systemImage: "arrow.down")
+                        Label("Revenue model", systemImage: "arrow.down")
                             .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.focus)
                             .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
                     }
@@ -4905,6 +4906,9 @@ struct CompanyHub: View {
         if !priceLeads { latestReport(lead: true) }
         market
         if priceLeads { latestReport(lead: false) }
+        if !isDemo {
+            AnalystCompanyEntry(ticker: company.symbol, name: company.displayName, cik: company.cik, originTab: originTab)
+        }
         if !isDemo {
             CorporateTransactionEntry(issuers: [company.cik], recentOnly: false)
             CompanyPositionsEntry(context: .init(company: company))

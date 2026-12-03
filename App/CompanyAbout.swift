@@ -58,7 +58,7 @@ struct CompanyAboutProfile {
     var customerConcentration: CustomerConcentration? = nil
 
     /// The shared reading order for every profile.
-    static let storyOrder = ["What it does", "How it makes money", "Who pays", "Brief history", "Current focus"]
+    static let storyOrder = ["Business overview", "Revenue model", "Customer base", "Corporate history", "Strategic priorities"]
 
     static func lookup(_ company: ResearchCompany) -> Self? {
         guard let profile = profiles[company.symbol], profile.cik == company.cik else { return nil }
@@ -1058,12 +1058,12 @@ struct CompanyAboutSection: View {
             VStack(alignment: .leading, spacing: 14) {
                 if showsHeading { SectionHeader(title: "About") }
                 if showsIntro {
-                    block("What it does") {
+                    block("Business overview") {
                         Text(profile.whatItDoes).font(.kea(.body)).foregroundStyle(Palette.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                block("How it makes money") {
+                block("Revenue model") {
                     ForEach(profile.howItMakesMoney, id: \.self) { line in
                         Text(line).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1077,7 +1077,7 @@ struct CompanyAboutSection: View {
                     }
                 }
                 if !profile.whoPays.isEmpty {
-                    block("Who pays") {
+                    block("Customer base") {
                         ForEach(profile.whoPays, id: \.self) { line in
                             Text(line).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -1097,7 +1097,7 @@ struct CompanyAboutSection: View {
                     block("Operations") { ForEach(profile.operations, id: \.label) { fact($0) } }
                 }
                 if let background = profile.background, let source = URL(string: background.sourceURL) {
-                    block("Brief history") {
+                    block("Corporate history") {
                         Text(background.text).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                             .fixedSize(horizontal: false, vertical: true)
                         CompactSECFilingLink(title: background.sourceTitle, url: source)
@@ -1106,7 +1106,7 @@ struct CompanyAboutSection: View {
                 }
                 // Qualitative and dated, with its own source inline.
                 if let focus = profile.currentFocus, let source = URL(string: focus.sourceURL) {
-                    block("Current focus") {
+                    block("Strategic priorities") {
                         Text(focus.text).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                             .fixedSize(horizontal: false, vertical: true)
                         Text(CompanyAboutProfile.focusDate(focus)).font(.kea(.caption)).foregroundStyle(Palette.muted)
