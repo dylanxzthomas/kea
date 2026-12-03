@@ -5,6 +5,8 @@ import SwiftUI
 struct AnalystTabView: View {
     @EnvironmentObject private var analyst: AnalystDeskStore
     @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var owner: OwnerResearchStore
+    private var following = CompanyFollowing()
     @State private var draft = ""
     @FocusState private var composing: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -40,6 +42,13 @@ struct AnalystTabView: View {
         .toolbar(.hidden, for: .navigationBar)
         .task {
             await analyst.loadIfNeeded()
+            let directory = following.directory
+            let followed = following.followedSymbols.sorted().map { symbol in
+                (ticker: symbol, name: directory.first { $0.symbol == symbol }?.displayName ?? symbol)
+            }
+            let held = (owner.recentBrokeragePortfolio?.accounts ?? []).flatMap { $0.positions ?? [] }.filter { $0.kind != .etf }
+                .map { (ticker: $0.ticker, name: $0.name) }
+            analyst.noteInterests(held: held, followed: followed)
             #if DEBUG
             if let ask = UserDefaults.standard.string(forKey: "kea.askOnLaunch") {
                 UserDefaults.standard.removeObject(forKey: "kea.askOnLaunch")

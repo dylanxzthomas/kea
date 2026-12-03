@@ -310,6 +310,40 @@ final class AnalystDeskStore: ObservableObject {
 
     func canRun() -> Bool { desk?.budget?.canRun ?? true }
 
+    /// Companies you hold or follow that Kea hasn't written up: offered once a day, held first.
+    func noteInterests(held: [(ticker: String, name: String)], followed: [(ticker: String, name: String)]) {
+        guard let desk, deskState == .loaded else { return }
+        let key = "kea.analyst.suggested." + Self.dayStamp()
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        let covered = Set(desk.companies.map { $0.ticker.uppercased() })
+        let prepared = desk.canAnalyze.map { Set($0.map { $0.ticker.uppercased() }) }
+        var seen = Set<String>()
+        func open(_ list: [(ticker: String, name: String)]) -> [(ticker: String, name: String)] {
+            list.filter { item in
+                let t = item.ticker.uppercased()
+                return !covered.contains(t) && (prepared?.contains(t) ?? true) && seen.insert(t).inserted
+            }
+        }
+        let heldOpen = open(held), followedOpen = open(followed)
+        let picks = Array((heldOpen + followedOpen).prefix(2))
+        guard !picks.isEmpty else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        let names = picks.map(\.name).joined(separator: " and ")
+        let why = heldOpen.isEmpty ? "you follow" : (followedOpen.isEmpty || picks.allSatisfy({ p in heldOpen.contains { $0.ticker == p.ticker } }) ? "you own" : "you own or follow")
+        let cost = desk.budget?.perAnalysisUsdEstimate.map { String(format: " %@ about ten minutes and roughly $%.0f of research.", picks.count == 1 ? "It takes" : "Each takes", $0) } ?? ""
+        messages.append(.init(role: .kea,
+                              text: "One more thing: I haven't written up \(names) yet, and \(why) \(picks.count == 1 ? "it" : "them"). Want me to dig in?\(cost)",
+                              actions: picks.map { pick in
+                                  .init(kind: "run_analysis", ticker: pick.ticker.uppercased(),
+                                        cik: desk.canAnalyze?.first { $0.ticker.caseInsensitiveCompare(pick.ticker) == .orderedSame }?.cik,
+                                        label: "Analyze \(pick.ticker.uppercased())") }))
+    }
+
+    private static func dayStamp() -> String {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: .now)
+        return "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)"
+    }
+
     func startAnalysis(ticker: String, cik: String?) {
         guard let transport, runs[ticker]?.isActive != true else { return }
         let current = generation
