@@ -92,18 +92,18 @@ struct FeedbackClient: Sendable {
         struct Row: Encodable {
             let id: String
             let kind: String
-            let text: String
+            let body: String
             let screen: String
             let app_version: String
             let build: String
             let device: String
-            let os: String
+            let os_version: String
             let screenshot_path: String?
             let created_at: Date
         }
-        let row = Row(id: report.id.uuidString.lowercased(), kind: report.kind.rawValue, text: report.text, screen: report.metadata.screen,
+        let row = Row(id: report.id.uuidString.lowercased(), kind: report.kind.rawValue, body: report.text, screen: report.metadata.screen,
                       app_version: report.metadata.appVersion, build: report.metadata.build, device: report.metadata.device,
-                      os: report.metadata.os, screenshot_path: screenshotPath, created_at: report.createdAt)
+                      os_version: report.metadata.os, screenshot_path: screenshotPath, created_at: report.createdAt)
         var insert = URLRequest(url: baseURL.appendingPathComponent("rest/v1/feedback"))
         insert.httpMethod = "POST"
         insert.setValue("application/json", forHTTPHeaderField: "Content-Type")
