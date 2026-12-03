@@ -4426,14 +4426,6 @@ struct PortfolioHomeView: View {
         .onChange(of: owner.sessionID) { _, _ in linkedAccountScope = "all" }
         .overviewBackground()
         .keaTabTitle("Portfolio")
-        .toolbar {
-            if #available(iOS 26.0, *) {
-                ToolbarItem(placement: .topBarLeading) { Wordmark() }.sharedBackgroundVisibility(.hidden)
-            } else {
-                ToolbarItem(placement: .topBarLeading) { Wordmark() }
-            }
-            ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() }
-        }
         .toolbar(portfolioConnectionCoversContent || hidesLinkedSources ? .hidden : .automatic, for: .navigationBar, .tabBar)
         // This panel lives above the account subtree, which is replaced as soon as authentication begins.
         .keaSidePanel(isPresented: $showsPortfolioConnection, onDismiss: { portfolioConnectionCoversContent = false }) { close in

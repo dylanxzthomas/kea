@@ -251,7 +251,7 @@ enum KeaType {
     }
 
     /// UIKit chrome (navigation titles, tab labels) in the same faces.
-    static let navigationLargeTitle = "Geist-Bold"
+    static let navigationLargeTitle = "Geist-Light"
     static let navigationTitle = "Geist-SemiBold"
     static let tabLabel = "Geist-SemiBold"
 }
@@ -294,14 +294,11 @@ enum KeaChrome {
 }
 
 extension View {
+    /// Tab roots share one title: a large light Geist title that settles into the bar on scroll,
+    /// matching the in-page titles on Today, Kea and Settings.
     func keaTabTitle(_ title: String) -> some View {
         navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Text(title).font(.display(.title3, weight: .semibold)).accessibilityAddTraits(.isHeader)
-                }
-            }
+            .navigationBarTitleDisplayMode(.large)
     }
 }
 

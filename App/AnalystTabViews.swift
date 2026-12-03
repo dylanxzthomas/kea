@@ -173,7 +173,7 @@ private struct AnalystHeader: View {
         HStack(alignment: .center, spacing: 14) {
             AnalystAvatar(size: 52, live: analyst.runs.values.contains(where: \.isActive))
             VStack(alignment: .leading, spacing: 3) {
-                Text("Kea").font(.display(size: 30, weight: .light)).foregroundStyle(Palette.ink)
+                Text("Kea").font(.display(size: 34, weight: .light)).foregroundStyle(Palette.ink)
                 Text(status).font(.kea(.footnote)).foregroundStyle(Palette.muted)
             }
             Spacer(minLength: 0)

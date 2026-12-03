@@ -4670,7 +4670,7 @@ struct CompanyHub: View {
     /// Short recognizable name with Follow beside it when it fits. The ticker is the navigation
     /// title; the full legal name is spoken here and written in About.
     private var identity: some View {
-        let name = Text(company.displayName).font(.display(.largeTitle, weight: .bold)).foregroundStyle(Palette.ink)
+        let name = Text(company.displayName).font(.display(size: 34, weight: .light)).foregroundStyle(Palette.ink)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel("\(company.name), ticker \(company.symbol)")
             .accessibilityAddTraits(.isHeader)
@@ -4899,12 +4899,11 @@ struct CompanyHub: View {
         // card beneath it; without a price the verified report leads on the brand field.
         // The market section keeps one position, so a price that arrives never rebuilds it; only the report moves.
         let priceLeads = marketPriced?.symbol == company.symbol && marketPriced?.priced == true
-        if !priceLeads { latestReport(lead: true) }
         market
-        if priceLeads { latestReport(lead: false) }
         if !isDemo {
             AnalystCompanyEntry(ticker: company.symbol, name: company.displayName, cik: company.cik, originTab: originTab)
         }
+        latestReport(lead: false)
         if !isDemo {
             CorporateTransactionEntry(issuers: [company.cik], recentOnly: false)
             CompanyPositionsEntry(context: .init(company: company))

@@ -1422,14 +1422,7 @@ struct FilingPreviewSurface: View {
 struct TodayHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .center) {
-                Wordmark()
-                Spacer(minLength: 8)
-                SettingsToolbarButton()
-                    .foregroundStyle(Palette.ink)
-            }
-            .padding(.bottom, 10)
-            Text("Today").font(.display(.largeTitle, weight: .bold)).foregroundStyle(Palette.ink)
+            Text("Today").font(.display(size: 34, weight: .light)).foregroundStyle(Palette.ink)
                 .accessibilityAddTraits(.isHeader)
             Text(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()))
                 .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
