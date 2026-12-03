@@ -139,7 +139,7 @@ struct AnalystTabView: View {
                 }
             }
             HStack(alignment: .bottom, spacing: 10) {
-                TextField("Ask Kea, or say “analyze MSFT”", text: $draft, axis: .vertical)
+                TextField("Ask Kea anything, or “analyze AMZN”", text: $draft, axis: .vertical)
                     .font(.kea(.body))
                     .lineLimit(1...5)
                     .focused($composing)
