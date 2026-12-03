@@ -717,8 +717,8 @@ struct AnalystLensView: View {
                         }
                         if let figures = item.figures, !figures.isEmpty {
                             FlowLayout(spacing: 6) {
-                                ForEach(figures.keys.sorted(), id: \.self) { name in
-                                    Text("\(name.replacingOccurrences(of: "_", with: " ")) \(Self.format(figures[name] ?? 0))")
+                                ForEach(figures.keys.sorted().filter { !$0.hasSuffix("_estimated") }, id: \.self) { name in
+                                    Text("\(Self.label(name)) \(Self.format(figures[name] ?? 0, name: name))")
                                         .font(.mono(.caption2, weight: .medium)).foregroundStyle(Palette.muted)
                                         .padding(.horizontal, 8).padding(.vertical, 4)
                                         .background(Palette.raised, in: Capsule())
@@ -735,8 +735,26 @@ struct AnalystLensView: View {
         }
     }
 
-    /// Ratios under 3 read as percents; larger figures as plain numbers.
-    static func format(_ value: Double) -> String {
-        abs(value) < 3 ? String(format: "%.1f%%", value * 100) : String(format: "%.1f", value)
+    static func label(_ name: String) -> String {
+        name.replacingOccurrences(of: "_pct", with: "%").replacingOccurrences(of: "roic", with: "ROIC")
+            .replacingOccurrences(of: "ebitda", with: "EBITDA").replacingOccurrences(of: "_", with: " ")
+    }
+
+    /// Reads the figure's name to format it: counts and years as whole numbers, per-share as dollars,
+    /// "x_to_y" as a multiple, rates as percents, large amounts in $B or $M.
+    static func format(_ value: Double, name: String) -> String {
+        let n = name.lowercased()
+        if n.contains("year") || n.contains("raises") || n.contains("opportunities") || n.contains("count") {
+            return String(Int(value.rounded()))
+        }
+        if n.contains("per_share") { return String(format: "$%.2f", value) }
+        if n.contains("_to_") { return String(format: "%.2fx", value) }
+        if ["roic", "payout", "growth", "margin", "return", "yield", "gap", "discount"].contains(where: n.contains) {
+            return String(format: "%.1f%%", value * 100)
+        }
+        if abs(value) >= 1e9 { return String(format: "$%.1fB", value / 1e9) }
+        if abs(value) >= 1e6 { return String(format: "$%.0fM", value / 1e6) }
+        if abs(value) >= 100 { return String(format: "$%.2f", value) }
+        return String(format: "%.2f", value)
     }
 }
