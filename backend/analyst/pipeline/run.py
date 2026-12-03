@@ -11,7 +11,7 @@ fail is not published.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime, timezone
 import json
 import re
 import time
@@ -19,6 +19,7 @@ import time
 from .. import conviction as conviction_rules
 from .. import drivers as driver_code
 from .. import publish, ratings
+from .. import trace as trace_builder
 from ..desk import PipelineFailure
 from .paths import ASSETS
 
@@ -63,8 +64,46 @@ class Pipeline:
         self.budget = budget
         self.today = today
         self.coverage = coverage()
+        self.last_trace = None
+
+    def take_trace(self):
+        """The trace of the job that just finished (published or failed), once."""
+        trace, self.last_trace = self.last_trace, None
+        return trace
 
     def __call__(self, ticker: str, cik, progress) -> dict:
+        collected = {"ticker": ticker, "cik": cik}
+        since = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        started = time.time()
+        self.last_trace = None
+        try:
+            memo = self._run(ticker, cik, progress, collected)
+        except Exception as exc:
+            reason = str(exc) if isinstance(exc, PipelineFailure) else "The analysis failed before it could be checked."
+            self.last_trace = self._trace(collected, since, started, status="failed", reason=reason)
+            raise
+        self.last_trace = self._trace(collected, since, started, status="published")
+        return memo
+
+    def _trace(self, collected: dict, since: str, started: float, *, status: str, reason=None):
+        """Everything the job computed, for the developer. Never lets a trace problem fail the job."""
+        try:
+            records = collected.get("records")
+            if not records:
+                records = [{"variant": variant, "cik": collected.get("cik"), "ticker": collected.get("ticker"), "company": collected.get("name"),
+                            "written_on": collected.get("today"), "lead": w.get("lead"), "challenges": w.get("challenges"), "final": w.get("final"),
+                            "driver_steps": collected.get("driver_steps")}
+                           for variant, w in zip(("a", "b"), collected.get("written") or [])]
+            return trace_builder.from_records(
+                records, pool=collected.get("pool"), memo=collected.get("memo"), ledger=getattr(self.budget, "ledger", None),
+                setup=collected.get("setup"), since=since, found=collected.get("found"), status=status, reason=reason,
+                seconds=round(time.time() - started, 1))
+        except Exception:
+            return {"schema_version": trace_builder.SCHEMA, "status": status, "reason": reason, "ticker": collected.get("ticker"),
+                    "company": collected.get("name"), "written_on": collected.get("today"), "steps": [], "drivers": [], "runs": [],
+                    "calculation": None, "checks": None, "news": None, "trace_error": "The trace could not be assembled."}
+
+    def _run(self, ticker: str, cik, progress, collected: dict) -> dict:
         from . import documents, driverstep, latest, news as news_step, providers, reader, roles, scenarios, wide
         from .check import check_figures
         from .memo_prompts import CHAIR_PRO, FORENSIC, LEAD_PRO, SKEPTIC, rules
@@ -78,6 +117,7 @@ class Pipeline:
         setup = f"kea-{today}"
         evidence = json.loads((EVIDENCE / f"{cik}.json").read_text())
         name = evidence["company"]["short_name"]
+        collected.update(cik=cik, name=name, today=today, setup=setup)
 
         progress("reading", f"Reading {name}'s latest annual and quarterly reports, results release and earnings call.")
         try:
@@ -87,6 +127,7 @@ class Pipeline:
         release = next((d for d in docs if d["kind"] == "results-release"), None)
         progress("researching", f"Searching about twenty news topics on {name} at once and reading every page.")
         found = news_step.gather_news(cik, name, ticker, today, release and release["filed"], setup)
+        collected["found"] = found
         progress("reading", "Reading last year's report, the proxy, recent 8-Ks, earlier calls and competitors' results.")
         docs, insiders = wide.fetch(cik, ticker, docs, today, found["competitors"])
         read = reader.read_all(cik, docs, "haiku", setup)
@@ -111,6 +152,8 @@ class Pipeline:
 
         progress("researching", "Working out which few things decide this company's value, and checking each against its history.")
         drivers_found = driverstep.gather(cik, name, ticker, today, shared, setup)
+        collected["driver_steps"] = {"map": drivers_found["map"], "history": drivers_found["history"],
+                                     "blind_spots": drivers_found["blind_spots"], "research": drivers_found["research"]}
         block = {
             "drivers": [{**d, "history": drivers_found["history"]["drivers"].get(d["name"], "This driver's measure is not in the quarterly results release, so it has no verified history."),
                          "research": {"reading": r["reading"], "items": r["items"]}} for d, r in zip(drivers_found["map"]["drivers"], drivers_found["research"])],
@@ -146,9 +189,11 @@ class Pipeline:
         progress("writing", "Writing the case twice, independently: a lead analyst, a forensic checker, an opposing analyst and a chair.")
         with ThreadPoolExecutor(2) as pool:
             written = list(pool.map(write, ("a", "b")))
+        collected["written"] = written
 
         progress("checking", "Checking every quote against the filings, every figure against the numbers, and every citation.")
         records = []
+        collected["records"] = records
         for variant, w in zip(("a", "b"), written):
             result = checks(cik, w["final"], file, w["lead"], documents=documents, reader=reader, check_figures=check_figures)
             calc = w["final"].get("calculated_by_code") or {}
@@ -163,17 +208,20 @@ class Pipeline:
                 "checks": result, "figures_freshness": freshness,
                 "documents": [{**{k: d.get(k) for k in ("doc_id", "kind", "period", "filed", "about", "short") if d.get(k) is not None or k not in ("about", "short")},
                                "notes_kept": len(r["notes"])} for d, r in zip(docs, read)],
-                "driver_steps": {"map": drivers_found["map"], "history": drivers_found["history"], "blind_spots": drivers_found["blind_spots"]},
-                "final": w["final"], "lead": w["lead"],
+                "driver_steps": {"map": drivers_found["map"], "history": drivers_found["history"], "blind_spots": drivers_found["blind_spots"],
+                                 "research": drivers_found["research"]},
+                "final": w["final"], "lead": w["lead"], "challenges": w["challenges"],
                 "sources": {"notes": {n["id"]: {"doc": n["doc"], "quote": n["quote"]} for n in file["document_notes"]},
                             "news": {n["id"]: {"claim": n.get("claim") or n.get("summary") or n.get("what_matters"), "corroboration": n["corroboration"],
                                                "urls": [s["url"] for s in n["sources"]]} for n in file["news"] + file["competitors"] + [file["consensus"]]}},
             })
         pool_view = publish.pool_runs(records)
+        collected["pool"] = pool_view
         rep = publish.representative(records, pool_view)
         place = {"label": rep["calculated"].get("rating") or "Hold", "rank": 0, "ranked_among": 0}  # the desk re-ranks on every read
         memo = publish.contract(rep, pool_view, place, runs=len(records))
         memo["implied_gap"] = publish.gap(pool_view)
+        collected["memo"] = memo
         return memo
 
 

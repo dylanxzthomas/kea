@@ -19,6 +19,7 @@ import tempfile
 import threading
 
 from . import publish
+from . import trace as trace_builder
 
 PACKAGED = Path(__file__).resolve().parent / "published"
 TICKER = re.compile(r"[A-Z][A-Z0-9.\-]{0,9}")
@@ -130,6 +131,47 @@ class AnalystDesk:
         if not valid_ticker(ticker):
             raise ValueError("Invalid ticker.")
         return self._memos().get(ticker)
+
+    # ---- traces --------------------------------------------------------
+    def trace(self, ticker: str):
+        """How the published call was reached (analyst-trace-v1), or None. Kept traces come first; a memo
+        published before traces were kept gets one rebuilt from the job's cached files and the ledger."""
+        if not valid_ticker(ticker):
+            raise ValueError("Invalid ticker.")
+        found = None
+        for folder in (self.state_dir / "traces", self.packaged_dir / "traces"):
+            path = folder / f"{ticker}.json"
+            try:
+                found = json.loads(path.read_text())
+                break
+            except (OSError, ValueError):
+                continue
+        memo = self.memo(ticker)
+        if found is None:
+            if memo is None:
+                return None
+            ledger = getattr(self.budget, "ledger", None)
+            found = trace_builder.from_published(memo, work_dir=self.state_dir / "documents" / "memos-work", ledger=ledger)
+        if memo is not None and isinstance(found.get("calculation"), dict) and found.get("status", "published") == "published" \
+                and found.get("written_on") == memo.get("written_on"):
+            # The desk ranks on every read; the trace shows today's place.
+            found["calculation"].update({k: memo.get(k) for k in ("rank", "ranked_among", "label")})
+        return found
+
+    def _save_trace(self, ticker: str) -> None:
+        take = getattr(self.pipeline, "take_trace", None)
+        if take is None:
+            return
+        try:
+            trace = take()
+            if not isinstance(trace, dict):
+                return
+            stamp = re.sub(r"[^0-9A-Za-z]", "", self.now())[:15] or "unknown"
+            folder = self.state_dir / "traces"
+            _write_json(folder / f"{ticker}.json", trace)
+            _write_json(folder / f"{ticker}-{stamp}.json", trace)
+        except Exception:
+            pass  # a trace never decides whether a call is published
 
     def desk(self) -> dict:
         memos = self._memos()
@@ -244,11 +286,13 @@ class AnalystDesk:
             if not isinstance(memo, dict) or memo.get("ticker") != ticker:
                 raise ValueError("The analysis did not produce a memo for this company.")
             _write_json(self.state_dir / "published" / f"{ticker}.json", memo)
+            self._save_trace(ticker)
             cost = None if spent_before is None else round(max(self.budget.spent() - spent_before, 0.0), 4)
             self._update(ticker, status="published", step="Published.", finished_at=self.now(), error=None,
                          **({} if cost is None else {"cost_usd": cost}))
         except Exception as exc:  # the reason is shown to the owner; never a key or private text
             reason = str(exc) if isinstance(exc, (RunRefused, PipelineFailure)) else "The analysis failed before it could be checked."
+            self._save_trace(ticker)
             cost = None if spent_before is None else round(max(self.budget.spent() - spent_before, 0.0), 4)
             self._update(ticker, status="failed", step=reason, error=type(exc).__name__, finished_at=self.now(),
                          **({} if cost is None else {"cost_usd": cost}))

@@ -3,6 +3,7 @@
 GET  /owner/v1/analyst-desk
 GET  /owner/v1/analyst-memo?ticker=X
 GET  /owner/v1/analyst-runs?ticker=X
+GET  /owner/v1/analyst-trace?ticker=X   (how the call was reached: steps, drivers, roles, calculation, checks)
 POST /owner/v1/analyst-runs   {"ticker": "MSFT", "cik": "0000789019" | null}
 POST /owner/v1/analyst-chat   {"messages": [{"role": "user"|"assistant", "text": str}], "ticker": str (optional)}
 
@@ -19,7 +20,8 @@ DESK_ROUTE = "/owner/v1/analyst-desk"
 MEMO_ROUTE = "/owner/v1/analyst-memo"
 RUNS_ROUTE = "/owner/v1/analyst-runs"
 CHAT_ROUTE = "/owner/v1/analyst-chat"
-GET_ROUTES = frozenset({DESK_ROUTE, MEMO_ROUTE, RUNS_ROUTE})
+TRACE_ROUTE = "/owner/v1/analyst-trace"
+GET_ROUTES = frozenset({DESK_ROUTE, MEMO_ROUTE, RUNS_ROUTE, TRACE_ROUTE})
 POST_ROUTES = frozenset({RUNS_ROUTE, CHAT_ROUTE})
 
 
@@ -60,6 +62,12 @@ def handle_get(handler, desk) -> None:
                 handler.send_json(404, {"error": f"Kea hasn't published an analysis of {ticker} yet."})
             else:
                 handler.send_json(200, memo)
+        elif target.path == TRACE_ROUTE:
+            trace = desk.trace(ticker)
+            if trace is None:
+                handler.send_json(404, {"error": f"Kea has no trace for {ticker}."})
+            else:
+                handler.send_json(200, trace)
         else:
             handler.send_json(200, {"run": desk.run(ticker)})
     except Exception:
