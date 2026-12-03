@@ -45,6 +45,8 @@ struct KeaApp: App {
                     connectAccountHooks()
                 }
                 .onChange(of: account.session) { _, _ in connectAccountHooks() }
+                // Friends (signed-in members) reach Kea's public route with their own sign-in.
+                .task(id: account.session?.accessToken) { await keepMemberConnected() }
                 .environmentObject(priceAlertChecks)
                 .environmentObject(linkedFilingStore)
                 .environmentObject(reportingNotifications)
@@ -125,6 +127,21 @@ struct KeaApp: App {
         hooks.accessToken = { [weak store] in await store?.validSession()?.accessToken }
         hooks.signOut = { [weak store] in await store?.signOut() }
         hooks.deleteAccount = { [weak store] in try await store?.deleteAccount() }
+    }
+
+    /// Connects a signed-in member to the public analyst route and refreshes their token before it
+    /// expires. The owner's own private connection always wins on the owner's phone.
+    @MainActor private func keepMemberConnected() async {
+        guard let url = KeaConfig.shared.analystURL, let session = account.session else { return }
+        if !ownerStore.isMemberConnection {
+            await ownerStore.loadRememberedConnection()
+            if ownerStore.isConnected || ownerStore.rememberedConnectionOrigin != nil { return }
+        }
+        try? ownerStore.connectMember(analystURL: url, accessToken: session.accessToken)
+        let wait = max(60, session.expiresAt - Date().timeIntervalSince1970 - 120)
+        do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+        // Refreshing publishes a new session, which restarts this task with the new token.
+        _ = await account.validSession()
     }
 
     private var filingRefreshEnabled: Bool {

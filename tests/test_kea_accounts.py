@@ -85,9 +85,10 @@ class UserAccessTests(AssistantFixture):
         self.assertEqual(call(self.service, "/owner/v1/companies", bearer=JWT)[0], 200)  # public directory
         for path in ("/owner/v1/listing-watch", "/owner/v1/filing-watch", "/owner/v1/brokerage", "/owner/v1/drafts?symbol=NVDA",
                      "/owner/v1/analyst?symbol=NVDA", "/assistant/v1/capabilities"):
-            self.assertEqual(call(self.service, path, bearer=JWT)[0], 401, path)
+            # Signed-in members get "not available" (404), not "signed out", on owner-only routes.
+            self.assertEqual(call(self.service, path, bearer=JWT)[0], 404, path)
         status, _ = call(self.service, "/owner/v1/brokerage-connect", method="POST", body={}, bearer=JWT)
-        self.assertEqual(status, 401)
+        self.assertEqual(status, 404)
 
     def test_unknown_or_missing_token_is_refused(self):
         self.assertEqual(call(self.service, analyst_routes.DESK_ROUTE, bearer=OTHER_JWT)[0], 401)

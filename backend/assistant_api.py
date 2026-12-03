@@ -383,11 +383,16 @@ def make_handler(service, *, token, limiter=None, request_policy=None):
                 return False
             if candidate and len(candidate) == len(token) and hmac.compare_digest(candidate, token):
                 return True  # the owner: every route, no daily limits
-            if user_accounts.looks_like_jwt(candidate) and user_accounts.user_route_allowed(self.command, self.path):
+            if user_accounts.looks_like_jwt(candidate):
                 user = users.verify(candidate)
                 if user is not None:
-                    self.kea_user = user
-                    return True
+                    if user_accounts.user_route_allowed(self.command, self.path):
+                        self.kea_user = user
+                        return True
+                    # A signed-in member asking for an owner-only route: "not available", not "signed out",
+                    # so the app hides that feature instead of dropping the member's connection.
+                    self.send_json(404, {"error": "This isn't available on your Kea account."})
+                    return False
             self.send_json(401, {"error": "Sign in to Kea to continue."})
             return False
 

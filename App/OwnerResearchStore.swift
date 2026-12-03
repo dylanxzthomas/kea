@@ -359,6 +359,21 @@ final class OwnerResearchStore: ObservableObject {
         beginConnect(proposed, address: address, remembering: intent, forgetRememberedOnSuccess: !remember)
     }
 
+    /// True when this session is a signed-in Kea member on the public analyst route (not the owner).
+    @Published private(set) var isMemberConnection = false
+
+    /// A signed-in member reaches the public Kea route with their Supabase access token. The server
+    /// allows members only the analyst and public-data routes; brokerage stays the owner's.
+    func connectMember(analystURL: URL, accessToken: String) throws {
+        guard analystURL.scheme == "https", let host = analystURL.host(), !accessToken.isEmpty else {
+            throw OwnerResearchError.invalidConnection
+        }
+        let origin = "https://" + host + (analystURL.port.map { ":\($0)" } ?? "")
+        let proposed = try remoteFactory(analystURL.absoluteString, accessToken, origin)
+        beginConnect(proposed, address: analystURL.absoluteString)
+        isMemberConnection = true
+    }
+
     /// Internal connection seam used only by the ephemeral import capability.
     func importedConnectionLoaders(address: String, sessionToken: String, approvedHTTPSOrigin: String?) throws -> OwnerResearchLoaders {
         if let origin = approvedHTTPSOrigin { return try remoteFactory(address, sessionToken, origin) }
@@ -402,6 +417,7 @@ final class OwnerResearchStore: ObservableObject {
     }
 
     func disconnect() {
+        isMemberConnection = false
         clearSession()
         forgetRememberedConnection()
     }
