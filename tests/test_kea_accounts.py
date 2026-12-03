@@ -2,6 +2,7 @@
 No network: Supabase is a fake `fetch`; the analyst desk and chat are fakes."""
 from datetime import datetime, timezone
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -81,7 +82,9 @@ class UserAccessTests(AssistantFixture):
 
     def test_user_reaches_analyst_but_not_owner_routes(self):
         self.assertEqual(call(self.service, analyst_routes.DESK_ROUTE, bearer=JWT)[0], 200)
-        for path in ("/owner/v1/companies", "/owner/v1/brokerage", "/owner/v1/drafts?symbol=NVDA", "/assistant/v1/capabilities"):
+        self.assertEqual(call(self.service, "/owner/v1/companies", bearer=JWT)[0], 200)  # public directory
+        for path in ("/owner/v1/listing-watch", "/owner/v1/filing-watch", "/owner/v1/brokerage", "/owner/v1/drafts?symbol=NVDA",
+                     "/owner/v1/analyst?symbol=NVDA", "/assistant/v1/capabilities"):
             self.assertEqual(call(self.service, path, bearer=JWT)[0], 401, path)
         status, _ = call(self.service, "/owner/v1/brokerage-connect", method="POST", body={}, bearer=JWT)
         self.assertEqual(status, 401)
@@ -262,3 +265,59 @@ class ProfileTailoringTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RouteTableTests(unittest.TestCase):
+    """Every server route, classified. A route found in the source but missing here fails, so
+    a new route can't become user-reachable (or go unreviewed) by accident."""
+
+    USER = {
+        "/owner/v1/analyst-desk", "/owner/v1/analyst-memo", "/owner/v1/analyst-runs", "/owner/v1/analyst-trace",
+        "/owner/v1/analyst-news", "/owner/v1/analyst-lenses", "/owner/v1/analyst-chat",
+        "/owner/v1/market/", "/owner/v1/market-benchmark", "/owner/v1/quotes", "/owner/v1/listing-market", "/owner/v1/listing-quotes",
+        "/owner/v1/companies", "/owner/v1/listings", "/owner/v1/listing",
+        "/owner/v1/financials", "/owner/v1/filings", "/owner/v1/quarter-report", "/owner/v1/annual-report",
+        "/owner/v1/prospectus-financials", "/owner/v1/listing-report", "/owner/v1/listed-earnings",
+        "/owner/v1/trailing-financials", "/owner/v1/holdings-filings", "/owner/v1/listing-analyst-evidence",
+        "/owner/v1/reporting-calendar", "/owner/v1/issuer-news",
+        "/owner/v1/stock-screen", "/owner/v1/screen-industries", "/owner/v1/industry-peers",
+        "/owner/v1/valuation-reference", "/owner/v1/treasury-reference", "/owner/v1/dividend-schedule", "/owner/v1/listing-insider",
+    }
+    OWNER = {
+        # the owner's brokerage
+        "/owner/v1/brokerage", "/owner/v1/brokerage-history", "/owner/v1/brokerage-activity",
+        "/owner/v1/brokerage-options", "/owner/v1/brokerage-connect",
+        # owner drafts and the private assistant
+        "/owner/v1/drafts", "/owner/v1/draft", "/assistant/v1/questions", "/assistant/v1/research",
+        "/assistant/v1/jobs", "/assistant/v1/capabilities",
+        # the owner's watches
+        "/owner/v1/listing-watch", "/owner/v1/listing-watch/batch", "/owner/v1/filing-watch",
+        # licensed third-party estimates and ratings (not public-source)
+        "/owner/v1/analyst", "/owner/v1/listing-analyst",
+    }
+
+    def source_routes(self):
+        root = Path(__file__).resolve().parent.parent / "backend"
+        text = "\n".join(p.read_text() for p in [*root.glob("*.py"), *(root / "analyst").glob("*.py")])
+        found = set(re.findall(r'"(/(?:owner|assistant)/v1/[a-z0-9\-/]*)"', text))
+        return {route for route in found if not route.endswith("/v1/")}
+
+    def test_every_route_is_classified(self):
+        self.assertFalse(self.USER & self.OWNER)
+        unclassified = self.source_routes() - self.USER - self.OWNER
+        self.assertFalse(unclassified, f"Classify these routes in RouteTableTests: {sorted(unclassified)}")
+
+    def test_user_routes_are_exactly_the_user_column(self):
+        for route in self.USER:
+            sample = route + "NVDA" if route.endswith("/") else route
+            method = "POST" if route == "/owner/v1/analyst-chat" else "GET"
+            self.assertTrue(user_route_allowed(method, sample), route)
+
+    def test_owner_routes_stay_owner_only(self):
+        for route in self.OWNER:
+            for method in ("GET", "POST"):
+                self.assertFalse(user_route_allowed(method, route), f"{method} {route}")
+
+    def test_writes_stay_owner_only_except_analyst_posts(self):
+        for route in self.USER - {"/owner/v1/analyst-chat", "/owner/v1/analyst-runs", "/owner/v1/analyst-news"}:
+            self.assertFalse(user_route_allowed("POST", route), route)

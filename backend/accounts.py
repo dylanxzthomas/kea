@@ -36,9 +36,29 @@ _JWT = re.compile(r"[A-Za-z0-9_\-]{8,2048}\.[A-Za-z0-9_\-]{8,2048}\.[A-Za-z0-9_\
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.ASCII)
 _MAX_RESPONSE = 256 * 1024
 
-# What a signed-in user may reach. Everything else is the owner's.
-USER_GET_ROUTES = frozenset({*analyst_routes.GET_ROUTES, MARKET_BENCHMARK_ROUTE, "/owner/v1/quotes",
-                             LISTING_MARKET_ROUTE, LISTING_QUOTES_ROUTE})
+# What a signed-in user may reach: read-only routes over public-source data (SEC filings and
+# figures, issuer news and calendars, Treasury yields, market prices) and Kea's own analysis.
+# Anything not listed is the owner's: brokerage, owner drafts and assistant jobs, the owner's
+# followed-listing and filing watches, and licensed third-party estimates. New routes are
+# owner-only until added here (tests/test_kea_accounts.py lists every route).
+USER_GET_ROUTES = frozenset({
+    *analyst_routes.GET_ROUTES,
+    # prices
+    MARKET_BENCHMARK_ROUTE, "/owner/v1/quotes", LISTING_MARKET_ROUTE, LISTING_QUOTES_ROUTE,
+    # company directory and SEC listings
+    "/owner/v1/companies", "/owner/v1/listings", "/owner/v1/listing",
+    # filed figures, filings and reports
+    "/owner/v1/financials", "/owner/v1/filings", "/owner/v1/quarter-report", "/owner/v1/annual-report",
+    "/owner/v1/prospectus-financials", "/owner/v1/listing-report", "/owner/v1/listed-earnings",
+    "/owner/v1/trailing-financials", "/owner/v1/holdings-filings", "/owner/v1/listing-analyst-evidence",
+    # calendars and issuer news
+    "/owner/v1/reporting-calendar", "/owner/v1/issuer-news",
+    # screens, industries and peers
+    "/owner/v1/stock-screen", "/owner/v1/screen-industries", "/owner/v1/industry-peers",
+    # reference data
+    "/owner/v1/valuation-reference", "/owner/v1/treasury-reference", "/owner/v1/dividend-schedule",
+    "/owner/v1/listing-insider",
+})
 USER_POST_ROUTES = frozenset(analyst_routes.POST_ROUTES)
 
 # Which posts count against which daily allowance.
