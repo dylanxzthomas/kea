@@ -138,8 +138,10 @@ class AnalystDesk:
         companies = [{k: m.get(k) for k in DESK_FIELDS} for m in sorted(memos.values(), key=edge, reverse=True)]
         with self._lock:
             runs = [dict(r) for r in sorted(self._runs.values(), key=lambda r: r.get("started_at") or "", reverse=True)]
+        coverage = getattr(self.pipeline, "coverage", None)
         return {"schema_version": "analyst-desk-v1", "generated_at": self.now(), "budget": self.budget_status(),
-                "companies": companies, "runs": runs}
+                "companies": companies, "runs": runs,
+                "can_analyze": [{"ticker": t, "cik": c} for t, c in sorted(coverage.items())] if coverage else []}
 
     def budget_status(self) -> dict:
         if self.budget is None or self.pipeline is None:
@@ -185,6 +187,9 @@ class AnalystDesk:
                 if current["ticker"] == ticker:
                     raise RunRefused(f"An analysis of {ticker} is already running.")
                 raise RunRefused(f"Kea is already analyzing {current['ticker']}. One analysis runs at a time.")
+            coverage = getattr(self.pipeline, "coverage", None)
+            if coverage is not None and ticker not in coverage:
+                raise RunRefused(f"Kea doesn't have {ticker}'s financial history prepared yet, so it can't analyze it today.")
             if not self.budget.can_cover(self.budget.estimate):
                 raise RunRefused("The analysis budget can't cover another full analysis. Raise the cap to run more.")
             run = {"ticker": ticker, "cik": cik, "status": "queued", "step": "Waiting to start.",

@@ -56,6 +56,8 @@ class LabBudget:
         file_values = read_env_file(env_file)
         merged = {**file_values, **{k: v for k, v in environ.items() if k in ("ANTHROPIC_API_KEY", "LAB_BUDGET_USD")}}
         self._key = merged.get("ANTHROPIC_API_KEY") or None
+        # The document fetchers read these two from the environment, as in the lab.
+        self.document_settings = {k: file_values[k] for k in ("SEC_USER_AGENT", "ALPHAVANTAGE_API_KEY") if file_values.get(k)}
         try:
             self.cap = float(merged.get("LAB_BUDGET_USD", "0"))
         except ValueError:
@@ -223,7 +225,7 @@ class ClaudeClient:
         for _ in range(6):  # a paused turn is resumed by sending the partial reply back
             body = {"model": spec["id"], "max_tokens": max_tokens, "stream": True, "output_config": {"effort": effort},
                     "system": system, "messages": messages,
-                    "tools": [{"type": "web_search_20260209", "name": "web_search", "max_uses": max_searches}]}
+                    "tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": max_searches}]}
             blocks, usage, stop = self._stream(body)
             fresh += usage.get("input_tokens") or 0
             written += usage.get("cache_creation_input_tokens") or 0
