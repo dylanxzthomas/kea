@@ -353,6 +353,9 @@ struct SettingsView: View {
                         NavigationLink { StatePreviewGallery() } label: {
                             SettingsRow(title: "Contract state previews", symbol: "testtube.2", trailing: .chevron)
                         }.buttonStyle(RowPressStyle())
+                        NavigationLink { AnalystMemoPreviewGallery() } label: {
+                            SettingsRow(title: "Analyst memos (test output)", symbol: "text.document", trailing: .chevron)
+                        }.buttonStyle(RowPressStyle())
                         NavigationLink { FinancialNumberMotionPreview() } label: {
                             SettingsRow(title: "Number motion preview", symbol: "textformat.123", trailing: .chevron)
                         }.buttonStyle(RowPressStyle())
