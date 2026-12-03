@@ -18,7 +18,7 @@ import re
 import tempfile
 import threading
 
-from . import publish
+from . import pricing, publish
 from . import trace as trace_builder
 
 PACKAGED = Path(__file__).resolve().parent / "published"
@@ -28,7 +28,9 @@ STATUSES = ("queued", "reading", "researching", "writing", "checking", "publishe
 ACTIVE = {"queued", "reading", "researching", "writing", "checking"}
 DESK_FIELDS = ("ticker", "company", "cik", "label", "conviction", "implied_annual_return", "required_return",
                "share_price", "price_date", "written_on", "summary", "runs_agree",
-               "buy_below", "priced_about_right_at", "avoid_above", "rank", "ranked_among", "business")
+               "buy_below", "priced_about_right_at", "avoid_above", "rank", "ranked_among", "business",
+               "current_price", "current_price_date", "price_source", "repriced", "since_call_return", "label_changed_since_call",
+               "called_on", "called_price", "called_label")
 
 
 class RunRefused(ValueError):
@@ -67,11 +69,14 @@ class AnalystDesk:
     `pipeline(ticker, cik, progress)` returns the memo dict to publish or raises; `progress(status, step)`
     reports each stage. Both are injectable so tests never reach a provider."""
 
-    def __init__(self, state_dir: Path, *, budget=None, pipeline=None, packaged_dir: Path = PACKAGED, now=utc_now, start_worker=True):
+    def __init__(self, state_dir: Path, *, budget=None, pipeline=None, packaged_dir: Path = PACKAGED, now=utc_now, start_worker=True,
+                 prices=None):
         self.state_dir = Path(state_dir)
         self.packaged_dir = Path(packaged_dir)
         self.budget = budget
         self.pipeline = pipeline
+        # Latest daily closes (pricing.MarketCloses) or None: published calls are then served as published.
+        self.prices = prices
         self.now = now
         self._lock = threading.Lock()
         self._wake = threading.Condition(self._lock)
@@ -82,6 +87,10 @@ class AnalystDesk:
         if start_worker and pipeline is not None:
             self._thread = threading.Thread(target=self._work, name="kea-analyst-worker", daemon=True)
             self._thread.start()
+        self._price_thread = None
+        if start_worker and prices is not None:
+            self._price_thread = threading.Thread(target=self._keep_prices, name="kea-analyst-prices", daemon=True)
+            self._price_thread.start()
 
     # ---- published set -------------------------------------------------
     def _memo_files(self) -> dict:
@@ -111,6 +120,11 @@ class AnalystDesk:
                 memos[ticker] = memo
         if not memos:
             return memos
+        # Today's arithmetic on the cases as published; the call as published stays frozen beside it.
+        spread = publish.calibration_spread()
+        for ticker in list(memos):
+            close = self.prices.latest_close(ticker) if self.prices is not None else None
+            memos[ticker] = pricing.reprice_memo(memos[ticker], close, spread=spread)
         current = {}
         for memo in memos.values():
             gap = memo.get("implied_gap")
@@ -125,6 +139,7 @@ class AnalystDesk:
                 memo.update(place)
                 memo["summary"] = publish.headline(memo["company"], memo["label"], memo["conviction"],
                                                    memo.get("implied_annual_return"), memo["required_return"])
+            memo["label_changed_since_call"] = bool(memo.get("called_label")) and memo.get("label") != memo.get("called_label")
         return memos
 
     def memo(self, ticker: str):
@@ -286,6 +301,7 @@ class AnalystDesk:
             memo = self.pipeline(ticker, cik, progress)
             if not isinstance(memo, dict) or memo.get("ticker") != ticker:
                 raise ValueError("The analysis did not produce a memo for this company.")
+            memo = self._freeze_call(memo)
             _write_json(self.state_dir / "published" / f"{ticker}.json", memo)
             self._save_trace(ticker)
             cost = None if spent_before is None else round(max(self.budget.spent() - spent_before, 0.0), 4)
@@ -297,6 +313,44 @@ class AnalystDesk:
             cost = None if spent_before is None else round(max(self.budget.spent() - spent_before, 0.0), 4)
             self._update(ticker, status="failed", step=reason, error=type(exc).__name__, finished_at=self.now(),
                          **({} if cost is None else {"cost_usd": cost}))
+
+    def _freeze_call(self, memo: dict) -> dict:
+        """Record the call as published (its rank label among the current desk, price and date) so
+        later re-pricing and re-ranking never rewrite the track record."""
+        try:
+            others = {m["company"]: (m.get("implied_gap") if m.get("implied_gap") is not None
+                                     else (None if m.get("implied_annual_return") is None else m["implied_annual_return"] - m["required_return"]))
+                      for t, m in self._memos().items() if t != memo["ticker"]}
+            gap = memo.get("implied_gap")
+            if gap is None and memo.get("implied_annual_return") is not None:
+                gap = round(memo["implied_annual_return"] - memo["required_return"], 4)
+            current = {name: g for name, g in others.items() if g is not None}
+            if gap is not None:
+                current[memo["company"]] = gap
+            place = publish.ranking(self._baseline(), current).get(memo["company"]) if current else None
+            if place:
+                memo = {**memo, **place}
+        except Exception:
+            pass
+        source = (memo.get("price_source") or pricing.STORED_SOURCE)
+        return {**memo, "called_on": memo.get("written_on"), "called_price": memo.get("share_price"),
+                "called_price_date": memo.get("price_date"), "called_label": memo.get("label"),
+                "called_conviction": memo.get("conviction"), "called_implied_annual_return": memo.get("implied_annual_return"),
+                "called_price_source": source}
+
+    def _keep_prices(self) -> None:
+        """Refresh every published ticker's close once per trading day, so desk reads stay fast."""
+        while True:
+            try:
+                self.prices.refresh(sorted(self._memo_files()))
+            except Exception:
+                pass
+            with self._lock:
+                if self._closing:
+                    return
+                self._wake.wait(timeout=30 * 60)
+                if self._closing:
+                    return
 
     def _work(self) -> None:
         while True:

@@ -18,7 +18,7 @@ import time
 
 from .. import conviction as conviction_rules
 from .. import drivers as driver_code
-from .. import publish, ratings
+from .. import pricing, publish, ratings
 from .. import trace as trace_builder
 from ..desk import PipelineFailure
 from .paths import ASSETS
@@ -58,10 +58,12 @@ def conviction_level(calc: dict, lead_calc, figure_problems: int) -> dict:
 class Pipeline:
     """Callable as the desk's pipeline: (ticker, cik, progress) -> published memo."""
 
-    def __init__(self, budget, *, today=None, transport=None):
+    def __init__(self, budget, *, today=None, transport=None, prices=None):
         from . import providers
         providers.configure(budget, transport)
         self.budget = budget
+        # Latest daily closes (pricing.MarketCloses); None keeps the close frozen into the evidence file.
+        self.prices = prices
         self.today = today
         self.coverage = coverage()
         self.last_trace = None
@@ -116,6 +118,9 @@ class Pipeline:
         today = self.today or date.today().isoformat()
         setup = f"kea-{today}"
         evidence = json.loads((EVIDENCE / f"{cik}.json").read_text())
+        close = self.prices.latest_close(ticker) if self.prices is not None else None
+        evidence = pricing.reprice_evidence(evidence, close)
+        collected["price"] = evidence["share_price"]
         name = evidence["company"]["short_name"]
         collected.update(cik=cik, name=name, today=today, setup=setup)
 
@@ -221,6 +226,7 @@ class Pipeline:
         place = {"label": rep["calculated"].get("rating") or "Hold", "rank": 0, "ranked_among": 0}  # the desk re-ranks on every read
         memo = publish.contract(rep, pool_view, place, runs=len(records))
         memo["implied_gap"] = publish.gap(pool_view)
+        memo["price_source"] = (evidence.get("share_price") or {}).get("source", pricing.STORED_SOURCE)
         collected["memo"] = memo
         return memo
 

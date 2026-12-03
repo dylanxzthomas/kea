@@ -31,7 +31,7 @@ from .desk import AnalystDesk
 from .newsscan import NewsScanner, company_name
 
 
-def build_analyst(config, *, api_key, budget, sec_client=None, environ=None):
+def build_analyst(config, *, api_key, budget, sec_client=None, environ=None, market_data=None):
     """Returns (desk, chat), or (None, None) when switched off. Makes no network call."""
     environ = os.environ if environ is None else environ
     if environ.get("KEA_ANALYST_DESK", "1") == "0":
@@ -39,6 +39,9 @@ def build_analyst(config, *, api_key, budget, sec_client=None, environ=None):
     state = Path(environ.get("KEA_ANALYST_STATE") or (Path(config.job_db).parent / "analyst-desk"))
     lab_budget = None
     pipeline = None
+    # The server's Alpaca IEX service, when configured: new analyses and published calls use the latest daily close.
+    from .pricing import MarketCloses
+    prices = MarketCloses(market_data, state_path=state / "closes.json") if market_data is not None else None
     if environ.get("KEA_ANALYST_ENV"):
         try:
             estimate = float(environ.get("KEA_ANALYST_ESTIMATE_USD", "7"))
@@ -48,8 +51,8 @@ def build_analyst(config, *, api_key, budget, sec_client=None, environ=None):
                                estimate=estimate, environ=environ)
         if lab_budget.configured and sec_client is not None:
             from .pipeline import make_pipeline
-            pipeline = make_pipeline(lab_budget, sec_client=sec_client, cache_dir=state / "documents")
-    desk = AnalystDesk(state, budget=lab_budget, pipeline=pipeline)
+            pipeline = make_pipeline(lab_budget, sec_client=sec_client, cache_dir=state / "documents", prices=prices)
+    desk = AnalystDesk(state, budget=lab_budget, pipeline=pipeline, prices=prices)
     gather = None
     if lab_budget is not None and lab_budget.configured:
         def gather(name, ticker, cik, today):
