@@ -7614,7 +7614,7 @@ struct PortfolioAnalystOnlyLink: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Label("Or just use Kea, the analyst", systemImage: "sparkle")
+            Label("Or just use Kea, the analyst", systemImage: "bird")
                 .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                 .frame(minHeight: 44)
         }

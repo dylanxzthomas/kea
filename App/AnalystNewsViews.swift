@@ -1,36 +1,5 @@
 import SwiftUI
 
-/// analyst-news-v1: one company's news scan. Code fans out many searches, reads the pages,
-/// keeps only quotes found word for word, groups claims into events and counts how many
-/// independent publishers report each one.
-struct AnalystNewsScan: Decodable, Equatable {
-    struct Claim: Decodable, Equatable, Identifiable {
-        let text: String
-        let quote: String?
-        let url: String?
-        let publisher: String?
-        var id: String { (url ?? "") + text }
-    }
-    struct Event: Decodable, Equatable, Identifiable {
-        let headline: String
-        let date: String?
-        let publishers: [String]?
-        let corroborated: Bool?
-        let claims: [Claim]?
-        var id: String { headline + (date ?? "") }
-        var publisherCount: Int { publishers?.count ?? 0 }
-    }
-    let ticker: String
-    let status: String?
-    let scannedAt: String?
-    let costUsd: Double?
-    let searches: Int?
-    let pagesRead: Int?
-    let events: [Event]?
-    let error: String?
-    var isRunning: Bool { status == "running" }
-}
-
 /// News from many sources on a company page: events first, with how many publishers back each,
 /// and the original articles one tap away. Scanning costs a little model time, so it starts
 /// only when asked and is reused for the day.

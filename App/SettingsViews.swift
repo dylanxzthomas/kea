@@ -673,7 +673,7 @@ private struct KeaSettingsIdentity: View {
                 mode(title: "Portfolio", detail: linked ? "Brokerage linked" : "Link a brokerage", symbol: "chart.pie", active: linked) {
                     router.portfolio = []; router.show(.portfolio)
                 }
-                mode(title: "Analyst", detail: callsDetail, symbol: "sparkle", active: true) {
+                mode(title: "Analyst", detail: callsDetail, symbol: "bird", active: true) {
                     router.analyst = []; router.show(.analyst)
                 }
             }
