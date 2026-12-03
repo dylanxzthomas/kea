@@ -671,6 +671,8 @@ def build_runtime(config, *, api_key, token, market_environment=None):
                                       question_policy=policy, generation=generation,
                                       admission_period=(config.period_start, config.period_end), open_ended=config.open_ended,
                                       filing_watch=watch, listing_watch=listing_watch)
+    from .analyst.runtime import build_analyst
+    service.analyst_desk, service.analyst_chat = build_analyst(config, api_key=api_key, budget=budget, sec_client=sec)
     return AssistantRuntime(config, service, token, background_documents=background_documents,
                             issuer_news=issuer_news, issuer_calendar=issuer_calendar)
 
