@@ -53,7 +53,8 @@ class DeskTests(unittest.TestCase):
         self.assertEqual(tickers[-1], "RIVN")
         rivn = next(c for c in desk["companies"] if c["ticker"] == "RIVN")
         self.assertFalse(rivn["runs_agree"])
-        self.assertTrue(all(c["summary"].startswith("Kea rates ") for c in desk["companies"]))
+        self.assertTrue(all(c["headline"].startswith("Kea rates ") for c in desk["companies"]))
+        self.assertTrue(all(c["summary"] and not c["summary"].startswith("Kea rates ") for c in desk["companies"]))
         self.assertEqual(desk["budget"], {"remaining_usd": None, "per_analysis_usd_estimate": None, "can_run": False})
 
     def test_memo_reads_and_missing_memo_is_none(self):

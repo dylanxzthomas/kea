@@ -135,13 +135,25 @@ class AnalystDesk:
         def edge(m):
             implied = m.get("implied_annual_return")
             return -9 if implied is None else implied - m["required_return"]
-        companies = [{k: m.get(k) for k in DESK_FIELDS} for m in sorted(memos.values(), key=edge, reverse=True)]
+        companies = [self._row(m) for m in sorted(memos.values(), key=edge, reverse=True)]
         with self._lock:
             runs = [dict(r) for r in sorted(self._runs.values(), key=lambda r: r.get("started_at") or "", reverse=True)]
         coverage = getattr(self.pipeline, "coverage", None)
         return {"schema_version": "analyst-desk-v1", "generated_at": self.now(), "budget": self.budget_status(),
                 "companies": companies, "runs": runs,
                 "can_analyze": [{"ticker": t, "cik": c} for t, c in sorted(coverage.items())] if coverage else []}
+
+    @staticmethod
+    def _row(memo: dict) -> dict:
+        """A desk row. The summary is the memo's lead reason (the why); the call and its returns are
+        separate fields, so the app never shows the same numbers twice."""
+        row = {k: memo.get(k) for k in DESK_FIELDS}
+        reasons = memo.get("reasons") or []
+        lead = reasons[0].get("text") if reasons and isinstance(reasons[0], dict) else None
+        row["headline"] = memo.get("summary")
+        if isinstance(lead, str) and lead.strip():
+            row["summary"] = lead.strip()
+        return row
 
     def budget_status(self) -> dict:
         if self.budget is None or self.pipeline is None:
