@@ -603,6 +603,21 @@ final class OwnerResearchAPIClient {
         return try await optionalOwnerRead(path: "owner/v1/analyst-trace", query: [.init(name: "ticker", value: ticker)])
     }
 
+    func analystNews(ticker: String) async throws -> AnalystNewsScan? {
+        guard Self.validTicker(ticker) else { throw OwnerResearchError.invalidResponse }
+        return try await optionalOwnerRead(path: "owner/v1/analyst-news", query: [.init(name: "ticker", value: ticker)])
+    }
+
+    func startAnalystNews(ticker: String, cik: String?) async throws -> AnalystNewsScan? {
+        guard Self.validTicker(ticker) else { throw OwnerResearchError.invalidResponse }
+        struct Body: Encodable { let ticker: String; let cik: String? }
+        let body = try JSONEncoder().encode(Body(ticker: ticker, cik: cik))
+        do {
+            let scan: AnalystNewsScan = try await send(method: "POST", path: "owner/v1/analyst-news", body: body, accepted: [200, 202])
+            return scan
+        } catch OwnerResearchError.serverStatus(let status) where status == 405 || status == 501 { return nil }
+    }
+
     private static func validTicker(_ ticker: String) -> Bool {
         (1...10).contains(ticker.count) && ticker.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }
     }

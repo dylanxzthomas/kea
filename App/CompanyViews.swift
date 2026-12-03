@@ -4172,6 +4172,7 @@ private struct SECListingReader: View {
                 // Price first, as on directory company pages, through this listing's own exact-identity route.
                 CompanyMarketSection(listing: listing, source: marketSource)
                 AnalystCompanyEntry(ticker: listing.symbol, name: listing.name, cik: listing.cik, originTab: router.tab)
+                AnalystNewsSection(ticker: listing.symbol, cik: listing.cik)
                 listedEarningsSummary
                 if case .loaded = state { sectionLinks(reader) }
                 CorporateTransactionEntry(issuers: [listing.cik], recentOnly: false)
@@ -4927,6 +4928,7 @@ struct CompanyHub: View {
         market
         if !isDemo {
             AnalystCompanyEntry(ticker: company.symbol, name: company.displayName, cik: company.cik, originTab: originTab)
+            AnalystNewsSection(ticker: company.symbol, cik: company.cik)
         }
         latestReport(lead: false)
         if !isDemo {
