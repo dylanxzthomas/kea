@@ -60,7 +60,15 @@ struct AnalystTabView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Today's calls").font(.display(.title3)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Kicker(text: "BEST VALUE FIRST")
+                Button { router.push(.analystCalls, in: .analyst) } label: {
+                    HStack(spacing: 4) {
+                        Text("All calls")
+                        Image(systemName: "chevron.right").font(.caption2.weight(.bold))
+                    }
+                    .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(AnalystStyle.ice)
+                    .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {

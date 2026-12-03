@@ -117,6 +117,30 @@ struct AnalystMemo: Decodable, Identifiable, Equatable {
     let sources: [Source]
     let documentsRead: [DocumentRead]
     let checks: Checks
+    /// Published-memo extras (analyst-desk-v1). Absent in the earlier test fixtures.
+    var thesis: String? = nil
+    var business: String? = nil
+    var drivers: [Driver]? = nil
+    var runsAveraged: Int? = nil
+    var runsAgree: Bool? = nil
+    var singleRunImpliedReturns: [Double]? = nil
+
+    /// One value driver: what decides the value, what the price assumes about it, and its record.
+    struct Driver: Decodable, Equatable, Identifiable {
+        struct Point: Decodable, Equatable { let quarterEnd: String; let value: Double }
+        let name: String
+        let why: String?
+        let measure: String?
+        let unit: String?
+        let latest: String?
+        let direction: String?
+        let whatThePriceAssumes: String?
+        let whatHistoryShows: String?
+        let unknowable: Bool?
+        let citations: [String]?
+        let history: [Point]?
+        var id: String { name }
+    }
 
     var id: String { ticker }
 

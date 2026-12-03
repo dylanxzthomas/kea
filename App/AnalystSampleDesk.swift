@@ -10,9 +10,18 @@ enum AnalystSampleDesk {
 
     static var memos: [AnalystMemo] {
         #if DEBUG
-        AnalystMemoFixtures.memos
+        // Debug: `-kea.publishedDir <path>` reads the server's published memos straight from disk (simulator only).
+        if let dir = UserDefaults.standard.string(forKey: "kea.publishedDir"),
+           let names = try? FileManager.default.contentsOfDirectory(atPath: dir) {
+            let loaded = names.filter { $0.hasSuffix(".json") }.sorted().compactMap { name -> AnalystMemo? in
+                guard let data = FileManager.default.contents(atPath: dir + "/" + name) else { return nil }
+                return try? ResearchJSON.decoder.decode(AnalystMemo.self, from: data)
+            }
+            if !loaded.isEmpty { return loaded }
+        }
+        return AnalystMemoFixtures.memos
         #else
-        []
+        return []
         #endif
     }
 
@@ -26,7 +35,9 @@ enum AnalystSampleDesk {
         AnalystDesk.Company(ticker: memo.ticker, company: memo.company, cik: nil, label: memo.label, conviction: memo.conviction,
                             impliedAnnualReturn: memo.impliedAnnualReturn, requiredReturn: memo.requiredReturn,
                             sharePrice: memo.sharePrice, priceDate: memo.priceDate, writtenOn: memo.writtenOn,
-                            summary: memo.reasons.first?.text, runsAgree: nil)
+                            summary: memo.reasons.first?.text, runsAgree: memo.runsAgree,
+                            buyBelow: memo.buyBelow, pricedAboutRightAt: memo.pricedAboutRightAt, avoidAbove: memo.avoidAbove,
+                            rank: memo.rank, rankedAmong: memo.rankedAmong, business: memo.business)
     }
 
     static func transport(live: Bool) -> OwnerAnalystTransport {

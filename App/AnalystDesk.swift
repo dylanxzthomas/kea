@@ -23,6 +23,13 @@ struct AnalystDesk: Decodable, Equatable {
         let writtenOn: String?
         let summary: String?
         let runsAgree: Bool?
+        var buyBelow: Double? = nil
+        var pricedAboutRightAt: Double? = nil
+        var avoidAbove: Double? = nil
+        var rank: Int? = nil
+        var rankedAmong: Int? = nil
+        /// What the company is today, in the analyst's words, with current figures.
+        var business: String? = nil
         var id: String { ticker }
         /// Implied minus required: how far today's price sits from what the analyst asks of it.
         var gap: Double? { impliedAnnualReturn.map { $0 - requiredReturn } }

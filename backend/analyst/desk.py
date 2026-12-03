@@ -26,7 +26,8 @@ CIK = re.compile(r"[0-9]{10}")
 STATUSES = ("queued", "reading", "researching", "writing", "checking", "published", "failed")
 ACTIVE = {"queued", "reading", "researching", "writing", "checking"}
 DESK_FIELDS = ("ticker", "company", "cik", "label", "conviction", "implied_annual_return", "required_return",
-               "share_price", "price_date", "written_on", "summary", "runs_agree")
+               "share_price", "price_date", "written_on", "summary", "runs_agree",
+               "buy_below", "priced_about_right_at", "avoid_above", "rank", "ranked_among", "business")
 
 
 class RunRefused(ValueError):

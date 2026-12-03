@@ -309,6 +309,7 @@ enum Route: Hashable, Codable {
     /// The saved snapshot first — the version the reader kept.
     case savedBrief(String)
     case analystMemo(String)
+    case analystCalls
 }
 
 /// Updates lives inside the Today tab and Saved has no tab of its own; both cases remain so
@@ -496,7 +497,7 @@ struct ResearchRootView: View {
         // The system tab bar is hidden; each tab reserves room for Kea's bar so content and the
         // analyst's composer end above it. The bar itself sits on top.
         ZStack(alignment: .bottom) {
-            tabStacks
+            tabStacks.environment(\.keaTabBarReserve, tabBarReserve)
             VStack(spacing: 0) {
                 if speech.script != nil { briefingBar.padding(.horizontal, 12).padding(.bottom, 6) }
                 if !keyboardShown { KeaTabBar() }
@@ -516,7 +517,6 @@ struct ResearchRootView: View {
                 PortfolioHomeView().withRouteDestinations(in: .portfolio)
             }
             .toolbar(.hidden, for: .tabBar)
-            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: tabBarReserve) }
             .tabItem { Label("Portfolio", systemImage: "chart.pie") }
             .tag(AppTab.portfolio)
 
@@ -534,7 +534,6 @@ struct ResearchRootView: View {
                 }
             }
             .toolbar(.hidden, for: .tabBar)
-            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: tabBarReserve) }
             .tabItem { Label("Today", systemImage: "newspaper") }
             .tag(AppTab.today)
 
@@ -542,7 +541,6 @@ struct ResearchRootView: View {
                 AnalystTabView().withRouteDestinations(in: .analyst)
             }
             .toolbar(.hidden, for: .tabBar)
-            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: tabBarReserve) }
             .tabItem { Label("Kea", systemImage: "bird") }
             .tag(AppTab.analyst)
 
@@ -550,13 +548,11 @@ struct ResearchRootView: View {
                 CompaniesView().withRouteDestinations(in: .companies)
             }
             .toolbar(.hidden, for: .tabBar)
-            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: tabBarReserve) }
             .tabItem { Label("Companies", systemImage: "list.bullet") }
             .tag(AppTab.companies)
 
             SettingsView(close: { router.show(.today) }, isTab: true)
                 .toolbar(.hidden, for: .tabBar)
-            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: tabBarReserve) }
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag(AppTab.settings)
         }
@@ -603,9 +599,28 @@ struct ResearchRootView: View {
     }
 }
 
+private struct KeaTabBarReserveKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+
+extension EnvironmentValues {
+    /// Height of Kea's tab bar that screens keep clear at the bottom (0 while the keyboard is up).
+    var keaTabBarReserve: CGFloat {
+        get { self[KeaTabBarReserveKey.self] }
+        set { self[KeaTabBarReserveKey.self] = newValue }
+    }
+}
+
+private struct KeaTabBarReserve: ViewModifier {
+    @Environment(\.keaTabBarReserve) private var reserve
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: reserve).allowsHitTesting(false) }
+    }
+}
+
 extension View {
+    func keaTabBarReserve() -> some View { modifier(KeaTabBarReserve()) }
+
     func withRouteDestinations(in tab: AppTab, localCompanyNavigation: Binding<[Route]>? = nil) -> some View {
-        navigationDestination(for: Route.self) { route in
+        keaTabBarReserve().navigationDestination(for: Route.self) { route in
             Group {
                 switch route {
                 case .earningsCalendar: EarningsCalendarView()
@@ -642,9 +657,11 @@ extension View {
                 case .brief(let id): BriefRouteView(id: id, preferSaved: false)
                 case .savedBrief(let id): BriefRouteView(id: id, preferSaved: true)
                 case .analystMemo(let ticker): AnalystMemoRouteView(ticker: ticker).id(ticker)
+                case .analystCalls: AnalystCallsLedgerView()
                 }
             }
             .environment(\.localCompanyNavigation, localCompanyNavigation)
+            .keaTabBarReserve()
         }
     }
 }

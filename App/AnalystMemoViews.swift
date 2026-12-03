@@ -29,6 +29,7 @@ struct AnalystMemoView: View {
                 }
                 hero
                 assumption
+                AnalystReasoningSection(memo: memo)
                 reasons
                 risks
                 conditions

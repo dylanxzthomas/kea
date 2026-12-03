@@ -96,7 +96,7 @@ struct KeaTabBar: View {
         .padding(.horizontal, 6)
         .padding(.top, 8)
         .background {
-            Palette.canvas.opacity(0.97)
+            Palette.canvas
                 .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 0.5) }
                 .ignoresSafeArea(edges: .bottom)
         }
