@@ -80,6 +80,15 @@ enum AnalystSampleDesk {
                 #else
                 return nil
                 #endif
+            },
+            lenses: {
+                #if DEBUG
+                guard let dir = UserDefaults.standard.string(forKey: "kea.publishedDir"),
+                      let data = FileManager.default.contents(atPath: dir + "/lenses.json") else { return nil }
+                return try? ResearchJSON.decoder.decode(AnalystLenses.self, from: data)
+                #else
+                return nil
+                #endif
             })
     }
 }

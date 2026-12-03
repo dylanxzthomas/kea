@@ -140,7 +140,7 @@ struct AnalystTabView: View {
                 }
             }
             HStack(alignment: .bottom, spacing: 10) {
-                TextField("Ask Kea anything, or “analyze AMZN”", text: $draft, axis: .vertical)
+                TextField("Ask Kea, or “analyze AMZN”", text: $draft, axis: .vertical)
                     .font(.kea(.body))
                     .lineLimit(1...5)
                     .focused($composing)
@@ -639,7 +639,9 @@ private struct AnalystLensRow: View {
     @EnvironmentObject private var router: AppRouter
 
     var body: some View {
-        Group {
+        // A .task on an empty Group never runs, so the row always has a (zero-height) container.
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear.frame(height: 0)
             if let lenses = analyst.lenses?.lenses, !lenses.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("LOOK THROUGH A LENS").font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)

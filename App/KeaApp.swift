@@ -589,6 +589,7 @@ struct ResearchRootView: View {
             if UserDefaults.standard.bool(forKey: "kea.characterSheet") { router.analyst = [.characterSheet] }
             if UserDefaults.standard.bool(forKey: "kea.allCalls") { router.analyst = [.analystCalls] }
             if let trace = UserDefaults.standard.string(forKey: "kea.startTrace") { router.analyst = [.analystTrace(trace)] }
+            if let lens = UserDefaults.standard.string(forKey: "kea.startLens") { router.analyst = [.analystLens(lens)] }
             if let route = UserDefaults.standard.string(forKey: "kea.startCompany") { router.push(.company(route), in: tab) }
             return
         }
