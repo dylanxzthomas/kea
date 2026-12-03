@@ -200,11 +200,22 @@ def queries(name: str, ticker: str) -> list[tuple[str, str]]:
 class _Text(HTMLParser):
     SKIP = {"script", "style", "noscript", "svg", "nav", "footer", "header", "form"}
 
+    DATE_META = {"article:published_time", "og:published_time", "datepublished", "date", "pubdate", "publish-date",
+                 "publishdate", "sailthru.date", "parsely-pub-date", "dc.date", "dc.date.issued"}
+
     def __init__(self):
         super().__init__()
         self.parts, self._skip = [], 0
+        self.published = None
 
     def handle_starttag(self, tag, attrs):
+        if self.published is None:
+            values = {k.lower(): (v or "") for k, v in attrs}
+            if tag == "meta" and (values.get("property", "").lower() in self.DATE_META or values.get("name", "").lower() in self.DATE_META
+                                  or values.get("itemprop", "").lower() == "datepublished"):
+                self.published = _date(values.get("content"))
+            elif tag == "time" and values.get("datetime"):
+                self.published = _date(values["datetime"])
         if tag in self.SKIP:
             self._skip += 1
         elif tag in ("p", "br", "li", "h1", "h2", "h3", "div", "tr"):
@@ -219,18 +230,33 @@ class _Text(HTMLParser):
             self.parts.append(data)
 
 
-def html_text(html: str) -> str:
+def html_page(html: str) -> tuple[str, str | None]:
+    """Readable text and the publication date the page declares (meta tags, <time>, or JSON-LD)."""
     parser = _Text()
     try:
         parser.feed(html)
     except Exception:  # noqa: BLE001 - malformed pages still give partial text
         pass
     text = re.sub(r"[ \t\r\f\v]+", " ", "".join(parser.parts))
-    return re.sub(r"\n\s*\n+", "\n\n", text).strip()
+    published = parser.published
+    if published is None:
+        m = re.search(r'"datePublished"\s*:\s*"([^"]+)"', html)
+        published = _date(m.group(1)) if m else None
+    return re.sub(r"\n\s*\n+", "\n\n", text).strip(), published
+
+
+def html_text(html: str) -> str:
+    return html_page(html)[0]
 
 
 def fetch_text(url: str, *, opener=None, timeout: float = 8.0, limit: int = 1_500_000) -> str | None:
-    """One polite GET of a public page; None on any failure, non-HTML or a page with no real text."""
+    page = fetch_page(url, opener=opener, timeout=timeout, limit=limit)
+    return page[0] if page else None
+
+
+def fetch_page(url: str, *, opener=None, timeout: float = 8.0, limit: int = 1_500_000) -> tuple[str, str | None] | None:
+    """One polite GET of a public page: (text, declared date), or None on any failure, non-HTML or
+    a page with no real text. Blocked and paywalled pages are skipped, not worked around."""
     if urlparse(url).scheme not in ("http", "https"):
         return None
     req = request.Request(url, headers={"user-agent": "Kea research reader (private pilot)", "accept": "text/html"})
@@ -245,8 +271,8 @@ def fetch_text(url: str, *, opener=None, timeout: float = 8.0, limit: int = 1_50
         return None
     if "html" not in (kind or "").lower():
         return None
-    text = html_text(raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else str(raw))
-    return text if len(text) > 400 else None
+    text, published = html_page(raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else str(raw))
+    return (text, published) if len(text) > 400 else None
 
 
 # ----------------------------------------------------------------------------------------------
@@ -454,22 +480,30 @@ def gather(*, name: str, ticker: str, today: str, budget, provider: SearchProvid
     client = ClaudeClient(budget, transport=transport, tag=tag)
 
     def read(hit: SearchHit):
-        text = hit.text or fetch_text(hit.url, opener=opener)
+        text = hit.text
+        if not text:
+            page = fetch_page(hit.url, opener=opener)
+            if page:
+                text, hit.published = page[0], hit.published or page[1]
         if not text:
             return hit, None
         return hit, read_page(client, hit, text, name=name, ticker=ticker, today=today)
 
     with ThreadPoolExecutor(workers) as pool:
         reads = list(pool.map(read, ranked))
-    claims, unreadable, dropped = [], 0, 0
+    claims, unreadable, dropped, stale = [], 0, 0, 0
+    oldest = (date.fromisoformat(today) - timedelta(days=365)).isoformat()
     for hit, result in reads:
         if result is None or result.get("unreadable"):
             unreadable += 1
             continue
         dropped += result["dropped"]
         for fact in result["facts"]:
-            claims.append({"claim": fact["claim"], "date": _date(fact.get("date")) or (str(fact.get("date"))[:7] if fact.get("date") else None)
-                           or hit.published, "quote": fact.get("quote", ""), "topic": fact.get("topic") or hit.topic,
+            when = _date(fact.get("date")) or (str(fact.get("date"))[:7] if fact.get("date") else None) or hit.published
+            if when and (when[:7] < oldest[:7] if len(when) < 10 else when[:10] < oldest):
+                stale += 1  # older than a year: the reader was told to skip these; code enforces it
+                continue
+            claims.append({"claim": fact["claim"], "date": when, "quote": fact.get("quote", ""), "topic": fact.get("topic") or hit.topic,
                            "url": hit.url, "site": hit.site, "publisher": result.get("publisher") or hit.site,
                            "tier": tier_of(hit.site, issuer_sites)})
     ignore = _words(f"{name} {ticker}")
@@ -513,7 +547,8 @@ def gather(*, name: str, ticker: str, today: str, budget, provider: SearchProvid
             "search_results_returned": len(hits), "search_provider": provider.name,
             "queries": len(planned), "queries_failed": failed_queries, "pages_considered": len(ranked),
             "pages_read": len(ranked) - unreadable, "pages_unreadable": unreadable,
-            "claims_kept": len(claims), "claims_dropped_unverified_quote": dropped,
+            "claims_kept": len(claims), "claims_dropped_unverified_quote": dropped, "claims_dropped_stale": stale,
+            "claims_undated": sum(1 for c in claims if not c["date"]),
             "events_corroborated": corroborated, "share_corroborated": round(corroborated / len(events), 3) if events else 0.0,
             "publishers": len({c["site"] for c in claims}), "seconds": round(time.time() - started, 1),
             "groups_with_unreadable_reply": []}

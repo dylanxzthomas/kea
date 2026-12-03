@@ -220,3 +220,23 @@ Estimated wall time 30-60 s (not measured). Step 6 is what fixes corroboration; 
 - [FD1] https://open.fda.gov/apis/authentication/
 - [PT1] https://www.uspto.gov/subscription-center/2026/patentsview-migrating-uspto-open-data-portal-march-20
 - [SW1] https://www.vendr.com/marketplace/similarweb ; [ST1] https://www.vendr.com/marketplace/sensor-tower (third-party)
+
+---
+
+## Implemented: code fan-out news (December 3, 2026)
+
+`backend/analyst/pipeline/fanout.py` replaces the in-model news step (`KEA_ANALYST_NEWS=model` restores it). Nineteen topic queries run at once through a `SearchProvider`: Anthropic web search via Haiku today, Exa or Parallel automatically when `EXA_API_KEY` or `PARALLEL_API_KEY` is in the analyst `.env` (the Parallel request shape is unverified against a live key). Pages are deduped, capped at four per site and 60 in all, fetched (blocked or paywalled pages are skipped), dated from page metadata, and read by Haiku into claims kept only when the quote is verbatim on the page; claims older than a year are dropped. Code clusters claims into events within four days, counts independent publishers (syndicated copies of one quote count once) and ranks by tier. One Haiku call names consensus and competitors by event id; code maps ids back to returned pages. Cached per company and day, so both averaged runs share it.
+
+**One live check, MSFT, December 3** (justified: offline fakes cannot measure real breadth, fetchability or cost):
+
+| | Old in-model step (same day) | Code fan-out |
+|---|---|---|
+| Cost | $0.58 | **$0.25** |
+| Wall time | ~28 s (3 groups in parallel) | 42 s |
+| Search results | 118 | 113 |
+| Pages actually read | 0 (model saw encrypted results) | 36 of 60 (24 blocked or paywalled) |
+| Claims with a verified quote | n/a | 138 (3 dropped) |
+| Distinct publishing sites | 42 cited | 20 read |
+| Corroborated | 42% of items, by the model's own citing | 16 of 45 published items (36%); 16 of 109 events (15%) |
+
+The two corroboration figures are not the same measure: the old label counted any item the model cited two sites for, the new one requires two independent publishers whose text supports the same event. That check ran before page dates and the one-year cutoff were added; 25 of 109 events were undated. The breadth limit is fetchability: a third of pages refused a plain fetch, which a provider that returns page text (Exa, Parallel) removes.

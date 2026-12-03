@@ -180,6 +180,22 @@ class FanoutTests(unittest.TestCase):
             env.write_text("")
             self.assertEqual(fanout.select_provider(FakeBudget(), env_file=str(env), environ={}).name, "anthropic")
 
+    def test_page_dates_are_read_from_metadata(self):
+        html = '<html><head><meta property="article:published_time" content="2026-11-30T08:00:00Z"></head><body><p>x</p></body></html>'
+        self.assertEqual(fanout.html_page(html)[1], "2026-11-30")
+        ld = '<script type="application/ld+json">{"datePublished": "2026-10-02T10:00:00-04:00"}</script><p>y</p>'
+        self.assertEqual(fanout.html_page(ld)[1], "2026-10-02")
+        self.assertEqual(fanout.html_page('<time datetime="2026-09-09">Sept 9</time>')[1], "2026-09-09")
+
+    def test_claims_older_than_a_year_are_dropped(self):
+        facts = {url: list(f) for url, f in FACTS.items()}
+        facts["https://www.wsj.com/c"] = [{"claim": "Contoso named a CFO in 2024.", "date": "2024-06-01",
+                                           "quote": "Contoso named a new chief financial officer on Monday", "topic": "management"}]
+        out = fanout.gather(name="Contoso", ticker="CTSO", today="2026-12-03", budget=FakeBudget(), provider=FakeProvider(PAGES),
+                            transport=transport_for(facts))
+        self.assertEqual(out["claims_dropped_stale"], 1)
+        self.assertFalse(any("2024" in e["claim"] for e in out["events"]))
+
     def test_html_is_reduced_to_text(self):
         html = "<html><head><script>var x=1</script><style>p{}</style></head><body><nav>menu</nav><p>Hello there.</p><p>Second</p></body></html>"
         text = fanout.html_text(html)
