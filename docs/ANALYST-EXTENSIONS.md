@@ -27,6 +27,26 @@ The multiple model stays the published basis; other models are shown beside it a
 
 **Proposed test (fixed before it runs, owner's rule on paid runs applies):** compute the reverse DCF and owner-earnings yield for the 7 published companies in code (no model calls, $0). Pass if the reverse-DCF growth and the multiple model's base-case growth agree in direction for at least 6 of 7. Report the outliers; they become the "where the models disagree" note on the memo.
 
+### Result, December 3, 2026: pass (6 of 7), with one company not computable
+
+Built in `backend/analyst/crosscheck.py` and served as `cross_checks` on `/owner/v1/analyst-memo`. $0, no model calls. Reproduce with `python3 scripts/crosscheck_published.py <path to MSFT.json>`.
+
+Method: free cash flow is the latest fiscal year's operating cash flow minus capital spending; the reverse DCF finds the constant ten-year growth (then 2.5% forever) that makes its present value equal market value plus net debt, at the memo's required return. Each model is classed cheap, fair or rich (multiple: implied minus required beyond ±0.5 points; cash flow: base-case growth minus needed growth beyond ±2 points). They "agree in direction" unless one says cheap and the other rich.
+
+| Company | Call | Implied − required | Growth the price needs | Base-case growth | Owner-earnings yield | Multiple says | Cash flow says | Agree |
+|---|---|---|---|---|---|---|---|---|
+| AAPL | Hold | -0.7% | 6.8% | 7.2% | 2.3% | rich | fair | yes |
+| GOOGL | Hold | 0.3% | 10.0% | 12.5% | 1.4% | fair | cheap | yes |
+| LRCX | Hold | 0.2% | 12.1% | 13.5% | 1.9% | fair | fair | yes |
+| NVDA | Strong Buy | 1.9% | 9.4% | 20.0% | 2.5% | cheap | cheap | yes |
+| RIVN | Strong Avoid | -4.4% | n/a | 15.5% | -19.1% | rich | n/a | n/a |
+| WING | Hold | -0.5% | 11.2% | 10.0% | 2.0% | fair | fair | yes |
+| MSFT | Hold | 0.3% | 12.6% | 12.5% | 1.5% | fair | fair | yes |
+
+- **Pass at the threshold:** 6 of 7 agree in direction and none is opposed. Four match exactly (LRCX, NVDA, WING, MSFT); AAPL and GOOGL are one class apart.
+- **Rivian is not computable:** free cash flow was negative, so no growth rate fits. That is the same gap the loss-maker test is meant to close.
+- **Limits:** one fiscal year of free cash flow; Microsoft's and Nvidia's capital spending swings it a lot (Microsoft's latest year had $116B of capex). Base-case growth is earnings growth over the case's advantage years, not ten years of cash-flow growth, so the comparison is directional only.
+
 ## 2. Strategy lenses (following an investment style)
 
 A lens is a fixed, published rule set that re-ranks the covered universe and frames Kea's commentary, without changing the underlying memo. Users pick a lens; Kea says which companies fit it and why, in its own voice.
