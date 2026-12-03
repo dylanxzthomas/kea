@@ -38,6 +38,13 @@ struct KeaApp: App {
                 .environmentObject(account)
                 // Invite links: kea://invite/CODE, or the https invite page once a domain is set.
                 .onOpenURL { account.handle(url: $0) }
+                // Shake anywhere, or Settings › Report a problem.
+                .keaFeedbackReporter()
+                .task {
+                    KeaAnalyticsSetup.configure()
+                    connectAccountHooks()
+                }
+                .onChange(of: account.session) { _, _ in connectAccountHooks() }
                 .environmentObject(priceAlertChecks)
                 .environmentObject(linkedFilingStore)
                 .environmentObject(reportingNotifications)
@@ -107,6 +114,17 @@ struct KeaApp: App {
         }
         // Calls appear on company rows and pages too, so the desk loads with the app, not with the tab.
         Task { await analystStore.loadIfNeeded() }
+    }
+
+    /// Hands the signed-in account to analytics, the Supabase event mirror, the bug reporter and Settings.
+    @MainActor private func connectAccountHooks() {
+        let hooks = KeaAccountHooks.shared
+        let store = account
+        hooks.userID = store.session?.userID
+        hooks.email = store.session?.email
+        hooks.accessToken = { [weak store] in await store?.validSession()?.accessToken }
+        hooks.signOut = { [weak store] in await store?.signOut() }
+        hooks.deleteAccount = { [weak store] in try await store?.deleteAccount() }
     }
 
     private var filingRefreshEnabled: Bool {
