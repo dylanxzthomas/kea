@@ -259,6 +259,7 @@ final class AnalystDeskStore: ObservableObject {
     func send(_ raw: String) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isThinking else { return }
+        KeaTap.askKea.log(["has_focus": .bool(focus != nil), "ask_length": .number(Double(text.count))])
         messages.append(.init(role: .you, text: text))
         suggestions = []
         let focusTicker = focus
@@ -357,6 +358,7 @@ final class AnalystDeskStore: ObservableObject {
 
     func startAnalysis(ticker: String, cik: String?) {
         guard let transport, runs[ticker]?.isActive != true else { return }
+        KeaTap.analyze.log(["ticker": .string(ticker)])
         let current = generation
         Task {
             do {

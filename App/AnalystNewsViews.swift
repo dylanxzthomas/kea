@@ -64,6 +64,7 @@ struct AnalystNewsSection: View {
     }
 
     private func start() {
+        KeaTap.scanNews.log(["ticker": .string(ticker)])
         Task {
             scan = await analyst.startNewsScan(ticker, cik: cik) ?? scan
             await pollIfRunning()

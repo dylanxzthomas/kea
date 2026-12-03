@@ -58,6 +58,7 @@ struct AnalystTabView: View {
             #endif
         }
         .refreshable { await analyst.refresh() }
+        .trackScreen("kea")
     }
 
     private func scrollToEnd(_ proxy: ScrollViewProxy) {
@@ -78,7 +79,7 @@ struct AnalystTabView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Today's calls").font(.display(.title3)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button { router.push(.analystCalls, in: .analyst) } label: {
+                Button { KeaTap.openAllCalls.log(); router.push(.analystCalls, in: .analyst) } label: {
                     HStack(spacing: 4) {
                         Text("All calls")
                         Image(systemName: "chevron.right").font(.caption2.weight(.bold))
@@ -91,7 +92,7 @@ struct AnalystTabView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
                     ForEach(analyst.calls) { call in
-                        Button { router.push(.analystMemo(call.ticker), in: .analyst) } label: {
+                        Button { KeaTap.openMemo.log(["ticker": .string(call.ticker)]); router.push(.analystMemo(call.ticker), in: .analyst) } label: {
                             AnalystCallCard(call: call, running: analyst.runs[call.ticker]?.isActive == true)
                         }
                         .buttonStyle(RowPressStyle())
@@ -324,7 +325,7 @@ private struct AnalystMessageRow: View {
                         .textSelection(.enabled)
                     ForEach(message.calls, id: \.self) { ticker in
                         if let call = analyst.desk?.company(ticker) {
-                            Button { router.push(.analystMemo(ticker), in: .analyst) } label: { AnalystInlineCall(call: call) }
+                            Button { KeaTap.openMemo.log(["ticker": .string(ticker)]); router.push(.analystMemo(ticker), in: .analyst) } label: { AnalystInlineCall(call: call) }
                                 .buttonStyle(RowPressStyle())
                         }
                     }
@@ -374,7 +375,7 @@ private struct AnalystMessageRow: View {
             .buttonStyle(.plain)
             .disabled(busy)
         default:
-            Button { router.push(.analystMemo(action.ticker), in: .analyst) } label: {
+            Button { KeaTap.openMemo.log(["ticker": .string(action.ticker)]); router.push(.analystMemo(action.ticker), in: .analyst) } label: {
                 Label(action.label, systemImage: "doc.text")
                     .font(.kea(.subheadline, weight: .semibold))
                     .foregroundStyle(Palette.ink)
@@ -494,6 +495,7 @@ struct AnalystMemoRouteView: View {
             memo = await analyst.memo(ticker)
             failed = memo == nil
         }
+        .trackScreen("memo", ["ticker": .string(ticker)])
     }
 
     private func askBar(_ memo: AnalystMemo) -> some View {
@@ -550,7 +552,7 @@ struct AnalystCompanyEntry: View {
                 }
                 if let summary = call.summary { Text(summary).font(.kea(.subheadline)).foregroundStyle(KeaBrand.welcomeMuted).lineLimit(3) }
                 HStack(spacing: 10) {
-                    entryButton("Read the memo", filled: true) { router.push(.analystMemo(ticker), in: originTab) }
+                    entryButton("Read the memo", filled: true) { KeaTap.openMemo.log(["ticker": .string(ticker)]); router.push(.analystMemo(ticker), in: originTab) }
                     entryButton("Ask Kea", filled: false) { ask() }
                 }
             } else {
@@ -648,7 +650,7 @@ private struct AnalystLensRow: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(lenses) { lens in
-                                Button { router.push(.analystLens(lens.key), in: .analyst) } label: {
+                                Button { KeaTap.openLens.log(["lens_key": .string(lens.key)]); router.push(.analystLens(lens.key), in: .analyst) } label: {
                                     HStack(spacing: 6) {
                                         Text(lens.title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
                                         Text("\(lens.passing.count)").font(.mono(.caption, weight: .semibold)).foregroundStyle(AnalystStyle.ice)
@@ -693,6 +695,7 @@ struct AnalystLensView: View {
         .canvasBackground()
         .navigationBarTitleDisplayMode(.inline)
         .task { await analyst.loadLenses() }
+        .trackScreen("lens", ["lens_key": .string(key)])
     }
 
     @ViewBuilder private func group(_ title: String, _ companies: [AnalystLenses.Company], passing: Bool) -> some View {
@@ -700,7 +703,7 @@ struct AnalystLensView: View {
             Text(title).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted).padding(.top, 6)
             ForEach(companies) { item in
                 Button {
-                    if analyst.desk?.company(item.ticker) != nil { router.push(.analystMemo(item.ticker), in: .analyst) }
+                    if analyst.desk?.company(item.ticker) != nil { KeaTap.openMemo.log(["ticker": .string(item.ticker)]); router.push(.analystMemo(item.ticker), in: .analyst) }
                     else { analyst.open(about: item.ticker, name: item.company ?? item.ticker, cik: item.cik); router.analyst = [] }
                 } label: {
                     VStack(alignment: .leading, spacing: 8) {

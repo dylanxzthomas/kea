@@ -53,7 +53,7 @@ struct AnalystCallsLedgerView: View {
                     Text("No calls in this group yet.").font(.kea(.subheadline)).foregroundStyle(Palette.muted).surface()
                 }
                 ForEach(calls) { call in
-                    Button { router.push(.analystMemo(call.ticker), in: .analyst) } label: { AnalystLedgerRow(call: call) }
+                    Button { KeaTap.openMemo.log(["ticker": .string(call.ticker)]); router.push(.analystMemo(call.ticker), in: .analyst) } label: { AnalystLedgerRow(call: call) }
                         .buttonStyle(RowPressStyle())
                 }
             }
@@ -62,6 +62,7 @@ struct AnalystCallsLedgerView: View {
         }
         .canvasBackground()
         .navigationBarTitleDisplayMode(.inline)
+        .trackScreen("all_calls")
     }
 
     private var summary: some View {

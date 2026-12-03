@@ -30,6 +30,7 @@ struct AnalystTraceView: View {
             trace = await analyst.trace(ticker)
             failed = trace == nil
         }
+        .trackScreen("trace", ["ticker": .string(ticker)])
     }
 
     @ViewBuilder private func content(_ trace: AnalystTrace) -> some View {
