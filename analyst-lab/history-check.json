@@ -1,0 +1,508 @@
+{
+ "companies": 60,
+ "model_rank_vs_realized_spearman": -0.132,
+ "cheapness_rank_vs_realized_spearman": -0.122,
+ "model_rank_vs_cheapness_spearman": 0.886,
+ "model_top_third_change": {
+  "mean": 0.988,
+  "median": 0.465
+ },
+ "model_bottom_third_change": {
+  "mean": 7.111,
+  "median": 0.84
+ },
+ "cheapest_third_change": {
+  "mean": 1.027,
+  "median": 0.566
+ },
+ "dearest_third_change": {
+  "mean": 6.569,
+  "median": 0.576
+ },
+ "all_companies_change": {
+  "mean": 2.963,
+  "median": 0.443
+ },
+ "rows": [
+  {
+   "company": "Apple",
+   "gap": 0.0075,
+   "cheapness": 0.03625534994888293,
+   "realized": 0.8614058463756218,
+   "growth": 0.079,
+   "roi": 0.5
+  },
+  {
+   "company": "Microsoft",
+   "gap": -0.08399999999999999,
+   "cheapness": 0.028574257638823965,
+   "realized": 0.0941687265666733,
+   "growth": 0.09,
+   "roi": 0.431
+  },
+  {
+   "company": "Walmart",
+   "gap": -0.162,
+   "cheapness": 0.029854945860305026,
+   "realized": 1.424453669827201,
+   "growth": 0.046,
+   "roi": 0.164
+  },
+  {
+   "company": "JPMorgan Chase",
+   "gap": 0.2282,
+   "cheapness": 0.09097536449871006,
+   "realized": 1.2938071597370548,
+   "growth": 0.038,
+   "roi": 0.129
+  },
+  {
+   "company": "UnitedHealth",
+   "gap": 0.0058000000000000065,
+   "cheapness": 0.040567144814585364,
+   "realized": -0.39538443075726726,
+   "growth": 0.071,
+   "roi": 0.23
+  },
+  {
+   "company": "Chevron",
+   "gap": 0.21489999999999998,
+   "cheapness": 0.09874059294198904,
+   "realized": -0.13247029604821792,
+   "growth": 0.114,
+   "roi": 0.112
+  },
+  {
+   "company": "Nvidia",
+   "gap": -0.2405,
+   "cheapness": 0.008715485142452292,
+   "realized": 8.099801642900875,
+   "growth": 0.196,
+   "roi": 0.256
+  },
+  {
+   "company": "Costco",
+   "gap": -0.105,
+   "cheapness": 0.025968880267448098,
+   "realized": 0.7266602831317839,
+   "growth": 0.086,
+   "roi": 0.283
+  },
+  {
+   "company": "Ford",
+   "gap": 0.3195,
+   "cheapness": 0.16666666666666666,
+   "realized": 0.10581963047086407,
+   "growth": 0.022,
+   "roi": 0.08
+  },
+  {
+   "company": "Meta",
+   "gap": 0.3196,
+   "cheapness": 0.07341530764225822,
+   "realized": 4.265644841614226,
+   "growth": 0.111,
+   "roi": 0.227
+  },
+  {
+   "company": "Salesforce",
+   "gap": -0.746,
+   "cheapness": 0.0012494059315066057,
+   "realized": 0.19477295410980067,
+   "growth": 0.132,
+   "roi": 0.08
+  },
+  {
+   "company": "Nike",
+   "gap": -0.1193,
+   "cheapness": 0.03132612960046147,
+   "realized": -0.5757129691165142,
+   "growth": 0.075,
+   "roi": 0.396
+  },
+  {
+   "company": "Intel",
+   "gap": -0.0428,
+   "cheapness": 0.07346671015631889,
+   "realized": 0.5843774425114283,
+   "growth": 0.0,
+   "roi": 0.208
+  },
+  {
+   "company": "Boeing",
+   "gap": -0.3957,
+   "cheapness": 0.029411764705882353,
+   "realized": 0.46163815333964475,
+   "growth": 0.0,
+   "roi": 0.12
+  },
+  {
+   "company": "Starbucks",
+   "gap": -0.0741,
+   "cheapness": 0.03939764595698291,
+   "realized": 0.032058899485481795,
+   "growth": 0.096,
+   "roi": 0.12
+  },
+  {
+   "company": "Uber",
+   "gap": -0.45890000000000003,
+   "cheapness": 0.03225806451612903,
+   "realized": 2.4320512210745537,
+   "growth": 0.194,
+   "roi": 0.08
+  },
+  {
+   "company": "Delta Air Lines",
+   "gap": -0.1177,
+   "cheapness": 0.06203976193300459,
+   "realized": 1.1176571375851752,
+   "growth": 0.032,
+   "roi": 0.08
+  },
+  {
+   "company": "Southern Company",
+   "gap": -0.042199999999999994,
+   "cheapness": 0.044181321276695835,
+   "realized": 0.23789218494548536,
+   "growth": 0.075,
+   "roi": 0.111
+  },
+  {
+   "company": "Pfizer",
+   "gap": 0.7624,
+   "cheapness": 0.10918190139104954,
+   "realized": -0.5077955849751337,
+   "growth": 0.196,
+   "roi": 0.285
+  },
+  {
+   "company": "DoorDash",
+   "gap": -0.5077,
+   "cheapness": 0.017361111111111112,
+   "realized": 4.151370533529124,
+   "growth": 0.25,
+   "roi": 0.08
+  },
+  {
+   "company": "Snowflake",
+   "gap": -0.7925,
+   "cheapness": 0.002052545155993432,
+   "realized": 0.310625522210066,
+   "growth": 0.25,
+   "roi": 0.08
+  },
+  {
+   "company": "Robinhood",
+   "gap": -0.5527,
+   "cheapness": 0.009398496240601503,
+   "realized": 13.079199286876987,
+   "growth": 0.25,
+   "roi": 0.08
+  },
+  {
+   "company": "Trade Desk",
+   "gap": -0.6169,
+   "cheapness": 0.0024324366680416455,
+   "realized": -0.16333288877251728,
+   "growth": 0.188,
+   "roi": 0.09
+  },
+  {
+   "company": "Rivian",
+   "gap": -0.6915,
+   "cheapness": 0.0048828125,
+   "realized": 0.4246521364218938,
+   "growth": 0.04,
+   "roi": 0.08
+  },
+  {
+   "company": "Cloudflare",
+   "gap": -0.7439,
+   "cheapness": 0.003282994090610637,
+   "realized": 3.648836151477316,
+   "growth": 0.25,
+   "roi": 0.08
+  },
+  {
+   "company": "Moderna",
+   "gap": 1.0251000000000001,
+   "cheapness": 0.12125599283310669,
+   "realized": -0.8328355196244167,
+   "growth": 0.25,
+   "roi": 0.437
+  },
+  {
+   "company": "Shake Shack",
+   "gap": -0.42410000000000003,
+   "cheapness": 0.026881720430107527,
+   "realized": 0.9501963324512048,
+   "growth": 0.094,
+   "roi": 0.08
+  },
+  {
+   "company": "SoFi",
+   "gap": -0.504,
+   "cheapness": 0.01773049645390071,
+   "realized": 4.364099705521119,
+   "growth": 0.25,
+   "roi": 0.08
+  },
+  {
+   "company": "IREN",
+   "gap": -0.4115,
+   "cheapness": 0.014749262536873156,
+   "realized": 62.85767857245406,
+   "growth": 0.25,
+   "roi": 0.08
+  },
+  {
+   "company": "Wingstop",
+   "gap": -0.3193,
+   "cheapness": 0.012855451148324154,
+   "realized": 0.7291713623892799,
+   "growth": 0.127,
+   "roi": 0.12
+  },
+  {
+   "company": "Qualcomm Inc/De",
+   "gap": 0.1207,
+   "cheapness": 0.06008880380739677,
+   "realized": 0.7913642285501581,
+   "growth": 0.095,
+   "roi": 0.5
+  },
+  {
+   "company": "American Express Co",
+   "gap": 0.24630000000000002,
+   "cheapness": 0.1007273441896516,
+   "realized": 1.1095667919882484,
+   "growth": 0.054,
+   "roi": 0.304
+  },
+  {
+   "company": "Advanced Micro Devices, Inc",
+   "gap": -0.043399999999999994,
+   "cheapness": 0.012625244578246531,
+   "realized": 2.349518418653684,
+   "growth": 0.25,
+   "roi": 0.422
+  },
+  {
+   "company": "Bofa Finance Llc",
+   "gap": 0.16670000000000001,
+   "cheapness": 0.1006670177286291,
+   "realized": 0.5468038002457434,
+   "growth": 0.027,
+   "roi": 0.101
+  },
+  {
+   "company": "Home Depot,\u00a0Inc.",
+   "gap": 0.1702,
+   "cheapness": 0.053025301064240415,
+   "realized": 0.1534276084551025,
+   "growth": 0.083,
+   "roi": 0.5
+  },
+  {
+   "company": "Hp Inc.",
+   "gap": 0.27130000000000004,
+   "cheapness": 0.10371959942775394,
+   "realized": -0.21260365336724418,
+   "growth": 0.032,
+   "roi": 0.12
+  },
+  {
+   "company": "Alphabet Inc.",
+   "gap": 0.2022,
+   "cheapness": 0.052355079390770276,
+   "realized": 2.302205963618231,
+   "growth": 0.122,
+   "roi": 0.234
+  },
+  {
+   "company": "Thermo Fisher Scientific Inc",
+   "gap": -0.0444,
+   "cheapness": 0.03208268482288491,
+   "realized": 0.0043301944390474745,
+   "growth": 0.124,
+   "roi": 0.185
+  },
+  {
+   "company": "Micron Technology, Inc.",
+   "gap": -0.2952,
+   "cheapness": 0.042920892494929,
+   "realized": 13.133759897248742,
+   "growth": 0.0,
+   "roi": 0.133
+  },
+  {
+   "company": "Caterpillar Inc",
+   "gap": -0.04909999999999999,
+   "cheapness": 0.05372738221443355,
+   "realized": 1.1501236010247067,
+   "growth": 0.037,
+   "roi": 0.393
+  },
+  {
+   "company": "Kkr\u00a0&\u00a0Co.\u00a0Inc.",
+   "gap": -0.1439,
+   "cheapness": 0.04023448275862069,
+   "realized": 1.0850258512178788,
+   "growth": 0.073,
+   "roi": 0.146
+  },
+  {
+   "company": "Danaher Corporation",
+   "gap": -0.047799999999999995,
+   "cheapness": 0.037321053469436885,
+   "realized": -0.1630980771296595,
+   "growth": 0.091,
+   "roi": 0.142
+  },
+  {
+   "company": "Norfolk Southern Corp",
+   "gap": -0.020999999999999998,
+   "cheapness": 0.054473716431821646,
+   "realized": 0.07943917060018535,
+   "growth": 0.041,
+   "roi": 0.22
+  },
+  {
+   "company": "State Street Corporation",
+   "gap": 0.22,
+   "cheapness": 0.09717406174906648,
+   "realized": 0.2699542521665417,
+   "growth": 0.025,
+   "roi": 0.098
+  },
+  {
+   "company": "Royal Caribbean Cruises Ltd",
+   "gap": -0.3515,
+   "cheapness": 0.03496503496503497,
+   "realized": 5.015599784830554,
+   "growth": 0.0,
+   "roi": 0.08
+  },
+  {
+   "company": "Dollar Tree, Inc.",
+   "gap": -0.1639,
+   "cheapness": 0.04852677353731761,
+   "realized": -0.294409838252099,
+   "growth": 0.0,
+   "roi": 0.184
+  },
+  {
+   "company": "Autonation, Inc.",
+   "gap": 0.9805999999999999,
+   "cheapness": 0.25521586066333146,
+   "realized": 0.3823379655364092,
+   "growth": 0.061,
+   "roi": 0.5
+  },
+  {
+   "company": "Kla Corp",
+   "gap": 0.21690000000000004,
+   "cheapness": 0.05090316706709307,
+   "realized": 4.921953909277803,
+   "growth": 0.129,
+   "roi": 0.5
+  },
+  {
+   "company": "Exelon Corporation",
+   "gap": -0.0994,
+   "cheapness": 0.050575997949936516,
+   "realized": 0.028515917112206024,
+   "growth": 0.042,
+   "roi": 0.08
+  },
+  {
+   "company": "American Electric Power Comp",
+   "gap": -0.0767,
+   "cheapness": 0.04733712260265479,
+   "realized": 0.26658667645602296,
+   "growth": 0.06,
+   "roi": 0.107
+  },
+  {
+   "company": "Xpo, Inc.",
+   "gap": 0.4,
+   "cheapness": 0.17258357087328324,
+   "realized": 3.142969681264576,
+   "growth": 0.0,
+   "roi": 0.295
+  },
+  {
+   "company": "Elastic N.V.",
+   "gap": -1.0371,
+   "cheapness": 1.1167658833479808e-05,
+   "realized": -0.13138456950863675,
+   "growth": 0.199,
+   "roi": 0.08
+  },
+  {
+   "company": "Monolithic Power Systems, In",
+   "gap": 0.18870000000000003,
+   "cheapness": 0.026372346033823237,
+   "realized": 1.616286139641136,
+   "growth": 0.23,
+   "roi": 0.195
+  },
+  {
+   "company": "E.L.F. Beauty, Inc.",
+   "gap": -0.2928,
+   "cheapness": 0.01402349207734918,
+   "realized": -0.1831882958280473,
+   "growth": 0.155,
+   "roi": 0.08
+  },
+  {
+   "company": "Okta, Inc.",
+   "gap": -0.6334,
+   "cheapness": 0.007874015748031496,
+   "realized": 0.2692057330293347,
+   "growth": 0.25,
+   "roi": 0.08
+  },
+  {
+   "company": "Autodesk, Inc.",
+   "gap": -0.29059999999999997,
+   "cheapness": 0.01771934961590134,
+   "realized": 0.15273907127355413,
+   "growth": 0.096,
+   "roi": 0.5
+  },
+  {
+   "company": "Palantir Technologies Inc.",
+   "gap": -0.6326,
+   "cheapness": 0.007132667617689016,
+   "realized": 30.709639285334347,
+   "growth": 0.205,
+   "roi": 0.08
+  },
+  {
+   "company": "Workday, Inc.",
+   "gap": -0.6579999999999999,
+   "cheapness": 0.006666666666666667,
+   "realized": -0.008329472329472343,
+   "growth": 0.118,
+   "roi": 0.08
+  },
+  {
+   "company": "Uipath, Inc.",
+   "gap": -0.5706,
+   "cheapness": 0.006234413965087282,
+   "realized": -0.20702779784148106,
+   "growth": 0.25,
+   "roi": 0.08
+  },
+  {
+   "company": "Globalfoundries Inc.",
+   "gap": -0.11889999999999999,
+   "cheapness": 0.049265850248169055,
+   "realized": -0.33827513648616603,
+   "growth": 0.079,
+   "roi": 0.08
+  }
+ ]
+}

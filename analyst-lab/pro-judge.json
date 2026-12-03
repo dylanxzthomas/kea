@@ -1,0 +1,57 @@
+{
+ "judge": "deepseek-pro",
+ "companies": {
+  "NVDA": {
+   "votes": [
+    {
+     "shown_first": "new",
+     "picked": "new",
+     "why": "Memo A builds a clear driver-by-driver bridge from current evidence to its bear/base/bull assumptions, with explicit change conditions and honest handling of single-source claims and blind spots. Memo B reaches the same call but is thinner on the causal chain from risks to case settings. A's reasoning is therefore more falsifiable and better supported for putting capital at risk.",
+     "weakest_point": "Its base and bull cases build to five- and six-year earnings while the rating is a three-year expected return, so the exact three-year valuation bridge is not fully spelled out."
+    },
+    {
+     "shown_first": "old",
+     "picked": "new",
+     "why": "Memo B better identifies the actual value drivers and ties each case directly to driver settings, while being more explicit about where the historical evidence is weak or unresolved. It also treats the key funding/commitment risk more realistically by deepening the bear case rather than assuming a mild decline. Its reasoning is not perfect, but the central call depends more on the base and bear cases than on the flawed bull case.",
+     "weakest_point": "The bull case states that revenue grows 20-25% a year after FY28 to about $1.4T by year six, which is internally inconsistent because that growth rate from the stated FY28 revenue would produce a much larger number."
+    }
+   ],
+   "prefers_new": true
+  },
+  "WING": {
+   "votes": [
+    {
+     "shown_first": "old",
+     "picked": "new",
+     "why": "Memo B ties its call to the actual value drivers more rigorously: each driver has a current reading, what the price assumes, and case-level settings, so the bear/base/bull cases follow from the evidence instead of being separate assumptions. It also flags unverified and unknowable data explicitly, and its Avoid call is internally consistent, while Memo A mixes an Avoid rating with a Hold-borderline summary and less structured reasoning.",
+     "weakest_point": "Its franchisee cash-on-cash return input, which is central to the unit-growth outlook, relies on a single management-rounded figure with no cohort-level data, so that key driver remains only weakly evidenced."
+    },
+    {
+     "shown_first": "new",
+     "picked": "new",
+     "why": "Memo A more clearly identifies the key value drivers\u2014domestic comps, net openings, franchisee economics, cost and leverage\u2014and ties its bear/base/bull cases to specific, cited readings and monitoring thresholds. Its conclusions follow from the probability-weighted return and it explicitly flags blind spots and single-source claims. Memo B is useful but less internally consistent, as it labels the result Avoid while arguing Hold is borderline, and it relies more on qualitative corrections to a prior model.",
+     "weakest_point": "Its franchisee-unit-economics and refinancing assumptions depend partly on management's rounded 60% cash-on-cash figure and an unverified interest step-up, so a key bear/base input is not independently confirmed."
+    }
+   ],
+   "prefers_new": true
+  },
+  "RIVN": {
+   "votes": [
+    {
+     "shown_first": "new",
+     "picked": "new",
+     "why": "Memo A ties its call to explicit, monitored drivers and sets each driver in every case, making the path from evidence to valuation more testable than B\u2019s broader case descriptions. It also handles key gaps more honestly, such as lowering conviction because the ex-credit/ex-refund automotive gross-profit figure is missing and separating R1/R2 recall evidence. B reaches a similar call but is less specific about the operating variables behind its case outputs.",
+     "weakest_point": "Its central automotive gross-profit driver is undercut by the missing ex-credit/ex-refund GAAP figure, so the profitability turn partly rests on management guidance and estimates."
+    },
+    {
+     "shown_first": "old",
+     "picked": "new",
+     "why": "Memo B does a stronger job of tying the call to the specific drivers that would change Rivian's value\u2014unit economics, R2 volume, cash runway, VW software, and launch quality\u2014and it links each case to explicit driver settings rather than only top-down EPS growth. It is more candid about what the file does not show, such as the ex-credit GAAP automotive gross margin, and lowers conviction accordingly. Its change conditions are also more checkable and driver-specific than Memo A's.",
+     "weakest_point": "The bear case sets earnings growth at +2% even though its own build says per-share earnings are roughly flat to lower, making the modeled downside likely too generous."
+    }
+   ],
+   "prefers_new": true
+  }
+ },
+ "condition_5_passed": true
+}

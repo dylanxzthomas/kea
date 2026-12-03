@@ -1,0 +1,146 @@
+{
+ "signals": {
+  "1 earnings yield": {
+   "per_window": [
+    0.391,
+    -0.456,
+    0.166,
+    0.204
+   ],
+   "average": 0.076,
+   "positive_windows": 3,
+   "windows": 4,
+   "companies": [
+    54,
+    54,
+    54,
+    54
+   ]
+  },
+  "2 sales yield": {
+   "per_window": [
+    0.48,
+    -0.237,
+    -0.083,
+    0.016
+   ],
+   "average": 0.044,
+   "positive_windows": 2,
+   "windows": 4,
+   "companies": [
+    54,
+    54,
+    54,
+    54
+   ]
+  },
+  "3 return on equity": {
+   "per_window": [
+    0.334,
+    -0.314,
+    0.17,
+    0.14
+   ],
+   "average": 0.083,
+   "positive_windows": 3,
+   "windows": 4,
+   "companies": [
+    49,
+    50,
+    50,
+    50
+   ]
+  },
+  "4 operating margin": {
+   "per_window": [
+    0.334,
+    -0.393,
+    0.218,
+    0.082
+   ],
+   "average": 0.06,
+   "positive_windows": 3,
+   "windows": 4,
+   "companies": [
+    45,
+    45,
+    45,
+    45
+   ]
+  },
+  "5 revenue growth": {
+   "per_window": [
+    -0.258,
+    0.2,
+    0.429,
+    0.07
+   ],
+   "average": 0.11,
+   "positive_windows": 3,
+   "windows": 4,
+   "companies": [
+    54,
+    54,
+    54,
+    54
+   ]
+  },
+  "6 momentum": {
+   "per_window": [
+    null,
+    -0.369,
+    0.336,
+    0.102
+   ],
+   "average": 0.023,
+   "positive_windows": 2,
+   "windows": 3,
+   "companies": [
+    0,
+    54,
+    54,
+    54
+   ]
+  },
+  "7 change in operating margin": {
+   "per_window": [
+    -0.197,
+    -0.073,
+    0.57,
+    0.105
+   ],
+   "average": 0.101,
+   "positive_windows": 2,
+   "windows": 4,
+   "companies": [
+    45,
+    45,
+    45,
+    45
+   ]
+  },
+  "8 value model gap": {
+   "per_window": [
+    0.377,
+    -0.382,
+    0.075,
+    0.278
+   ],
+   "average": 0.087,
+   "positive_windows": 3,
+   "windows": 4,
+   "companies": [
+    54,
+    54,
+    54,
+    54
+   ]
+  }
+ },
+ "median_change_by_window": [
+  -0.165,
+  0.292,
+  0.099,
+  0.157
+ ]
+}

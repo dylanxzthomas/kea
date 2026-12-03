@@ -1,0 +1,434 @@
+{
+ "0000320193": {
+  "name": "Apple",
+  "must_find": [
+   {
+    "fact": "Insiders sold $173.9M on the open market in the last twelve months and bought nothing.",
+    "outside_filings": true
+   }
+  ],
+  "bytes": 30157
+ },
+ "0000789019": {
+  "name": "Microsoft",
+  "must_find": [
+   {
+    "fact": "Insiders made 2 open-market purchases totalling $3.4M in the last twelve months (0 under a scheduled plan).",
+    "outside_filings": true
+   },
+   {
+    "fact": "Capital spending rose from 13% to 35% of revenue over three years.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 30450
+ },
+ "0000104169": {
+  "name": "Walmart",
+  "must_find": [
+   {
+    "fact": "Insiders sold $2.95B on the open market in the last twelve months and bought nothing.",
+    "outside_filings": true
+   }
+  ],
+  "bytes": 29222
+ },
+ "0000019617": {
+  "name": "JPMorgan Chase",
+  "must_find": [
+   {
+    "fact": "Insiders sold $126.4M on the open market in the last twelve months and bought nothing.",
+    "outside_filings": true
+   },
+   {
+    "fact": "Operating cash flow was -2.59 times net income in the latest fiscal year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 27856
+ },
+ "0000731766": {
+  "name": "UnitedHealth",
+  "must_find": [
+   {
+    "fact": "Operating margin fell from 8.7% in 2023 to 4.2% in 2025 while revenue kept growing.",
+    "outside_filings": false
+   },
+   {
+    "fact": "Net income fell from $22.38B in 2023 to $12.06B in 2025.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 28132
+ },
+ "0000093410": {
+  "name": "Chevron",
+  "must_find": [
+   {
+    "fact": "Insiders sold $636.8M on the open market in the last twelve months and bought nothing.",
+    "outside_filings": true
+   },
+   {
+    "fact": "Net income fell from $17.70B to $12.30B in the latest fiscal year.",
+    "outside_filings": false
+   },
+   {
+    "fact": "Revenue fell 7% in the latest fiscal year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 28631
+ },
+ "0001045810": {
+  "name": "Nvidia",
+  "must_find": [
+   {
+    "fact": "Insiders sold $2.17B on the open market in the last twelve months and bought nothing.",
+    "outside_filings": true
+   },
+   {
+    "fact": "Revenue grew 65% in the latest fiscal year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 29491
+ },
+ "0000909832": {
+  "name": "Costco",
+  "must_find": [
+   {
+    "fact": "Net margin has stayed near 3% while revenue growth rose from 5% to 10% over three years.",
+    "outside_filings": false
+   },
+   {
+    "fact": "Insiders sold $20.4M on the open market in the last twelve months and bought nothing.",
+    "outside_filings": true
+   }
+  ],
+  "bytes": 28981
+ },
+ "0000037996": {
+  "name": "Ford",
+  "must_find": [
+   {
+    "fact": "Insiders made 3 open-market purchases totalling $2.2M in the last twelve months (0 under a scheduled plan).",
+    "outside_filings": true
+   },
+   {
+    "fact": "The latest fiscal year shows a net loss of $8.16B.",
+    "outside_filings": false
+   },
+   {
+    "fact": "Operating margin moved from 2.8% to -4.9% in one year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 27657
+ },
+ "0001326801": {
+  "name": "Meta",
+  "must_find": [
+   {
+    "fact": "Insiders sold $260.7M on the open market in the last twelve months and bought nothing.",
+    "outside_filings": true
+   },
+   {
+    "fact": "Capital spending rose from 27% to 35% of revenue over three years.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 29188
+ },
+ "0001108524": {
+  "name": "Salesforce",
+  "must_find": [
+   {
+    "fact": "Insiders made 6 open-market purchases totalling $27.5M in the last twelve months (0 under a scheduled plan).",
+    "outside_filings": true
+   },
+   {
+    "fact": "Operating cash flow was 2.01 times net income in the latest fiscal year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 31022
+ },
+ "0000320187": {
+  "name": "Nike",
+  "must_find": [
+   {
+    "fact": "Insiders made 9 open-market purchases totalling $9.2M in the last twelve months (0 under a scheduled plan).",
+    "outside_filings": true
+   }
+  ],
+  "bytes": 31225
+ },
+ "0000050863": {
+  "name": "Intel",
+  "must_find": [
+   {
+    "fact": "Insiders made 2 open-market purchases totalling $10.2M in the last twelve months (0 under a scheduled plan).",
+    "outside_filings": true
+   },
+   {
+    "fact": "The latest fiscal year shows a net loss of $267.0M.",
+    "outside_filings": false
+   },
+   {
+    "fact": "Operating margin moved from -22.0% to -4.2% in one year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 28749
+ },
+ "0000012927": {
+  "name": "Boeing",
+  "must_find": [
+   {
+    "fact": "Revenue grew 34% in the latest fiscal year.",
+    "outside_filings": false
+   },
+   {
+    "fact": "Operating cash flow was 0.48 times net income in the latest fiscal year.",
+    "outside_filings": false
+   },
+   {
+    "fact": "Operating margin moved from -16.1% to 4.8% in one year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 29379
+ },
+ "0000829224": {
+  "name": "Starbucks",
+  "must_find": [
+   {
+    "fact": "Liabilities exceed assets (negative book equity).",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 29457
+ },
+ "0001543151": {
+  "name": "Uber",
+  "must_find": [
+   {
+    "fact": "Insiders made 6 open-market purchases totalling $16.9M in the last twelve months (0 under a scheduled plan).",
+    "outside_filings": true
+   }
+  ],
+  "bytes": 28392
+ },
+ "0000027904": {
+  "name": "Delta Air Lines",
+  "must_find": [
+   {
+    "fact": "Insiders sold $124.5M on the open market in the last twelve months and bought nothing.",
+    "outside_filings": true
+   }
+  ],
+  "bytes": 29015
+ },
+ "0000092122": {
+  "name": "Southern Company",
+  "must_find": [
+   {
+    "fact": "Capital spending rose from 27% to 43% of revenue over three years.",
+    "outside_filings": false
+   },
+   {
+    "fact": "Operating cash flow was 2.26 times net income in the latest fiscal year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 27469
+ },
+ "0000078003": {
+  "name": "Pfizer",
+  "must_find": [
+   {
+    "fact": "Insiders made 3 open-market purchases totalling $3.0M in the last twelve months (0 under a scheduled plan).",
+    "outside_filings": true
+   }
+  ],
+  "bytes": 28339
+ },
+ "0001792789": {
+  "name": "DoorDash",
+  "must_find": [
+   {
+    "fact": "The company filed amended reports since 2025 (10-K/A filed 2026-05-06).",
+    "outside_filings": true
+   },
+   {
+    "fact": "Insiders made 13 open-market purchases totalling $100.3M in the last twelve months (0 under a scheduled plan).",
+    "outside_filings": true
+   },
+   {
+    "fact": "Operating cash flow was 2.60 times net income in the latest fiscal year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 26660
+ },
+ "0001640147": {
+  "name": "Snowflake",
+  "must_find": [
+   {
+    "fact": "Insiders sold $1.20B on the open market in the last twelve months and bought nothing.",
+    "outside_filings": true
+   },
+   {
+    "fact": "The latest fiscal year shows a net loss of $1.33B.",
+    "outside_filings": false
+   },
+   {
+    "fact": "Operating margin moved from -40.2% to -30.6% in one year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 24602
+ },
+ "0001783879": {
+  "name": "Robinhood",
+  "must_find": [
+   {
+    "fact": "The company filed amended reports since 2025 (10-K/A filed 2026-02-20).",
+    "outside_filings": true
+   },
+   {
+    "fact": "Insiders made 3 open-market purchases totalling $55.3M in the last twelve months (0 under a scheduled plan).",
+    "outside_filings": true
+   },
+   {
+    "fact": "Revenue grew 52% in the latest fiscal year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 23306
+ },
+ "0001671933": {
+  "name": "Trade Desk",
+  "must_find": [
+   {
+    "fact": "Insiders made 4 open-market purchases totalling $148.1M in the last twelve months (0 under a scheduled plan).",
+    "outside_filings": true
+   },
+   {
+    "fact": "Operating cash flow was 2.24 times net income in the latest fiscal year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 27891
+ },
+ "0001874178": {
+  "name": "Rivian",
+  "must_find": [
+   {
+    "fact": "Insiders made 6 open-market purchases totalling $1.00B in the last twelve months (0 under a scheduled plan).",
+    "outside_filings": true
+   },
+   {
+    "fact": "The latest fiscal year shows a net loss of $3.65B.",
+    "outside_filings": false
+   },
+   {
+    "fact": "Operating margin moved from -94.3% to -66.5% in one year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 24695
+ },
+ "0001477333": {
+  "name": "Cloudflare",
+  "must_find": [
+   {
+    "fact": "Insiders sold $718.3M on the open market in the last twelve months and bought nothing.",
+    "outside_filings": true
+   },
+   {
+    "fact": "The latest fiscal year shows a net loss of $102.3M.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 26488
+ },
+ "0001682852": {
+  "name": "Moderna",
+  "must_find": [
+   {
+    "fact": "Insiders sold $64.6M on the open market in the last twelve months and bought nothing.",
+    "outside_filings": true
+   },
+   {
+    "fact": "The latest fiscal year shows a net loss of $2.82B.",
+    "outside_filings": false
+   },
+   {
+    "fact": "Revenue fell 40% in the latest fiscal year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 28156
+ },
+ "0001620533": {
+  "name": "Shake Shack",
+  "must_find": [
+   {
+    "fact": "Insiders made 9 open-market purchases totalling $3.2M in the last twelve months (0 under a scheduled plan).",
+    "outside_filings": true
+   },
+   {
+    "fact": "Operating cash flow was 4.47 times net income in the latest fiscal year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 29676
+ },
+ "0001818874": {
+  "name": "SoFi",
+  "must_find": [
+   {
+    "fact": "Insiders made 7 open-market purchases totalling $2.5M in the last twelve months (0 under a scheduled plan).",
+    "outside_filings": true
+   },
+   {
+    "fact": "Capital spending rose from 25% to 39% of revenue over three years.",
+    "outside_filings": false
+   },
+   {
+    "fact": "Operating cash flow was -7.78 times net income in the latest fiscal year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 24473
+ },
+ "0001878848": {
+  "name": "IREN",
+  "must_find": [
+   {
+    "fact": "The company filed amended reports since 2025 (20-F/A filed 2025-03-20, 6-K/A filed 2025-03-20).",
+    "outside_filings": true
+   },
+   {
+    "fact": "The latest fiscal year shows a net loss of $703.0M.",
+    "outside_filings": false
+   },
+   {
+    "fact": "Revenue grew 41% in the latest fiscal year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 20876
+ },
+ "0001636222": {
+  "name": "Wingstop",
+  "must_find": [
+   {
+    "fact": "Liabilities exceed assets (negative book equity).",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 27478
+ }
+}

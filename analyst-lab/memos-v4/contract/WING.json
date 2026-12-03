@@ -1,0 +1,706 @@
+{
+ "ticker": "WING",
+ "company": "Wingstop",
+ "written_on": "2026-11-26",
+ "share_price": 148.82,
+ "price_date": "2026-11-25",
+ "label": "Hold",
+ "rank": 26,
+ "ranked_among": 60,
+ "conviction": "medium",
+ "conviction_failed_checks": [
+  "the view is the same under every market calibration"
+ ],
+ "implied_annual_return": 0.0674,
+ "required_return": 0.0678,
+ "buy_below": 103.35,
+ "priced_about_right_at": 147.54,
+ "avoid_above": 233.14,
+ "target_prices": [
+  {
+   "target": 0.06,
+   "price": 173.67
+  },
+  {
+   "target": 0.08,
+   "price": 117.68
+  },
+  {
+   "target": 0.1,
+   "price": 85.92
+  },
+  {
+   "target": 0.12,
+   "price": 65.96
+  },
+  {
+   "target": 0.15,
+   "price": 47.4
+  }
+ ],
+ "holding_periods": [
+  {
+   "years": 1,
+   "expected_annual_return": 0.0586
+  },
+  {
+   "years": 3,
+   "expected_annual_return": 0.0477
+  },
+  {
+   "years": 5,
+   "expected_annual_return": 0.0529
+  },
+  {
+   "years": 10,
+   "expected_annual_return": 0.0585
+  }
+ ],
+ "earnings_basis": "reported",
+ "earnings_per_share_used": 4.29,
+ "what_the_price_assumes": "At about $149 a share, the market is paying for earnings to keep growing about 10% a year for roughly 14 years, which means the sales slump fades and the chain keeps opening restaurants at a low-teens pace.",
+ "reasons": [
+  {
+   "text": "Unit growth keeps the business growing while same-store sales fall: Q3 system sales rose 6.0% and royalties 6.3% on 76 net new restaurants, with a contractual pipeline above 2,300 units.",
+   "citations": [
+    "RR-5",
+    "EC-4",
+    "EC-14",
+    "EC-15"
+   ]
+  },
+  {
+   "text": "Management has cut comp guidance at every report this year and said it is not satisfied, while average unit volume fell from $2.061M to $1.848M, so a full recovery should not be paid for.",
+   "citations": [
+    "RR-3",
+    "RR-6",
+    "RR-17",
+    "E2-2",
+    "E3-2",
+    "RR-18"
+   ]
+  },
+  {
+   "text": "Weighting a bear, base and bull case gives an expected return slightly below the 6.78% required return, at the edge of the Hold band. The stock looks fairly to slightly richly priced, so Hold is borderline and not a call to buy.",
+   "citations": [
+    "RR-17",
+    "EC-23",
+    "E2-11",
+    "EC-26"
+   ]
+  }
+ ],
+ "risks": [
+  {
+   "text": "Same-store sales keep falling and franchisees slow development because returns fall, which would stall the unit growth that carries earnings.",
+   "citations": [
+    "RR-38",
+    "EC-18",
+    "QR-2",
+    "N-21"
+   ]
+  },
+  {
+   "text": "The $472.8M of notes due in fiscal 2027 must be refinanced, and a cash sweep or higher interest cost would reduce earnings and buybacks while cash is already down to $104.8M.",
+   "citations": [
+    "AR-57",
+    "AR-58",
+    "AR-42",
+    "RR-20",
+    "RR-27"
+   ]
+  },
+  {
+   "text": "Competitors in chicken (Dave's Hot Chicken, Raising Cane's, Popeyes and Buffalo Wild Wings) are growing and may take the same demand.",
+   "citations": [
+    "N-comp-3",
+    "N-comp-4",
+    "C1-4",
+    "N-comp-2"
+   ]
+  },
+  {
+   "text": "Upside risk to this rating: a faster comp recovery from Club Wingstop, lower poultry costs and international growth would push value toward the bull case.",
+   "citations": [
+    "EC-23",
+    "EC-26",
+    "EC-17"
+   ]
+  },
+  {
+   "text": "Concentration in Texas, California, Florida and Illinois, a single food distributor, and joint-employer rules could hit franchisee economics.",
+   "citations": [
+    "AR-10",
+    "AR-11",
+    "AR-38"
+   ]
+  }
+ ],
+ "change_conditions": [
+  {
+   "condition": "Q4 2026 domestic same-store sales beat the implied guide, supporting the base case and a move toward Buy.",
+   "measure": "Domestic same-store sales growth for Q4 2026",
+   "threshold": "Better than -4% (guide implies -4.5% to -6.5%)",
+   "check_by": "2027-02-24",
+   "reported_in": "Q4 2026 earnings release (8-K) and call, expected around 2027-02-17"
+  },
+  {
+   "condition": "Full-year net new units fall short, signalling weaker franchisee conviction and a move to Avoid.",
+   "measure": "Global net new units for fiscal 2026",
+   "threshold": "Below 440",
+   "check_by": "2027-02-24",
+   "reported_in": "Q4 2026 earnings release and 10-K"
+  },
+  {
+   "condition": "Refinancing terms or leverage worsen.",
+   "measure": "Coupon on the notes refinancing the 2027 maturity and the leverage ratio against the 5.0x covenant line",
+   "threshold": "Coupon above 7%, or leverage above 5.0x",
+   "check_by": "2027-12-31",
+   "reported_in": "8-K for the new securitization and the 10-Q for each 2027 quarter"
+  },
+  {
+   "condition": "Earnings stall even with units growing.",
+   "measure": "Adjusted EBITDA growth versus the year-ago quarter",
+   "threshold": "Below 5% in Q1 2027",
+   "check_by": "2027-05-05",
+   "reported_in": "Q1 2027 earnings release and 10-Q"
+  },
+  {
+   "condition": "Insiders show conviction or the opposite.",
+   "measure": "Open-market purchases or further sales by officers and directors on Form 4",
+   "threshold": "Any purchase by an officer or director, or sales by more than three insiders",
+   "check_by": "2027-05-31",
+   "reported_in": "SEC Form 4 filings"
+  }
+ ],
+ "cases": [
+  {
+   "name": "bear",
+   "weight": 0.25,
+   "earnings_growth": 0.05,
+   "return_on_new_investment": 0.2,
+   "advantage_years": 9.0,
+   "implied_return": 0.0399,
+   "revenue": "Net unit growth fades from about 14% to 7-8%. Comps are -2% to -3% in 2027 and flat afterward. Revenue grows about 5% a year.",
+   "margin": "Net margin slips from about 16% toward 15% as higher interest on the refinanced notes and company-store deleverage offset G&A control.",
+   "share_count": "Buybacks shrink as cash is used for refinancing, so shares fall about 2% a year.",
+   "arithmetic": "Revenue growth of about 5% with net margin slipping about half a point a year gives net income growth of about 3%. Shares falling about 2% a year bring EPS growth to about 5%.",
+   "citations": [
+    "RR-17",
+    "RR-6",
+    "RR-38",
+    "EC-18",
+    "AR-57",
+    "AR-40",
+    "EC-15",
+    "N-comp-3",
+    "N-comp-4",
+    "C1-4"
+   ]
+  },
+  {
+   "name": "base",
+   "weight": 0.5,
+   "earnings_growth": 0.1,
+   "return_on_new_investment": 0.35,
+   "advantage_years": 12.0,
+   "implied_return": 0.0636,
+   "revenue": "Net unit growth of 11-13% fading to 7-8%, with comps near flat to +2%, gives system sales growth of about 10%. Pass-through ad fees move with system sales, so total revenue grows about 9-10% a year.",
+   "margin": "Operating margin holds near 27% and net margin near 16%. G&A grows slower than royalties, but this is offset by D&A from the technology build, interest on the refinanced debt and a tax rate of about 27%.",
+   "share_count": "Buybacks and dividends take about half of free cash flow over time (PX-9), and diluted shares fall about 2% a year.",
+   "arithmetic": "Revenue growth of 9-10% at a flat net margin gives net income growth of about 9%. Shares falling about 2% a year lift EPS growth to about 10% from $4.29.",
+   "citations": [
+    "RR-5",
+    "RR-18",
+    "EC-15",
+    "AR-41",
+    "RR-19",
+    "RR-20",
+    "PX-9",
+    "PX-5",
+    "RR-32"
+   ]
+  },
+  {
+   "name": "bull",
+   "weight": 0.25,
+   "earnings_growth": 0.14,
+   "return_on_new_investment": 0.5,
+   "advantage_years": 14.0,
+   "implied_return": 0.0917,
+   "revenue": "Net unit growth of 12-13% and comps of +3% give system sales growth of about 15% for several years, and total revenue growth of about 12% a year.",
+   "margin": "Net margin widens toward 18% as G&A is leveraged, wing costs stay low and the D&A step-up passes its peak.",
+   "share_count": "Shares fall about 2% a year with buybacks of about $100M a year.",
+   "arithmetic": "Revenue growth of 12% with margin rising from 16% to 18% gives net income growth of about 13%. Shares falling 2% a year bring EPS growth to about 14%.",
+   "citations": [
+    "E2-11",
+    "EC-23",
+    "E2-19",
+    "EC-17",
+    "EC-26",
+    "EC-16",
+    "PX-5"
+   ]
+  }
+ ],
+ "competitors": {
+  "text": "Wingstop is the largest chicken-wings chain, with rivals including Popeyes (RBI), Buffalo Wild Wings (Inspire Brands, private), Raising Cane's and Dave's Hot Chicken. Popeyes comps were -1.8% in Q3 and -4.5% year to date, so Wingstop's -5.4% Q3 and -7.2% year-to-date comps are worse than its closest public peer. Dave's grew units 34.3% in 2025 and Raising Cane's added 85 units, so new entrants are growing quickly. Burger King US comps of +8.4% show the weakness is not uniform across fast food.",
+  "citations": [
+   "C1-2",
+   "C1-4",
+   "N-comp-1",
+   "N-comp-2",
+   "N-comp-3",
+   "N-comp-4",
+   "N-32",
+   "QR-2"
+  ]
+ },
+ "consensus": {
+  "view": "Analysts mostly rate the stock Buy (22 Buy, 5 Hold and 1 Sell among 26 analysts) with an average price target of $188.91 from a separate 34-analyst aggregator, so the figures mix sources. Consensus EPS is about $4.18 for 2026 and $5.11 for 2027.",
+  "differs": true,
+  "how": "I rate it Hold, borderline, because my base case grows EPS about 10% a year from $4.29, below the roughly 19% step-up to $5.11 that consensus has for 2027. I also treat the repeated comp guidance cuts, the cash decline and the 2027 refinancing as reasons not to pay for the more optimistic targets.",
+  "citations": [
+   "N-consensus",
+   "N-13",
+   "RR-17",
+   "E3-3"
+  ]
+ },
+ "single_source_claims": [
+  "N-13",
+  "N-21"
+ ],
+ "sources": [
+  {
+   "id": "RR-5",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-28",
+   "quote": "System-wide sales of $1.4 billion increased 6.0% vs. Q3 2025"
+  },
+  {
+   "id": "EC-4",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2026Q3",
+   "filed": null,
+   "quote": "contributing to 6% system-wide sales growth, totaling approximately $1.4 billion. Royalty revenue, franchise fees, and other increased 6.3% to $86.3 million."
+  },
+  {
+   "id": "EC-14",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2026Q3",
+   "filed": null,
+   "quote": "we opened 76 net new restaurants globally, bringing our system to 3.33 thousand restaurants, an increase of nearly 14% year over year."
+  },
+  {
+   "id": "EC-15",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2026Q3",
+   "filed": null,
+   "quote": "98% of the restaurant openings through the first nine months of this year came from existing brand partners"
+  },
+  {
+   "id": "RR-3",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-28",
+   "quote": "While we are not satisfied with our third quarter results and the improvement in sales performance is taking time"
+  },
+  {
+   "id": "RR-6",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-28",
+   "quote": "Domestic AUV (in thousands)\n$ 1,848\n$ 2,061"
+  },
+  {
+   "id": "RR-17",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-28",
+   "quote": "A decline of approximately 6.5% to 7% in domestic same store sales growth;"
+  },
+  {
+   "id": "E2-2",
+   "kind": "document",
+   "document": "Earlier earnings call",
+   "period": "2026Q2",
+   "filed": null,
+   "quote": "we are updating our domestic same-store sales outlook to a decline of 4% to 6% for the year."
+  },
+  {
+   "id": "E3-2",
+   "kind": "document",
+   "document": "Earlier earnings call",
+   "period": "2026Q1",
+   "filed": null,
+   "quote": "We have updated our full year outlook to reflect our results for Q1 and now anticipate same-store sales to be down low single digits"
+  },
+  {
+   "id": "RR-18",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-28",
+   "quote": "Global net new units of 440 to 450, or 14.4% to 14.7% unit growth;"
+  },
+  {
+   "id": "EC-23",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2026Q3",
+   "filed": null,
+   "quote": "New guests who enroll in the program are returning within 30 days at a rate 13 points higher than nonmembers"
+  },
+  {
+   "id": "E2-11",
+   "kind": "document",
+   "document": "Earlier earnings call",
+   "period": "2026Q2",
+   "filed": null,
+   "quote": "Club Wingstop enrollments are tracking ahead of expectations by 22%, and loyalty sales represent nearly half of our first-party digital sales"
+  },
+  {
+   "id": "EC-26",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2026Q3",
+   "filed": null,
+   "quote": "We believe that we will either be at or slightly below what our full-year food cost could be for this year."
+  },
+  {
+   "id": "RR-38",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-28",
+   "quote": "Domestic Franchised Activity\nBeginning of period\n2,671\n2,357\nOpenings\n59\n93"
+  },
+  {
+   "id": "EC-18",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2026Q3",
+   "filed": null,
+   "quote": "we expect the pace of development in the U.S. to\u2014we have been comfortable at the level we have seen over the last couple of years and might expect that to even moderate a little bit."
+  },
+  {
+   "id": "QR-2",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-26",
+   "filed": "2026-10-28",
+   "quote": "Domestic same store sales growth (5.4) % (5.6) % (7.2) % (2.4) %"
+  },
+  {
+   "id": "N-21",
+   "kind": "news",
+   "claim": "Wingstop's Q3 2026 domestic same-store sales decline was the sixth straight quarterly decline, according to Nation's Restaurant News as relayed by TheStreet.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.thestreet.com/restaurants/wingstop-slump-getting-worse"
+   ]
+  },
+  {
+   "id": "AR-57",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2025-12-27",
+   "filed": "2026-02-18",
+   "quote": "Fiscal year 2027 472,800"
+  },
+  {
+   "id": "AR-58",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2025-12-27",
+   "filed": "2026-02-18",
+   "quote": "which have an anticipated repayment date of March 2029 and December 2027, respectively"
+  },
+  {
+   "id": "AR-42",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2025-12-27",
+   "filed": "2026-02-18",
+   "quote": "If we are unable to refinance or repay amounts under the securitized debt facility prior to the expiration of the applicable term, our cash flow would be directed to the repayment of the securitized debt"
+  },
+  {
+   "id": "RR-20",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-28",
+   "quote": "Stock-based compensation expense of approximately $21 million;"
+  },
+  {
+   "id": "RR-27",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-28",
+   "quote": "Cash and cash equivalents\n$ 104,787\n$ 196,572"
+  },
+  {
+   "id": "N-comp-3",
+   "kind": "news",
+   "claim": "Private; added 85 net new units in 2025 (10.3% growth) and plans about 100 openings in 2026.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://datassential.com/resource/lsr-chicken-chains-growth-2026/",
+    "https://www.mashed.com/2076174/fried-chicken-chains-expanding-2026/"
+   ]
+  },
+  {
+   "id": "N-comp-4",
+   "kind": "news",
+   "claim": "Private (majority owned by Roark Capital); units grew 34.3% in 2025 and it targets more than 140 new locations in 2026.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://datassential.com/resource/lsr-chicken-chains-growth-2026/",
+    "https://qsr.pro/articles/fried-chicken-chains-expansion-boom-daves-wingstop-slim-chickens-2026"
+   ]
+  },
+  {
+   "id": "C1-4",
+   "kind": "document",
+   "document": "Restaurant Brands International Inc. results release (competitor)",
+   "period": "2026-10-29",
+   "filed": "2026-10-29",
+   "quote": "Comparable Sales (1.8) % (2.4) % (4.5) % (2.6) %"
+  },
+  {
+   "id": "N-comp-2",
+   "kind": "news",
+   "claim": "Private; sports-bar traffic flat or declining for five quarters, 2025 sales grew 1.2% to $4.1 billion, and parent Inspire Brands is preparing an IPO.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://rollingout.com/2026/06/09/buffalo-wild-wings-turmoil-inspire/",
+    "https://www.restaurantbusinessonline.com/restaurant/buffalo-wild-wings"
+   ]
+  },
+  {
+   "id": "EC-17",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2026Q3",
+   "filed": null,
+   "quote": "Outside of the U.S., we opened 21 restaurants during the quarter, bringing our international footprint to 544 restaurants"
+  },
+  {
+   "id": "AR-10",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2025-12-27",
+   "filed": "2026-02-18",
+   "quote": "As of December 27, 2025, 48% of our 2,586 domestic restaurants were spread across Texas (18%), California (18%), Florida (7%), and Illinois (5%)."
+  },
+  {
+   "id": "AR-11",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2025-12-27",
+   "filed": "2026-02-18",
+   "quote": "All food items and packaging goods for Wingstop restaurants in the U.S. are currently supplied through one distributor."
+  },
+  {
+   "id": "AR-38",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2025-12-27",
+   "filed": "2026-02-18",
+   "quote": "A regulatory, judicial or legislative determination that we are a \u201cjoint employer\u201d with our franchisees"
+  },
+  {
+   "id": "C1-2",
+   "kind": "document",
+   "document": "Restaurant Brands International Inc. results release (competitor)",
+   "period": "2026-10-29",
+   "filed": "2026-10-29",
+   "quote": "Global Comparable Sales of 3.8%, including 8.4% at BK US and 3.9% at International"
+  },
+  {
+   "id": "N-comp-1",
+   "kind": "news",
+   "claim": "Q3 2026 Popeyes U.S. same-store sales were negative (-1.8% per the call, -2.2% per CNBC); management says a return to growth will take longer, and it scaled back wings to focus on core items.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.cnbc.com/2026/10/29/restaurant-brands-international-qsr-q3-2026-earnings.html",
+    "https://www.fool.com/earnings/call-transcripts/2026/10/29/restaurant-brands-qsr-q3-2026-earnings-call-transcript/"
+   ]
+  },
+  {
+   "id": "N-32",
+   "kind": "news",
+   "claim": "Wingstop's U.S. same-store sales trend is weaker than Popeyes' in Q3 2026 (Wingstop -5.4% versus Popeyes about -1.8% to -2.2%).",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.sec.gov/Archives/edgar/data/0001636222/000162828026067723/a991wingearningsreleasedra.htm",
+    "https://www.cnbc.com/2026/10/29/restaurant-brands-international-qsr-q3-2026-earnings.html"
+   ]
+  },
+  {
+   "id": "N-consensus",
+   "kind": "news",
+   "claim": "Analysts mostly rate WING Buy, e.g. 22 Buy, 5 Hold and 1 Sell among 26 analysts, but average price targets range from about $185 to $225 depending on the aggregator, and 2027 EPS estimates range from about $5.11 to $5.66. After the Q3 guidance cut, Yahoo's consensus for 2026 and 2027 EPS fell over the prior week, to $4.18 and $5.11. The average price target of $188.91 (ChartMill, 34 analysts, as of 2026-11-10) is the most recent figure found.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.chartmill.com/stock/quote/WING/analyst-ratings",
+    "https://www.investing.com/equities/wingstop-inc-consensus-estimates",
+    "https://nz.finance.yahoo.com/quote/WING/analysis/",
+    "https://www.marketbeat.com/instant-alerts/analyst-wingstop-nasdaq-wing-stock-price-expected-to-rise-wells-fargo-company-analyst-says-2026-10-29/",
+    "https://www.wallstreetzen.com/stocks/us/nasdaq/wing/stock-forecast"
+   ]
+  },
+  {
+   "id": "N-13",
+   "kind": "news",
+   "claim": "After Q3, Wells Fargo raised its price target to $170 from $165 (Overweight), while TD Cowen kept a Hold with a $120 target and BTIG kept a Buy with a $265 target.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.marketbeat.com/instant-alerts/analyst-wingstop-nasdaq-wing-stock-price-expected-to-rise-wells-fargo-company-analyst-says-2026-10-29/"
+   ]
+  },
+  {
+   "id": "E3-3",
+   "kind": "document",
+   "document": "Earlier earnings call",
+   "period": "2026Q1",
+   "filed": null,
+   "quote": "we're anticipating somewhere in the mid-single-digit decline range for comps in the second quarter, followed by a gradual improvement into the low to mid-single-digit positive range for the second half"
+  },
+  {
+   "id": "AR-40",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2025-12-27",
+   "filed": "2026-02-18",
+   "quote": "our domestic franchise base of 186 franchisees had an average restaurant ownership of approximately 14 restaurants per franchisee and an average tenure of 16 years."
+  },
+  {
+   "id": "AR-41",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2025-12-27",
+   "filed": "2026-02-18",
+   "quote": "we believe there is opportunity for our brand to grow to more than 6,000 restaurants across the United States and to more than 4,000 restaurants internationally."
+  },
+  {
+   "id": "RR-19",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-28",
+   "quote": "SG&A of between $138 - $140 million, which includes $3 million of restructuring charges related to corporate realignment;"
+  },
+  {
+   "id": "PX-9",
+   "kind": "document",
+   "document": "Proxy statement",
+   "period": "2026-05-21",
+   "filed": "2026-04-02",
+   "quote": "targeting up to 50% of free cash flow over time consistent with our peer group, while preserving financial flexibility to support long-term growth."
+  },
+  {
+   "id": "PX-5",
+   "kind": "document",
+   "document": "Proxy statement",
+   "period": "2026-05-21",
+   "filed": "2026-04-02",
+   "quote": "Based on the Company\u2019s ROIIC of 83.9% for the three-year period, which exceeded the maximum performance goal of 45%, these awards were earned at 250%."
+  },
+  {
+   "id": "RR-32",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-28",
+   "quote": "27,053,023 and 27,540,619 shares issued and outstanding as of September 26, 2026 and December 27, 2025, respectively"
+  },
+  {
+   "id": "E2-19",
+   "kind": "document",
+   "document": "Earlier earnings call",
+   "period": "2026Q2",
+   "filed": null,
+   "quote": "where we are winning only 2% to 3% of demand while benchmarks suggest we should win close to 20%."
+  },
+  {
+   "id": "EC-16",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2026Q3",
+   "filed": null,
+   "quote": "With domestic average unit volumes of $1.8 million, our current restaurant-level model supports unlevered cash-on-cash returns of approximately 60%."
+  }
+ ],
+ "documents_read": [
+  {
+   "kind": "Annual report",
+   "period": "2025-12-27",
+   "filed": "2026-02-18",
+   "notes": 80
+  },
+  {
+   "kind": "Quarterly report",
+   "period": "2026-09-26",
+   "filed": "2026-10-28",
+   "notes": 31
+  },
+  {
+   "kind": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-28",
+   "notes": 43
+  },
+  {
+   "kind": "Earnings call",
+   "period": "2026Q3",
+   "filed": null,
+   "notes": 31
+  },
+  {
+   "kind": "Last year's annual report",
+   "period": "2024-12-28",
+   "filed": "2025-02-19",
+   "notes": 49
+  },
+  {
+   "kind": "Proxy statement",
+   "period": "2026-05-21",
+   "filed": "2026-04-02",
+   "notes": 51
+  },
+  {
+   "kind": "Earlier earnings call",
+   "period": "2026Q2",
+   "filed": null,
+   "notes": 23
+  },
+  {
+   "kind": "Earlier earnings call",
+   "period": "2026Q1",
+   "filed": null,
+   "notes": 24
+  },
+  {
+   "kind": "Restaurant Brands International Inc. results release (competitor)",
+   "period": "2026-10-29",
+   "filed": "2026-10-29",
+   "notes": 17
+  }
+ ],
+ "checks": {
+  "quotes_checked": 3,
+  "figures_checked": 24,
+  "citations": 71
+ }
+}

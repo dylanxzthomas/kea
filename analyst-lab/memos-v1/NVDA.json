@@ -1,0 +1,2909 @@
+{
+ "setup": "memo-v1",
+ "cik": "0001045810",
+ "ticker": "NVDA",
+ "company": "Nvidia",
+ "written_on": "2026-11-26",
+ "share_price": {
+  "usd": 149.3,
+  "close_date": "2026-11-25"
+ },
+ "rating": "Strong Buy",
+ "calculated": {
+  "earnings_basis": "normal_margin",
+  "earnings_per_share_used": 6.6121,
+  "multiple_of_those_earnings_today": 22.58,
+  "required_return": 0.0728,
+  "steady_state_multiple": 13.7,
+  "cases": [
+   {
+    "name": "bear",
+    "weight": 0.3,
+    "earnings_growth": 0.0,
+    "return_on_new_investment": 0.1,
+    "advantage_years": 2.0,
+    "years_the_price_pays_for_at_this_growth_and_return": "never: growth at this return adds no value, so no number of years justifies the price",
+    "multiple_these_drivers_justify_today": 13.74,
+    "multiple_in_three_years": 13.74,
+    "annual_return": -0.1003
+   },
+   {
+    "name": "base",
+    "weight": 0.5,
+    "earnings_growth": 0.22,
+    "return_on_new_investment": 0.3,
+    "advantage_years": 7.0,
+    "years_the_price_pays_for_at_this_growth_and_return": 3.1,
+    "multiple_these_drivers_justify_today": 38.82,
+    "multiple_in_three_years": 25.69,
+    "annual_return": 0.2874
+   },
+   {
+    "name": "bull",
+    "weight": 0.2,
+    "earnings_growth": 0.28,
+    "return_on_new_investment": 0.4,
+    "advantage_years": 8.0,
+    "years_the_price_pays_for_at_this_growth_and_return": 2.3,
+    "multiple_these_drivers_justify_today": 65.05,
+    "multiple_in_three_years": 37.53,
+    "annual_return": 0.5308
+   }
+  ],
+  "expected_annual_return": 0.2198,
+  "expected_return_minus_required": 0.147,
+  "rating": "Strong Buy",
+  "rating_horizon_years": 3,
+  "by_holding_period": {
+   "1_year": {
+    "expected_annual_return": 0.736,
+    "minus_required_return": 0.6632,
+    "rating": "Strong Buy",
+    "clears_investor_hurdle": {
+     "6pct": true,
+     "8pct": true,
+     "10pct": true,
+     "12pct": true,
+     "15pct": true
+    },
+    "caution": "Assumes the price reaches the value these cases imply within one year. Over so short a period prices are driven mostly by news and sentiment, which this analysis does not cover. Treat as indicative only."
+   },
+   "3_year": {
+    "expected_annual_return": 0.2198,
+    "minus_required_return": 0.147,
+    "rating": "Strong Buy",
+    "clears_investor_hurdle": {
+     "6pct": true,
+     "8pct": true,
+     "10pct": true,
+     "12pct": true,
+     "15pct": true
+    }
+   },
+   "5_year": {
+    "expected_annual_return": 0.1532,
+    "minus_required_return": 0.0804,
+    "rating": "Strong Buy",
+    "clears_investor_hurdle": {
+     "6pct": true,
+     "8pct": true,
+     "10pct": true,
+     "12pct": true,
+     "15pct": true
+    }
+   },
+   "10_year": {
+    "expected_annual_return": 0.1115,
+    "minus_required_return": 0.0387,
+    "rating": "Buy",
+    "clears_investor_hurdle": {
+     "6pct": true,
+     "8pct": true,
+     "10pct": true,
+     "12pct": false,
+     "15pct": false
+    }
+   }
+  },
+  "price_levels_for_a_three_year_hold": {
+   "buy_below": 206.36,
+   "priced_about_right_at": 217.93,
+   "avoid_above": 230.36,
+   "share_price_today": 149.3
+  },
+  "rating_rule": "Expected annual return minus this company's required return: +6 points or more Strong Buy, +2 Buy, within 2 either way Hold, -2 Avoid, -6 or worse Strong Avoid."
+ },
+ "conviction": {
+  "level": "high",
+  "failed": [],
+  "checks": {
+   "same label under every market calibration": true,
+   "growth is funded by the business's own returns": true,
+   "the base case alone points the same way as the weighted result": true,
+   "every cited figure traced to the evidence": true,
+   "survived the challengers within one step": true
+  },
+  "labels_under_the_three_calibrations": [
+   "Strong Buy",
+   "Strong Buy",
+   "Strong Buy"
+  ]
+ },
+ "checks": {
+  "1_quotes": {
+   "checked": 4,
+   "not_found": [],
+   "pass": true
+  },
+  "2_figures": {
+   "exact": 9,
+   "loose": 24,
+   "wrong": 0,
+   "untraceable": 0,
+   "total": 33,
+   "problems": [],
+   "pass": true
+  },
+  "3_sources": {
+   "citations": 59,
+   "unknown_ids": [],
+   "reasons_or_risks_without_citation": 0,
+   "single_source_claims_not_declared": [],
+   "pass": true
+  },
+  "4_structure": {
+   "what the price assumes": true,
+   "one to three reasons": true,
+   "at least one risk": true,
+   "three dated change conditions": true,
+   "competitors": true,
+   "versus consensus": true,
+   "three cases, each with a build": true,
+   "a calculated rating": true,
+   "pass": true
+  }
+ },
+ "cost_usd": {
+  "reading": 0.0321,
+  "news": 0.2201,
+  "memo roles": 0.6516,
+  "total": 0.9038,
+  "input_tokens": 348372,
+  "cached_input_tokens": 167304,
+  "output_tokens": 75019,
+  "searches": 5
+ },
+ "seconds": 390.3,
+ "documents": [
+  {
+   "doc_id": "annual-report-0001045810-26-000021",
+   "kind": "annual-report",
+   "period": "2026-01-25",
+   "filed": "2026-02-25",
+   "approx_tokens": 84873,
+   "notes_kept": 100,
+   "quotes_dropped": 3
+  },
+  {
+   "doc_id": "quarterly-report-0001045810-26-000075",
+   "kind": "quarterly-report",
+   "period": "2026-07-26",
+   "filed": "2026-08-26",
+   "approx_tokens": 36890,
+   "notes_kept": 48,
+   "quotes_dropped": 1
+  },
+  {
+   "doc_id": "results-release-0001045810-26-000088",
+   "kind": "results-release",
+   "period": "2026-11-17",
+   "filed": "2026-11-17",
+   "approx_tokens": 13843,
+   "notes_kept": 34,
+   "quotes_dropped": 0
+  },
+  {
+   "doc_id": "earnings-call-NVDA-2027Q3",
+   "kind": "earnings-call",
+   "period": "2027Q3",
+   "filed": null,
+   "approx_tokens": 10160,
+   "notes_kept": 37,
+   "quotes_dropped": 2
+  }
+ ],
+ "news_summary": {
+  "items": 29,
+  "corroborated": 16,
+  "sources_dropped": 0
+ },
+ "final": {
+  "rating": "Strong Buy",
+  "summary": "At $149.30 Nvidia sells for about 19 times trailing reported earnings and for much less on the earnings management has just guided to. The lead's own cases, run through code, give a 3-year expected return of about 22% a year against a required 7.3%, which is Strong Buy. The lead's 'Buy' label contradicted its own inputs, so I have aligned the rating with the code. I changed no case number, because the challenges that would justify changing one did not hold. The real risk is an AI-spending digestion phase, amplified by customer concentration, $518 billion of commitments, $118 billion of guarantees, a CEO exit and export controls. The 30% bear case is kept at roughly -10% a year, and the call survives a heavier bear weight on a rough check.",
+  "deciding_assumptions": [
+   {
+    "claim": "Current earnings power is well above the file's trailing base and holds for at least two to three years. A normal net margin of about 53% is a fair, slightly conservative basis.",
+    "support": [
+     {
+      "kind": "company record",
+      "detail": "Q3 FY27 revenue was $115.8B (RR-1), Q4 is guided to $130B plus or minus 3% (RR-11), and FY28 growth is guided to about 75% (EC-3). Rubin made nearly $20B in its first quarter (EC-2)."
+     },
+     {
+      "kind": "company record",
+      "detail": "Gross margin is guided to bottom at 71-72% in Q4 and recover to 72-73% in FY28 (EC-13). Opex is about $11B (RR-12) and the tax rate is guided to 16-18% (RR-13). Together these give an operating-cost structure consistent with a net margin of low-to-mid 50s, excluding equity gains."
+     },
+     {
+      "kind": "peers and industry",
+      "detail": "Consensus expects FY28 sales above $690B (N-consensus). Morgan Stanley uses about 12x calendar-2028 EPS of $21.04 (N-27). This is a single broker's estimate, not company guidance."
+     }
+    ],
+    "reasoning": "Reported trailing net income is inflated by unrealised equity gains (QR-10, AR-65) and by a lower tax rate than now guided. Stripping them out gives about 53%, which is roughly the guided operating margin less a 17% tax rate. The code applies this to trailing revenue to get $6.61 a share, below reported $7.91 and well below the Q3-Q4 run rate. The growth inputs are therefore applied to a base that is about 40% under the current run rate. That is a cushion, not a double count: the base case does not need earnings to grow much beyond today's run rate over three years. The return does lean on the ending multiple, which code puts at 25.69 in three years in the base case.",
+    "strongest_counter_evidence": "Sales are on cancellable purchase orders (AR-45). Five customers hold 22%, 14%, 13%, 11% and 10% of receivables (QR-19). Receivables rose to $81.0B with DSO up to 64 days (RR-24). Customers are offered terms of up to a year (QR-20). Cash conversion was only 0.8555 in FY26.",
+    "why_still_held": "The guidance covers the next two quarters and management says demand exceeds supply (EC-25). The bear case takes earnings back to the trailing base, far below the run rate. Moving the bear weight to 40% leaves the expected return well above the +6 point Strong Buy bar on a rough check, which code should confirm."
+   },
+   {
+    "claim": "The advantage lasts about seven years in the base case and eight in the bull. A 30% bear case ends it within two years as AI capex is digested.",
+    "support": [
+     {
+      "kind": "company record",
+      "detail": "Return on equity was 0.2891 in FY2017, 0.1976 in FY2023 and 0.7633 in FY2026. Revenue grew 66.9% a year over five years, and revenue growth in the FY2023 dip year was just 0.0022."
+     },
+     {
+      "kind": "base rate",
+      "detail": "Companies with return on equity above 35% had a median 42.8% five years later, with 80% still above 20%. Companies growing revenue over 40% had a median 17.4% growth in the next five years, and none grew as fast again. The store has survivor bias, so persistence is overstated."
+     },
+     {
+      "kind": "company record",
+      "detail": "Annual product cadence (AR-53, EC-33), the networking franchise (over $21B in Q3, EC-10) and a platform now extended to custom XPUs through NVLink Fusion (RR-34)."
+     },
+     {
+      "kind": "peers and industry",
+      "detail": "AMD, Google TPU through Broadcom, Huawei and hyperscaler in-house chips compete (AR-37). The single-source estimate of Nvidia at about 63% of new AI compute is flagged as such (N-22)."
+     }
+    ],
+    "reasoning": "Returns persist and growth fades quickly, so I keep seven years, not ten. The 22% growth input is applied to a stale base. From the Q4 run rate it implies low-teens annual growth, which is in line with the base rate for fast growers rather than a continuation of 60-100%. Return on equity of 76% is inflated by buybacks, so return on new investment is set at 30%. The real capital at risk is equity stakes, prepayments and guarantees.",
+    "strongest_counter_evidence": "FY2023 net income fell from $9,752,000,000 to $4,368,000,000. Customers are building their own silicon, and some frontier-lab customers are financed partly by Nvidia itself.",
+    "why_still_held": "The bear case reproduces an FY2023-style reset at 30% weight. The base stops at seven years with a fading return. Nothing runs beyond ten years because the file gives no evidence for it."
+   },
+   {
+    "claim": "Customer-financing exposure (guarantees, equity stakes and supply commitments) brings earnings volatility and impairments within three years, not a solvency problem or permanent loss of the franchise.",
+    "support": [
+     {
+      "kind": "company record",
+      "detail": "Total guarantees are a $118B maximum, with no payments made (RR-19). The SB Energy guarantee builds as buildings come online, with the first building in fiscal 2029 (RR-18). Neocloud commitments take effect only if customers secure financing (RR-17)."
+     },
+     {
+      "kind": "company record",
+      "detail": "Q3 free cash flow was $43.8B (RR-26). Capital returns were $28.1B in the quarter (RR-21), cash and marketable debt were $53.5B (RR-21) and long-term debt is $32.4B (RR-27)."
+     },
+     {
+      "kind": "company record",
+      "detail": "Supply commitments rose to $390B (RR-14) and total commitments are $518B (RR-16). Equity investments are $99B (QR-16). A $1.8B impairment was taken in Q3 (RR-9)."
+     }
+    ],
+    "reasoning": "Most commitments are supply purchases that scale with demand, and guarantees start only as capacity is built. A demand pause would show up as inventory and purchase-obligation charges (AR-7, QR-23) and equity impairments. Annual cash generation is large against what falls due in the next year. Circular financing is a real reason for caution, but it is an earnings-volatility risk and is carried in the bear case.",
+    "strongest_counter_evidence": "Commitments are about ten times cash. Supply commitments rose from $119B to $279B to $390B in two quarters. Guarantees support OpenAI-linked capacity (QR-14) while OpenAI is also an indirect customer (AR-14). The auditor flagged inventory provisions as a critical audit matter (AR-51). Working capital is building faster than revenue.",
+    "why_still_held": "Obligations are staged over several years and conditional on customer financing. The bear case already puts earnings near half of the run rate, and the rating survives a heavier bear weight."
+   }
+  ],
+  "valuation": {
+   "what_the_price_is_paying_for": "On reported trailing EPS of $7.91 (about 18.9 times) the multiple model says the price pays for about 4.3 years of advantage at 10% growth and 35% return on new money, or about 2.7 years at 15% growth. On the normal-margin EPS code uses ($6.61, 22.6 times) the base case's drivers justify about 38.8 times today. Against a single broker's calendar-2028 EPS of $21.04 the stock is on roughly 7 times, below the 13.7 steady-state multiple. That figure is an estimate, not guidance, so I treat it as indicative. In plain words, the market is paying for a few good years and then a large fall in earnings.",
+   "against_what_was_delivered": "Revenue has grown 66.9% a year and net income 94.3% a year over five years, and return on equity is 76% (FY2026). Base rates say fast growers rarely repeat that pace, and about half of high-return companies hold above 20% for a decade. Even so, the price requires only about 9% a year per-share growth if the multiple holds, and about 23% a year if the multiple falls to 70% of today's.",
+   "judgment": "The price pays for less durability than the business probably has: about three to five years at ordinary growth and returns, against seven in the base case. I weight a 30% chance that the advantage ends within about two years."
+  },
+  "edge": [
+   {
+    "evidence": "The stock trades far below the 12x calendar-2028 EPS multiple analysts themselves use (N-27), and management guides next quarter to $130B and next year to about 75% growth (RR-11, EC-3).",
+    "points": "better than priced in",
+    "why_the_market_may_be_missing_it": "Investors appear to treat AI capex as a peak and discount a collapse after FY28, so forward earnings are viewed as non-recurring.",
+    "strength": "moderate"
+   },
+   {
+    "evidence": "Capital returns: $227.3B of buyback authorisation to be used through fiscal 2028 (RR-22), a quarterly dividend of $0.25 (RR-23) and an intention to return all excess free cash flow (EC-35).",
+    "points": "better than priced in",
+    "why_the_market_may_be_missing_it": "Large buybacks at a lower price shrink the share count faster, while the market focuses on working-capital drag.",
+    "strength": "moderate"
+   },
+   {
+    "evidence": "Commitments of $518B (RR-16), guarantees of $118B (RR-19), equity investments of $99B (QR-16), receivables of $81.0B at 64 days (RR-24) and payment terms of up to a year (QR-20).",
+    "points": "worse than priced in",
+    "why_the_market_may_be_missing_it": "Headline growth hides how much demand is supported by Nvidia's own balance sheet. A pause by a few customers would hit receivables, inventory and equity stakes together.",
+    "strength": "moderate"
+   },
+   {
+    "evidence": "Insiders: 314 open-market sales worth $2,165,443,636 and no purchases in twelve months. The largest were unscheduled sales by director Stevens around $210-226 a share. The CFO has a plan to sell 500,000 shares (AR-49).",
+    "points": "worse than priced in",
+    "why_the_market_may_be_missing_it": "Sales after a large run are routine for long-tenured holders, but nobody bought near today's price. I treat this as a mild negative.",
+    "strength": "weak"
+   },
+   {
+    "evidence": "Founder-CEO Jensen Huang resigned and the CFO is interim CEO with a search under way (EC-24). An independent board investigation is ongoing (RR-30). Press reports on his status conflict (N-12).",
+    "points": "worse than priced in",
+    "why_the_market_may_be_missing_it": "The founder shaped the product cadence and customer relationships, and the cost of his exit is hard to size.",
+    "strength": "moderate"
+   },
+   {
+    "evidence": "Gross margin guided to a Q4 bottom of 71-72%, with 72-73% in FY28 (EC-13), after 74.8% in Q3 (RR-7).",
+    "points": "better than priced in",
+    "why_the_market_may_be_missing_it": "Investors may extrapolate the sequential drop, but management ties it to the Rubin ramp.",
+    "strength": "weak"
+   }
+  ],
+  "scenarios": {
+   "earnings_basis": "normal_margin",
+   "normal_net_margin": 0.53,
+   "why_this_basis": "Trailing reported net margin is inflated by unrealised equity gains (QR-10, AR-65) and a lower tax rate than now guided (RR-13). Trailing net income is about 98% of trailing operating income, which confirms a large non-operating add. The guided cost structure (gross margin 71-72%, opex about $11B on $130B, tax 16-18%) gives a margin of about 53% before interest income. I kept 53% and did not raise it to 55%, because the extra margin would come from items that do not recur. Code applies it to trailing revenue, so the starting EPS of $6.61 is below the current run rate.",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.3,
+     "earnings_growth": 0.0,
+     "return_on_new_investment": 0.1,
+     "advantage_years": 2,
+     "reasoning": "AI infrastructure spending pauses once customer financing, power or data-centre capacity runs short, and Nvidia is left holding supply and guarantee obligations. Earnings fall back to roughly the file's trailing base, about half the current run rate, which is comparable to the FY2023 fall in net income. Growth is flat and returns on new money barely cover the required return. Code shows about -10% a year, not the 15% the lead's memo said.",
+     "build": {
+      "revenue": "Revenue peaks around FY28 and then falls as hyperscalers digest capacity, custom silicon takes share and neocloud and frontier-lab buyers fail to finance purchases. China stays closed (AR-16).",
+      "margin": "Net margin drops from about 53% toward the high-30s or low-40s on price pressure and inventory and purchase-obligation write-downs.",
+      "share_count": "Buybacks slow and shrink the share count by 1-2% a year.",
+      "how_this_gives_the_earnings_growth": "Revenue declines from the peak and margin compresses. Net of buybacks, EPS ends close to the code's starting EPS, so growth is about zero."
+     },
+     "citations": [
+      "AR-45",
+      "AR-13",
+      "QR-19",
+      "RR-14",
+      "RR-16",
+      "RR-19",
+      "AR-16",
+      "QR-23"
+     ]
+    },
+    {
+     "name": "base",
+     "weight": 0.5,
+     "earnings_growth": 0.22,
+     "return_on_new_investment": 0.3,
+     "advantage_years": 7,
+     "reasoning": "Rubin, Rubin Ultra and Feynman keep the cadence ahead of rivals (EC-33). Demand carries into FY28 at about 75% growth (EC-3, EC-36) and then fades. The 22% is applied to a base well below the run rate. From the Q4 run rate it works out to roughly low-teens annual growth, in line with the base rate for companies growing over 40%. I keep seven years because returns persist but AI technology and custom silicon can erode the advantage inside a decade. I rejected cutting growth to 15-17% or the advantage to five or six years, because that would count the stale base twice. I also rejected raising return to 35%, because strategic stakes and guarantees are real capital at risk.",
+     "build": {
+      "revenue": "Revenue roughly doubles in FY28 from FY27 levels and then steps down toward single digits as hyperscale capex matures. Hyperscale was $60.1B (RR-5) and AI Clouds, Industrial & Enterprise $47.5B (RR-4) in Q3. Nvidia keeps most of its share of AI compute (the N-22 share estimate is single source).",
+      "margin": "Gross margin recovers to 72-73% (EC-13). Net margin drifts from about 53% to the high-40s as opex grows and competition limits pricing.",
+      "share_count": "Buybacks funded by free cash flow (RR-22) cut the share count by about 2% a year.",
+      "how_this_gives_the_earnings_growth": "The file's base EPS is below the run rate, so near-term growth is large as the Q4 run rate and FY28 revenue arrive. Later years are slower. Averaged over seven years this gives the 22% input, with buybacks adding a small boost."
+     },
+     "citations": [
+      "EC-3",
+      "EC-13",
+      "RR-11",
+      "RR-22",
+      "EC-33",
+      "EC-36",
+      "RR-4",
+      "RR-5"
+     ]
+    },
+    {
+     "name": "bull",
+     "weight": 0.2,
+     "earnings_growth": 0.28,
+     "return_on_new_investment": 0.4,
+     "advantage_years": 8,
+     "reasoning": "Agentic AI and inference demand keep compute spending rising for much of the decade, and token prices falling nearly 60% increases usage (EC-29). Rubin is the fastest ramp ever (EC-2) and networking keeps scaling (EC-10). Nvidia expands into sovereign, physical AI and enterprise (EC-11, EC-32). Eight years stays under ten because the file gives no evidence for longer.",
+     "build": {
+      "revenue": "Revenue grows well above the base case through FY30 as sovereign AI, physical AI (over $25B this year, EC-11) and enterprise add to hyperscale demand.",
+      "margin": "Net margin holds in the low 50s as platform lead and networking and software attach keep pricing power.",
+      "share_count": "Buybacks reduce shares by about 2-3% a year.",
+      "how_this_gives_the_earnings_growth": "Faster revenue growth on a stable margin and a shrinking share count gives EPS growth of about 28% a year on the code's base."
+     },
+     "citations": [
+      "EC-2",
+      "EC-10",
+      "EC-11",
+      "EC-29",
+      "EC-32",
+      "EC-36",
+      "RR-4"
+     ]
+    }
+   ]
+  },
+  "method_choices": [
+   {
+    "choice": "Rating follows the code output from the cases, with no manual step-down.",
+    "reason": "The lead's Buy label was not backed by any input. The code gives +14.7 points over the required return against a +6 Strong Buy bar. If the lead wanted a lower rating, an input had to change. The challenges did not justify changing one.",
+    "effect_on_answer": "Rating moves from the lead's Buy to Strong Buy with no case number changed. I removed the lead's claim that the bear case caps the rating at Buy."
+   },
+   {
+    "choice": "Normal-margin earnings are the valuation lens, not free cash flow or reported net income.",
+    "reason": "Reported net income includes unrealised gains. Free cash flow is held down by receivables and inventory build. That build is a real risk, which I carry in the bear case and in the strength of the financing edge, rather than treating it as pure timing.",
+    "effect_on_answer": "The starting EPS ($6.61) is below reported $7.91 and well below the run rate."
+   },
+   {
+    "choice": "R&D is treated as a cost. Capital at risk is equity stakes, prepayments and guarantees.",
+    "reason": "R&D is 8.6% of revenue and capex 2.8%. The $99B of equity stakes, $390B of supply commitments and $118B of guarantees are the real investment, so I do not use the 76% return on equity.",
+    "effect_on_answer": "Return on new investment is 30% in the base and 40% in the bull."
+   },
+   {
+    "choice": "Seven years of advantage in the base and eight in the bull, nothing above ten.",
+    "reason": "Returns have persisted with a cyclical dip, but the file shows no protection beyond ten years and AI technology can shift the advantage quickly.",
+    "effect_on_answer": "Keeps value well below an unlimited-durability view."
+   },
+   {
+    "choice": "Bear case weighted 30% with a 2-year advantage.",
+    "reason": "FY2023 shows how fast earnings can halve, and concentration and financing exposure are larger now. I did not cut the weight to 25% as proposed, because circular financing argues against it. I did not raise it, because a rough check shows even 40% leaves a Strong Buy gap, to be confirmed by code.",
+    "effect_on_answer": "The rating is robust to plausible changes in the bear weight."
+   },
+   {
+    "choice": "No separate shading for risk in the base case.",
+    "reason": "The required return already carries a premium for margin instability. Concentration, guarantees and key-person risk sit in the bear case only.",
+    "effect_on_answer": "Avoids double counting."
+   }
+  ],
+  "outside_filing_evidence_used": [
+   "Insider trades over twelve months: 314 open-market sales totalling $2,165,443,636 and no purchases. Director Stevens made the largest unscheduled sales around $210-226. Treated as a mild negative.",
+   "Analyst consensus (N-consensus), Morgan Stanley's calendar-2028 EPS of $21.04 (N-27) and target changes (N-28).",
+   "Competitor reports: AMD, Google TPU and Broadcom (N-comp-1, N-comp-2, N-comp-3, N-21, N-22). N-21 and N-22 are single source.",
+   "Regulatory and export-control news (N-14, N-15, N-13). N-13 is single source."
+  ],
+  "figures_cited": [
+   {
+    "field": "share_price_usd",
+    "period": "latest",
+    "value": 149.3
+   },
+   {
+    "field": "price_to_earnings_trailing_twelve_months",
+    "period": "latest",
+    "value": 18.8748
+   },
+   {
+    "field": "earnings_per_share",
+    "period": "latest",
+    "value": 7.91
+   },
+   {
+    "field": "earnings_per_share_used",
+    "period": "latest",
+    "value": 6.6121
+   },
+   {
+    "field": "required_return",
+    "period": "latest",
+    "value": 0.0728
+   },
+   {
+    "field": "steady_state_multiple",
+    "period": "latest",
+    "value": 13.7
+   },
+   {
+    "field": "expected_annual_return",
+    "period": "latest",
+    "value": 0.2198
+   },
+   {
+    "field": "expected_return_minus_required",
+    "period": "latest",
+    "value": 0.147
+   },
+   {
+    "field": "annual_return",
+    "period": "latest",
+    "value": -0.1003
+   },
+   {
+    "field": "years_of_advantage_the_price_pays_for.earnings_growth_10pct.return_on_new_investment_35pct",
+    "period": "latest",
+    "value": 4.3
+   },
+   {
+    "field": "years_of_advantage_the_price_pays_for.earnings_growth_15pct.return_on_new_investment_35pct",
+    "period": "latest",
+    "value": 2.7
+   },
+   {
+    "field": "if_the_multiple_ends_at_100pct_of_today",
+    "period": "latest",
+    "value": 0.0897
+   },
+   {
+    "field": "if_the_multiple_ends_at_70pct_of_today",
+    "period": "latest",
+    "value": 0.2273
+   },
+   {
+    "field": "revenue_annual_growth_last_5_years",
+    "period": "latest",
+    "value": 0.669
+   },
+   {
+    "field": "net_income_annual_growth_last_5_years",
+    "period": "latest",
+    "value": 0.9433
+   },
+   {
+    "field": "revenue_annual_growth_last_9_years",
+    "period": "latest",
+    "value": 0.4659
+   },
+   {
+    "field": "return_on_equity",
+    "period": "2026-01-25",
+    "value": 0.7633
+   },
+   {
+    "field": "return_on_equity",
+    "period": "2023-01-29",
+    "value": 0.1976
+   },
+   {
+    "field": "return_on_equity",
+    "period": "2017-01-29",
+    "value": 0.2891
+   },
+   {
+    "field": "revenue_growth",
+    "period": "2023-01-29",
+    "value": 0.0022
+   },
+   {
+    "field": "net_income",
+    "period": "2023-01-29",
+    "value": 4368000000
+   },
+   {
+    "field": "net_income",
+    "period": "2022-01-30",
+    "value": 9752000000
+   },
+   {
+    "field": "operating_margin",
+    "period": "2026-01-25",
+    "value": 0.6038
+   },
+   {
+    "field": "net_margin",
+    "period": "2026-01-25",
+    "value": 0.556
+   },
+   {
+    "field": "cash_conversion_ocf_over_net_income",
+    "period": "2026-01-25",
+    "value": 0.8555
+   },
+   {
+    "field": "free_cash_flow_yield",
+    "period": "latest",
+    "value": 0.0267
+   },
+   {
+    "field": "market_value",
+    "period": "latest",
+    "value": 3625750500000
+   },
+   {
+    "field": "net_income",
+    "period": "2026-07-26",
+    "value": 192879000000
+   },
+   {
+    "field": "operating_income",
+    "period": "2026-07-26",
+    "value": 197579000000
+   },
+   {
+    "field": "today_over_five_year_median",
+    "period": "latest",
+    "value": 0.32
+   },
+   {
+    "field": "receivables",
+    "period": "2026-07-26",
+    "value": 63059000000
+   },
+   {
+    "field": "count",
+    "period": "latest",
+    "value": 314
+   },
+   {
+    "field": "total_usd",
+    "period": "latest",
+    "value": 2165443636
+   }
+  ],
+  "would_change_view": [
+   "Q4 FY27 revenue below about $126B (the low end of guidance) or a Q1 FY28 outlook below Q4 would push toward Buy or Hold.",
+   "Days sales outstanding above about 75 (64 now), or receivables growing faster than revenue for two quarters.",
+   "Any payment under the $118B of guarantees, or total commitments above about $600B without matching revenue growth.",
+   "FY28 gross margin guidance below 71%, or evidence of price cuts to hold share.",
+   "Naming of a credible permanent CEO and a clean investigation outcome would raise confidence. A further senior executive exit would lower it.",
+   "Open-market insider purchases at or near current prices would strengthen the view."
+  ],
+  "data_gaps": [
+   "The figures stop at the July 2026 quarter. Q3 FY27 and the Q4 guidance come only from the release and the call.",
+   "No analyst next-year EPS estimate in the file (only one Morgan Stanley estimate in the news).",
+   "No segment margins, customer-level revenue or share of hyperscaler wallets.",
+   "No price history, short interest or fund holdings.",
+   "The terms of the OpenAI and other frontier-lab investments, and Huang's status (conflicting reports in N-12).",
+   "A code split of trailing net income into operating profit after tax and equity gains, to size the 53% basis exactly."
+  ],
+  "memo": {
+   "what_the_price_assumes": "At $149.30 the market is pricing a few more years of very strong earnings and then a steep fall, as if this year's AI boom is close to its peak.",
+   "reasons": [
+    {
+     "reason": "Management guided next quarter to $130 billion of revenue and next year's growth to about 75%, yet the stock trades at under 20 times trailing earnings and at a much lower multiple of guided and broker-estimated forward earnings.",
+     "citations": [
+      "RR-11",
+      "EC-3",
+      "N-27"
+     ]
+    },
+    {
+     "reason": "Nvidia is returning very large amounts of cash through buybacks, with $227.3 billion authorised through fiscal 2028, against a $3.6 trillion market value.",
+     "citations": [
+      "RR-22",
+      "RR-26",
+      "EC-35"
+     ]
+    },
+    {
+     "reason": "The 30% bear case of earnings falling back to the trailing base costs about 10% a year over three years, yet the probability-weighted result is still well ahead of the market, so the risk is paid for.",
+     "citations": [
+      "AR-45",
+      "RR-16",
+      "QR-19"
+     ]
+    }
+   ],
+   "risks": [
+    {
+     "risk": "A few customers account for a large share of sales and receivables, and orders can be cancelled on short notice.",
+     "citations": [
+      "AR-13",
+      "QR-19",
+      "AR-45"
+     ]
+    },
+    {
+     "risk": "Nvidia has $518 billion of commitments and $118 billion of guarantees and is financing and investing in its own customers, so a pause in AI spending could hit it from several sides at once.",
+     "citations": [
+      "RR-16",
+      "RR-19",
+      "QR-16",
+      "RR-14"
+     ]
+    },
+    {
+     "risk": "Export controls and China's closure remove a market, and new U.S. rules and a state subpoena add regulatory uncertainty.",
+     "citations": [
+      "AR-16",
+      "EC-25",
+      "N-14",
+      "N-13"
+     ]
+    },
+    {
+     "risk": "The company reported that the founder-CEO resigned and the CFO is interim CEO with a board investigation under way, while press reports on his status conflict.",
+     "citations": [
+      "EC-24",
+      "RR-30",
+      "N-12"
+     ]
+    },
+    {
+     "risk": "Rivals such as AMD, Google TPU via Broadcom, Huawei and in-house hyperscaler chips could take share or squeeze pricing.",
+     "citations": [
+      "AR-37",
+      "N-21",
+      "N-22"
+     ]
+    }
+   ],
+   "change_conditions": [
+    {
+     "condition": "Revenue growth stalls. A Q4 miss or a flat-to-down outlook would move the call to Buy or Hold.",
+     "measure": "Q4 FY27 revenue and the Q1 FY28 revenue outlook",
+     "threshold": "Q4 revenue below $126B, or Q1 FY28 guidance below Q4 revenue",
+     "check_by": "2027-02-28",
+     "where_it_will_be_reported": "Q4 FY27 results release and earnings call, and the FY2027 annual report"
+    },
+    {
+     "condition": "Customers are paying more slowly, which would signal weaker demand quality.",
+     "measure": "Days sales outstanding and receivables relative to revenue",
+     "threshold": "Days sales outstanding above 75 (64 at the Q3 report)",
+     "check_by": "2027-05-31",
+     "where_it_will_be_reported": "Q1 FY28 results release and 10-Q"
+    },
+    {
+     "condition": "Guarantees or commitments start to cost money.",
+     "measure": "Payments made under guarantees and total future commitments",
+     "threshold": "Any guarantee payment, or total commitments above $600B",
+     "check_by": "2027-02-28",
+     "where_it_will_be_reported": "Q4 FY27 results release and the FY2027 annual report"
+    },
+    {
+     "condition": "Margins weaken more than the company says.",
+     "measure": "GAAP gross margin guidance for FY28",
+     "threshold": "Below 71%",
+     "check_by": "2027-02-28",
+     "where_it_will_be_reported": "Q4 FY27 earnings call and results release"
+    },
+    {
+     "condition": "Leadership uncertainty resolves badly.",
+     "measure": "A permanent CEO named and the board investigation's outcome",
+     "threshold": "No permanent CEO named, or an adverse finding",
+     "check_by": "2027-05-31",
+     "where_it_will_be_reported": "Company press releases and SEC 8-K filings"
+    }
+   ],
+   "competitors": {
+    "summary": "Nvidia competes with AMD, Google TPUs (designed with Broadcom), Huawei and in-house chips from Amazon, Microsoft and others. It keeps a large lead in AI compute and is extending its platform to custom chips through NVLink Fusion. Rival data-centre revenue is growing fast, and the market-share figures are single source.",
+    "citations": [
+     "AR-37",
+     "RR-34",
+     "N-21",
+     "N-22",
+     "N-comp-1",
+     "N-comp-2",
+     "N-comp-3"
+    ]
+   },
+   "versus_consensus": {
+    "consensus_view": "Analysts rate Nvidia a Buy, with an average price target of $247.50 and expected revenue growth of about 90% in fiscal 2027 and 70% in fiscal 2028.",
+    "differs": false,
+    "how": "The direction agrees. I take no credit for the $247.50 target. I weight a 30% chance of earnings falling to the trailing base and allow no more than seven years of advantage in the base case. Even so the cases give a clear lead over the market.",
+    "citations": [
+     "N-consensus",
+     "N-27",
+     "N-28"
+    ]
+   },
+   "quotes_used": [
+    {
+     "note_id": "EC-3",
+     "quote": "We expect revenue to grow approximately 75% year over year, up from 70%, and off what is now a higher fiscal 2027 base."
+    },
+    {
+     "note_id": "EC-13",
+     "quote": "We expect Q4 to mark the bottom of gross margins before improving to the 72% to 73% range in fiscal year 2028."
+    },
+    {
+     "note_id": "RR-19",
+     "quote": "To date, we have not made any payments related to our guarantees."
+    },
+    {
+     "note_id": "AR-45",
+     "quote": "Because most of our sales are made on a purchase order basis, our customers can generally cancel, change, or delay product purchase commitments with little notice to us and without penalty."
+    }
+   ],
+   "single_source_claims": [
+    "N-13",
+    "N-21",
+    "N-22"
+   ]
+  },
+  "changes_from_lead": [
+   "Headline rating: Buy to Strong Buy. No case number moved. The lead's inputs already produce +14.7 points over the required return (Strong Buy at 1, 3 and 5 years), and the Buy label was a manual step-down with no input behind it. The forensic and skeptic challenges on this point hold.",
+   "Weights unchanged at 0.30 / 0.50 / 0.20. The skeptic's 0.25 bear is rejected: circular financing, $518B of commitments and customer concentration argue against cutting it. The forensic's higher bear weight is also rejected: the evidence is already in the 30%, and the rating is robust either way.",
+   "Bear case unchanged (growth 0%, return 10%, 2 years). Memo corrected: it costs about 10% a year per code (-0.1003), not 15%. A more severe bear case is not added. It sits at roughly half the run rate, which is comparable to the FY2023 fall in net income.",
+   "Base case unchanged (22% growth, 30% return, 7 years). The forensic's double-count charge is rejected. The growth is applied to a base ($6.61) well below the Q3-Q4 run rate, so it is a cushion. The skeptic's return-on-new-investment 0.35 / 0.45 is rejected because strategic stakes, prepayments and guarantees are real capital at risk.",
+   "Normal net margin stays at 0.53. The skeptic's 0.55 is rejected because the gap would come from non-recurring items. The forensic's request to size the equity gains is recorded as a data gap for code.",
+   "Text corrections only: removed the claim that the bear case caps the rating at Buy. Softened the 'roughly 7 times' forward multiple, which rests on one broker estimate (N-27). Reworded the CEO status to note conflicting reports (N-12). Insider evidence called a mild negative. N-7 and N-8 are not relied on."
+  ],
+  "dissent": "The strongest objection I did not accept is the forensic's on circular financing. Nvidia has $518B of commitments, $118B of guarantees and $99B of equity stakes, mostly tied to customers it also supplies. Receivables are $81.0B at 64 days with terms of up to a year, and cash conversion is weakening. On this view the bear case, with earnings back at the trailing base and a 13.7x floor, is too mild, and a deeper reset like FY2023, when net income more than halved, could cost much more than 10% a year. I did not move the cases because the bear already sits at roughly half of today's run rate. The rating survives a heavier bear weight on a rough check, and the commitments are staged and conditional on customer financing. The surviving weakness is that the base-case return leans heavily on a three-year ending multiple of about 25.7 times, which assumes the market still believes in four more years of 22% growth at that point.",
+  "calculated_by_code": {
+   "earnings_basis": "normal_margin",
+   "earnings_per_share_used": 6.6121,
+   "multiple_of_those_earnings_today": 22.58,
+   "required_return": 0.0728,
+   "steady_state_multiple": 13.7,
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.3,
+     "earnings_growth": 0.0,
+     "return_on_new_investment": 0.1,
+     "advantage_years": 2.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "never: growth at this return adds no value, so no number of years justifies the price",
+     "multiple_these_drivers_justify_today": 13.74,
+     "multiple_in_three_years": 13.74,
+     "annual_return": -0.1003
+    },
+    {
+     "name": "base",
+     "weight": 0.5,
+     "earnings_growth": 0.22,
+     "return_on_new_investment": 0.3,
+     "advantage_years": 7.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 3.1,
+     "multiple_these_drivers_justify_today": 38.82,
+     "multiple_in_three_years": 25.69,
+     "annual_return": 0.2874
+    },
+    {
+     "name": "bull",
+     "weight": 0.2,
+     "earnings_growth": 0.28,
+     "return_on_new_investment": 0.4,
+     "advantage_years": 8.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 2.3,
+     "multiple_these_drivers_justify_today": 65.05,
+     "multiple_in_three_years": 37.53,
+     "annual_return": 0.5308
+    }
+   ],
+   "expected_annual_return": 0.2198,
+   "expected_return_minus_required": 0.147,
+   "rating": "Strong Buy",
+   "rating_horizon_years": 3,
+   "by_holding_period": {
+    "1_year": {
+     "expected_annual_return": 0.736,
+     "minus_required_return": 0.6632,
+     "rating": "Strong Buy",
+     "clears_investor_hurdle": {
+      "6pct": true,
+      "8pct": true,
+      "10pct": true,
+      "12pct": true,
+      "15pct": true
+     },
+     "caution": "Assumes the price reaches the value these cases imply within one year. Over so short a period prices are driven mostly by news and sentiment, which this analysis does not cover. Treat as indicative only."
+    },
+    "3_year": {
+     "expected_annual_return": 0.2198,
+     "minus_required_return": 0.147,
+     "rating": "Strong Buy",
+     "clears_investor_hurdle": {
+      "6pct": true,
+      "8pct": true,
+      "10pct": true,
+      "12pct": true,
+      "15pct": true
+     }
+    },
+    "5_year": {
+     "expected_annual_return": 0.1532,
+     "minus_required_return": 0.0804,
+     "rating": "Strong Buy",
+     "clears_investor_hurdle": {
+      "6pct": true,
+      "8pct": true,
+      "10pct": true,
+      "12pct": true,
+      "15pct": true
+     }
+    },
+    "10_year": {
+     "expected_annual_return": 0.1115,
+     "minus_required_return": 0.0387,
+     "rating": "Buy",
+     "clears_investor_hurdle": {
+      "6pct": true,
+      "8pct": true,
+      "10pct": true,
+      "12pct": false,
+      "15pct": false
+     }
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 206.36,
+    "priced_about_right_at": 217.93,
+    "avoid_above": 230.36,
+    "share_price_today": 149.3
+   },
+   "rating_rule": "Expected annual return minus this company's required return: +6 points or more Strong Buy, +2 Buy, within 2 either way Hold, -2 Avoid, -6 or worse Strong Avoid."
+  }
+ },
+ "lead": {
+  "rating": "Buy",
+  "summary": "At $149.30 Nvidia sells for about 19 times trailing reported earnings and for far less on the revenue and margins management just guided to. That price covers only a few years of strong advantage and then a sharp fall in earnings, while the record shows returns on equity above 35% usually persist and demand is guided to keep growing. I expect Nvidia to beat the market over three years, but not by a wide margin. The real risk is an AI-spending digestion phase, magnified by customer concentration, about $518 billion of commitments, $118 billion of guarantees, a CEO exit and export controls. I weight that bear outcome at 30% and treat insider selling as a mild negative.",
+  "deciding_assumptions": [
+   {
+    "claim": "Current earnings power is well above the file's trailing base and holds for at least the next two to three years. The normal net margin is about 53%.",
+    "support": [
+     {
+      "kind": "company record",
+      "detail": "Q3 FY27 revenue was $115.8B (RR-1). Q4 is guided to $130B plus or minus 3% (RR-11) and next-year growth is guided to about 75% (EC-3). Rubin made nearly $20B in its first quarter (EC-2)."
+     },
+     {
+      "kind": "company record",
+      "detail": "Gross margin was guided to bottom at 71-72% in Q4 and recover to 72-73% in FY28 (EC-13). Opex is about $11B on $130B of revenue (RR-12). The tax rate is guided to 16-18% (RR-13)."
+     },
+     {
+      "kind": "peers and industry",
+      "detail": "Analyst consensus is for FY28 sales above $690B (N-consensus). Morgan Stanley uses about 12x calendar-2028 EPS of $21.04 (N-27)."
+     },
+     {
+      "kind": "other",
+      "detail": "Management says demand far exceeds supply (EC-25)."
+     }
+    ],
+    "reasoning": "Trailing reported net income includes large unrealised equity gains (QR-10, AR-65) and is taxed at lower rates than now guided. I strip the gains out and use about 53%, which is operating margin in the low 60s less a 17% tax rate. The file's revenue base (trailing four quarters to July 2026) is older than the latest quarter, so earnings are understated at the start, and the later growth inputs are set below the run rate. That is a deliberate conservative cushion.",
+    "strongest_counter_evidence": "Sales are made on purchase orders that customers can cancel with little notice (AR-45). Five customers hold 22%, 14%, 13%, 11% and 10% of receivables (QR-19). Receivables and inventory are building fast (RR-24, RR-25), and the company is offering payment terms of up to a year (QR-20).",
+    "why_still_held": "The guidance is for the next two quarters and the stated demand backdrop is supply-constrained. The bear case (30%) takes earnings back to roughly the file's trailing base, well below the run rate, so the downside of being wrong is already in the weights."
+   },
+   {
+    "claim": "The advantage lasts about seven years in the base case, which is less than ten and more than the few years today's price pays for. A 30% bear case has it ending within two years as AI capex digests.",
+    "support": [
+     {
+      "kind": "company record",
+      "detail": "Return on equity was 0.2891 in FY2017 and 0.7633 in FY2026, with a dip to 0.1976 in FY2023. Revenue grew 66.9% a year over five years, and the dip year (FY2023) had revenue growth of just 0.0022."
+     },
+     {
+      "kind": "base rate",
+      "detail": "Companies with return on equity above 35% had a median 42.8% five years later, with 80% still above 20%. Companies growing revenue over 40% had a median 17.4% growth in the next five years, and none grew as fast again."
+     },
+     {
+      "kind": "company record",
+      "detail": "Annual product cadence (AR-53), the NVLink and networking franchise (EC-10), and the CUDA/software ecosystem. Networking revenue was over $21B in Q3 (EC-10)."
+     },
+     {
+      "kind": "peers and industry",
+      "detail": "Competitors include AMD, Google TPU through Broadcom, Huawei and hyperscaler in-house chips (AR-37). A single-source estimate puts Nvidia at about 63% of new AI compute and Google at 25% (N-22)."
+     }
+    ],
+    "reasoning": "Returns are persistent, but growth fades fast, so I keep seven years and not ten. The constant-growth input is applied to a stale base. The end-of-period EPS it implies is only about 2.3 times the Q4 run rate, which is roughly low-teens annual growth from the run rate. That is in line with the base rate for fast growers, rather than a continuation of 60-100% growth. I use less than ten years because AI technology and custom silicon can erode the advantage well within a decade.",
+    "strongest_counter_evidence": "FY2023 showed the cycle: net income fell from $9,752,000,000 to $4,368,000,000. Customers are building their own silicon and the frontier-lab customers are financed partly by Nvidia itself.",
+    "why_still_held": "The bear case reproduces an FY2023-style fall with a weight of 30%, and the base case stops at seven years with a fading return, not ten or more."
+   },
+   {
+    "claim": "Customer-financing exposure (guarantees, equity stakes and supply commitments) causes earnings volatility but not a solvency or permanent-impairment problem within three years.",
+    "support": [
+     {
+      "kind": "company record",
+      "detail": "Total guarantees are a $118B maximum and no payments have been made (RR-19). The SB Energy guarantee builds over time and the first building is expected in fiscal 2029 (RR-18). Neocloud commitments take effect only if customers secure financing (RR-17)."
+     },
+     {
+      "kind": "company record",
+      "detail": "Q3 free cash flow was $43.8B (RR-26). Capital returns are $28.1B a quarter (RR-21) and cash plus marketable debt securities was $53.5B (RR-21). Long-term debt is $32.4B (RR-27)."
+     },
+     {
+      "kind": "company record",
+      "detail": "Supply commitments rose to $390B (RR-14), total commitments are $518B (RR-16), and equity investments are $99B (QR-16). A $1.8B impairment was taken in Q3 (RR-9)."
+     }
+    ],
+    "reasoning": "Commitments are mostly supply purchases that scale with demand, and guarantees start only as buildings come online. Losses are likely to show up as impairments and inventory charges (AR-7, QR-23) rather than a funding crisis. The risk is that a demand pause would leave Nvidia holding supply obligations at once, which the bear case captures.",
+    "strongest_counter_evidence": "Commitments are about ten times cash, and the guarantees support OpenAI-affiliated capacity (QR-14). The company has $95.2B of year-end supply obligations (AR-21) that grew to $390B in a year (RR-14). The auditor flagged inventory provisions as a critical audit matter (AR-51).",
+    "why_still_held": "Cash generation is very large relative to the obligations that fall due in the next year, and the bear case already has earnings back near the trailing base."
+   }
+  ],
+  "valuation": {
+   "what_the_price_is_paying_for": "On reported trailing earnings of $7.91 a share (18.9 times), the multiple model says the price pays for about 4.3 years of advantage at 10% growth and 35% return on new money, and about 2.7 years at 15% growth. On my normal-margin earnings (about 53% margin), the multiple is somewhat higher but still well under 25 times. On the run rate implied by guidance and by the analyst estimate for calendar 2028 ($21.04 a share), the stock is on roughly 7 times, which is below the 13.7 steady-state multiple. In plain words, the market is paying for a few good years and then a large fall in earnings.",
+   "against_what_was_delivered": "Revenue has grown 66.9% a year and net income 94.3% a year over five years, return on equity is 76% (FY2026), and the 9-year revenue growth is 46.6% a year. Base rates say fast growers do not repeat that pace and half of high-return companies hold above 20% for a decade. Even so, the sort of growth the price needs for a market return is modest. It requires about 9% a year of per-share growth if the multiple holds, and about 23% a year if the multiple falls 30%.",
+   "judgment": "The price pays for less durability than the business probably has. It pays for about two to five years at ordinary growth and returns, while I assume about seven in the base case and a 30% chance the advantage ends within about two."
+  },
+  "edge": [
+   {
+    "evidence": "The price sits at a very low multiple of guided and consensus forward earnings: 12x on calendar 2028 EPS of $21.04 is the analysts' own target multiple (N-27), and the stock trades far below that.",
+    "points": "better than priced in",
+    "why_the_market_may_be_missing_it": "Investors are treating AI capex as a one-time peak and are discounting a collapse after FY28. Forward-year earnings are viewed as non-recurring.",
+    "strength": "moderate"
+   },
+   {
+    "evidence": "Capital returns: $227.3B of buyback authorisation to be used through fiscal 2028 (RR-22), a quarterly dividend now $0.25 (RR-23), and a stated intention to return all excess free cash flow (EC-35).",
+    "points": "better than priced in",
+    "why_the_market_may_be_missing_it": "Buybacks of that size relative to a $3.6T market value shrink the share count while the stock is cheaper, but the market focuses on working-capital drag on cash flow.",
+    "strength": "moderate"
+   },
+   {
+    "evidence": "Commitments of $518B (RR-16), guarantees of $118B (RR-19), equity investments of $99B (QR-16), and receivables up to $81.0B with 64 days sales outstanding (RR-24).",
+    "points": "worse than priced in",
+    "why_the_market_may_be_missing_it": "The headline growth hides how much demand is supported by Nvidia's own financing. A pause by a few customers would hit receivables, inventory and the equity stakes at once.",
+    "strength": "moderate"
+   },
+   {
+    "evidence": "Insiders: 314 open-market sales worth $2,165,443,636 and zero purchases over twelve months. The largest sales were by director Mark Stevens, outside any scheduled plan, at around $210-226 a share (and the stock is now far lower). The CFO has a plan to sell 500,000 shares (AR-49).",
+    "points": "worse than priced in",
+    "why_the_market_may_be_missing_it": "Sales after a huge run are routine for long-tenured holders, so the signal is weak. But nobody bought at $149.",
+    "strength": "weak"
+   },
+   {
+    "evidence": "CEO Jensen Huang resigned and the CFO is interim CEO with a search under way (EC-24), an independent board committee investigation is ongoing (RR-30), and press reports about his status conflict (N-12).",
+    "points": "worse than priced in",
+    "why_the_market_may_be_missing_it": "The founder shaped the product cadence and customer relationships and the cost of his exit is hard to quantify.",
+    "strength": "moderate"
+   },
+   {
+    "evidence": "Gross margin was guided down to 71-72% in Q4 but called the bottom, with 72-73% in FY28 (EC-13). Q3 was 74.8% (RR-7).",
+    "points": "better than priced in",
+    "why_the_market_may_be_missing_it": "Investors extrapolate the sequential drop, but management attributes it to the Rubin ramp.",
+    "strength": "weak"
+   }
+  ],
+  "scenarios": {
+   "earnings_basis": "normal_margin",
+   "normal_net_margin": 0.53,
+   "why_this_basis": "Trailing reported net margin is inflated by unrealised equity gains (QR-10, AR-65) and a lower tax rate than guided (RR-13). The guided operating cost structure (gross margin 71-72%, opex about $11B on $130B revenue, tax 16-18%) gives a net margin of about 53%. The file's revenue is older than the latest quarter, so this starts from a conservative earnings base. I want the code to apply it to today's revenue.",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.3,
+     "earnings_growth": 0.0,
+     "return_on_new_investment": 0.1,
+     "advantage_years": 2,
+     "reasoning": "AI infrastructure spending pauses once customer financing, power or data-centre capacity runs short, and Nvidia is left with its supply obligations. Earnings fall back to roughly the file's trailing base, far below the run rate, and the business is valued at the steady-state multiple. It resembles the FY2023 collapse, when net income halved. Growth is flat and returns on new money barely cover the required return.",
+     "build": {
+      "revenue": "Revenue peaks around FY28, then falls as hyperscalers digest capacity, custom silicon (Google TPU, Broadcom, AMD) takes share, and neocloud and frontier-lab buyers fail to finance purchases. China stays closed (AR-16).",
+      "margin": "Net margin drops from about 53% toward the high-30s or low-40s from pricing pressure and inventory and purchase-obligation write-downs.",
+      "share_count": "Buybacks continue at a slower pace and shrink the share count by 1-2% a year.",
+      "how_this_gives_the_earnings_growth": "Revenue declines from the peak and margin compresses. Net of buybacks, EPS ends close to the code's starting EPS, so growth during the period is about zero."
+     },
+     "citations": [
+      "AR-45",
+      "AR-13",
+      "QR-19",
+      "RR-14",
+      "RR-16",
+      "RR-19",
+      "AR-16",
+      "QR-23"
+     ]
+    },
+    {
+     "name": "base",
+     "weight": 0.5,
+     "earnings_growth": 0.22,
+     "return_on_new_investment": 0.3,
+     "advantage_years": 7,
+     "reasoning": "Rubin, Rubin Ultra and Feynman keep the product cadence ahead of competitors (EC-33). Demand carries into FY28 at about 75% growth (EC-3, EC-36), then growth fades. 22% a year is applied to a base that sits well below the run rate. From the Q4 guided run rate this works out to roughly low-teens annual growth, in line with the base rate for companies that have grown revenue over 40%. Seven years because returns persist but AI technology and custom silicon can erode the advantage inside a decade.",
+     "build": {
+      "revenue": "Revenue roughly doubles in FY28 from FY27 levels, then growth steps down each year toward single digits as hyperscale capex matures. Nvidia keeps most of its share of AI compute (N-22, single source), with Hyperscale at $60.1B (RR-5) and AI Clouds, Industrial & Enterprise at $47.5B (RR-4).",
+      "margin": "Gross margin recovers to 72-73% (EC-13). Net margin drifts from about 53% to the high-40s as opex grows and competition limits pricing.",
+      "share_count": "Buybacks funded by free cash flow (RR-22) cut the share count by about 2% a year.",
+      "how_this_gives_the_earnings_growth": "The file's base EPS is below the run rate, so near-term growth is large as the Q4 run rate and FY28 revenue arrive. Later years are slower. Averaged over seven years it gives the 22% input, with buybacks adding a small boost."
+     },
+     "citations": [
+      "EC-3",
+      "EC-13",
+      "RR-11",
+      "RR-22",
+      "EC-33",
+      "EC-36",
+      "RR-4",
+      "RR-5"
+     ]
+    },
+    {
+     "name": "bull",
+     "weight": 0.2,
+     "earnings_growth": 0.28,
+     "return_on_new_investment": 0.4,
+     "advantage_years": 8,
+     "reasoning": "AI agents and inference demand keep compute spending rising for much of the decade, and token prices falling 60% increases usage (EC-29). Rubin is the fastest ramp ever (EC-2) and networking keeps scaling (EC-10). Nvidia keeps its platform lead and expands into sovereign, physical AI and enterprise (EC-11, EC-32). Eight years is still under ten, because the file gives no evidence for longer.",
+     "build": {
+      "revenue": "Revenue keeps growing well above the base case through FY30 as sovereign AI, physical AI (over $25B this year, EC-11) and enterprise add to hyperscale demand.",
+      "margin": "Net margin holds in the low 50s as the platform advantage and software and networking attach keep pricing power.",
+      "share_count": "Buybacks and the $227B authorisation reduce shares by about 2-3% a year.",
+      "how_this_gives_the_earnings_growth": "Higher revenue growth than the base case on a stable margin and a shrinking share count gives EPS growth of about 28% a year on the code's base."
+     },
+     "citations": [
+      "EC-2",
+      "EC-10",
+      "EC-11",
+      "EC-29",
+      "EC-32",
+      "EC-36",
+      "RR-4"
+     ]
+    }
+   ]
+  },
+  "method_choices": [
+   {
+    "choice": "Earnings (normal margin) is the valuation lens, not free cash flow or reported net income.",
+    "reason": "Reported net income includes unrealised gains. Free cash flow is held down by working-capital build (receivables $81.0B, inventory $39.7B) and prepayments, which are timing rather than economics.",
+    "effect_on_answer": "The earnings base is lower than the reported $7.91 a share, which makes the case harder to pass."
+   },
+   {
+    "choice": "Research and development, which is expensed, is cost. The real investment is the strategic equity stakes, supply prepayments and guarantees.",
+    "reason": "R&D is only about 8.6% of revenue. The $99B equity stakes, $390B of supply commitments and $118B of guarantees are the capital at risk, and their returns are not captured in return on equity.",
+    "effect_on_answer": "I set return on new investment at 30% in the base, well below the 76% return on equity."
+   },
+   {
+    "choice": "Seven years of advantage in the base and eight in the bull. Nothing above ten.",
+    "reason": "Returns have persisted over the decade with a cyclical dip, but the file gives no evidence of protection beyond ten years, and AI technology can change the advantage quickly.",
+    "effect_on_answer": "Keeps the base value well below an unlimited-durability view."
+   },
+   {
+    "choice": "A 30% bear case with the advantage ending in about two years.",
+    "reason": "FY2023 shows how quickly earnings can halve, and concentration and financing exposure now are larger than then.",
+    "effect_on_answer": "Caps the rating at Buy and not Strong Buy."
+   },
+   {
+    "choice": "No separate shading for risk in the base case.",
+    "reason": "The required return already contains a risk premium from margin instability. Concentration, guarantees and key-person risk are in the bear case only.",
+    "effect_on_answer": "Avoids double counting."
+   }
+  ],
+  "outside_filing_evidence_used": [
+   "Insider trades over twelve months: 314 open-market sales totalling $2,165,443,636 and no purchases. Director Stevens made the largest unscheduled sales around $210-226.",
+   "Analyst consensus (N-consensus), Morgan Stanley's calendar-2028 EPS of $21.04 (N-27) and target changes (N-28).",
+   "Competitor reports: AMD, Google TPU and Broadcom (N-comp-1, N-comp-2, N-comp-3, N-21, N-22).",
+   "Regulatory and export-control news (N-14, N-15, N-13)."
+  ],
+  "figures_cited": [
+   {
+    "field": "share_price_usd",
+    "period": "latest",
+    "value": 149.3
+   },
+   {
+    "field": "price_to_earnings_trailing_twelve_months",
+    "period": "latest",
+    "value": 18.8748
+   },
+   {
+    "field": "earnings_per_share",
+    "period": "latest",
+    "value": 7.91
+   },
+   {
+    "field": "required_return",
+    "period": "latest",
+    "value": 0.0728
+   },
+   {
+    "field": "steady_state_multiple",
+    "period": "latest",
+    "value": 13.7
+   },
+   {
+    "field": "years_of_advantage_the_price_pays_for.earnings_growth_10pct.return_on_new_investment_35pct",
+    "period": "latest",
+    "value": 4.3
+   },
+   {
+    "field": "years_of_advantage_the_price_pays_for.earnings_growth_15pct.return_on_new_investment_35pct",
+    "period": "latest",
+    "value": 2.7
+   },
+   {
+    "field": "if_the_multiple_ends_at_100pct_of_today",
+    "period": "latest",
+    "value": 0.0897
+   },
+   {
+    "field": "if_the_multiple_ends_at_70pct_of_today",
+    "period": "latest",
+    "value": 0.2273
+   },
+   {
+    "field": "revenue_annual_growth_last_5_years",
+    "period": "latest",
+    "value": 0.669
+   },
+   {
+    "field": "net_income_annual_growth_last_5_years",
+    "period": "latest",
+    "value": 0.9433
+   },
+   {
+    "field": "revenue_annual_growth_last_9_years",
+    "period": "latest",
+    "value": 0.4659
+   },
+   {
+    "field": "return_on_equity",
+    "period": "2026-01-25",
+    "value": 0.7633
+   },
+   {
+    "field": "return_on_equity",
+    "period": "2023-01-29",
+    "value": 0.1976
+   },
+   {
+    "field": "return_on_equity",
+    "period": "2017-01-29",
+    "value": 0.2891
+   },
+   {
+    "field": "revenue_growth",
+    "period": "2023-01-29",
+    "value": 0.0022
+   },
+   {
+    "field": "net_income",
+    "period": "2023-01-29",
+    "value": 4368000000
+   },
+   {
+    "field": "net_income",
+    "period": "2022-01-30",
+    "value": 9752000000
+   },
+   {
+    "field": "operating_margin",
+    "period": "2026-01-25",
+    "value": 0.6038
+   },
+   {
+    "field": "net_margin",
+    "period": "2026-01-25",
+    "value": 0.556
+   },
+   {
+    "field": "cash_conversion_ocf_over_net_income",
+    "period": "2026-01-25",
+    "value": 0.8555
+   },
+   {
+    "field": "free_cash_flow_yield",
+    "period": "latest",
+    "value": 0.0267
+   },
+   {
+    "field": "market_value",
+    "period": "latest",
+    "value": 3625750500000
+   },
+   {
+    "field": "net_income",
+    "period": "2026-07-26",
+    "value": 192879000000
+   },
+   {
+    "field": "today_over_five_year_median",
+    "period": "latest",
+    "value": 0.32
+   },
+   {
+    "field": "receivables",
+    "period": "2026-07-26",
+    "value": 63059000000
+   },
+   {
+    "field": "count",
+    "period": "latest",
+    "value": 314
+   },
+   {
+    "field": "total_usd",
+    "period": "latest",
+    "value": 2165443636
+   }
+  ],
+  "would_change_view": [
+   "Q4 FY27 revenue below about $126B (the low end of guidance) or a Q1 FY28 outlook below Q4 would push toward Hold or Avoid.",
+   "Days sales outstanding above about 75 (it is 64 now) or receivables growing faster than revenue for two quarters.",
+   "Any payment made under the $118B of guarantees, or total commitments rising above about $600B without matching revenue growth.",
+   "Gross margin below 71% for FY28 guidance, or evidence of price cuts to hold share.",
+   "Naming of a credible permanent CEO and a clean investigation outcome would raise confidence. A further senior executive exit would lower it.",
+   "Open-market insider purchases at or near current prices would strengthen the view."
+  ],
+  "data_gaps": [
+   "The figures stop at the July 2026 quarter. The Q3 FY27 quarter and the Q4 guidance come only from the release and the call.",
+   "No analyst estimates for next-year EPS in the file (only one Morgan Stanley estimate in the news).",
+   "No segment margins, customer-level revenue, or share-of-wallet at the hyperscalers.",
+   "No price history, short interest or fund holdings.",
+   "The terms of the OpenAI and other frontier-lab investments and the CEO status (conflicting reports in N-12)."
+  ],
+  "memo": {
+   "what_the_price_assumes": "At $149.30 the market is pricing a few more years of very strong earnings and then a steep fall, as if this year's AI boom is close to its peak.",
+   "reasons": [
+    {
+     "reason": "Management guided next quarter to $130 billion of revenue and next year's growth to about 75%, yet the stock trades at under 20 times trailing earnings and far lower on those forward numbers.",
+     "citations": [
+      "RR-11",
+      "EC-3",
+      "N-27"
+     ]
+    },
+    {
+     "reason": "Nvidia is returning very large amounts of cash through buybacks, with $227.3 billion authorised through fiscal 2028, against a $3.6 trillion market value.",
+     "citations": [
+      "RR-22",
+      "RR-26",
+      "EC-35"
+     ]
+    },
+    {
+     "reason": "I do not rate it higher because a 30% chance of a fall back to the trailing earnings base is real. The downside case already costs the stock roughly 15% a year over three years.",
+     "citations": [
+      "AR-45",
+      "RR-16",
+      "QR-19"
+     ]
+    }
+   ],
+   "risks": [
+    {
+     "risk": "A few customers account for a large share of sales and receivables, and orders can be cancelled on short notice.",
+     "citations": [
+      "AR-13",
+      "QR-19",
+      "AR-45"
+     ]
+    },
+    {
+     "risk": "Nvidia has $518 billion of commitments and $118 billion of guarantees, and is financing and investing in its own customers, so a pause in AI spending could hit it from several sides at once.",
+     "citations": [
+      "RR-16",
+      "RR-19",
+      "QR-16",
+      "RR-14"
+     ]
+    },
+    {
+     "risk": "Export controls and China's closure remove a market, and new U.S. rules and a state subpoena add regulatory uncertainty.",
+     "citations": [
+      "AR-16",
+      "EC-25",
+      "N-14",
+      "N-13"
+     ]
+    },
+    {
+     "risk": "The founder-CEO has left, the interim CEO is the CFO and a board investigation is under way.",
+     "citations": [
+      "EC-24",
+      "RR-30",
+      "N-12"
+     ]
+    },
+    {
+     "risk": "Rivals such as AMD, Google TPU via Broadcom, Huawei and in-house hyperscaler chips could take share or squeeze pricing.",
+     "citations": [
+      "AR-37",
+      "N-21",
+      "N-22"
+     ]
+    }
+   ],
+   "change_conditions": [
+    {
+     "condition": "Revenue growth stalls. A fourth-quarter miss or a flat-to-down outlook would move the call to Hold or Avoid.",
+     "measure": "Q4 FY27 revenue and the Q1 FY28 revenue outlook",
+     "threshold": "Q4 revenue below $126B, or Q1 FY28 guidance below Q4 revenue",
+     "check_by": "2027-02-28",
+     "where_it_will_be_reported": "Q4 FY27 results release and earnings call, and the FY2027 annual report"
+    },
+    {
+     "condition": "Customers are paying more slowly, which would signal weaker demand quality.",
+     "measure": "Days sales outstanding and receivables relative to revenue",
+     "threshold": "Days sales outstanding above 75 (64 at the Q3 report)",
+     "check_by": "2027-05-31",
+     "where_it_will_be_reported": "Q1 FY28 results release and 10-Q"
+    },
+    {
+     "condition": "Guarantees or commitments start to cost money.",
+     "measure": "Payments made under guarantees and total future commitments",
+     "threshold": "Any guarantee payment, or total commitments above $600B",
+     "check_by": "2027-02-28",
+     "where_it_will_be_reported": "Q4 FY27 results release and the FY2027 annual report"
+    },
+    {
+     "condition": "Margins weaken more than the company says.",
+     "measure": "GAAP gross margin guidance for FY28",
+     "threshold": "Below 71%",
+     "check_by": "2027-02-28",
+     "where_it_will_be_reported": "Q4 FY27 earnings call and results release"
+    },
+    {
+     "condition": "Leadership uncertainty resolves badly.",
+     "measure": "A permanent CEO named and the board investigation's outcome",
+     "threshold": "No permanent CEO named, or an adverse finding",
+     "check_by": "2027-05-31",
+     "where_it_will_be_reported": "Company press releases and SEC 8-K filings"
+    }
+   ],
+   "competitors": {
+    "summary": "Nvidia competes with AMD, Google TPUs (designed with Broadcom), Huawei and in-house chips from Amazon, Microsoft and others. It keeps a large lead in AI compute and is extending its platform to custom chips through NVLink Fusion. Rival data-centre revenue is growing fast, and the market share figures are single-source.",
+    "citations": [
+     "AR-37",
+     "RR-34",
+     "N-21",
+     "N-22",
+     "N-comp-1",
+     "N-comp-2",
+     "N-comp-3"
+    ]
+   },
+   "versus_consensus": {
+    "consensus_view": "Analysts rate Nvidia a Buy, with an average price target of $247.50 and expected revenue growth of about 90% in fiscal 2027 and 70% in fiscal 2028.",
+    "differs": false,
+    "how": "The direction agrees, but I am more cautious on size: a 30% weight on earnings falling back to the trailing base, no credit for the $247.50 target, and no more than seven years of advantage in the base case.",
+    "citations": [
+     "N-consensus",
+     "N-27",
+     "N-28"
+    ]
+   },
+   "quotes_used": [
+    {
+     "note_id": "EC-3",
+     "quote": "We expect revenue to grow approximately 75% year over year, up from 70%, and off what is now a higher fiscal 2027 base."
+    },
+    {
+     "note_id": "EC-13",
+     "quote": "We expect Q4 to mark the bottom of gross margins before improving to the 72% to 73% range in fiscal year 2028."
+    },
+    {
+     "note_id": "RR-19",
+     "quote": "To date, we have not made any payments related to our guarantees."
+    },
+    {
+     "note_id": "AR-45",
+     "quote": "Because most of our sales are made on a purchase order basis, our customers can generally cancel, change, or delay product purchase commitments with little notice to us and without penalty."
+    }
+   ],
+   "single_source_claims": [
+    "N-13",
+    "N-21",
+    "N-22"
+   ]
+  },
+  "calculated_by_code": {
+   "earnings_basis": "normal_margin",
+   "earnings_per_share_used": 6.6121,
+   "multiple_of_those_earnings_today": 22.58,
+   "required_return": 0.0728,
+   "steady_state_multiple": 13.7,
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.3,
+     "earnings_growth": 0.0,
+     "return_on_new_investment": 0.1,
+     "advantage_years": 2.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "never: growth at this return adds no value, so no number of years justifies the price",
+     "multiple_these_drivers_justify_today": 13.74,
+     "multiple_in_three_years": 13.74,
+     "annual_return": -0.1003
+    },
+    {
+     "name": "base",
+     "weight": 0.5,
+     "earnings_growth": 0.22,
+     "return_on_new_investment": 0.3,
+     "advantage_years": 7.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 3.1,
+     "multiple_these_drivers_justify_today": 38.82,
+     "multiple_in_three_years": 25.69,
+     "annual_return": 0.2874
+    },
+    {
+     "name": "bull",
+     "weight": 0.2,
+     "earnings_growth": 0.28,
+     "return_on_new_investment": 0.4,
+     "advantage_years": 8.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 2.3,
+     "multiple_these_drivers_justify_today": 65.05,
+     "multiple_in_three_years": 37.53,
+     "annual_return": 0.5308
+    }
+   ],
+   "expected_annual_return": 0.2198,
+   "expected_return_minus_required": 0.147,
+   "rating": "Strong Buy",
+   "rating_horizon_years": 3,
+   "by_holding_period": {
+    "1_year": {
+     "expected_annual_return": 0.736,
+     "minus_required_return": 0.6632,
+     "rating": "Strong Buy",
+     "clears_investor_hurdle": {
+      "6pct": true,
+      "8pct": true,
+      "10pct": true,
+      "12pct": true,
+      "15pct": true
+     },
+     "caution": "Assumes the price reaches the value these cases imply within one year. Over so short a period prices are driven mostly by news and sentiment, which this analysis does not cover. Treat as indicative only."
+    },
+    "3_year": {
+     "expected_annual_return": 0.2198,
+     "minus_required_return": 0.147,
+     "rating": "Strong Buy",
+     "clears_investor_hurdle": {
+      "6pct": true,
+      "8pct": true,
+      "10pct": true,
+      "12pct": true,
+      "15pct": true
+     }
+    },
+    "5_year": {
+     "expected_annual_return": 0.1532,
+     "minus_required_return": 0.0804,
+     "rating": "Strong Buy",
+     "clears_investor_hurdle": {
+      "6pct": true,
+      "8pct": true,
+      "10pct": true,
+      "12pct": true,
+      "15pct": true
+     }
+    },
+    "10_year": {
+     "expected_annual_return": 0.1115,
+     "minus_required_return": 0.0387,
+     "rating": "Buy",
+     "clears_investor_hurdle": {
+      "6pct": true,
+      "8pct": true,
+      "10pct": true,
+      "12pct": false,
+      "15pct": false
+     }
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 206.36,
+    "priced_about_right_at": 217.93,
+    "avoid_above": 230.36,
+    "share_price_today": 149.3
+   },
+   "rating_rule": "Expected annual return minus this company's required return: +6 points or more Strong Buy, +2 Buy, within 2 either way Hold, -2 Avoid, -6 or worse Strong Avoid."
+  }
+ },
+ "challenges": {
+  "forensic": {
+   "challenges": [
+    {
+     "target_claim": "Headline rating is Buy.",
+     "challenge": "The lead's own scenarios, run through code, give Strong Buy at the 3-year horizon (expected return 21.98%, 14.7 points above the required return). The summary rating of Buy and the claim that the 30% bear case 'caps the rating at Buy and not Strong Buy' contradict the code output. The rating, the memo and method_choices were not reconciled with the calculation.",
+     "evidence": "calculated_by_code rating is Strong Buy; expected_annual_return 0.2198; expected_return_minus_required 0.147. The 1-year and 5-year ratings are also Strong Buy.",
+     "severity": "high",
+     "proposed_change": "Either state Strong Buy or change the inputs, and drop the claim that the bear case caps the rating at Buy."
+    },
+    {
+     "target_claim": "Normal net margin of about 53% is a conservative base. The file's revenue base is stale, so earnings are understated at the start.",
+     "challenge": "The 53% margin is derived from guided operating figures. It is not a figure in the file, and it sits just below reported FY26 net margin of 55.6%. Applying it to the trailing revenue (EPS used 6.61) gives an earnings base below reported EPS. But the base case then applies 22% growth for 7 years, with the justification that the base is low against the Q4 run rate. That is a double count of the stale-base effect, partly against the 'conservative cushion' claim. The base case and bull case return 28.7% and 53.1% a year, which depends on that cushion, and the lead never tests the stale-base logic against the guided numbers.",
+     "evidence": "net_margin 2026-01-25 0.556; operating_margin 2026-01-25 0.6038; code earnings_per_share_used 6.6121 vs reported EPS 7.91. The RR-11 Q4 guide is $130B against trailing four-quarter revenue of $302,969,000,000.",
+     "severity": "high",
+     "proposed_change": "Rebuild the earnings base from the latest quarters explicitly, and cap base growth and return so the result does not rest on the stale-base argument."
+    },
+    {
+     "target_claim": "Reported earnings are inflated by unrealised gains, and the lead strips them out.",
+     "challenge": "The lead says this without quantifying it. Operating income is $197.6B against net income of $192.9B over the last four quarters, so net income is about 98% of operating income even after tax of 15-17%, which confirms a large non-operating add. The 53% margin is only an approximation. The sizing of gains is unsupported, and Q3 included a $1.8B impairment, which cuts the other way.",
+     "evidence": "trailing_twelve_months operating_income 197579000000, net_income 192879000000; QR-10; RR-9.",
+     "severity": "medium",
+     "proposed_change": "Ask code to calculate operating income after a 17% tax rate on trailing revenue and compare it with the 53% basis."
+    },
+    {
+     "target_claim": "Customer-financing exposure is an earnings-volatility issue and not a solvency problem. Cash generation is very large relative to obligations.",
+     "challenge": "Cash conversion is weakening and the claim understates how fast commitments are rising. Cash conversion was 0.8555 in FY26. Receivables are $63.1B at the last balance date and $81.0B at Q3 (RR-24), growing faster than revenue. Customers are offered terms up to one year (QR-20). Supply commitments went from $119B to $279B to $390B in two quarters, and total commitments are $518B against cash of $53.5B. Guarantees of $118B support OpenAI-linked capacity (RR-19, QR-14) while the equity stakes ($99B) and OpenAI's role as a customer form a circular financing loop. The 'timing, not economics' treatment of working capital is not proven.",
+     "evidence": "cash_conversion_ocf_over_net_income 2026-01-25 0.8555; free_cash_flow_yield 0.0267; receivables 2026-07-26 63059000000; RR-24; RR-16; QR-20; QR-14.",
+     "severity": "high",
+     "proposed_change": "Raise the bear weight, or make the bear-case earnings below the trailing base. Treat the circularity as a cause of lower return on new money."
+    },
+    {
+     "target_claim": "The bear case is a fall back to roughly the trailing base and costs about 15% a year.",
+     "challenge": "Code shows the bear case returns -10.0% a year, not 15%. The memo's '15%' is unsupported. The bear case is also benign: it has 0% growth from a normal-margin base of $6.61 with a 13.7x multiple, which puts a floor under it. An FY2023-style event cut net income by 55% and gross margin fell to 56.9%, which is a bigger fall than 'trailing base'. With $390B of commitments and a 22% single customer, a deeper fall is plausible.",
+     "evidence": "code bear annual_return -0.1003; net_income 2023-01-29 4368000000 vs 2022-01-30 9752000000; gross_margin 2023-01-29 0.5693.",
+     "severity": "medium",
+     "proposed_change": "Correct the memo to about 10%, and add a severe downside case, or make the bear earnings growth negative."
+    },
+    {
+     "target_claim": "Base-case return on new investment of 30% and seven years of advantage are conservative against base rates.",
+     "challenge": "The cited base rate says no company with revenue growth over 40% grew as fast again, with a median of 17.4%. The base case still has 22% earnings growth for seven years, above that median. Return on equity of 76% is distorted by buybacks that shrink equity. The base rate for ROE comes from a store with survivor bias, which the file says overstates persistence.",
+     "evidence": "base_rates_from_kea_history over 40% median 0.174, share grew as fast again 0.0; return_on_equity 2026-01-25 0.7633; ROE 2023-01-29 0.1976.",
+     "severity": "medium",
+     "proposed_change": "Reduce base growth toward 15-17% or shorten the advantage to five or six years."
+    },
+    {
+     "target_claim": "Single-source and unclear items used as support.",
+     "challenge": "The lead lists N-13, N-21 and N-22 as single-source but still leans on N-22 (63% share) in the base build, and N-27 is relied on for calendar-2028 EPS of $21.04. The 'roughly 7 times' forward multiple rests on that one broker figure. N-27 is corroborated, but it is an analyst estimate, not company guidance. N-12 conflicts on CEO status, and the lead treats the CEO as having left. N-8 is a single-source report of a post-results fall.",
+     "evidence": "N-22 single source; N-27 is a price-target note; N-12 conflicting; N-8 single source.",
+     "severity": "low",
+     "proposed_change": "Mark the N-22 reliance as single source in the base build, and soften the forward-multiple claim."
+    },
+    {
+     "target_claim": "The share price is far below recent levels, and the insider selling signal is weak.",
+     "challenge": "Director Stevens sold about $298M on 2026-09-18 at $219.72 outside any scheduled plan. The lead's claim that nobody bought is true, but the lead calls the signal weak even though 314 sales totalled $2.17B and none was a purchase. N-7 is single-source, and it describes a 24% monthly fall and a 6-week losing streak. The price used ($149.30) is far below the insider sale prices, and the file has no price history to verify the fall.",
+     "evidence": "insider_trades open_market_sales count 314, total_usd 2165443636; open_market_purchases count 0; price_history is in not_available.",
+     "severity": "low",
+     "proposed_change": "Treat the insider evidence as a mild negative, and do not rely on N-7 for the drop."
+    }
+   ],
+   "figures_cited": [
+    {
+     "field": "expected_annual_return",
+     "period": "latest",
+     "value": 0.2198
+    },
+    {
+     "field": "expected_return_minus_required",
+     "period": "latest",
+     "value": 0.147
+    },
+    {
+     "field": "annual_return (bear)",
+     "period": "latest",
+     "value": -0.1003
+    },
+    {
+     "field": "earnings_per_share_used",
+     "period": "latest",
+     "value": 6.6121
+    },
+    {
+     "field": "net_margin",
+     "period": "2026-01-25",
+     "value": 0.556
+    },
+    {
+     "field": "operating_margin",
+     "period": "2026-01-25",
+     "value": 0.6038
+    },
+    {
+     "field": "cash_conversion_ocf_over_net_income",
+     "period": "2026-01-25",
+     "value": 0.8555
+    },
+    {
+     "field": "free_cash_flow_yield",
+     "period": "latest",
+     "value": 0.0267
+    },
+    {
+     "field": "receivables",
+     "period": "2026-07-26",
+     "value": 63059000000
+    },
+    {
+     "field": "net_income",
+     "period": "2026-07-26",
+     "value": 192879000000
+    },
+    {
+     "field": "operating_income",
+     "period": "2026-07-26",
+     "value": 197579000000
+    },
+    {
+     "field": "gross_margin",
+     "period": "2023-01-29",
+     "value": 0.5693
+    },
+    {
+     "field": "net_income",
+     "period": "2023-01-29",
+     "value": 4368000000
+    },
+    {
+     "field": "net_income",
+     "period": "2022-01-30",
+     "value": 9752000000
+    },
+    {
+     "field": "return_on_equity",
+     "period": "2026-01-25",
+     "value": 0.7633
+    },
+    {
+     "field": "count",
+     "period": "latest",
+     "value": 314
+    },
+    {
+     "field": "total_usd",
+     "period": "latest",
+     "value": 2165443636
+    }
+   ]
+  },
+  "skeptic": {
+   "challenges": [
+    {
+     "target_claim": "Headline rating of Buy. The lead's own code output gives Strong Buy at 3 years (expected return 21.98%, +14.7 points over the required return). The Buy rating is a manual downgrade.",
+     "challenge": "The lead's cases produce a Strong Buy by a wide margin: +14.7 points against a +6 threshold. The lead stated a Buy rating on the grounds of caution about size, but the rating rule is mechanical. Stepping down needs a changed input, not a different label. The lead says it wants the bear case to cap the rating, yet the 30% bear case already costs -10% a year and the result still clears the bar by more than double. A rating that contradicts the lead's own cases is internally inconsistent. Either the inputs are right and the rating is Strong Buy, or the inputs are wrong and should be changed explicitly. Being too cautious is a cost.",
+     "evidence": "Code output: expected_annual_return 0.2198, expected_return_minus_required 0.147, rating Strong Buy; price levels buy_below 206.36 against a share price of 149.3. Consensus average target is 247.5 (N-consensus).",
+     "severity": "high",
+     "proposed_change": "Headline rating should be Strong Buy unless the lead changes the weights or inputs. Keep the weights as they are and align the stated rating with the code."
+    },
+    {
+     "target_claim": "Normal net margin of 53% applied to the file's trailing revenue (EPS used 6.6121), described as a conservative cushion.",
+     "challenge": "The 53% margin is applied to revenue of about $303B, but the latest quarter ($115.8B) and Q4 guidance of $130B imply a run rate of roughly $460-520B. The base is understated by a large factor, so the starting EPS is far below the current earnings power. The code EPS of 6.61 is actually below reported trailing EPS of 7.91, so the basis lowers earnings even though revenue is rising sharply. The margin itself is also slightly conservative: Q3 gross margin was 74.8% with opex about 8% of revenue. The result is that the three-year value is understated.",
+     "evidence": "RR-1 Q3 revenue $115.8B; RR-11 Q4 guidance $130B; RR-12 opex about $11B; RR-13 tax 16-18%; revenue trailing 302,969,000,000.",
+     "severity": "medium",
+     "proposed_change": "Keep margin at 53% but ask for it to be applied to a forward-weighted revenue base, or lift the base case growth only if the stale base is not corrected. Alternatively set normal_margin near 0.55."
+    },
+    {
+     "target_claim": "Bear case weight of 30% with zero growth and a 2-year advantage.",
+     "challenge": "The bear case is harsh given the record: ROE above 35% leaves 80% above 20% five years later (base rates). The FY2023 dip was a one-year inventory and crypto reset, not a collapse, and returns recovered. Guidance shows two quarters of 20%+ sequential growth and demand exceeding supply. A 30% weight on a permanent fall back to the trailing base is heavier than the base rate suggests, and it also sits on top of a required return that already includes a risk premium. I would lower it modestly and move the weight to the base case.",
+     "evidence": "Base rates: over 35% ROE group, 0.8 still above 20%; return_on_equity FY2026 0.7633 versus FY2023 0.1976; EC-3 75% FY28 growth guided; EC-25 demand far exceeds supply.",
+     "severity": "low",
+     "proposed_change": "Bear weight 0.25, base weight 0.55, bull 0.2. Bear advantage years stay at 2."
+    },
+    {
+     "target_claim": "Base case return on new investment of 30% against ROE of 76% and an operating margin of 60%.",
+     "challenge": "A 30% return on new investment is well below the demonstrated record and also below the roughly 50% gap that cash-based returns suggest. The business needed only $6.0B of capex on $216B of revenue and R&D of 8.6% of revenue. Reinvestment is light, so a 30% return understates how much of each dollar of growth is cheap. The lead's reason (strategic stakes and prepayments are the real investment) is fair but those are still a minority of cash uses. A higher return would raise the value only modestly at 7 years, so this is a small correction.",
+     "evidence": "capex over revenue 0.028 (FY2026); return_on_equity 0.7633; research_and_development_over_revenue 0.0857; AR-23 $17.5B investments.",
+     "severity": "low",
+     "proposed_change": "Base return on new investment 0.35; bull 0.45."
+    }
+   ],
+   "figures_cited": [
+    {
+     "field": "expected_annual_return",
+     "period": "latest",
+     "value": 0.2198
+    },
+    {
+     "field": "expected_return_minus_required",
+     "period": "latest",
+     "value": 0.147
+    },
+    {
+     "field": "buy_below",
+     "period": "latest",
+     "value": 206.36
+    },
+    {
+     "field": "share_price_usd",
+     "period": "latest",
+     "value": 149.3
+    },
+    {
+     "field": "return_on_equity",
+     "period": "2026-01-25",
+     "value": 0.7633
+    },
+    {
+     "field": "return_on_equity",
+     "period": "2023-01-29",
+     "value": 0.1976
+    },
+    {
+     "field": "capex_over_revenue",
+     "period": "2026-01-25",
+     "value": 0.028
+    },
+    {
+     "field": "research_and_development_over_revenue",
+     "period": "2026-01-25",
+     "value": 0.0857
+    },
+    {
+     "field": "revenue",
+     "period": "2026-07-26",
+     "value": 302969000000
+    }
+   ]
+  }
+ },
+ "sources": {
+  "notes": {
+   "AR-1": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Revenue for fiscal year 2026 was $215.9 billion, up 65% from a year ago."
+   },
+   "AR-2": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Compute & Networking $ 193,479 $ 116,193 $ 77,286 67 %"
+   },
+   "AR-3": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Revenue from Data Center networking grew 142% driven by the introduction and continued ramp of NVLink compute fabric for GB200 and GB300 systems"
+   },
+   "AR-4": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "We expect supply constraints to be a headwind to Gaming in the first quarter of fiscal 2027 and beyond."
+   },
+   "AR-5": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Automotive revenue for fiscal year 2026 was up 39% from a year ago, driven by continued adoption of our self-driving platforms."
+   },
+   "AR-6": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Gross margins decreased to 71.1% in fiscal year 2026 from 75.0% in fiscal year 2025 as our business model transitioned from offering Hopper HGX systems to Blackwell full-scale datacenter solutions"
+   },
+   "AR-7": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Provisions for inventory and excess inventory purchase obligations totaled $7.2 billion and $3.7 billion for fiscal years 2026 and 2025"
+   },
+   "AR-8": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "As a result of these requirements, we incurred a $4.5 billion charge in the first quarter of fiscal year 2026 associated with H20 for excess inventory and purchase obligations"
+   },
+   "AR-9": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "a 79% increase in compute and infrastructure."
+   },
+   "AR-10": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Net income per diluted share $ 4.90 $ 2.94 Up 67%"
+   },
+   "AR-11": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "driven by unrealized gains in non-marketable and publicly-held equity securities, including gains from our previously announced investment in Intel\u2019s common stock."
+   },
+   "AR-12": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Income tax as a percentage of income before income tax was an expense of 15.1% and 13.3% for fiscal years 2026 and 2025, respectively."
+   },
+   "AR-13": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "sales to one direct customer represented 22% of total revenue and sales to another direct customer represented 14% of total revenue"
+   },
+   "AR-14": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "We estimate that one AI research and deployment company contributed to a meaningful amount of our revenue purchasing cloud services from our customers in fiscal year 2026."
+   },
+   "AR-15": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Revenue from sales to customers headquartered outside of the United States accounted for 31% and 41% of total revenue for fiscal years 2026 and 2025, respectively."
+   },
+   "AR-16": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "As of the end of fiscal year 2026, we were effectively foreclosed from competing in China's data center computing/compute market"
+   },
+   "AR-17": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "any H200 shipped under the new licensing program will be subject to a 25% tariff upon importation into the United States."
+   },
+   "AR-18": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "We generated approximately $60 million in H20 revenue under those licenses."
+   },
+   "AR-19": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "which is expected to commence production shipments in the second half of fiscal year 2027."
+   },
+   "AR-20": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Our Blackwell architectures represented the majority of our Data Center revenue."
+   },
+   "AR-21": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "the Company\u2019s consolidated inventories balance was $21.4 billion and the Company\u2019s consolidated outstanding inventory purchase and long-term supply and capacity obligations balance was $95.2 billion"
+   },
+   "AR-22": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "These risks have increased and may continue to increase as our purchase obligations and prepaids have grown and are expected to continue to grow"
+   },
+   "AR-23": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "We invested $17.5 billion in private companies and infrastructure funds, primarily to support early\u2011stage startups."
+   },
+   "AR-24": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "We provided $3.5 billion in land, power, and shell guarantees to early\u2011stage companies, generally over multi\u2011year periods."
+   },
+   "AR-25": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "We are finalizing an investment and partnership agreement with OpenAI. There is no assurance that we will enter into an investment and partnership agreement with OpenAI or that a transaction will be completed."
+   },
+   "AR-26": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "primarily driven by higher purchases of equity investment securities and the execution of a non-exclusive license agreement with Groq."
+   },
+   "AR-27": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Net cash provided by operating activities $ 102,718 $ 64,089"
+   },
+   "AR-28": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "As of January 25, 2026, we had $62.6 billion in cash, cash equivalents, and marketable securities."
+   },
+   "AR-29": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "In fiscal year 2026, we repurchased 282 million shares of our common stock for $40.4 billion."
+   },
+   "AR-30": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "From January 26, 2026 through February 20, 2026, we repurchased 8 million shares for $1.5 billion pursuant to a pre-established trading plan."
+   },
+   "AR-31": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "In fiscal year 2026, we paid cash dividends to our shareholders of $974 million."
+   },
+   "AR-32": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "We expect to increase capital expenditures in fiscal year 2027 relative to fiscal year 2026 to support the future growth of our business."
+   },
+   "AR-33": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "In January 2026, we increased the amount of our commercial paper program, pursuant to which we may issue unsecured commercial paper notes from time to time or all at once up to $25.0 billion."
+   },
+   "AR-34": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "We are currently under examination by the Internal Revenue Service for our fiscal years 2023 and 2024."
+   },
+   "AR-35": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "In July 2025, the One Big Beautiful Bill Act (OBBBA) was enacted into law and contains several changes to key U.S. federal income tax laws."
+   },
+   "AR-36": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "USG officials expressed an expectation that the USG will receive 15% or more of the revenue generated from licensed sales of our products"
+   },
+   "AR-37": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Some of our competitors may have greater marketing, financial, distribution and manufacturing resources than we do"
+   },
+   "AR-38": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "We utilize foundries, such as Taiwan Semiconductor Manufacturing Company Limited, or TSMC, and Samsung Electronics Co., Ltd., or Samsung, to produce our semiconductor wafers."
+   },
+   "AR-39": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "While currently our supply chain is mainly concentrated in Asia, we are expanding into the U.S. and Latin America."
+   },
+   "AR-40": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Open-source AI is dependent on developer adoption and if deployed on our competitors\u2019 platforms, it could reduce demand for our products and services."
+   },
+   "AR-41": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "we are defending a securities class action lawsuit from multiple shareholders asserting claims that we and certain of our officers made false and/or misleading statements related to channel inventory"
+   },
+   "AR-42": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "On September 15, 2025, China\u2019s antitrust regulators published their preliminary finding that our compliance with applicable U.S. export controls"
+   },
+   "AR-43": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "We have also received, and continue to receive, broad requests for information from competition regulators in the European Union, the United States, the United Kingdom, China, and South Korea"
+   },
+   "AR-44": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "have been asked to offer financing arrangements to support our customers\u2019 and partners\u2019 buildout of datacenter infrastructure. We have not entered into any financing arrangements."
+   },
+   "AR-45": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Because most of our sales are made on a purchase order basis, our customers can generally cancel, change, or delay product purchase commitments with little notice to us and without penalty."
+   },
+   "AR-46": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "The availability of data centers, energy, and capital to support the buildout of NVIDIA AI infrastructure by our customers and partners is crucial"
+   },
+   "AR-47": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "including the health and safety of our approximately 6,000 employees in the region who primarily support the research and development, operations, and sales and marketing of our networking products."
+   },
+   "AR-48": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "we had approximately 42,000 employees in 38 countries; 31,000 were engaged in research and development"
+   },
+   "AR-49": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Colette M. Kress Executive Vice President and Chief Financial Officer Adoption 12/18/2025 500,000 3/23/2027"
+   },
+   "AR-50": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "if someone makes an offer to purchase at least 30% of our outstanding common stock, Microsoft may have first and last rights of refusal to purchase the stock."
+   },
+   "AR-51": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "including the impact of market conditions such as regulatory export restrictions on their products."
+   },
+   "AR-52": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "These business models or strategies may not be successful, and we may fail to sell any meaningful standalone software or services."
+   },
+   "AR-53": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "We have introduced a new product and architecture cadence of our Data Center solutions where we seek to complete new computing solutions each year"
+   },
+   "AR-54": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Revenue $ 215,938 $ 130,497 $ 60,922"
+   },
+   "AR-55": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Revenue $ 193,479 $ 22,459 $ 215,938"
+   },
+   "AR-56": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Operating income\n$ 130,141 $ 9,156 $ 139,297"
+   },
+   "AR-57": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Data Center $ 193,737 $ 115,186 $ 47,525"
+   },
+   "AR-58": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Gaming 16,042 11,350 10,447"
+   },
+   "AR-59": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "sales to one direct customer represented 22% of total revenue and sales to another direct customer represented 14% of total revenue"
+   },
+   "AR-60": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Three direct customers accounted for 25%, 18%, and 13% of our accounts receivable balance as of January 25, 2026."
+   },
+   "AR-61": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "China (including Hong Kong) 19,677 25,048 12,330"
+   },
+   "AR-62": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Revenue from sales to customers headquartered outside of the United States accounted for 31%, 41%, and 48% of total revenue"
+   },
+   "AR-63": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Gross profit 153,463 97,858 44,301"
+   },
+   "AR-64": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Operating income 130,387 81,453 32,972"
+   },
+   "AR-65": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Gains on non-marketable equity securities and publicly-held equity securities, net (8,918) (1,030) (238)"
+   },
+   "AR-66": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Income tax expense $ 21,383 15.1 %"
+   },
+   "AR-67": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Work in process 8,822 3,399"
+   },
+   "AR-68": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "In fiscal years 2026 and 2025, we recorded inventory provisions of $4.0 billion and $1.6 billion, respectively, in cost of revenue."
+   },
+   "AR-69": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "In fiscal years 2026 and 2025, we recorded an expense of approximately $3.2 billion and $2.0 billion, respectively, in cost of revenue."
+   },
+   "AR-70": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "including developing assumptions related to future demand and market conditions"
+   },
+   "AR-71": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "As of January 25, 2026, these commitments were $95.2 billion, of which substantially all will be paid through fiscal year 2027."
+   },
+   "AR-72": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Multi-year cloud service agreement commitments as of January 25, 2026, were $27 billion"
+   },
+   "AR-73": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Investment commitments are $11.4 billion as of January 25, 2026, subject to certain contingencies"
+   },
+   "AR-74": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Between fiscal years 2027 and 2030, we expect to commence leases with future obligations of $22.7 billion"
+   },
+   "AR-75": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "The maximum gross exposure under all agreements is $3.5 billion, which is reduced as the partners make payments to the lessors"
+   },
+   "AR-76": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Total consideration consists of $13.0 billion paid at closing and $4 billion, inclusive of imputed interest, payable within one year"
+   },
+   "AR-77": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Net additions 17,444 1,309"
+   },
+   "AR-78": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "The balance as of January 25, 2026 includes $10.5 billion of investments which are subject to short-term lock-up restrictions on the ability to sell."
+   },
+   "AR-79": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Purchases related to property and equipment and intangible assets (6,042) (3,236) (1,069)"
+   },
+   "AR-80": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Net cash provided by operating activities 102,718 64,089 28,090"
+   },
+   "AR-81": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "As of January 25, 2026, we were authorized, subject to certain specifications, to repurchase up to $58.5 billion of our common stock."
+   },
+   "AR-82": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Cash dividends declared and paid ($0.04 per common share)"
+   },
+   "AR-83": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "In January 2026, we increased the size of our commercial paper program from $575 million to $25.0 billion."
+   },
+   "AR-84": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Additions 2,474 1,203 278"
+   },
+   "AR-85": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "As of January 25, 2026, aggregate unearned stock-based compensation expense was $14.8 billion"
+   },
+   "AR-86": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "As of January 25, 2026, there are no accrued contingent liabilities associated with the legal proceedings described above"
+   },
+   "AR-87": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Balance at end of period $ 4,420 $ 2,861 $ 1,670"
+   },
+   "AR-88": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "In July 2025, the OBBBA was enacted into law and contains several changes to key U.S. federal income tax laws."
+   },
+   "AR-89": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Goodwill increased by $15.6 billion in fiscal year 2026 and was allocated to our Compute & Networking reporting unit."
+   },
+   "AR-90": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Accrued purchase consideration\n3,921 9"
+   },
+   "AR-91": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Cash paid for income taxes, net $ 20,288 $ 15,118 $ 6,549"
+   },
+   "AR-92": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Fiscal year 2027 will be a 53-week year with the fourth quarter consisting of 14 weeks."
+   },
+   "AR-93": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Includes $9.0 billion and $3.6 billion of customer advances for fiscal years 2026 and 2025, respectively."
+   },
+   "AR-94": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Our revenue is concentrated among a limited number of direct and indirect customers and this trend may continue."
+   },
+   "AR-95": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "In fiscal year 2026, we estimate 76% of Data Center revenue from Taiwan-headquartered customers was attributed to end customers based in the United States and Europe."
+   },
+   "AR-96": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "We offer a limited warranty to end-users ranging from one to three years for products"
+   },
+   "AR-97": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Most of our inventory provisions relate to excess quantities of products, based on our inventory levels and future product purchase commitments compared to assumptions about future demand including the impact of regulatory export restrictions on our products."
+   },
+   "AR-98": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "As of January 25, 2026, our operating leases have a weighted average remaining lease term of 8.8 years"
+   },
+   "AR-99": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Purchases of marketable securities (40,616) (26,575) (18,211)"
+   },
+   "AR-100": {
+    "doc": "annual-report-0001045810-26-000021",
+    "quote": "Diluted $ 4.90 $ 2.94 $ 1.19"
+   },
+   "QR-1": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "Revenue was $96.2 billion, up 106% from a year ago and up 18% sequentially."
+   },
+   "QR-2": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "Data Center revenue was $89.0 billion, up 117% from a year ago and up 18% sequentially, driven by the ramp of our Blackwell Ultra infrastructure."
+   },
+   "QR-3": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "AI Clouds, Industrial, & Enterprise 40,313 16,928 72,508 33,780"
+   },
+   "QR-4": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "Compute & Networking $ 88,299 $ 41,331 $ 46,968 114 % $ 162,850 $ 80,920 $ 81,930 101 %"
+   },
+   "QR-5": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "partially offset by slower consumer PC sales that were tempered by elevated memory and systems prices."
+   },
+   "QR-6": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "Gross margin increased from a year ago on improved mix from Blackwell Ultra. Gross margin was approximately flat sequentially"
+   },
+   "QR-7": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "The net effect on our gross margin was an unfavorable impact of 0.8% and 1.0% in the second quarter and first half of fiscal year 2027."
+   },
+   "QR-8": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "a 127% and 120% increase in compute infrastructure, respectively, and a 30% increase in each fiscal year 2027 period in compensation and benefits"
+   },
+   "QR-9": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "Net income per diluted share $ 2.46 $ 2.39 $ 1.08 3 % 128 %"
+   },
+   "QR-10": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "Gains from equity securities, net 7,771 2,247 5,524 23,707 2,073 21,634"
+   },
+   "QR-11": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "Income tax as a percentage of income before income tax was 16.5% and 15.3% for the second quarter"
+   },
+   "QR-12": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "increasing supply commitments from $119 billion last quarter to $279 billion as of July 26, 2026."
+   },
+   "QR-13": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "Supply and capacity $ 92 $ 87 $ 88 $ 6 $ 5 $ 1 $ 279"
+   },
+   "QR-14": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "capped at a total of $105 billion, to provide credit support on a land, power, and shell buildout with affiliates of SB Energy Corp."
+   },
+   "QR-15": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "Our commitments, which are typically six years in duration, totaled $36 billion as of July 26, 2026"
+   },
+   "QR-16": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "These include equity investments of $99 billion and equity investment commitments of $25 billion as of July 26, 2026."
+   },
+   "QR-17": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "Net additions 13,106 299 31,005 948"
+   },
+   "QR-18": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "For the first half of fiscal year 2027, three direct customers represented 16%, 15%, and 13% of total revenue"
+   },
+   "QR-19": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "Five direct customers accounted for 22%, 14%, 13%, 11%, and 10% of our accounts receivable balance as of July 26, 2026."
+   },
+   "QR-20": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "we have and may in the future provide longer payment terms ranging from 90 days up to one year"
+   },
+   "QR-21": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "Revenue from sales to customers headquartered outside of the United States accounted for 38% and 30% of total revenue for the second quarter"
+   },
+   "QR-22": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "Shipments of Data Center Hopper products to China during the second quarter of fiscal year 2027 were less than 1% of Data Center revenue."
+   },
+   "QR-23": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "we incurred a $0.4 billion charge associated with H200 for excess inventory and purchase obligations, as the demand for H200 products diminished."
+   },
+   "QR-24": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "we were effectively foreclosed from competing in China's data center computing/compute market"
+   },
+   "QR-25": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "Our next-generation Data Center architecture, Vera Rubin, began production shipments in the third quarter of fiscal year 2027."
+   },
+   "QR-26": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "has caused and could in the future cause delays in production, challenges in managing supply and demand, revenue volatility, quality issues"
+   },
+   "QR-27": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "We believe AI clouds and AI model makers have significant demand for training and inference compute and currently lack the ability to secure long-term infrastructure contracts"
+   },
+   "QR-28": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "to mobilize more than $500 billion of third-party capital over time to support the deployment of AI infrastructure."
+   },
+   "QR-29": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "The balance as of July 26, 2026, and January 25, 2026, included $2.8 billion and $160 million of customer advances, respectively."
+   },
+   "QR-30": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "Raw materials $ 11,341 $ 3,807"
+   },
+   "QR-31": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "we repurchased 94 million and 67 million shares of our common stock for $19.7 billion and $9.7 billion during the second quarter"
+   },
+   "QR-32": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "On May 18, 2026, our Board of Directors approved an additional $80.0 billion in share repurchase authorization, without expiration."
+   },
+   "QR-33": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "On May 18, 2026, we increased our quarterly cash dividend from $0.01 per share to $0.25 per share."
+   },
+   "QR-34": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "In June 2026, we issued an aggregate of $25.0 billion of senior unsecured notes across seven tranches for general corporate purposes."
+   },
+   "QR-35": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "As of July 26, 2026, and January 25, 2026, the estimated fair value of debt was $31.4 billion and $7.5 billion, respectively."
+   },
+   "QR-36": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "As of July 26, 2026, we had $56.6 billion in cash, cash equivalents, and marketable debt securities as well as $42.8 billion of marketable equity securities."
+   },
+   "QR-37": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "Net cash provided by operating activities $ 74,421 $ 42,779"
+   },
+   "QR-38": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "(1) Included $36.9 billion of investments that are subject to short-term lock-up restrictions on the ability to sell."
+   },
+   "QR-39": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "Net unrealized gains on investments in publicly-held equity securities held at period end were $1.5 billion and $12.5 billion"
+   },
+   "QR-40": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "Unrecognized tax benefits were $5.0 billion, which included related interest and penalties of $503 million"
+   },
+   "QR-41": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "For the second quarter and first half of fiscal years 2027 and 2026, the additions in product warranty liabilities primarily related to our Compute & Networking segment."
+   },
+   "QR-42": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "On September 15, 2025, China\u2019s antitrust regulators published their preliminary finding that our compliance with applicable U.S. export controls"
+   },
+   "QR-43": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "On March 25, 2026, the district court granted plaintiffs\u2019 motion for class certification and certified a class of investors"
+   },
+   "QR-44": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "Amortization expense associated with intangible assets was $237 million and $84 million for the second quarter"
+   },
+   "QR-45": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "aggregate unearned stock-based compensation expense was $19.4 billion, which is expected to be recognized over a weighted average period of 2.6 years"
+   },
+   "QR-46": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "The fourth quarter of fiscal year 2027 will be a 14-week quarter."
+   },
+   "QR-47": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "Those equity method investments deemed to be variable interest entities, or VIEs, had a maximum loss exposure, including carrying values and future committed amounts, of $4.7 billion"
+   },
+   "QR-48": {
+    "doc": "quarterly-report-0001045810-26-000075",
+    "quote": "As of July 26, 2026, our operating leases have a weighted average remaining lease term of 10.9 years"
+   },
+   "RR-1": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "Revenue for the third quarter was a record $115.8 billion, up 103% from a year ago and up 20% sequentially."
+   },
+   "RR-2": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "driven by the introduction of our Rubin infrastructure, our fastest architecture ramp ever, standalone Vera CPUs and the continued growth of Blackwell Ultra."
+   },
+   "RR-3": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "Shipments of Data Center Hopper products to China during the quarter were $2.4 billion."
+   },
+   "RR-4": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "AI Clouds, Industrial, & Enterprise 47.5 40.3 16.1 18 % 195 %"
+   },
+   "RR-5": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "Hyperscale 60.1 48.7 35.1 23 % 71 %"
+   },
+   "RR-6": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "while higher memory and system prices continue to affect consumer PC demand."
+   },
+   "RR-7": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "GAAP and non-GAAP gross margins decreased slightly sequentially, reflecting the initial Rubin ramp."
+   },
+   "RR-8": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "GAAP operating expenses for the third quarter were up 57% from a year ago and up 9% sequentially"
+   },
+   "RR-9": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "Net gains from equity securities for the third quarter were $1.8 billion, comprised of net gains of $2.8 billion from our publicly held equity securities and a net loss of $1.0 billion from our non-marketable equity securities, including impairment of $1.8 billion."
+   },
+   "RR-10": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "GAAP and non-GAAP earnings per diluted share were $2.70 and $2.68, respectively."
+   },
+   "RR-11": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "Revenue is expected to be $130.0 billion, plus or minus 3%. We are not assuming any Data Center compute revenue from China in our outlook."
+   },
+   "RR-12": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "GAAP and non-GAAP gross margins are expected to be between 71.0% and 72.0%."
+   },
+   "RR-13": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "For the full year fiscal 2027, we expect GAAP and non-GAAP tax rates to be between 16.0% and 18.0%"
+   },
+   "RR-14": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "Our supply commitments increased from $279 billion last quarter to $390 billion, primarily related to the multi-year procurement of memory supply."
+   },
+   "RR-15": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "Our cloud service agreements and data center lease commitments together of $102 billion, an increase from last quarter\u2019s $74 billion"
+   },
+   "RR-16": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "Total $ 82 $ 222 $ 103 $ 22 $ 16 $ 73 $ 518"
+   },
+   "RR-17": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "Our commitments take effect only if the neoclouds secure financing to purchase the data center infrastructure products"
+   },
+   "RR-18": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "Our exposure therefore builds over time as each building comes online, up to a maximum of $105 billion"
+   },
+   "RR-19": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "To date, we have not made any payments related to our guarantees."
+   },
+   "RR-20": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "Our equity investments are focused on frontier labs, infrastructure financiers, and other private companies, subject to certain contingencies."
+   },
+   "RR-21": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "a record $28.1 billion of capital returned to shareholders in the third quarter through share repurchases and cash dividends."
+   },
+   "RR-22": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "At the end of our third quarter, we had $227.3 billion of share repurchase authorization remaining which we plan to utilize through fiscal 2028."
+   },
+   "RR-23": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "NVIDIA will pay its next quarterly cash dividend of $0.25 per share on December 23, 2026"
+   },
+   "RR-24": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "Accounts receivable was $81.0 billion with 64 days sales outstanding (DSO), up from 60 days sequentially"
+   },
+   "RR-25": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "Inventory was $39.7 billion, up from $31.6 billion sequentially, to support our Rubin product ramp."
+   },
+   "RR-26": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "Free cash flow $ 43,777 $ 21,341 $ 22,089 $ 113,672 $ 61,675"
+   },
+   "RR-27": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "We repaid $1.0 billion of senior notes in the third quarter."
+   },
+   "RR-28": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "GAAP gross margin 74.8 % 75.0 % 73.4 % 74.9 % 69.3 %"
+   },
+   "RR-29": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "Beginning in the first quarter of fiscal 2027, NVIDIA\u2019s non-GAAP financial measures no longer exclude stock-based compensation expense."
+   },
+   "RR-30": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "said Colette Kress, interim CEO and executive vice president and chief financial officer of NVIDIA."
+   },
+   "RR-31": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "Announced an agreement to acquire Hugging Face to scale its platform and make intelligence more open, capable and accessible."
+   },
+   "RR-32": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "while the sequential increase was also impacted by the timing of federal cash tax payments."
+   },
+   "RR-33": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "with racks running at partners including CoreWeave, Google Cloud, Microsoft Azure, Oracle Cloud Infrastructure and Nebius, and coming online soon at SpaceXSI."
+   },
+   "RR-34": {
+    "doc": "results-release-0001045810-26-000088",
+    "quote": "Deepened partnership with MediaTek across cloud infrastructure, local computing and automotive, extending NVIDIA\u2019s rack-scale platform to custom XPUs through NVIDIA NVLink Fusion\u2122."
+   },
+   "EC-1": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "Total revenue of $116 billion more than doubled year over year and grew 20% on a sequential basis."
+   },
+   "EC-2": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "In its first quarter of production shipments, the Rubin platform generated nearly $20 billion in revenue, making it the fastest product ramp in NVIDIA's history."
+   },
+   "EC-3": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "We expect revenue to grow approximately 75% year over year, up from 70%, and off what is now a higher fiscal 2027 base."
+   },
+   "EC-4": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "Q3 data center revenue increased 21% quarter over quarter to $108 billion, with balanced growth across hyperscale and AI cloud, industrial, and enterprise sub-segments."
+   },
+   "EC-5": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "Hyperscale revenue of $60 billion grew 23% sequentially, driven by the Vera Rubin ramp and sustained strength in Grace Blackwell."
+   },
+   "EC-6": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "AI clouds, industrial, and enterprise, or AC&I, revenue of $47 billion increased 18% sequentially and nearly tripled year over year."
+   },
+   "EC-7": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "We expect the major frontier labs to contribute approximately 15% of our data center revenue this year."
+   },
+   "EC-8": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "Q3 sales of licensed Hopper data center products to China were $2.4 billion. Our guidance does not include any licensed Hopper data center products"
+   },
+   "EC-9": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "Q3 edge computing revenue of $8.2 billion increased 14% sequentially and 42% year over year."
+   },
+   "EC-10": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "Our networking franchise continues to scale, with Q3 revenue exceeding $21 billion."
+   },
+   "EC-11": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "Physical AI revenue nearly tripled year over year in Q3 and is now on track to exceed $25 billion for the full year."
+   },
+   "EC-12": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "GAAP and non-GAAP gross margins were 74.8% and 74.9%, respectively, and exceeded our guidance due to better product mix."
+   },
+   "EC-13": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "We expect Q4 to mark the bottom of gross margins before improving to the 72% to 73% range in fiscal year 2028."
+   },
+   "EC-14": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "Total revenue is expected to be $130 billion, plus or minus 3%."
+   },
+   "EC-15": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "GAAP and non-GAAP operating expenses are expected to be approximately $11 billion and $10.7 billion, respectively, impacted by the additional week and transition-related costs."
+   },
+   "EC-16": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "GAAP and non-GAAP operating expenses were up 9% and 7% sequentially, respectively, on higher compute and infrastructure spend."
+   },
+   "EC-17": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "In Q3, we returned a record $28 billion to shareholders: $22 billion through share repurchases and $6 billion in cash dividends."
+   },
+   "EC-18": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "we authorized an additional $150 billion increase to our share repurchase program, the largest in history, and we exited Q3 with $227 billion remaining under our authorization."
+   },
+   "EC-19": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "In Q3, our purchase commitments increased to $390 billion"
+   },
+   "EC-20": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "Together, our data center lease and cloud service commitments increased to a little over $100 billion, driven primarily by our long-term leases."
+   },
+   "EC-21": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "Commitments associated with our neocloud agreements totaled $32 billion at the end of Q3."
+   },
+   "EC-22": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "Total guarantees were $118 billion at the end of Q3, including the $105 billion in credit support for land, power, and shell capacity for the Port of Spokane campus"
+   },
+   "EC-23": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "What we are indicating in our statement there is that that is when our guarantee starts."
+   },
+   "EC-24": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "The board appointed Colette Kress, NVIDIA's longtime and well-respected CFO, as interim CEO."
+   },
+   "EC-25": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "New export controls were released by the U.S. Commerce Department this week. However, with demand far exceeding supply, we expect our performance to remain strong."
+   },
+   "EC-26": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "The top priority is going to be our suppliers. Our suppliers are working feverishly to build more capacity for us, and some of that supply needs assistance in terms of capital"
+   },
+   "EC-27": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "The most important part of the financing that we would probably review\u2014but have to review in detail to make sure it is the right thing\u2014is focusing on land, power, and shell."
+   },
+   "EC-28": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "It is not anything in terms of different pricing. All are getting the same pricing."
+   },
+   "EC-29": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "Token prices have fallen nearly 60% since May, accelerating token usage and demand for compute."
+   },
+   "EC-30": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "Our hyperscale partners brought Vera Rubin into production in about one month, in half the time required with Grace Blackwell."
+   },
+   "EC-31": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "In September, we entered into a definitive agreement to acquire Hugging Face, the home of the open model community"
+   },
+   "EC-32": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "Sovereign AI revenue more than tripled year over year in Q3."
+   },
+   "EC-33": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "We remain on track to launch Vera Rubin Ultra next year and Feynman in 2028."
+   },
+   "EC-34": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "For full-year fiscal 2027, we continue to expect GAAP and non-GAAP tax rates to be between 16% and 18%"
+   },
+   "EC-35": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "we intend to return all excess free cash flow, net of strategic uses, to shareholders during this last quarter and going forward."
+   },
+   "EC-36": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "But I think the demand and what we have in terms of agentic AI will continue not only from a 2027 perspective, but moving into 2028 as well"
+   },
+   "EC-37": {
+    "doc": "earnings-call-NVDA-2027Q3",
+    "quote": "We see no changes at this time. We feel confident in terms of those numbers that we will be able to achieve."
+   }
+  },
+  "news": {
+   "N-1": {
+    "claim": "Nvidia reported fiscal Q3 2027 revenue of $115.8 billion, up 103% from a year earlier and 20% from the prior quarter, for the quarter ended October 25, 2026.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://www.stocktitan.net/news/NVDA/nvidia-announces-financial-results-for-third-quarter-fiscal-fpx9dw5egxqa.html",
+     "https://stockanalysis.com/news/nvda-q3-fy2027-earnings-beat/"
+    ]
+   },
+   "N-2": {
+    "claim": "Q3 revenue beat the $109.1 billion LSEG consensus, and adjusted EPS of $2.68 beat the $2.47 expected.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://stockanalysis.com/news/nvda-q3-fy2027-earnings-beat/",
+     "https://www.xtb.com/int/market-analysis/news-and-research/nvidia-rebounds-4-after-earnings-can-the-ai-giant-lift-wall-street"
+    ]
+   },
+   "N-3": {
+    "claim": "Data center revenue was $107.6 billion, up 110% year over year, and GAAP net income was $65.3 billion.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://stockanalysis.com/news/nvda-q3-fy2027-earnings-beat/",
+     "https://www.xtb.com/int/market-analysis/news-and-research/nvidia-rebounds-4-after-earnings-can-the-ai-giant-lift-wall-street"
+    ]
+   },
+   "N-4": {
+    "claim": "Nvidia guided Q4 fiscal 2027 revenue to $130 billion plus or minus 3%, which includes an extra week and assumes no China data center compute revenue.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://www.stocktitan.net/news/NVDA/nvidia-announces-financial-results-for-third-quarter-fiscal-fpx9dw5egxqa.html",
+     "https://stockanalysis.com/news/nvda-q3-fy2027-earnings-beat/"
+    ]
+   },
+   "N-5": {
+    "claim": "Nvidia guided gross margin down from 74.8% in Q3 to between 71% and 72% in Q4.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://stockanalysis.com/news/nvda-q3-fy2027-earnings-beat/",
+     "https://www.tradingkey.com/analysis/stocks/us-stocks/262309793-nvidia-earnings-report-q3-rubin-ramp-data-center-growth-revenue-guidance-gross-margin-tradingkey"
+    ]
+   },
+   "N-6": {
+    "claim": "Nvidia shares rose roughly 3% to 5% in after-hours trading after the report; the sources give different figures, from 3.6% to 5.04%.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://www.cnbc.com/2026/11/17/nvidia-nvda-earnings-report-q3-2027.html",
+     "https://za.investing.com/news/stock-market-news/nvidia-q3-fy27-slides-revenue-doubles-to-1158b-on-ai-demand-93CH-4582113",
+     "https://stockanalysis.com/news/nvda-q3-fy2027-earnings-beat/"
+    ]
+   },
+   "N-7": {
+    "claim": "Before the report, Nvidia stock was down 24% for the month and had its sixth straight weekly drop, the longest losing streak since 2012, and it closed at its lowest level since July 2025.",
+    "corroboration": "single source",
+    "urls": [
+     "https://www.cnbc.com/2026/11/17/nvidia-nvda-earnings-report-q3-2027.html"
+    ]
+   },
+   "N-8": {
+    "claim": "A Yahoo Finance article said the stock closed down 2.9% on a day after the results and sat well below recent levels. The article's date is unclear, so the next-day move is uncertain.",
+    "corroboration": "single source",
+    "urls": [
+     "https://finance.yahoo.com/markets/stocks/articles/nvidia-nvda-stock-drops-despite-232131314.html"
+    ]
+   },
+   "N-9": {
+    "claim": "Nvidia spent $28.1 billion on buybacks and dividends in Q3 and said it is continuing the $150 billion repurchase plan announced in September.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://www.cnbc.com/2026/11/17/nvidia-nvda-earnings-report-q3-2027.html",
+     "https://www.stocktitan.net/news/NVDA/nvidia-announces-financial-results-for-third-quarter-fiscal-fpx9dw5egxqa.html"
+    ]
+   },
+   "N-10": {
+    "claim": "Nvidia's purchase commitments rose to $390 billion from $279 billion in the prior quarter, mainly because of multi-year memory purchases.",
+    "corroboration": "single source",
+    "urls": [
+     "https://longbridge.com/en/academy/accounting/blog/how-to-read-nvidia-s-fy2027-q3-earnings-beyond-doubled-revenue-what-do-the-supply-chain-and-risks-signal-101704"
+    ]
+   },
+   "N-11": {
+    "claim": "Jensen Huang resigned as CEO and Colette Kress was interim CEO at the time of the Q3 report, which was the first since his exit.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://stockanalysis.com/news/nvda-q3-fy2027-earnings-beat/",
+     "https://za.investing.com/news/stock-market-news/nvidia-q3-fy27-slides-revenue-doubles-to-1158b-on-ai-demand-93CH-4582113",
+     "https://www.tradingkey.com/analysis/stocks/us-stocks/262309793-nvidia-earnings-report-q3-rubin-ramp-data-center-growth-revenue-guidance-gross-margin-tradingkey"
+    ]
+   },
+   "N-12": {
+    "claim": "Sources conflict on Huang's status after the results: Benzinga headlines refer to his return and reinstatement as CEO, while earlier coverage describes him as resigned. I could not confirm the timing or terms in these results.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://www.benzinga.com/quote/NVDA/price-targets",
+     "https://stockanalysis.com/news/nvda-q3-fy2027-earnings-beat/"
+    ]
+   },
+   "N-13": {
+    "claim": "California Attorney General Rob Bonta issued an investigative subpoena to Nvidia over whether its chips reached China in breach of U.S. export restrictions, and over whether Nvidia misled investors about the risk.",
+    "corroboration": "single source",
+    "urls": [
+     "https://www.cnbc.com/2026/11/19/nvidia-california-bonta-subpoena-china-chips.html"
+    ]
+   },
+   "N-14": {
+    "claim": "The Commerce Department's BIS issued an interim final rule on remote access to advanced semiconductors, published in the Federal Register on November 19, 2026 and effective immediately.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://casrai.org/news/bessent-us-nvidia-chip-export-policy-china-holds-remote-access-2026",
+     "https://www.usnews.com/news/business/articles/2026-11-20/treasury-secretary-says-no-further-restrictions-are-needed-for-nvidia-chip-exports-to-china"
+    ]
+   },
+   "N-15": {
+    "claim": "Treasury Secretary Bessent said no further restrictions on sales of older Nvidia chips to China are needed, and that Nvidia had said earlier that week it was no longer shipping H200 chips to China.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://www.usnews.com/news/business/articles/2026-11-20/treasury-secretary-says-no-further-restrictions-are-needed-for-nvidia-chip-exports-to-china",
+     "https://www.news4jax.com/business/2026/11/20/treasury-secretary-says-no-further-restrictions-are-needed-for-nvidia-chip-exports-to-china/"
+    ]
+   },
+   "N-16": {
+    "claim": "A House Foreign Affairs Committee report said BIS approved 21 license applications covering 879,868 advanced AI chips for Chinese-tied entities through May 11, 2026.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://www.usnews.com/news/business/articles/2026-11-20/treasury-secretary-says-no-further-restrictions-are-needed-for-nvidia-chip-exports-to-china",
+     "https://casrai.org/news/bessent-us-nvidia-chip-export-policy-china-holds-remote-access-2026"
+    ]
+   },
+   "N-17": {
+    "claim": "CNBC reported, citing sources, that Nvidia warned customers a new law could expose them and the company to legal action over Chinese access to chip capacity.",
+    "corroboration": "single source",
+    "urls": [
+     "https://www.cnbc.com/2026/11/17/nvidia-china-cloud-ai-chip-access.html"
+    ]
+   },
+   "N-18": {
+    "claim": "Nvidia's SEC filings disclose that China's antitrust regulators issued a preliminary finding on September 15, 2025 that Nvidia violated the conditions of its Mellanox acquisition approval.",
+    "corroboration": "single source",
+    "urls": [
+     "https://www.sec.gov/Archives/edgar/data/0001045810/000104581026000075/nvda-20260726.htm",
+     "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm"
+    ]
+   },
+   "N-19": {
+    "claim": "Nvidia's 10-Q says it took a $0.4 billion charge for excess H200 inventory and purchase obligations in the first half of fiscal 2027 as demand for H200 products fell.",
+    "corroboration": "single source",
+    "urls": [
+     "https://www.sec.gov/Archives/edgar/data/0001045810/000104581026000075/nvda-20260726.htm"
+    ]
+   },
+   "N-20": {
+    "claim": "Broadcom rose about 5% and AMD about 2% while Nvidia fell about 5% as traders weighed Huang's exit, and William Blair upgraded AMD to Outperform.",
+    "corroboration": "single source",
+    "urls": [
+     "https://247wallst.com/investing/2026/11/12/broadcom-rallies-5-as-traders-bet-on-chip-rivals-after-jensen-huangs-exit-nvidia-falls-5-amd-climbs-2/"
+    ]
+   },
+   "N-21": {
+    "claim": "AMD reported Q3 2026 revenue of $13.4 billion, including a record $8.5 billion in data center revenue, up 97% year over year.",
+    "corroboration": "single source",
+    "urls": [
+     "https://aibusinessweekly.net/p/nvidia-competitors"
+    ]
+   },
+   "N-22": {
+    "claim": "Google expanded its TPU line with the TPU 8tx and TPU 8i Max. Epoch AI estimated Nvidia supplied about 63% of new AI compute capacity in Q2 2026 and Google about 25%.",
+    "corroboration": "single source",
+    "urls": [
+     "https://www.strategymrc.com/blog/top-nvidia-competitors-ai-chip-market/"
+    ]
+   },
+   "N-23": {
+    "claim": "Nvidia put $30 billion into OpenAI's $110 billion round, which closed on February 27, 2026, and backs up to $105 billion in lease guarantees for an Ohio data center campus.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://cryptobriefing.com/nvidia-30-billion-openai-investment-guarantees",
+     "https://granitalapkezelo.hu/en/grandioblog/nvidia-ai-infrastructure-financing-hyperscaler-debt/"
+    ]
+   },
+   "N-24": {
+    "claim": "Nvidia's 10-Q reports equity investments of $99 billion and further equity commitments of $25 billion as of July 26, 2026. Third-party reports put its disclosed data center guarantees and commitments at up to about $118 billion.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://www.sec.gov/Archives/edgar/data/0001045810/000104581026000075/nvda-20260726.htm",
+     "https://useluminix.com/reports/company-overviews/dell-ai-server-backlog"
+    ]
+   },
+   "N-25": {
+    "claim": "Third-party analysis said the four largest hyperscalers spent about $207 billion on capital projects in Q3 2026, up about 85% year over year, and that Nvidia expects about $1.3 trillion of such spending in 2027.",
+    "corroboration": "single source",
+    "urls": [
+     "https://useluminix.com/reports/company-overviews/dell-ai-server-backlog"
+    ]
+   },
+   "N-26": {
+    "claim": "Vera Rubin generated nearly $20 billion in its first production quarter, and networking revenue topped $21 billion.",
+    "corroboration": "single source",
+    "urls": [
+     "https://finance.yahoo.com/markets/stocks/articles/nvidia-nvda-stock-drops-despite-232131314.html"
+    ]
+   },
+   "N-27": {
+    "claim": "Morgan Stanley's Joseph Moore kept an Overweight rating but cut his price target from $267 to $260 after the results, using a lower multiple of about 12x calendar 2028 EPS of $21.04.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://www.thestreet.com/investing/stocks/morgan-stanley-nvidia-price-target-cut",
+     "https://finance.yahoo.com/markets/stocks/articles/morgan-stanley-tweaks-nvidia-price-190300172.html"
+    ]
+   },
+   "N-28": {
+    "claim": "After the results Piper Sandler cut its target to $230 from $300, Citi kept Buy with a $225 target, and Cantor kept $250. HSBC held Hold at $170 and Bernstein held Neutral at $200.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://finbold.com/wall-street-analysts-update-nvidia-stock-target-after-earnings/",
+     "https://capital.com/en-int/analysis/nvidia-nvda-stock-forecast"
+    ]
+   },
+   "N-29": {
+    "claim": "StoneX upgraded Nvidia from Hold to Buy with a $270 price target.",
+    "corroboration": "single source",
+    "urls": [
+     "https://www.benzinga.com/quote/NVDA/price-targets"
+    ]
+   },
+   "N-comp-1": {
+    "claim": "AMD reported record data center revenue of $8.5 billion, up 97%, in Q3 2026. William Blair upgraded the stock on November 12, citing Nvidia's leadership uncertainty.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://aibusinessweekly.net/p/nvidia-competitors",
+     "https://247wallst.com/investing/2026/11/12/broadcom-rallies-5-as-traders-bet-on-chip-rivals-after-jensen-huangs-exit-nvidia-falls-5-amd-climbs-2/"
+    ]
+   },
+   "N-comp-2": {
+    "claim": "Broadcom designs Google's TPUs, and Google launched the TPU 8tx and 8i Max on November 9. Epoch AI put Google at about 25% of new AI compute supply in Q2 2026.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://www.strategymrc.com/blog/top-nvidia-competitors-ai-chip-market/",
+     "https://247wallst.com/investing/2026/11/12/broadcom-rallies-5-as-traders-bet-on-chip-rivals-after-jensen-huangs-exit-nvidia-falls-5-amd-climbs-2/"
+    ]
+   },
+   "N-comp-3": {
+    "claim": "Nvidia's annual report names Huawei and AMD among its competitors, and Alphabet, Amazon, Microsoft, Alibaba and Baidu as cloud companies with their own chips. China is excluded from the Q4 guidance.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://www.sec.gov/Archives/edgar/data/0001045810/000104581026000038/a2026-annualxreportxwebxfi.pdf",
+     "https://aibusinessweekly.net/p/nvidia-competitors"
+    ]
+   },
+   "N-consensus": {
+    "claim": "Analysts rate Nvidia a Buy overall: Benzinga counts 28 Buy and 6 Hold among 34 analysts, and 24/7 Wall St. counts 10 Strong Buy, 49 Buy, 2 Hold and 1 Sell. Several banks cut price targets on lower valuation multiples despite higher earnings estimates. LSEG consensus expects revenue growth of about 90% in fiscal 2027 and 70% in fiscal 2028, with sales above $690 billion in fiscal 2028.",
+    "corroboration": "corroborated",
+    "urls": [
+     "https://www.benzinga.com/quote/NVDA/price-targets",
+     "https://247wallst.com/investing/2026/11/24/30-analysts-have-weighed-in-on-nvidia-heres-what-their-price-targets-reveal/",
+     "https://www.cnbc.com/2026/11/17/nvidia-nvda-earnings-report-q3-2027.html"
+    ]
+   }
+  }
+ }
+}

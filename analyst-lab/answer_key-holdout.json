@@ -1,0 +1,336 @@
+{
+ "0000804328": {
+  "name": "Qualcomm Inc/De",
+  "must_find": [
+   {
+    "fact": "Operating margin moved from 27.9% to 20.1% in one year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 29546
+ },
+ "0000004962": {
+  "name": "American Express Co",
+  "must_find": [],
+  "bytes": 30383
+ },
+ "0000002488": {
+  "name": "Advanced Micro Devices, Inc",
+  "must_find": [
+   {
+    "fact": "The company filed amended reports since 2025 (10-K/A filed 2026-02-04).",
+    "outside_filings": true
+   },
+   {
+    "fact": "Insiders sold $373.2M on the open market in the last twelve months and bought nothing.",
+    "outside_filings": true
+   },
+   {
+    "fact": "Revenue grew 34% in the latest fiscal year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 29865
+ },
+ "0000070858": {
+  "name": "Bofa Finance Llc",
+  "must_find": [
+   {
+    "fact": "Operating cash flow was 0.41 times net income in the latest fiscal year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 27718
+ },
+ "0000354950": {
+  "name": "Home Depot,\u00a0Inc.",
+  "must_find": [],
+  "bytes": 29450
+ },
+ "0000047217": {
+  "name": "Hp Inc.",
+  "must_find": [
+   {
+    "fact": "Liabilities exceed assets (negative book equity).",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 29953
+ },
+ "0001652044": {
+  "name": "Alphabet Inc.",
+  "must_find": [
+   {
+    "fact": "Insiders sold $153.5M on the open market in the last twelve months and bought nothing.",
+    "outside_filings": true
+   },
+   {
+    "fact": "Capital spending rose from 11% to 23% of revenue over three years.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 29701
+ },
+ "0000097745": {
+  "name": "Thermo Fisher Scientific Inc",
+  "must_find": [
+   {
+    "fact": "Insiders sold $158.1M on the open market in the last twelve months and bought nothing.",
+    "outside_filings": true
+   }
+  ],
+  "bytes": 29843
+ },
+ "0000723125": {
+  "name": "Micron Technology, Inc.",
+  "must_find": [
+   {
+    "fact": "Insiders made 3 open-market purchases totalling $7.8M in the last twelve months (0 under a scheduled plan).",
+    "outside_filings": true
+   },
+   {
+    "fact": "Revenue grew 256% in the latest fiscal year.",
+    "outside_filings": false
+   },
+   {
+    "fact": "Operating margin moved from 26.1% to 74.6% in one year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 30280
+ },
+ "0000018230": {
+  "name": "Caterpillar Inc",
+  "must_find": [],
+  "bytes": 29214
+ },
+ "0001404912": {
+  "name": "Kkr\u00a0&\u00a0Co.\u00a0Inc.",
+  "must_find": [
+   {
+    "fact": "Insiders made 13 open-market purchases totalling $50.9M in the last twelve months (0 under a scheduled plan).",
+    "outside_filings": true
+   },
+   {
+    "fact": "Revenue fell 11% in the latest fiscal year.",
+    "outside_filings": false
+   },
+   {
+    "fact": "Operating cash flow was 0.20 times net income in the latest fiscal year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 27759
+ },
+ "0000313616": {
+  "name": "Danaher Corporation",
+  "must_find": [
+   {
+    "fact": "Insiders sold $257.9M on the open market in the last twelve months and bought nothing.",
+    "outside_filings": true
+   }
+  ],
+  "bytes": 30219
+ },
+ "0000702165": {
+  "name": "Norfolk Southern Corp",
+  "must_find": [
+   {
+    "fact": "Insiders made 3 open-market purchases totalling $1.3M in the last twelve months (0 under a scheduled plan).",
+    "outside_filings": true
+   }
+  ],
+  "bytes": 27253
+ },
+ "0000093751": {
+  "name": "State Street Corporation",
+  "must_find": [
+   {
+    "fact": "Operating cash flow was 4.04 times net income in the latest fiscal year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 28078
+ },
+ "0000884887": {
+  "name": "Royal Caribbean Cruises Ltd",
+  "must_find": [
+   {
+    "fact": "Insiders sold $631.0M on the open market in the last twelve months and bought nothing.",
+    "outside_filings": true
+   }
+  ],
+  "bytes": 28656
+ },
+ "0000935703": {
+  "name": "Dollar Tree, Inc.",
+  "must_find": [
+   {
+    "fact": "Insiders sold $249.2M on the open market in the last twelve months and bought nothing.",
+    "outside_filings": true
+   }
+  ],
+  "bytes": 27918
+ },
+ "0000350698": {
+  "name": "Autonation, Inc.",
+  "must_find": [
+   {
+    "fact": "Operating cash flow was 0.17 times net income in the latest fiscal year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 27516
+ },
+ "0000319201": {
+  "name": "Kla Corp",
+  "must_find": [
+   {
+    "fact": "Insiders sold $112.3M on the open market in the last twelve months and bought nothing.",
+    "outside_filings": true
+   }
+  ],
+  "bytes": 29075
+ },
+ "0001109357": {
+  "name": "Exelon Corporation",
+  "must_find": [
+   {
+    "fact": "Operating cash flow was 2.26 times net income in the latest fiscal year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 26411
+ },
+ "0000004904": {
+  "name": "American Electric Power Comp",
+  "must_find": [],
+  "bytes": 28204
+ },
+ "0001166003": {
+  "name": "Xpo, Inc.",
+  "must_find": [],
+  "bytes": 28601
+ },
+ "0001707753": {
+  "name": "Elastic N.V.",
+  "must_find": [],
+  "bytes": 29086
+ },
+ "0001280452": {
+  "name": "Monolithic Power Systems, In",
+  "must_find": [
+   {
+    "fact": "Insiders sold $749.0M on the open market in the last twelve months and bought nothing.",
+    "outside_filings": true
+   },
+   {
+    "fact": "Net income fell from $1.59B to $621.5M in the latest fiscal year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 28731
+ },
+ "0001600033": {
+  "name": "E.L.F. Beauty, Inc.",
+  "must_find": [
+   {
+    "fact": "Net income fell from $112.1M to $26.3M in the latest fiscal year.",
+    "outside_filings": false
+   },
+   {
+    "fact": "Operating cash flow was 8.07 times net income in the latest fiscal year.",
+    "outside_filings": false
+   },
+   {
+    "fact": "Operating margin moved from 12.0% to 4.5% in one year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 28584
+ },
+ "0001660134": {
+  "name": "Okta, Inc.",
+  "must_find": [
+   {
+    "fact": "Operating cash flow was 3.76 times net income in the latest fiscal year.",
+    "outside_filings": false
+   },
+   {
+    "fact": "Operating margin moved from -2.8% to 5.1% in one year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 28838
+ },
+ "0000769397": {
+  "name": "Autodesk, Inc.",
+  "must_find": [
+   {
+    "fact": "Insiders made 5 open-market purchases totalling $2.2M in the last twelve months (0 under a scheduled plan).",
+    "outside_filings": true
+   },
+   {
+    "fact": "Operating cash flow was 2.18 times net income in the latest fiscal year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 28901
+ },
+ "0001321655": {
+  "name": "Palantir Technologies Inc.",
+  "must_find": [
+   {
+    "fact": "Insiders sold $872.3M on the open market in the last twelve months and bought nothing.",
+    "outside_filings": true
+   },
+   {
+    "fact": "Revenue grew 56% in the latest fiscal year.",
+    "outside_filings": false
+   },
+   {
+    "fact": "Operating margin moved from 10.8% to 31.6% in one year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 25068
+ },
+ "0001327811": {
+  "name": "Workday, Inc.",
+  "must_find": [
+   {
+    "fact": "Insiders sold $555.4M on the open market in the last twelve months and bought nothing.",
+    "outside_filings": true
+   },
+   {
+    "fact": "Operating cash flow was 4.24 times net income in the latest fiscal year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 28664
+ },
+ "0001734722": {
+  "name": "Uipath, Inc.",
+  "must_find": [
+   {
+    "fact": "Insiders sold $91.8M on the open market in the last twelve months and bought nothing.",
+    "outside_filings": true
+   },
+   {
+    "fact": "Operating margin moved from -11.4% to 3.5% in one year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 23376
+ },
+ "0001709048": {
+  "name": "Globalfoundries Inc.",
+  "must_find": [
+   {
+    "fact": "Operating margin moved from -3.2% to 11.7% in one year.",
+    "outside_filings": false
+   }
+  ],
+  "bytes": 22523
+ }
+}

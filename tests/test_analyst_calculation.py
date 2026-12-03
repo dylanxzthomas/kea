@@ -12,6 +12,45 @@ def cases(*rows):
                       for n, w, g, r, y in rows]}
 
 
+class ImpliedReturnTests(unittest.TestCase):
+    ROWS = (("bear", 0.3, 0.02, 0.10, 3), ("base", 0.5, 0.10, 0.30, 8), ("bull", 0.2, 0.18, 0.40, 12))
+
+    def evaluate(self, price, required):
+        return ratings.evaluate(cases(*self.ROWS), share_price=price, required_return=required,
+                                reported_earnings_per_share=5.0, revenue_per_share=None)
+
+    def test_a_stock_at_its_warranted_multiple_implies_the_rate_used(self):
+        multiple = value_model.warranted_multiple(0.08, 0.25, 10, K)
+        self.assertAlmostEqual(value_model.implied_return(multiple, [(1, 0.08, 0.25, 10)]), K, places=3)
+
+    def test_a_higher_price_implies_a_lower_return(self):
+        rows = [(w, g, r, y) for _, w, g, r, y in self.ROWS]
+        returns = [value_model.implied_return(m, rows) for m in (10, 20, 40)]
+        self.assertEqual(returns, sorted(returns, reverse=True))
+
+    def test_it_does_not_depend_on_the_required_return(self):
+        low, high = self.evaluate(100, 0.06), self.evaluate(100, 0.09)
+        self.assertEqual(low["implied_annual_return"], high["implied_annual_return"])
+        # ... so the gap moves by exactly the change in the required return.
+        self.assertAlmostEqual(low["implied_minus_required"] - high["implied_minus_required"], 0.03, places=4)
+
+    def test_the_holding_period_gap_moves_by_more_than_the_change(self):
+        low, high = self.evaluate(100, 0.06), self.evaluate(100, 0.09)
+        swing = (low["expected_annual_return"] - 0.06) - (high["expected_annual_return"] - 0.09)
+        self.assertGreater(swing, 0.03)
+
+    def test_the_price_that_offers_a_return_is_consistent_with_the_implied_return(self):
+        out = self.evaluate(100, 0.07)
+        at_required = out["price_that_offers"]["required_return"]
+        self.assertAlmostEqual(self.evaluate(at_required, 0.07)["implied_annual_return"], 0.07, places=3)
+        prices = [out["price_that_offers"]["investor_targets"][t] for t in sorted(out["price_that_offers"]["investor_targets"])]
+        self.assertEqual(prices, sorted(prices, reverse=True))   # a higher target needs a lower price
+
+    def test_no_cases_or_a_bad_multiple(self):
+        self.assertIsNone(value_model.implied_return(0, [(1, 0.05, 0.2, 5)]))
+        self.assertIsNone(value_model.implied_return(15, []))
+
+
 class ValueModelTests(unittest.TestCase):
     def test_no_advantage_gives_the_steady_state_multiple(self):
         self.assertAlmostEqual(value_model.warranted_multiple(0.10, 0.30, 0, K), 1 / K)

@@ -1,0 +1,2941 @@
+{
+ "frozen_for_price_date": "2026-11-25",
+ "setup": "four-sonnet",
+ "models": {
+  "lead": "sonnet",
+  "checker": "sonnet",
+  "chair": "sonnet"
+ },
+ "what_this_is": "Ratings from the analyst lab on a hand-picked test set of thirty companies. A private research record, not advice. Prices are single-source closing prices.",
+ "rating_rule": "Three-year expected annual return minus the company's risk-adjusted required return: +6 points or more Strong Buy, +2 Buy, within 2 either way Hold, -2 Avoid, -6 or worse Strong Avoid.",
+ "entries": [
+  {
+   "cik": "0000012927",
+   "company": "Boeing",
+   "ticker": "BA",
+   "share_price_usd": 164.53,
+   "rating": "Strong Avoid",
+   "rating_horizon_years": 3,
+   "required_return": 0.0922,
+   "expected_annual_return": -0.0663,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.2829
+    },
+    "3_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0663
+    },
+    "5_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0096
+    },
+    "10_year": {
+     "rating": "Avoid",
+     "expected_annual_return": 0.0351
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 97.95,
+    "priced_about_right_at": 103.36,
+    "avoid_above": 109.17,
+    "share_price_today": 164.53
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0809,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0107
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0872,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0427
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0922,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0663
+    }
+   },
+   "lead_rating_before_challenges": "Strong Avoid",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.25,
+     "earnings_growth": 0.06,
+     "return_on_new_investment": 0.1,
+     "advantage_years": 5.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "more than 60",
+     "multiple_these_drivers_justify_today": 11.17,
+     "multiple_in_three_years": 10.98,
+     "annual_return": -0.1978
+    },
+    {
+     "name": "base",
+     "weight": 0.5,
+     "earnings_growth": 0.12,
+     "return_on_new_investment": 0.18,
+     "advantage_years": 8.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 20.8,
+     "multiple_these_drivers_justify_today": 16.25,
+     "multiple_in_three_years": 14.1,
+     "annual_return": -0.0863
+    },
+    {
+     "name": "bull",
+     "weight": 0.25,
+     "earnings_growth": 0.22,
+     "return_on_new_investment": 0.18,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 9.6,
+     "multiple_these_drivers_justify_today": 28.5,
+     "multiple_in_three_years": 21.05,
+     "annual_return": 0.1054
+    }
+   ],
+   "summary": "The lead's written rating of Avoid contradicted its own cases, which the code scored as Strong Avoid, so the rating is corrected to match. The 17x trailing P/E rests on a fourth quarter of 2025 that looks like a one-off, with operating income of 8.78B against gross profit of only 1.81B. Excluding it, the 2026 quarters show operating income of 156M to 448M and small net losses. On a 5% normal net margin the stock is about 27x recovery earnings, with 50B of debt and negative free cash flow. I fixed two real flaws in the lead's cases, a base case whose growth outran its return on new investment and a bear case that partly repeated the risk premium. The result still lands well below the 9.22% required return, though the margin assumption leaves a close call between Strong Avoid and Avoid.",
+   "would_change_view": [
+    "Two or three consecutive quarters of operating margin above 5% with positive free cash flow would support a normal net margin of 7% or more, which would move the rating toward Avoid or Hold.",
+    "Filing text showing the fourth quarter of 2025 gain was a one-off would confirm the base. If it turns out to be recurring operating income, the earnings basis would have to be redone.",
+    "A further 777X charge or a production cap that pushes quarterly operating income negative again would deepen the Strong Avoid.",
+    "A price below about 100 to 110 dollars with margins unchanged would make the base case much closer to market-matching.",
+    "Debt falling toward 30B or less through free cash flow, rather than equity issuance, would reduce the risk premium."
+   ],
+   "dissent": "The strongest surviving objection is the skeptic's: a 5% normal net margin is anchored to three weak quarters, while revenue is already back at the 2017-18 scale, where net margins were 9-10%. At 7% the three-year result would be roughly Avoid rather than Strong Avoid, and Boeing's price-to-revenue of 1.37 against its own five-year median of 1.9 suggests the market has already de-rated it hard. I did not accept it. The one-off in the trailing numbers cannot be confirmed from the file, and 5% already needs an operating margin near 8% after interest, well above the 1-2% run-rate. Revenue growth is also fading without margin gains. The rating is therefore sensitive to this single input, and a reader who trusts a faster margin recovery should read this as Avoid, not Hold or better.",
+   "evidence_sha256": "2468d6414c3852c844350b34cd8790f007af474b5b168cfddbeff54fb3809371"
+  },
+  {
+   "cik": "0000019617",
+   "company": "JPMorgan Chase",
+   "ticker": "JPM",
+   "share_price_usd": 316.74,
+   "rating": "Strong Buy",
+   "rating_horizon_years": 3,
+   "required_return": 0.0672,
+   "expected_annual_return": 0.1353,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.2865
+    },
+    "3_year": {
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.1353
+    },
+    "5_year": {
+     "rating": "Buy",
+     "expected_annual_return": 0.1086
+    },
+    "10_year": {
+     "rating": "Buy",
+     "expected_annual_return": 0.0898
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 358.76,
+    "priced_about_right_at": 378.45,
+    "avoid_above": 399.67,
+    "share_price_today": 316.74
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0559,
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.2053
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0622,
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.1642
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0672,
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.1353
+    }
+   },
+   "lead_rating_before_challenges": "Strong Buy",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.3,
+     "earnings_growth": -0.03,
+     "return_on_new_investment": 0.05,
+     "advantage_years": 3.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "none: the price is at or below steady-state value, so it pays for no growth at all",
+     "multiple_these_drivers_justify_today": 13.66,
+     "multiple_in_three_years": 14.88,
+     "annual_return": 0.0594
+    },
+    {
+     "name": "base",
+     "weight": 0.5,
+     "earnings_growth": 0.06,
+     "return_on_new_investment": 0.14,
+     "advantage_years": 5.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "none: the price is at or below steady-state value, so it pays for no growth at all",
+     "multiple_these_drivers_justify_today": 17.19,
+     "multiple_in_three_years": 15.81,
+     "annual_return": 0.1471
+    },
+    {
+     "name": "bull",
+     "weight": 0.2,
+     "earnings_growth": 0.08,
+     "return_on_new_investment": 0.16,
+     "advantage_years": 8.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "none: the price is at or below steady-state value, so it pays for no growth at all",
+     "multiple_these_drivers_justify_today": 20.59,
+     "multiple_in_three_years": 18.39,
+     "annual_return": 0.2198
+    }
+   ],
+   "summary": "JPMorgan trades at 13.3 times trailing earnings, the cheapest of the thirty test companies and below the model's 14.9 times steady-state multiple, so the price pays for no years of advantage. The lead's cases produced Strong Buy in code, but the bear case still beat the market, which means it was not a real downside. I replaced it with a genuine loss case, shortened the base and bull advantage periods, and shifted weight toward the bear. The cases should now give a Buy: ahead of the market, but not by a margin that justifies Strong Buy for a levered, cyclical bank whose multiple has already moved above its own history.",
+   "would_change_view": [
+    "Trailing earnings per share falling below about 21 for two quarters, which would suggest the June 2026 quarter was a peak.",
+    "Return on equity falling below 12%, or net margin below 26%, which would shorten the advantage period.",
+    "The multiple rising above about 16 times without a matching rise in earnings, which would remove the margin of safety and point to Hold.",
+    "Revenue growth versus the year-ago quarter turning negative for two quarters in a row outside a comparison effect.",
+    "Open-market insider purchases, or evidence of loan-loss provisions rising sharply, which would move the view up or down respectively."
+   ],
+   "dissent": "The forensic challenger's strongest point stands unresolved: the 14.9 times steady-state multiple rests on a market-based required return of 0.0672 with no premium for a levered bank, and the stock's own five-year median is 10.96 times. If JPMorgan deserves 11-12 times, the 'pays for nothing' finding is an artefact. The price is then roughly fair and the Buy is really a Hold, while earnings quality cannot be tested against cash flow.",
+   "evidence_sha256": "0b2c243c5dfde19727ea112fe476fa0f9df1705ae346e53f2f10da2b2be3e2fe"
+  },
+  {
+   "cik": "0000027904",
+   "company": "Delta Air Lines",
+   "ticker": "DAL",
+   "share_price_usd": 82.95,
+   "rating": "Hold",
+   "rating_horizon_years": 3,
+   "required_return": 0.0822,
+   "expected_annual_return": 0.095,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Buy",
+     "expected_annual_return": 0.128
+    },
+    "3_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.095
+    },
+    "5_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0895
+    },
+    "10_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0856
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 81.39,
+    "priced_about_right_at": 85.81,
+    "avoid_above": 90.56,
+    "share_price_today": 82.95
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0709,
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.1544
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0772,
+     "rating": "Buy",
+     "expected_annual_return": 0.1199
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0822,
+     "rating": "Hold",
+     "expected_annual_return": 0.095
+    }
+   },
+   "lead_rating_before_challenges": "Hold",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.25,
+     "earnings_growth": 0.01,
+     "return_on_new_investment": 0.08,
+     "advantage_years": 3.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "never: growth at this return adds no value, so no number of years justifies the price",
+     "multiple_these_drivers_justify_today": 12.18,
+     "multiple_in_three_years": 12.17,
+     "annual_return": 0.034
+    },
+    {
+     "name": "base",
+     "weight": 0.5,
+     "earnings_growth": 0.06,
+     "return_on_new_investment": 0.12,
+     "advantage_years": 8.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 7.5,
+     "multiple_these_drivers_justify_today": 13.95,
+     "multiple_in_three_years": 13.32,
+     "annual_return": 0.0852
+    },
+    {
+     "name": "bull",
+     "weight": 0.25,
+     "earnings_growth": 0.09,
+     "return_on_new_investment": 0.16,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 3.1,
+     "multiple_these_drivers_justify_today": 17.62,
+     "multiple_in_three_years": 15.94,
+     "annual_return": 0.1755
+    }
+   ],
+   "summary": "Delta is a cyclical, capital-heavy airline with a real but bounded advantage: premium mix, loyalty income and a repaired balance sheet. At $82.95 it trades on 16.6 times trailing earnings, or about 13.8 times a normal-margin year, only modestly above the 12.2 times steady state. The price therefore pays for a handful of years of advantage, not a long one. The recent quarters weigh against it, with revenue up 21% and operating income down 14% year on year, and insiders sold $124M with no purchases. After weighing the challenges, the cases yield an expected return of about 9.5% a year, 1.3 points above the 8.22% required return, so the stock is about in line with the market.",
+   "would_change_view": [
+    "Operating margin recovers above about 10% on revenue growth above 10% for two consecutive quarters, which would support Buy.",
+    "Trailing EPS falls below $4, or operating income keeps falling year on year for two more quarters while revenue grows, which would support Avoid.",
+    "A share price below about $81 (the code's three-year buy level) without a deterioration in earnings power would move the rating to Buy.",
+    "Open-market insider purchases appear, which would improve the insider signal."
+   ],
+   "dissent": "The forensic challenge on the normal margin is the strongest objection I did not accept. Revenue is up 21.07% year on year while operating income is down 13.66%, and operating income has fallen year on year in four of the last five quarters. If that compression is structural (higher labour and unit costs), normal net margin is nearer 4.5-4.8% (EPS about $5.0-5.3) than 5.5%. At those margins the base multiple is closer to 16, the 3-year return falls below the Hold band's lower edge and the rating moves toward Avoid. I kept 5.5% because the skeptic's opposing case, that FY2023-25 net margins of 5.6-7.9% support more, is equally unverifiable and the two cancel. The file cannot settle which is right.",
+   "evidence_sha256": "9e826b2dd5cde3e8fb7beccc1ebab7b7031212243a7f684f35c23b34820fdde6"
+  },
+  {
+   "cik": "0000037996",
+   "company": "Ford",
+   "ticker": "F",
+   "share_price_usd": 12.17,
+   "rating": "Hold",
+   "rating_horizon_years": 3,
+   "required_return": 0.0922,
+   "expected_annual_return": 0.0962,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Buy",
+     "expected_annual_return": 0.1126
+    },
+    "3_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0962
+    },
+    "5_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0939
+    },
+    "10_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0924
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 11.68,
+    "priced_about_right_at": 12.3,
+    "avoid_above": 12.96,
+    "share_price_today": 12.17
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0809,
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.1448
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0872,
+     "rating": "Buy",
+     "expected_annual_return": 0.1167
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0922,
+     "rating": "Hold",
+     "expected_annual_return": 0.0962
+    }
+   },
+   "lead_rating_before_challenges": "Hold",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.3,
+     "earnings_growth": -0.03,
+     "return_on_new_investment": 0.04,
+     "advantage_years": 4.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "never: growth at this return adds no value, so no number of years justifies the price",
+     "multiple_these_drivers_justify_today": 9.75,
+     "multiple_in_three_years": 10.52,
+     "annual_return": 0.0432
+    },
+    {
+     "name": "base",
+     "weight": 0.45,
+     "earnings_growth": 0.03,
+     "return_on_new_investment": 0.09,
+     "advantage_years": 6.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "never: growth at this return adds no value, so no number of years justifies the price",
+     "multiple_these_drivers_justify_today": 10.9,
+     "multiple_in_three_years": 10.88,
+     "annual_return": 0.0869
+    },
+    {
+     "name": "bull",
+     "weight": 0.25,
+     "earnings_growth": 0.08,
+     "return_on_new_investment": 0.14,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 0.7,
+     "multiple_these_drivers_justify_today": 13.72,
+     "multiple_in_three_years": 12.89,
+     "annual_return": 0.1767
+    }
+   ],
+   "summary": "Reported earnings are negative (trailing EPS -1.97), mostly because of a very large Q4 2025 loss. On a normal 2.4% net margin, earnings are about $1.10 a share and the price is about 11 times that, almost exactly the 10.8 steady-state multiple. The price therefore pays for almost no extra years of advantage, which fits a thin-margin, capital-heavy, cyclical carmaker with a record of repeated loss years. The cases give an expected return of 9.62% a year against a 9.22% required return, a Hold with a thin margin. I did not move the lead's numbers: the forensic and skeptic challenges pull in opposite directions on margin and bull weight, and neither shows the lead's cases are wrong.",
+   "would_change_view": [
+    "Two further quarters of net margin above 3.5% with no new large charges would support a normal margin near 3% and move the rating toward Buy.",
+    "Another charge or loss above 5bn, or quarterly operating income turning negative outside special charges, would lower the normal margin below 2% and move the rating toward Avoid.",
+    "Filing text showing the Q4 2025 charge was a non-cash write-down of a specific EV programme, rather than a broad impairment of the core business, would support the 2.4% margin or higher.",
+    "Free cash flow falling below 5bn while liabilities rise would confirm the cash-flow yield is overstated."
+   ],
+   "dissent": "The forensic challenger's strongest point: the Hold clears the required return by only 0.4 points and depends on the bull case, which assumes 8% growth at a 14% return for 10 years. Ford's record (revenue growth of 0.0236 a year over 9 years, return on equity from 0.3697 to -0.227, negative trailing earnings) gives no evidence of a decade of advantage. Without the bull case, the base and bear returns of 8.69% and 4.32% are below the 9.22% required. I did not cut the bull weight because the skeptic's opposing arguments on margin and franchise strength carry similar weight. This remains a close call, with the risk leaning to Avoid if the Q4 2025 charge proves a lasting impairment.",
+   "evidence_sha256": "a701aad6e2050481e065062c4ae08ea0d7d44d9a17e6fbb1b9e8a88a1f6acc4e"
+  },
+  {
+   "cik": "0000050863",
+   "company": "Intel",
+   "ticker": "INTC",
+   "share_price_usd": 54.47,
+   "rating": "Strong Avoid",
+   "rating_horizon_years": 3,
+   "required_return": 0.1022,
+   "expected_annual_return": -0.1658,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.4788
+    },
+    "3_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.1658
+    },
+    "5_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.072
+    },
+    "10_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": 0.0057
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 22.42,
+    "priced_about_right_at": 23.66,
+    "avoid_above": 24.99,
+    "share_price_today": 54.47
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0909,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.1159
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0972,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.1446
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.1022,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.1658
+    }
+   },
+   "lead_rating_before_challenges": "Strong Avoid",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.3,
+     "earnings_growth": 0.03,
+     "return_on_new_investment": 0.08,
+     "advantage_years": 4.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "never: growth at this return adds no value, so no number of years justifies the price",
+     "multiple_these_drivers_justify_today": 9.58,
+     "multiple_in_three_years": 9.73,
+     "annual_return": -0.2777
+    },
+    {
+     "name": "base",
+     "weight": 0.45,
+     "earnings_growth": 0.14,
+     "return_on_new_investment": 0.12,
+     "advantage_years": 8.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 51.6,
+     "multiple_these_drivers_justify_today": 11.26,
+     "multiple_in_three_years": 10.66,
+     "annual_return": -0.2202
+    },
+    {
+     "name": "bull",
+     "weight": 0.25,
+     "earnings_growth": 0.25,
+     "return_on_new_investment": 0.2,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 10.8,
+     "multiple_these_drivers_justify_today": 29.11,
+     "multiple_in_three_years": 20.62,
+     "annual_return": 0.0664
+    }
+   ],
+   "summary": "Intel's recovery is real: revenue grew 21% in the latest quarter and operating income is positive again. At $54.47 the market value is about $289 billion, though, and reported earnings are still negative. Even after I give the recovery a higher normal margin, a better base-case return on new investment and a stronger bull case, the price still needs the bull case to hold for a decade just to match the market. I expect the cases to produce a three-year return far below the 10.2% this company's risk requires, which is Strong Avoid and matches the code's output. I lean on the bull-case assumptions rather than the base case being right, so the rating is sensitive to the margin and the return on new foundry investment.",
+   "would_change_view": [
+    "Trailing operating margin above 20% on sustained revenue growth above 15%, which would support a higher normal margin",
+    "Positive free cash flow with capex below 20% of revenue, showing the foundry spending earns a return",
+    "Evidence of large external foundry customers, which the file lacks",
+    "A share price below about $35, which would make the price pay for far fewer years of advantage"
+   ],
+   "dissent": "The strongest surviving objection is the skeptic's: three quarters of rising operating income on 20%-plus revenue growth, plus an unplanned $10M CEO purchase, suggest margins could normalise near 19-20% and the base case may be too cautious. If so, earnings per share would be roughly a third higher and the stock would be priced for about 25 times normal earnings, much closer to the market's multiple. I did not accept it because net income below operating income is unexplained, free cash flow is still negative and there is no evidence the foundry capital earns above its cost. The price history is also missing, so the insider purchase at $95 cannot be set against today's $54.47.",
+   "evidence_sha256": "ab045ccda2cb5252322732f280ba7c0f53f225cb1cc8028f9a4a8c6e82bc83fa"
+  },
+  {
+   "cik": "0000078003",
+   "company": "Pfizer",
+   "ticker": "PFE",
+   "share_price_usd": 28.46,
+   "rating": "Strong Avoid",
+   "rating_horizon_years": 3,
+   "required_return": 0.0772,
+   "expected_annual_return": 0.0032,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.1148
+    },
+    "3_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": 0.0032
+    },
+    "5_year": {
+     "rating": "Avoid",
+     "expected_annual_return": 0.0294
+    },
+    "10_year": {
+     "rating": "Avoid",
+     "expected_annual_return": 0.0496
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 22.02,
+    "priced_about_right_at": 23.21,
+    "avoid_above": 24.49,
+    "share_price_today": 28.46
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0659,
+     "rating": "Hold",
+     "expected_annual_return": 0.0604
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0722,
+     "rating": "Avoid",
+     "expected_annual_return": 0.027
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0772,
+     "rating": "Strong Avoid",
+     "expected_annual_return": 0.0032
+    }
+   },
+   "lead_rating_before_challenges": "Strong Avoid",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.25,
+     "earnings_growth": -0.03,
+     "return_on_new_investment": 0.06,
+     "advantage_years": 4.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "never: growth at this return adds no value, so no number of years justifies the price",
+     "multiple_these_drivers_justify_today": 11.62,
+     "multiple_in_three_years": 12.56,
+     "annual_return": -0.0629
+    },
+    {
+     "name": "base",
+     "weight": 0.5,
+     "earnings_growth": 0.03,
+     "return_on_new_investment": 0.11,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "more than 60",
+     "multiple_these_drivers_justify_today": 14.01,
+     "multiple_in_three_years": 13.74,
+     "annual_return": 0.0036
+    },
+    {
+     "name": "bull",
+     "weight": 0.25,
+     "earnings_growth": 0.07,
+     "return_on_new_investment": 0.12,
+     "advantage_years": 12.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 13.4,
+     "multiple_these_drivers_justify_today": 16.74,
+     "multiple_in_three_years": 15.82,
+     "annual_return": 0.0683
+    }
+   ],
+   "summary": "Pfizer's reported trailing earnings ($0.70 a share) are depressed by two loss quarters, so I value it on a normal 15% net margin, about $1.66 a share, as the lead did. At $28.46 that is still about 17 times normal earnings for a business with flat revenue, return on equity near 9%, falling free cash flow and $64.6B of debt. I made small changes in the business's favour: a longer base-case advantage, a slightly higher base return on new money, and less weight on the bear case after the insider buying. They do not close the gap between the price and what the cases support. The lead's text said Avoid while its own cases produced Strong Avoid; I reconcile the two by stating Strong Avoid. The rating is close to the Avoid line and depends mostly on whether the shares hold a pharma-style 15-16 times earnings instead of drifting toward the model's 13.",
+   "would_change_view": [
+    "Trailing four-quarter net income recovering above about $9B (EPS above about $1.55) with no new large charges would support the 15% margin and the longer-advantage cases.",
+    "Revenue growth above 4% a year for four straight quarters as new products replace expiring ones.",
+    "Free cash flow per share above the $1.72 dividend while total debt falls below about $55B.",
+    "A dividend cut, or net income falling further, would move the cases toward the bear and make the Strong Avoid firmer."
+   ],
+   "dissent": "The strongest objection I did not accept is the skeptic's: the cases move the multiple from 17 toward 13 over three years, when large pharma often trades at 13-16 times for decades. With a free cash flow yield of 0.0554, an uncovered but real dividend, and insiders buying, a multiple that holds near 16 would make the three-year return close to the market's and the stock closer to Hold. I did not accept it because the file shows no evidence of re-rating (flat revenue, falling free cash flow, return on equity at 9%) and the model's convergence is how the framework tests whether the price outruns the record. If the code does not credit the dividend, this dissent gets stronger.",
+   "evidence_sha256": "66aa6658c14e30ff6e35ceb3d1e72b64eb6f6d305a1a399dcd5522d5ad4cc3b1"
+  },
+  {
+   "cik": "0000092122",
+   "company": "Southern Company",
+   "ticker": "SO",
+   "share_price_usd": 95.0,
+   "rating": "Strong Avoid",
+   "rating_horizon_years": 3,
+   "required_return": 0.0722,
+   "expected_annual_return": -0.0043,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.122
+    },
+    "3_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0043
+    },
+    "5_year": {
+     "rating": "Avoid",
+     "expected_annual_return": 0.0236
+    },
+    "10_year": {
+     "rating": "Avoid",
+     "expected_annual_return": 0.0455
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 72.44,
+    "priced_about_right_at": 76.47,
+    "avoid_above": 80.81,
+    "share_price_today": 95.0
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0609,
+     "rating": "Buy",
+     "expected_annual_return": 0.0846
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0672,
+     "rating": "Avoid",
+     "expected_annual_return": 0.0325
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0722,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0043
+    }
+   },
+   "lead_rating_before_challenges": "Strong Avoid",
+   "earnings_basis": "reported",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.3,
+     "earnings_growth": 0.04,
+     "return_on_new_investment": 0.1,
+     "advantage_years": 12.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "more than 60",
+     "multiple_these_drivers_justify_today": 15.54,
+     "multiple_in_three_years": 15.18,
+     "annual_return": -0.0808
+    },
+    {
+     "name": "base",
+     "weight": 0.5,
+     "earnings_growth": 0.06,
+     "return_on_new_investment": 0.11,
+     "advantage_years": 20.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 45.7,
+     "multiple_these_drivers_justify_today": 19.1,
+     "multiple_in_three_years": 18.38,
+     "annual_return": -0.0123
+    },
+    {
+     "name": "bull",
+     "weight": 0.2,
+     "earnings_growth": 0.08,
+     "return_on_new_investment": 0.12,
+     "advantage_years": 30.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 22.1,
+     "multiple_these_drivers_justify_today": 28.43,
+     "multiple_in_three_years": 26.82,
+     "annual_return": 0.1305
+    }
+   ],
+   "summary": "Southern is a regulated electric utility with a durable franchise, positive earnings in all ten of the last ten years, and about 7% annual earnings growth. At $95 and 24.3 times earnings, the model says the price pays for 45.7 years of advantage at the base case's 6% growth and 11% return, which is more than a rate-regulated business can credibly keep. I changed only the bear case, softening it modestly. The code still returns a three-year rating of Strong Avoid, about 8 points a year below the 7.22% required return. The file's dividend field is zero, so the model almost certainly understates total return, and the rating is less certain than the label suggests.",
+   "would_change_view": [
+    "A price near $75 or below (about 19 times earnings) would make the stock fair against the market, and below about $72 would make it a Buy on the lead's price levels.",
+    "Evidence of rate-base and earnings growth sustained at 8% or more a year with allowed returns of 12% or higher, which would support the bull case.",
+    "Filing data showing the actual dividend and payout, so the code's return can include the income the file omits.",
+    "Per-share earnings growth below 4% as equity issuance rises, or a regulatory cut in allowed returns, which would deepen the case against the stock."
+   ],
+   "dissent": "The strongest surviving objection is the dividend gap. The file shows a yield of 0.0, yet a regulated utility pays a sizeable dividend. The code's three-year expected return of -0.8% therefore omits income of perhaps 3 points a year and probably overstates the shortfall. With that income the rating would likely be Avoid, not Strong Avoid. I have not changed a case input because the dividend is not one, and I will not shade the cases to offset a data gap. The reader should treat Strong Avoid as the code's output, with the true rating most likely between Avoid and Strong Avoid.",
+   "evidence_sha256": "545c0228b81c7bf76a325e772dd6952678d21c0cf3594f12e7b78cb893374cda"
+  },
+  {
+   "cik": "0000093410",
+   "company": "Chevron",
+   "ticker": "CVX",
+   "share_price_usd": 210.95,
+   "rating": "Strong Avoid",
+   "rating_horizon_years": 3,
+   "required_return": 0.0822,
+   "expected_annual_return": -0.0358,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.2144
+    },
+    "3_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0358
+    },
+    "5_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": 0.0059
+    },
+    "10_year": {
+     "rating": "Avoid",
+     "expected_annual_return": 0.038
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 143.69,
+    "priced_about_right_at": 151.43,
+    "avoid_above": 159.73,
+    "share_price_today": 210.95
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0709,
+     "rating": "Avoid",
+     "expected_annual_return": 0.0142
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0772,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0149
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0822,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0358
+    }
+   },
+   "lead_rating_before_challenges": "Strong Avoid",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.25,
+     "earnings_growth": 0.0,
+     "return_on_new_investment": 0.08,
+     "advantage_years": 3.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "never: growth at this return adds no value, so no number of years justifies the price",
+     "multiple_these_drivers_justify_today": 12.17,
+     "multiple_in_three_years": 12.17,
+     "annual_return": -0.089
+    },
+    {
+     "name": "base",
+     "weight": 0.45,
+     "earnings_growth": 0.04,
+     "return_on_new_investment": 0.12,
+     "advantage_years": 6.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "more than 60",
+     "multiple_these_drivers_justify_today": 13.07,
+     "multiple_in_three_years": 12.65,
+     "annual_return": -0.0623
+    },
+    {
+     "name": "bull",
+     "weight": 0.3,
+     "earnings_growth": 0.09,
+     "return_on_new_investment": 0.17,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 12.9,
+     "multiple_these_drivers_justify_today": 17.97,
+     "multiple_in_three_years": 16.18,
+     "annual_return": 0.0483
+    }
+   ],
+   "summary": "Chevron looks cheap at 15.5 times trailing earnings, but that figure includes two quarters of net income (12.07B and 9.92B) that follow a commodity-price spike and are far above the 2025 run-rate. On a normal 9% net margin the stock trades at about 20 times earnings against a steady-state multiple of 12.2, so the price pays for more than the record shows. The lead's code output was Strong Avoid, not the Avoid in its summary, and I commit to Strong Avoid. My small changes to the cases do not move it, and the missing dividend income (about 3% a year) would not either. The main risk to the call is that the oil-price regime persists, which the file cannot verify.",
+   "would_change_view": [
+    "Two or three more quarters of net income above 8B at stable or rising revenue, which would show the margin is structural and justify a normal net margin of 11-12% or more.",
+    "A share price near 150 or below while normalised earnings hold, which would put the stock close to the steady-state multiple.",
+    "Return on equity back above 15% for several years on the enlarged equity base, with higher volume growth.",
+    "Meaningful open-market insider purchases.",
+    "A recomputed return that includes dividends and trailing free cash flow, showing the expected 3-year return within two points of the required return."
+   ],
+   "dissent": "The strongest surviving objection is the skeptic's and forensic challenger's point about persistence and income: the rating rests on an unverified assumption that the 2026 price-driven earnings fade, and the code omits about 3% a year of dividend income. If oil stays at 2026 levels, normal earnings are closer to 13-14 per share. The stock would then trade at a market-like multiple of earnings and earn close to the 8.2% required return after dividends and buybacks. I give that scenario 30% weight, not the higher weight the skeptic wants, because the 2022 spike faded within two years and June-to-September net income has already stepped down. Neither point changes the rating on my reading, but both leave it more exposed to the oil price than the label Strong Avoid suggests.",
+   "evidence_sha256": "c6df9d27ad89f50da74441c3ac85a68e3fcf02baed1a263207a74b6668445d91"
+  },
+  {
+   "cik": "0000104169",
+   "company": "Walmart",
+   "ticker": "WMT",
+   "share_price_usd": 131.94,
+   "rating": "Strong Avoid",
+   "rating_horizon_years": 3,
+   "required_return": 0.0622,
+   "expected_annual_return": -0.0533,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.2104
+    },
+    "3_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0533
+    },
+    "5_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0118
+    },
+    "10_year": {
+     "rating": "Avoid",
+     "expected_annual_return": 0.0217
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 88.9,
+    "priced_about_right_at": 93.92,
+    "avoid_above": 99.33,
+    "share_price_today": 131.94
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0509,
+     "rating": "Hold",
+     "expected_annual_return": 0.0369
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0572,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0162
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0622,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0533
+    }
+   },
+   "lead_rating_before_challenges": "Strong Avoid",
+   "earnings_basis": "reported",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.25,
+     "earnings_growth": 0.05,
+     "return_on_new_investment": 0.13,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "more than 60",
+     "multiple_these_drivers_justify_today": 20.1,
+     "multiple_in_three_years": 18.94,
+     "annual_return": -0.2099
+    },
+    {
+     "name": "base",
+     "weight": 0.5,
+     "earnings_growth": 0.08,
+     "return_on_new_investment": 0.18,
+     "advantage_years": 18.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 29.7,
+     "multiple_these_drivers_justify_today": 33.44,
+     "multiple_in_three_years": 30.17,
+     "annual_return": -0.0589
+    },
+    {
+     "name": "bull",
+     "weight": 0.25,
+     "earnings_growth": 0.11,
+     "return_on_new_investment": 0.22,
+     "advantage_years": 20.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 17.3,
+     "multiple_these_drivers_justify_today": 55.17,
+     "multiple_in_three_years": 46.91,
+     "annual_return": 0.1147
+    }
+   ],
+   "summary": "Walmart is a secure, high-quality retailer: ten straight profitable years, return on equity up from 16% to 22%, and revenue growth of about 5% a year. At 47.8 times trailing earnings the price pays for roughly 28 years of advantage at 8% growth, against a steady-state multiple of only 16.1. I raised the lead's growth, return and duration inputs modestly and switched to reported earnings, but the cases still imply a three-year return well below the 6.22% required return. The lead's 'Avoid' label did not match its own cases, which gave Strong Avoid, and the revised cases still point to Strong Avoid.",
+   "would_change_view": [
+    "The share price falls toward about 90, which would put the multiple near 33 times trailing earnings and leave real room for a market-beating return.",
+    "Operating income growth holds at or above 10% a year for several more quarters, with operating margin on trailing revenue rising well above 4.4%.",
+    "Free cash flow recovers toward net income as capex falls from 3.7% of revenue, showing the investment is earning its return.",
+    "Segment data showing advertising and membership profit is large and growing enough to support double-digit earnings growth beyond 15 years."
+   ],
+   "dissent": "The skeptic's strongest objection, which I did not accept in full, is that growth and duration are still too low. Earnings grew 10% a year over five years, ROE has risen four years running, and the price pays for only 20 to 28 years at 8 to 10% growth, so a base of 20 years and a bull of 25 years would produce a milder Avoid or Hold-minus. I accepted part of it, but a 20-year base needs sustained double-digit earnings growth that the roughly 6% operating income growth does not show. If advertising and membership profit prove large enough to push margins well above 4.4%, the cases are too low.",
+   "evidence_sha256": "e41a5c059a5e0c7839154812897d74ce9531f9865a57081bff0c20c0bff3413d"
+  },
+  {
+   "cik": "0000320187",
+   "company": "Nike",
+   "ticker": "NKE",
+   "share_price_usd": 36.66,
+   "rating": "Buy",
+   "rating_horizon_years": 3,
+   "required_return": 0.0722,
+   "expected_annual_return": 0.1227,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.2508
+    },
+    "3_year": {
+     "rating": "Buy",
+     "expected_annual_return": 0.1227
+    },
+    "5_year": {
+     "rating": "Buy",
+     "expected_annual_return": 0.102
+    },
+    "10_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0876
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 39.69,
+    "priced_about_right_at": 41.86,
+    "avoid_above": 44.19,
+    "share_price_today": 36.66
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0609,
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.1901
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0672,
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.1507
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0722,
+     "rating": "Buy",
+     "expected_annual_return": 0.1227
+    }
+   },
+   "lead_rating_before_challenges": "Strong Buy",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.3,
+     "earnings_growth": -0.02,
+     "return_on_new_investment": 0.08,
+     "advantage_years": 3.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "never: growth at this return adds no value, so no number of years justifies the price",
+     "multiple_these_drivers_justify_today": 13.09,
+     "multiple_in_three_years": 13.85,
+     "annual_return": 0.0024
+    },
+    {
+     "name": "base",
+     "weight": 0.45,
+     "earnings_growth": 0.07,
+     "return_on_new_investment": 0.18,
+     "advantage_years": 8.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 3.4,
+     "multiple_these_drivers_justify_today": 18.47,
+     "multiple_in_three_years": 16.75,
+     "annual_return": 0.1313
+    },
+    {
+     "name": "bull",
+     "weight": 0.25,
+     "earnings_growth": 0.1,
+     "return_on_new_investment": 0.25,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 2.0,
+     "multiple_these_drivers_justify_today": 24.82,
+     "multiple_in_three_years": 21.23,
+     "annual_return": 0.2516
+    }
+   ],
+   "summary": "Nike earns about 6.7% net margin on flat revenue, against 10-13% in FY2021-FY2024. At 17.5 times reported earnings the price pays for little durability, and about 15.8 times earnings at a partly recovered 7.5% margin. I trimmed the lead's recovery assumption and cut the bull case to ten years, so the expected return falls sharply from the lead's code output but still clears the 7.2% required return by a Buy-sized margin. The case rests on a margin recovery that no recent quarter yet shows, so the rating is fragile and depends on gross margin and profit starting to turn.",
+   "would_change_view": [
+    "Net margin stays near or below 0.067 for the next four quarters with revenue growth still negative, which would move the view to Hold or Avoid.",
+    "Gross margin returns above 0.44 and quarterly net income grows year on year for two consecutive quarters, which would support the base case or better.",
+    "Receivables over revenue keeps rising above 0.13, or the dividend is cut with free cash flow below 2000000000.",
+    "Insiders sell outside scheduled plans, or the buying stops."
+   ],
+   "dissent": "The strongest surviving objection is that no quarter yet shows a margin recovery, so the 7.5% basis may still be too high. Net income was down year on year in most of the last eight quarters, revenue fell 4.33% in the latest quarter, gross margin has stayed near 0.43 for two years, and receivables over revenue is rising. If 6.7% is the new normal, the base case loses its starting earnings and its growth, and the rating falls to Hold or Avoid. I kept the normal-margin basis because the price already sits near the steady-state multiple on reported earnings and the bear case carries a failed recovery, but this is the point on which the rating is most likely to be wrong.",
+   "evidence_sha256": "02f7f71e9ce4c9fb3ad1c1584f3c841c590de471a086edeb9ead4fd3979c34ed"
+  },
+  {
+   "cik": "0000320193",
+   "company": "Apple",
+   "ticker": "AAPL",
+   "share_price_usd": 355.58,
+   "rating": "Avoid",
+   "rating_horizon_years": 3,
+   "required_return": 0.0622,
+   "expected_annual_return": 0.0323,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Avoid",
+     "expected_annual_return": 0.0373
+    },
+    "3_year": {
+     "rating": "Avoid",
+     "expected_annual_return": 0.0323
+    },
+    "5_year": {
+     "rating": "Avoid",
+     "expected_annual_return": 0.0406
+    },
+    "10_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.049
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 309.59,
+    "priced_about_right_at": 327.02,
+    "avoid_above": 345.74,
+    "share_price_today": 355.58
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0509,
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.1168
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0572,
+     "rating": "Hold",
+     "expected_annual_return": 0.067
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0622,
+     "rating": "Avoid",
+     "expected_annual_return": 0.0323
+    }
+   },
+   "lead_rating_before_challenges": "Avoid",
+   "earnings_basis": "reported",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.25,
+     "earnings_growth": 0.045,
+     "return_on_new_investment": 0.25,
+     "advantage_years": 8.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "more than 60",
+     "multiple_these_drivers_justify_today": 20.21,
+     "multiple_in_three_years": 18.72,
+     "annual_return": -0.1577
+    },
+    {
+     "name": "base",
+     "weight": 0.5,
+     "earnings_growth": 0.09,
+     "return_on_new_investment": 0.4,
+     "advantage_years": 13.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 15.9,
+     "multiple_these_drivers_justify_today": 34.62,
+     "multiple_in_three_years": 29.77,
+     "annual_return": 0.0147
+    },
+    {
+     "name": "bull",
+     "weight": 0.25,
+     "earnings_growth": 0.12,
+     "return_on_new_investment": 0.5,
+     "advantage_years": 18.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 10.7,
+     "multiple_these_drivers_justify_today": 65.22,
+     "multiple_in_three_years": 53.47,
+     "annual_return": 0.2575
+    }
+   ],
+   "summary": "Apple is an exceptional franchise: ten profitable years, margins that have not faded, and a clean balance sheet. At 39.6 times earnings, though, the price pays for about 16 to 22 years of 8-10% per-share growth before the multiple falls to a 16.1 steady state. Net income grew 6.9% a year over five years, and the strong FY2026 (revenue +15%) slowed in the last quarter, though that quarter is derived and low-confidence. I made two modest changes after the challenges, a bear advantage of 8 years and base growth of 9% per share. The expected three-year return still looks to be below the 6.2% required return, mostly from multiple compression, so the rating stays Avoid. It is a good business at a price with little room, and it is close enough to the Hold line that the code's recomputation matters.",
+   "would_change_view": [
+    "Quarterly revenue growth holding at or above 12% and operating income growth at or above 15% for the next four quarters with gross margin stable, which would support a longer advantage.",
+    "A share price below about 280, roughly 31 times earnings, without a fall in earnings, which would leave the price paying for fewer than about 12 years at 8% growth.",
+    "Net income falling, net margin dropping below 0.25, or inventory_over_revenue staying above 0.03 while cash conversion keeps falling, which would move toward Strong Avoid.",
+    "Open-market insider purchases, or a halt in unscheduled director sales."
+   ],
+   "dissent": "Skeptic: the Avoid depends on short durability numbers (a bear of 8 years, a base of 13 years) whose evidence is thin against ten profitable years, margins that rose, falling debt and a 2% a year buyback. FY2026 growth (revenue +15%, net income +18%) could mark a new phase, and a 15-year base with 9% growth would put the rating at the Hold boundary. I did not accept this because 15 years exceeds the ten-year claim without evidence beyond one year, the price is well above the lead's 'avoid_above' of 327.42, and a 2.6% free cash flow yield leaves no cushion if the multiple compresses.",
+   "evidence_sha256": "b5b7c890950a4a05e0a658459c586a5ccdb90d482e459f6d4f63fa5efeb2e1e0"
+  },
+  {
+   "cik": "0000731766",
+   "company": "UnitedHealth",
+   "ticker": "UNH",
+   "share_price_usd": 346.19,
+   "rating": "Hold",
+   "rating_horizon_years": 3,
+   "required_return": 0.0672,
+   "expected_annual_return": 0.0813,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Buy",
+     "expected_annual_return": 0.1192
+    },
+    "3_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0813
+    },
+    "5_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0754
+    },
+    "10_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0712
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 340.79,
+    "priced_about_right_at": 359.65,
+    "avoid_above": 379.9,
+    "share_price_today": 346.19
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0559,
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.1501
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0622,
+     "rating": "Buy",
+     "expected_annual_return": 0.1097
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0672,
+     "rating": "Hold",
+     "expected_annual_return": 0.0813
+    }
+   },
+   "lead_rating_before_challenges": "Strong Buy",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.35,
+     "earnings_growth": 0.02,
+     "return_on_new_investment": 0.07,
+     "advantage_years": 3.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "more than 60",
+     "multiple_these_drivers_justify_today": 14.95,
+     "multiple_in_three_years": 14.88,
+     "annual_return": 0.0304
+    },
+    {
+     "name": "base",
+     "weight": 0.5,
+     "earnings_growth": 0.055,
+     "return_on_new_investment": 0.12,
+     "advantage_years": 6.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 4.6,
+     "multiple_these_drivers_justify_today": 17.01,
+     "multiple_in_three_years": 15.96,
+     "annual_return": 0.0777
+    },
+    {
+     "name": "bull",
+     "weight": 0.15,
+     "earnings_growth": 0.09,
+     "return_on_new_investment": 0.18,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 2.0,
+     "multiple_these_drivers_justify_today": 24.01,
+     "multiple_in_three_years": 21.07,
+     "annual_return": 0.2122
+    }
+   ],
+   "summary": "UnitedHealth's profit collapsed in 2025 (net margin 2.69% against about 6% in 2020-2023) and is only partly back. The nine months of 2026 ran near 4.7%, but quarterly profit fell through the year and the latest quarter's revenue growth is -0.41%. At 19.7x reported EPS the stock is only mildly cheap, and on a normal-year margin of 4.2% it trades near 17x, well above the 14.9x steady-state multiple. I cut the lead's normal margin and made the cases more cautious. The lead's own cases produced Strong Buy while it wrote Buy, which showed they were too generous. After the cuts the expected return sits roughly level with the required 6.72% plus about one point, so I rate it Hold.",
+   "would_change_view": [
+    "Trailing-twelve-month net margin rises above 4.5% with revenue growth back above 3%, which would move the rating toward Buy.",
+    "The December 2026 quarter margin comes in below 3%, or full-year 2026 net margin is below 4%, which would make 4.2% too high and move the rating toward Avoid.",
+    "Revenue growth versus year ago stays negative for two more quarters with no gain in profit per dollar of revenue.",
+    "Several executives buy shares on the open market, or insider sales become broad and large.",
+    "Total debt rises above $80B without a matching earnings recovery."
+   ],
+   "dissent": "The forensic and skeptic challenges both argue that the 4.2% normal margin is still unsupported. Quarterly profit fell from $6.28B to $5.48B to $4.11B through 2026 and revenue growth turned negative, so the September quarter margin of about 3.6% may be the real run rate and the company may be shrinking its book to defend margin. On that reading the right rating would be Hold at best or Avoid, and the 75% year-on-year profit gain is only a rebound from a $10M quarter. I did not accept this fully because 2026 nine-month net income is up against 2025 in every quarter, margin was about 4.7% over that period, and the 35% bear weight already carries the stuck-margin outcome. This is the objection I see as most likely to prove right, and a December 2026 quarter below a 3% margin would confirm it.",
+   "evidence_sha256": "a5ffd5f9e939a66dd312992007c97652084c89e4e732ffcbec21c20444a6dc85"
+  },
+  {
+   "cik": "0000789019",
+   "company": "Microsoft",
+   "ticker": "MSFT",
+   "share_price_usd": 489.93,
+   "rating": "Buy",
+   "rating_horizon_years": 3,
+   "required_return": 0.0672,
+   "expected_annual_return": 0.0907,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.1878
+    },
+    "3_year": {
+     "rating": "Buy",
+     "expected_annual_return": 0.0907
+    },
+    "5_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0795
+    },
+    "10_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0726
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 494.64,
+    "priced_about_right_at": 522.52,
+    "avoid_above": 552.62,
+    "share_price_today": 489.93
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0559,
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.1745
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0622,
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.1254
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0672,
+     "rating": "Buy",
+     "expected_annual_return": 0.0907
+    }
+   },
+   "lead_rating_before_challenges": "Hold",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.3,
+     "earnings_growth": 0.08,
+     "return_on_new_investment": 0.12,
+     "advantage_years": 6.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 20.8,
+     "multiple_these_drivers_justify_today": 18.07,
+     "multiple_in_three_years": 16.45,
+     "annual_return": -0.0686
+    },
+    {
+     "name": "base",
+     "weight": 0.5,
+     "earnings_growth": 0.12,
+     "return_on_new_investment": 0.2,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 8.6,
+     "multiple_these_drivers_justify_today": 29.39,
+     "multiple_in_three_years": 24.28,
+     "annual_return": 0.0982
+    },
+    {
+     "name": "bull",
+     "weight": 0.2,
+     "earnings_growth": 0.16,
+     "return_on_new_investment": 0.28,
+     "advantage_years": 12.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 5.6,
+     "multiple_these_drivers_justify_today": 49.69,
+     "multiple_in_three_years": 37.51,
+     "annual_return": 0.3109
+    }
+   ],
+   "summary": "Microsoft has a ten-year record of 14-18% revenue growth and operating margins that have risen to 46.8%. Growth has not faded: revenue grew 18.8% and operating income 20.95% in the September 2026 quarter. Capital spending is now about 35% of revenue and free cash flow yields only 1.84%, so I keep the base case's growth and return on new money below the record. I accepted one change: the normal net margin moves from 38% to 39%, because the December 2025 gain explains only part of the gap between reported and normal earnings. That lifts the weighted three-year return to roughly 9% a year, just over the 8.7% needed for a Buy against the 6.72% required return, so the rating is a marginal Buy, not a firm one.",
+   "would_change_view": [
+    "Free cash flow growing above about 15% while capex over revenue stays near 0.35 would support a longer advantage and a firmer Buy.",
+    "Operating margin falling below about 0.42, or revenue growth below 12% for two consecutive quarters, would point to Avoid.",
+    "Return on equity falling below about 0.25 without a matching rise in growth.",
+    "A share price above roughly 520 without earnings upgrades would take the price past the Buy line and back to Hold.",
+    "Footnotes showing the December 2025 gain was recurring (margin nearer 40%) or that capex is mostly maintenance would shift the cases.",
+    "Clusters of unscheduled senior executive sales, or meaningful open-market purchases."
+   ],
+   "dissent": "The skeptic's strongest objection, which I did not accept, is that the base case cuts growth by about a third from a run rate that has held for six straight quarters (revenue growth 0.188, operating income growth 0.2095), and that a 20% return on new money is far below the 30-43% ROE record. If the capex turns out to earn near historical returns, a base of 14% growth at 25% would give a clearly higher return and a firmer Buy. I held back because free cash flow fell from 71611000000 to 66987000000 as capex rose, and the file has no incremental-return or depreciation measure to confirm the payback.",
+   "evidence_sha256": "47fb901ceba7b74cd532a6c6f1268e708d683601fbb9cf8a263a64f9dfbc934e"
+  },
+  {
+   "cik": "0000829224",
+   "company": "Starbucks",
+   "ticker": "SBUX",
+   "share_price_usd": 107.74,
+   "rating": "Strong Avoid",
+   "rating_horizon_years": 3,
+   "required_return": 0.0722,
+   "expected_annual_return": -0.1131,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.3721
+    },
+    "3_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.1131
+    },
+    "5_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0469
+    },
+    "10_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": 0.0063
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 58.55,
+    "priced_about_right_at": 61.79,
+    "avoid_above": 65.28,
+    "share_price_today": 107.74
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0609,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0521
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0672,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0878
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0722,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.1131
+    }
+   },
+   "lead_rating_before_challenges": "Strong Avoid",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.25,
+     "earnings_growth": 0.035,
+     "return_on_new_investment": 0.1,
+     "advantage_years": 7.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "more than 60",
+     "multiple_these_drivers_justify_today": 14.78,
+     "multiple_in_three_years": 14.41,
+     "annual_return": -0.1974
+    },
+    {
+     "name": "base",
+     "weight": 0.5,
+     "earnings_growth": 0.07,
+     "return_on_new_investment": 0.14,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 45.3,
+     "multiple_these_drivers_justify_today": 18.51,
+     "multiple_in_three_years": 17.12,
+     "annual_return": -0.1305
+    },
+    {
+     "name": "bull",
+     "weight": 0.25,
+     "earnings_growth": 0.1,
+     "return_on_new_investment": 0.2,
+     "advantage_years": 14.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 18.5,
+     "multiple_these_drivers_justify_today": 28.35,
+     "multiple_in_three_years": 24.79,
+     "annual_return": 0.0059
+    }
+   ],
+   "summary": "Starbucks is a durable global brand, but at $107.74 it trades on 48.75 times reported earnings and roughly 34 times earnings normalised to a 9.5% net margin. At that price a market-matching return needs high-single-digit to double-digit growth and returns above 14% for decades, and the five-year record shows revenue growth of 5.46% a year with net income falling 9.66% a year. Recent quarters show profit recovering from a low base, but revenue growth turned negative in the last two quarters. The lead's headline of Avoid did not match its own cases, which the code rated Strong Avoid. My cases also produce Strong Avoid, because even the bull case roughly breaks even over three years.",
+   "would_change_view": [
+    "Quarterly revenue growth versus year ago back above 5% for several quarters together with operating margin above 12%, which would justify a higher normal margin and longer growth.",
+    "The share price falling toward the $60-75 range, which would price in far fewer years of advantage.",
+    "Two or more further consecutive quarters of falling revenue, or operating margin back below 9%, which would deepen the downside in the bear case.",
+    "Buybacks resuming at scale while free cash flow holds above about 3.7B with capex returning toward depreciation, which would show cash flow is not just low investment."
+   ],
+   "dissent": "The strongest surviving objection is the skeptic's on margin: the FY2026 exit rate is better than the annual average, with a latest-quarter operating margin near 10.9%, and net margins ran 10-14% in FY2021-FY2024, so a normal year may be 11% or higher rather than 9.5%. At 11-12% net margin, normal EPS would be about 3.65-3.98 and the multiple about 27-30 times, which makes the price look less stretched. I do not accept it because the 9.5% input already requires operating margin to rebound well above 9.74%, revenue growth is fading, and even at 11% the stock would still need decades of advantage to match the market. It would narrow the Strong Avoid shortfall but not close it.",
+   "evidence_sha256": "9205a094535f9a8491997844c7acf1b09f68dc8a58ae5c3ae43cc8794161ab06"
+  },
+  {
+   "cik": "0000909832",
+   "company": "Costco",
+   "ticker": "COST",
+   "share_price_usd": 1086.81,
+   "rating": "Avoid",
+   "rating_horizon_years": 3,
+   "required_return": 0.0622,
+   "expected_annual_return": 0.0287,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Avoid",
+     "expected_annual_return": 0.0201
+    },
+    "3_year": {
+     "rating": "Avoid",
+     "expected_annual_return": 0.0287
+    },
+    "5_year": {
+     "rating": "Avoid",
+     "expected_annual_return": 0.0392
+    },
+    "10_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.049
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 935.22,
+    "priced_about_right_at": 988.38,
+    "avoid_above": 1045.65,
+    "share_price_today": 1086.81
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0509,
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.139
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0572,
+     "rating": "Hold",
+     "expected_annual_return": 0.0741
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0622,
+     "rating": "Avoid",
+     "expected_annual_return": 0.0287
+    }
+   },
+   "lead_rating_before_challenges": "Strong Avoid",
+   "earnings_basis": "reported",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.25,
+     "earnings_growth": 0.07,
+     "return_on_new_investment": 0.16,
+     "advantage_years": 15.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 44.9,
+     "multiple_these_drivers_justify_today": 26.89,
+     "multiple_in_three_years": 24.63,
+     "annual_return": -0.1527
+    },
+    {
+     "name": "base",
+     "weight": 0.55,
+     "earnings_growth": 0.1,
+     "return_on_new_investment": 0.2,
+     "advantage_years": 20.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 22.3,
+     "multiple_these_drivers_justify_today": 47.09,
+     "multiple_in_three_years": 40.95,
+     "annual_return": 0.0249
+    },
+    {
+     "name": "bull",
+     "weight": 0.2,
+     "earnings_growth": 0.12,
+     "return_on_new_investment": 0.25,
+     "advantage_years": 25.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 16.4,
+     "multiple_these_drivers_justify_today": 88.28,
+     "multiple_in_three_years": 73.83,
+     "annual_return": 0.266
+    }
+   ],
+   "summary": "Costco has an excellent record: revenue growth of 9-10% a year, net margin up from 0.0256 to 0.0304 with no down year, ROE of 25-31%, and no fade in the latest quarters. The price is 52.35 times reported earnings against a steady-state multiple of 16.1. At 10% growth and a 20% return on new investment that pays for 22.3 years of advantage, and I will only argue about 20. I softened the lead's harsh bear case and raised base growth to 10%, which lifts the three-year expected return from about -2% to a low positive number of about 3% a year (to be confirmed by code). That is still clearly below the 6.22% required return, so the rating is Avoid. The lead's own cases produced Strong Avoid, so the lead's 'slight Avoid' label did not match its numbers.",
+   "would_change_view": [
+    "Net income growth stays above 13% for the next four quarters with revenue growth at or above 10% and net margin not falling below 0.0304; that would support a base case of about 22 years and move the rating to Hold.",
+    "The share price falls toward about 900 with the growth record unchanged; the rating would move to Hold or Buy.",
+    "Revenue growth falls below 7%, net margin turns down for two consecutive years, or ROE falls below 0.22; the rating would move toward Strong Avoid.",
+    "Open-market insider purchases appear at meaningful scale."
+   ],
+   "dissent": "The strongest objection not accepted is the skeptic's: the record shows no fade, with net income growth of 13% over 5 years and about 15% in the last two quarters, so a base case of 10% growth for 22 years (the 22.3 years the price pays for) is defensible. That would put the base-case return near the required return and the expected return close to Hold. I held at 20 years because the file covers only nine years of record, growth fades faster than returns, and more than 10 years is already a strong claim. If the next four quarters repeat the recent acceleration, this objection would win.",
+   "evidence_sha256": "0097b9e94973e5949f9112130b060492176f9fc5406a02faf61508ba04924903"
+  },
+  {
+   "cik": "0001045810",
+   "company": "Nvidia",
+   "ticker": "NVDA",
+   "share_price_usd": 149.3,
+   "rating": "Buy",
+   "rating_horizon_years": 3,
+   "required_return": 0.0722,
+   "expected_annual_return": 0.107,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.3448
+    },
+    "3_year": {
+     "rating": "Buy",
+     "expected_annual_return": 0.107
+    },
+    "5_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0862
+    },
+    "10_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0761
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 155.23,
+    "priced_about_right_at": 163.83,
+    "avoid_above": 173.08,
+    "share_price_today": 149.3
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0609,
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.1738
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0672,
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.1346
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0722,
+     "rating": "Buy",
+     "expected_annual_return": 0.107
+    }
+   },
+   "lead_rating_before_challenges": "Buy",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.3,
+     "earnings_growth": -0.05,
+     "return_on_new_investment": 0.1,
+     "advantage_years": 3.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "never: growth at this return adds no value, so no number of years justifies the price",
+     "multiple_these_drivers_justify_today": 12.0,
+     "multiple_in_three_years": 13.85,
+     "annual_return": -0.1605
+    },
+    {
+     "name": "base",
+     "weight": 0.5,
+     "earnings_growth": 0.15,
+     "return_on_new_investment": 0.4,
+     "advantage_years": 6.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 5.2,
+     "multiple_these_drivers_justify_today": 25.91,
+     "multiple_in_three_years": 19.25,
+     "annual_return": 0.1018
+    },
+    {
+     "name": "bull",
+     "weight": 0.2,
+     "earnings_growth": 0.25,
+     "return_on_new_investment": 0.6,
+     "advantage_years": 9.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 2.9,
+     "multiple_these_drivers_justify_today": 67.32,
+     "multiple_in_three_years": 40.97,
+     "annual_return": 0.5211
+    }
+   ],
+   "summary": "Nvidia has grown revenue about 67% a year for five years, and the latest quarter grew 106% year on year with margins holding. The price of 149.3 is 18.9 times reported trailing earnings and about 24 times earnings on a deliberately conservative 50% net margin. On the lead's own cases the code returns 10.7% a year over three years against a 7.22% required return, a gap of 3.48 points. That is Buy, and the lead's Hold label did not match its own numbers. I changed no case number, because the challenges do not supply evidence to move them. The Buy is thin and leans on a 20%-weight bull tail, so it is a modest edge, not a high-conviction call.",
+   "would_change_view": [
+    "Quarterly operating margin falling below about 50% on rising revenue would point to the bear case and move the rating toward Avoid.",
+    "Year-on-year revenue growth dropping below about 30% while capex stays above twice depreciation would mean growth is fading faster than the base case.",
+    "Receivables over revenue rising well above 0.2, or inventory growing faster than revenue, would suggest customer financing or demand weakness.",
+    "A share price above about 173 with unchanged earnings would move the three-year rating to Avoid, and above about 164 to Hold.",
+    "Filing text showing that a large share of net income comes from non-operating gains would justify a lower margin base."
+   ],
+   "dissent": "The strongest objection I did not accept is that the Buy rests on the 20%-weight bull tail, with a 52% annual return, and sits only about 4% inside the 155.23 buy-below price. The 149.3 price cannot be reconciled with the insider-sale prices of 210-226 two months earlier, because the file has no price history. If the base case earned only about 10% and the bear weight were a little higher, the rating would drop to Hold. Together with the falling cash conversion (0.8555) and a 37.5 times free-cash-flow multiple, this means the margin of safety is thin. I hold Buy because the calculated result clears the +2 point threshold on cautious inputs, but the margin is narrow and the price should be verified.",
+   "evidence_sha256": "cd5fbcb232b26da13a7720e6691cf0959de948cae5863a41f5496b2856a7d5f5"
+  },
+  {
+   "cik": "0001108524",
+   "company": "Salesforce",
+   "ticker": "CRM",
+   "share_price_usd": 197.21,
+   "rating": "Hold",
+   "rating_horizon_years": 3,
+   "required_return": 0.0672,
+   "expected_annual_return": 0.079,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.1295
+    },
+    "3_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.079
+    },
+    "5_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0731
+    },
+    "10_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0695
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 192.9,
+    "priced_about_right_at": 203.69,
+    "avoid_above": 215.28,
+    "share_price_today": 197.21
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0559,
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.1535
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0622,
+     "rating": "Buy",
+     "expected_annual_return": 0.1098
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0672,
+     "rating": "Hold",
+     "expected_annual_return": 0.079
+    }
+   },
+   "lead_rating_before_challenges": "Buy",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.25,
+     "earnings_growth": 0.04,
+     "return_on_new_investment": 0.12,
+     "advantage_years": 5.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 56.6,
+     "multiple_these_drivers_justify_today": 16.17,
+     "multiple_in_three_years": 15.41,
+     "annual_return": -0.0558
+    },
+    {
+     "name": "base",
+     "weight": 0.5,
+     "earnings_growth": 0.1,
+     "return_on_new_investment": 0.2,
+     "advantage_years": 8.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 7.6,
+     "multiple_these_drivers_justify_today": 23.55,
+     "multiple_in_three_years": 20.05,
+     "annual_return": 0.0754
+    },
+    {
+     "name": "bull",
+     "weight": 0.25,
+     "earnings_growth": 0.13,
+     "return_on_new_investment": 0.3,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 4.9,
+     "multiple_these_drivers_justify_today": 34.23,
+     "multiple_in_three_years": 27.22,
+     "annual_return": 0.2211
+    }
+   ],
+   "summary": "Salesforce is a mature, high-margin software business: operating margin rose from 0.0431 in FY2018 to 0.2006 in FY2026, and revenue growth has stayed near 9-13%. The trailing P/E of about 18 is flattered by the July 2026 quarter, where net income of 3,526,000,000 exceeded operating income of 2,331,000,000. Debt also rose to 39,288,000,000 to fund a large buyback, so I keep a 16% normal net margin, about 23 times normal earnings. The lead's 12-year bull case breached the rule that more than about ten years needs specific evidence the file does not show. Cutting it to 10 years brings the expected three-year return only slightly above the required 6.72%, which is a Hold by a small margin, not a Buy.",
+   "would_change_view": [
+    "A clean net margin of 17.5% or more on trailing revenue in the next two reported quarters, with the one-off gain stripped out, would support a Buy.",
+    "A clean net margin below 14% for a full year would move the rating to Avoid.",
+    "Quarterly revenue growth below 7% for two consecutive quarters would signal faster erosion of the seat model.",
+    "Total debt rising above about $45B, or further buybacks funded mainly by new debt.",
+    "Share price below about 175 with unchanged earnings would raise the expected return to Buy. Above about 225 would move it to Avoid."
+   ],
+   "dissent": "The skeptic's objection that I did not accept: the 16% normal margin and the 5-year, 4%-growth bear case are both too cautious. Operating margin has risen for three years and the last two quarters held about 21%. The stock is on about 11 times free cash flow, with an 8.76% buyback-plus-dividend yield and revenue growth of 10.83% to 13.27%. If a clean margin is 17.5% and the bear case is milder, the expected three-year return would clear the Buy threshold. I did not move either number because the file has no interest data to support a higher margin, and the market is pricing AI disruption risk that the bear case is meant to capture. A Hold set only about 1 point above the threshold means this dissent could be right.",
+   "evidence_sha256": "cce12a0e58a436e033d662fb3a2abfb5a8a0ca87ae60c99c9925a839392d5d6a"
+  },
+  {
+   "cik": "0001326801",
+   "company": "Meta",
+   "ticker": "META",
+   "share_price_usd": 609.89,
+   "rating": "Buy",
+   "rating_horizon_years": 3,
+   "required_return": 0.0672,
+   "expected_annual_return": 0.105,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.2171
+    },
+    "3_year": {
+     "rating": "Buy",
+     "expected_annual_return": 0.105
+    },
+    "5_year": {
+     "rating": "Buy",
+     "expected_annual_return": 0.0883
+    },
+    "10_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0769
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 640.1,
+    "priced_about_right_at": 676.46,
+    "avoid_above": 715.63,
+    "share_price_today": 609.89
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0559,
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.1939
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0622,
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.1419
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0672,
+     "rating": "Buy",
+     "expected_annual_return": 0.105
+    }
+   },
+   "lead_rating_before_challenges": "Hold",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.25,
+     "earnings_growth": 0.06,
+     "return_on_new_investment": 0.1,
+     "advantage_years": 6.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 34.5,
+     "multiple_these_drivers_justify_today": 16.63,
+     "multiple_in_three_years": 15.77,
+     "annual_return": -0.0589
+    },
+    {
+     "name": "base",
+     "weight": 0.5,
+     "earnings_growth": 0.14,
+     "return_on_new_investment": 0.15,
+     "advantage_years": 9.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 6.9,
+     "multiple_these_drivers_justify_today": 27.8,
+     "multiple_in_three_years": 22.62,
+     "annual_return": 0.12
+    },
+    {
+     "name": "bull",
+     "weight": 0.25,
+     "earnings_growth": 0.16,
+     "return_on_new_investment": 0.2,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 5.1,
+     "multiple_these_drivers_justify_today": 37.51,
+     "multiple_in_three_years": 28.66,
+     "annual_return": 0.2388
+    }
+   ],
+   "summary": "Meta has ten years of profit, a return on equity of 0.2783 in 2025, and revenue growth still running at 0.2607 year on year in the September 2026 quarter. Profit is not following revenue: operating income fell 0.3675 year on year in that quarter, and capex has roughly doubled. I kept the lead's 27% normal margin, which already takes the depreciation ramp out of the earnings base. I raised base-case earnings growth from 12% to 14% because 12% counted the same depreciation drag a second time, and I shortened the bear's collapse of advantage from five years to six. The expected three-year return should then be above the 6.72% required return by about two points or a little more, a Buy that is close to the Hold line and depends on the capex paying back.",
+   "would_change_view": [
+    "Operating income growth staying negative year on year for two more quarters while revenue growth stays above 0.20 would move the view to Hold or Avoid.",
+    "Free cash flow after stock pay staying below 25B a year while capex keeps rising would argue for a shorter advantage and a lower rating.",
+    "Operating margin recovering above 0.35 on trailing revenue while capex stays above 0.30 of revenue would strengthen the Buy.",
+    "A share price above about 680 with unchanged earnings power would move the view to Avoid on the lead's three-year price levels, and a price near 650 would move it toward Hold. Open-market insider purchases would add support."
+   ],
+   "dissent": "The strongest surviving objection comes from the forensic challenger and the lead's own concerns: the file does not show why operating income fell 0.3675 in the September 2026 quarter or why March 2026 net income exceeded operating income, so the 27% normal margin and 14% base growth are not verified. If the margin fall is structural and the capex earns below the cost of capital, the free-cash-flow-after-stock-pay yield of 0.0164 is the truer guide, and the Buy is a mistake. The expected return is only about two points above the required return, close to the Hold line, so a modestly worse base case would return the rating to Hold.",
+   "evidence_sha256": "40b04fe19e239082d7609ebb57fa6f4e0f9a24a564fb51bfebb8cbfc587226f7"
+  },
+  {
+   "cik": "0001477333",
+   "company": "Cloudflare",
+   "ticker": "NET",
+   "share_price_usd": 283.3,
+   "rating": "Strong Avoid",
+   "rating_horizon_years": 3,
+   "required_return": 0.0922,
+   "expected_annual_return": -0.2873,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.6381
+    },
+    "3_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.2873
+    },
+    "5_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.1574
+    },
+    "10_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0375
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 73.5,
+    "priced_about_right_at": 77.67,
+    "avoid_above": 82.16,
+    "share_price_today": 283.3
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0809,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.2263
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0872,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.2613
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0922,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.2873
+    }
+   },
+   "lead_rating_before_challenges": "Strong Avoid",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.3,
+     "earnings_growth": 0.18,
+     "return_on_new_investment": 0.12,
+     "advantage_years": 8.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 45.7,
+     "multiple_these_drivers_justify_today": 14.38,
+     "multiple_in_three_years": 12.79,
+     "annual_return": -0.4896
+    },
+    {
+     "name": "base",
+     "weight": 0.45,
+     "earnings_growth": 0.27,
+     "return_on_new_investment": 0.18,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 19.8,
+     "multiple_these_drivers_justify_today": 36.44,
+     "multiple_in_three_years": 24.48,
+     "annual_return": -0.3118
+    },
+    {
+     "name": "bull",
+     "weight": 0.25,
+     "earnings_growth": 0.35,
+     "return_on_new_investment": 0.25,
+     "advantage_years": 12.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 13.3,
+     "multiple_these_drivers_justify_today": 113.38,
+     "multiple_in_three_years": 61.03,
+     "annual_return": -0.0004
+    }
+   ],
+   "summary": "Cloudflare is a high-quality, fast-growing infrastructure business whose revenue growth has re-accelerated to 39% in the latest quarter, but it has never reported an annual profit. At $283.30 it trades at 37 times revenue, with free cash flow negative once stock pay is counted. Even on a mature 25% net margin the price is well over 100 times normal earnings, against a steady-state multiple of 10.8. I softened the bear case and raised the margin, and the cases still give a three-year return far below the 9.22% required return. The code's Strong Avoid is the honest label. The lead's Avoid came from narrative, not from any case input.",
+   "would_change_view": [
+    "GAAP operating margin turns positive and reaches 10% or more on a trailing-four-quarter basis while revenue growth stays above 30%.",
+    "Stock-based compensation falls below about 15% of revenue while growth holds, so free cash flow after stock pay turns positive.",
+    "The share price falls to a level near 20 times revenue or lower with growth intact.",
+    "Filings show a sustained margin above 20% with returns on new investment evidenced, which would support a runway beyond 12 years.",
+    "Footnotes show no convertible debt, or the June 2026 operating loss is shown to be a one-off with a clear explanation."
+   ],
+   "dissent": "The strongest objection I did not accept is the skeptic's: that a business growing 38-41% a year, with growth speeding up and large deferred revenue, deserves a longer runway (14 years) and a higher margin (28%), and that the model's 10.8 steady-state multiple punishes a compounder whose advantage may last well beyond a decade. If that is right, the bull case is worth much more and the expected return rises sharply. I held back because the file shows no year of profit, no positive return on equity and a flat margin over FY2024-25. Beyond ten years needs evidence the file does not contain. Even the skeptic concedes the result stays Avoid or worse.",
+   "evidence_sha256": "fd4399c5a1470cb57bb7b28fadb2c6cc22cd5c87e34ce28e7ebafb9ae64addaf"
+  },
+  {
+   "cik": "0001543151",
+   "company": "Uber",
+   "ticker": "UBER",
+   "share_price_usd": 66.35,
+   "rating": "Hold",
+   "rating_horizon_years": 3,
+   "required_return": 0.0872,
+   "expected_annual_return": 0.0865,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.152
+    },
+    "3_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0865
+    },
+    "5_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0839
+    },
+    "10_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0837
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 62.77,
+    "priced_about_right_at": 66.23,
+    "avoid_above": 69.96,
+    "share_price_today": 66.35
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0759,
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.152
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0822,
+     "rating": "Buy",
+     "expected_annual_return": 0.1141
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0872,
+     "rating": "Hold",
+     "expected_annual_return": 0.0865
+    }
+   },
+   "lead_rating_before_challenges": "Hold",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.25,
+     "earnings_growth": 0.07,
+     "return_on_new_investment": 0.12,
+     "advantage_years": 6.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "more than 60",
+     "multiple_these_drivers_justify_today": 12.79,
+     "multiple_in_three_years": 12.14,
+     "annual_return": -0.1246
+    },
+    {
+     "name": "base",
+     "weight": 0.55,
+     "earnings_growth": 0.14,
+     "return_on_new_investment": 0.25,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 9.9,
+     "multiple_these_drivers_justify_today": 24.19,
+     "multiple_in_three_years": 19.72,
+     "annual_return": 0.0891
+    },
+    {
+     "name": "bull",
+     "weight": 0.2,
+     "earnings_growth": 0.18,
+     "return_on_new_investment": 0.35,
+     "advantage_years": 13.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 6.6,
+     "multiple_these_drivers_justify_today": 45.0,
+     "multiple_in_three_years": 33.85,
+     "annual_return": 0.3434
+    }
+   ],
+   "summary": "Uber is now a real profit and cash generator, with trailing operating income of $7.034B on $56.526B of revenue. At a normalised 10% net margin the stock trades near 24x earnings, which the multiple model says pays for about ten years of mid-teens earnings growth. That is about what a young network business with revenue growth fading to 9.65% and an autonomous-vehicle threat can plausibly deliver. Code's expected return is 8.65% a year against a required 8.72%, so the stock is priced about right and I rate it Hold. None of the challenges produced evidence strong enough to move a number in the cases.",
+   "would_change_view": [
+    "Trailing operating margin above 0.14 with revenue growth holding at or above 0.12 would make a 10% normal margin too low and move the rating toward Buy.",
+    "Revenue growth below 8% for two consecutive quarters, with operating margin no longer expanding, would move the rating toward Avoid.",
+    "A price below about 62.77 with unchanged fundamentals would give a Buy on the three-year price levels. A price above about 69.96 would give an Avoid.",
+    "Filing text showing that tax benefits and equity revaluations explain most of the gap between operating income and net income would firm up the 10% margin. Text showing recurring losses on the equity stakes would argue for a lower one.",
+    "Unscheduled officer sales of more than a few million dollars after the recent purchases would weaken the insider signal."
+   ],
+   "dissent": "The skeptic's strongest objection, which I did not accept, is that a 10% normal margin lags the business. Trailing operating margin is already 12.4%, operating income is growing about 30% a year, and free cash flow after stock pay yields 5.83%, so a 12-13% normal margin would put the stock in Buy territory. The forensic challenger makes the opposite case, that the 25% return and 14% growth are unsupported and the debt-funded buybacks and stalling margin point to Avoid. I rejected both. The expected return is within 0.07 points of the required return, so the Hold is sensitive to the margin and growth assumptions, and each of them is a judgment the file cannot settle.",
+   "evidence_sha256": "5499b7ddaa444406f2c074b83f7ca9f7efd49965d881300d8b83b11dcff84ade"
+  },
+  {
+   "cik": "0001620533",
+   "company": "Shake Shack",
+   "ticker": "SHAK",
+   "share_price_usd": 76.52,
+   "rating": "Strong Avoid",
+   "rating_horizon_years": 3,
+   "required_return": 0.0822,
+   "expected_annual_return": 0.0181,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0128
+    },
+    "3_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": 0.0181
+    },
+    "5_year": {
+     "rating": "Avoid",
+     "expected_annual_return": 0.0393
+    },
+    "10_year": {
+     "rating": "Avoid",
+     "expected_annual_return": 0.0583
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 60.31,
+    "priced_about_right_at": 63.72,
+    "avoid_above": 67.39,
+    "share_price_today": 76.52
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0709,
+     "rating": "Buy",
+     "expected_annual_return": 0.1032
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0772,
+     "rating": "Avoid",
+     "expected_annual_return": 0.0539
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0822,
+     "rating": "Strong Avoid",
+     "expected_annual_return": 0.0181
+    }
+   },
+   "lead_rating_before_challenges": "Strong Avoid",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.25,
+     "earnings_growth": 0.09,
+     "return_on_new_investment": 0.1,
+     "advantage_years": 7.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "more than 60",
+     "multiple_these_drivers_justify_today": 13.51,
+     "multiple_in_three_years": 12.93,
+     "annual_return": -0.1997
+    },
+    {
+     "name": "base",
+     "weight": 0.5,
+     "earnings_growth": 0.15,
+     "return_on_new_investment": 0.15,
+     "advantage_years": 12.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 16.5,
+     "multiple_these_drivers_justify_today": 25.22,
+     "multiple_in_three_years": 21.02,
+     "annual_return": -0.0129
+    },
+    {
+     "name": "bull",
+     "weight": 0.25,
+     "earnings_growth": 0.2,
+     "return_on_new_investment": 0.2,
+     "advantage_years": 15.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 9.7,
+     "multiple_these_drivers_justify_today": 57.31,
+     "multiple_in_three_years": 42.04,
+     "annual_return": 0.2977
+    }
+   ],
+   "summary": "Shake Shack is a real growth business, with revenue compounding about 20% a year and profits now positive. At $76.52 the stock trades at 74 times trailing earnings, and still about 33 times earnings even if I assume a 6% net margin, which is above anything in the ten-year record. The steady-state multiple is 12.2 and the required return is 8.22%. I make modest changes to the lead's cases, shifting some weight from the bear to the base and softening the bear's severity, and my estimate still leaves the expected three-year return about 6 points below the required return. That sits on the Strong Avoid/Avoid line, and the rating follows the code output. The May director and CEO buying near $61 is a real positive, but the stock is about 25% above that level and one ten-percent-owner director supplied most of the money.",
+   "would_change_view": [
+    "Trailing twelve-month net margin sustained above 6% with operating income above 100M, which would support the normalised basis.",
+    "Return on equity above 15% while revenue growth stays above 15%, which would show high returns on new stores.",
+    "A share price near or below about $60, which would give a margin of safety against the base case.",
+    "Trailing twelve-month net income falling below 40M, or revenue growth under 10%, which would make the case worse."
+   ],
+   "dissent": "The strongest objection I did not accept is the skeptic's case for a longer base advantage and a higher return: nine years of about 20% revenue growth with no fade, 14 to 15 years of advantage and an 18% return on new investment, which would lift the expected return by 2 to 3 points and probably move the rating to Avoid. The sound part of it is that revenue growth has held at 15% to 17% and the insiders bought near $61. I did not accept it because revenue growth is not profit growth. The record shows six profitable years in ten, a peak return on equity of 0.0946, and a normalised margin already above any year on file. Moving the base past ten years needs evidence of returns, not only of unit growth.",
+   "evidence_sha256": "966be201653dbaecf0a8dabbd21022c5fd001b2d9eabd2e68e8f336f597babf4"
+  },
+  {
+   "cik": "0001636222",
+   "company": "Wingstop",
+   "ticker": "WING",
+   "share_price_usd": 148.82,
+   "rating": "Hold",
+   "rating_horizon_years": 3,
+   "required_return": 0.0672,
+   "expected_annual_return": 0.055,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Buy",
+     "expected_annual_return": 0.12
+    },
+    "3_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.055
+    },
+    "5_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0553
+    },
+    "10_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0584
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 136.26,
+    "priced_about_right_at": 143.87,
+    "avoid_above": 152.09,
+    "share_price_today": 148.82
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0559,
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.1365
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0622,
+     "rating": "Buy",
+     "expected_annual_return": 0.0887
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0672,
+     "rating": "Hold",
+     "expected_annual_return": 0.055
+    }
+   },
+   "lead_rating_before_challenges": "Avoid",
+   "earnings_basis": "reported",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.3,
+     "earnings_growth": 0.04,
+     "return_on_new_investment": 0.15,
+     "advantage_years": 7.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "more than 60",
+     "multiple_these_drivers_justify_today": 17.06,
+     "multiple_in_three_years": 16.17,
+     "annual_return": -0.1648
+    },
+    {
+     "name": "base",
+     "weight": 0.45,
+     "earnings_growth": 0.1,
+     "return_on_new_investment": 0.35,
+     "advantage_years": 13.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 13.6,
+     "multiple_these_drivers_justify_today": 33.61,
+     "multiple_in_three_years": 28.61,
+     "annual_return": 0.0557
+    },
+    {
+     "name": "bull",
+     "weight": 0.25,
+     "earnings_growth": 0.13,
+     "return_on_new_investment": 0.45,
+     "advantage_years": 18.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 9.4,
+     "multiple_these_drivers_justify_today": 64.67,
+     "multiple_in_three_years": 52.46,
+     "annual_return": 0.3174
+    }
+   ],
+   "summary": "Wingstop is an asset-light franchisor with a nine-year record of about 24% revenue growth and a stable operating margin of roughly 26-28%. Growth is clearly slowing: quarterly revenue growth has fallen from 38.8% to 5.4% in two years. At $148.82 (34.7 times trailing earnings) the price still pays for about 14-22 years of advantage at 8-10% growth, which is a full price. After two modest changes to the cases (a softer bear and a slightly higher base growth rate), the expected three-year return lands close to the 6.72% required return. That makes this a marginal Hold rather than an Avoid. The multiple has already fallen to 0.45 of its five-year median, so much of the slowdown is priced in. The leverage, the cash conversion and the buyback pace keep the risk skewed to the downside.",
+   "would_change_view": [
+    "Quarterly revenue growth stabilising above 8% for two consecutive quarters with operating income growth above 10% would move the base case toward Buy.",
+    "Quarterly revenue growth falling below 4% or operating income growth turning negative for two quarters would move the rating to Avoid.",
+    "A share price below about $120 with TTM EPS holding at 4.29 would push the expected return clearly above the hurdle.",
+    "Debt rising above 7 times operating income, or TTM net margin falling below about 14%, would move toward Avoid or Strong Avoid.",
+    "Open-market purchases by officers or directors near current prices would be a positive signal."
+   ],
+   "dissent": "The strongest objection I did not accept is the forensic point on cash. Free cash flow was flat at 105.6M in both FY2024 and FY2025 while 254.2M went to buybacks and dividends. Free cash flow after stock pay is only a 2.0% yield, and cash has fallen to 104.8M against 1.2B of debt. Per-share growth of 10% leans on buybacks that cannot continue without more borrowing, and the required return carries no leverage premium. On that view the base growth should be about 8%, the bear weight should stay at 0.30 with its original harshness, and the rating should remain Avoid.",
+   "evidence_sha256": "4e7fcf2358704d0e9278198f02e62feb2f1c5862684eab985d6e27f55c612b08"
+  },
+  {
+   "cik": "0001640147",
+   "company": "Snowflake",
+   "ticker": "SNOW",
+   "share_price_usd": 267.72,
+   "rating": "Strong Avoid",
+   "rating_horizon_years": 3,
+   "required_return": 0.0922,
+   "expected_annual_return": -0.0807,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.2147
+    },
+    "3_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0807
+    },
+    "5_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0225
+    },
+    "10_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": 0.03
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 151.33,
+    "priced_about_right_at": 159.77,
+    "avoid_above": 168.85,
+    "share_price_today": 267.72
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0809,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0141
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0872,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0525
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0922,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0807
+    }
+   },
+   "lead_rating_before_challenges": "Strong Avoid",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.25,
+     "earnings_growth": 0.18,
+     "return_on_new_investment": 0.18,
+     "advantage_years": 8.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 26.8,
+     "multiple_these_drivers_justify_today": 20.13,
+     "multiple_in_three_years": 15.96,
+     "annual_return": -0.3269
+    },
+    {
+     "name": "base",
+     "weight": 0.45,
+     "earnings_growth": 0.23,
+     "return_on_new_investment": 0.25,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 17.0,
+     "multiple_these_drivers_justify_today": 37.22,
+     "multiple_in_three_years": 25.84,
+     "annual_return": -0.1744
+    },
+    {
+     "name": "bull",
+     "weight": 0.3,
+     "earnings_growth": 0.3,
+     "return_on_new_investment": 0.35,
+     "advantage_years": 14.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 11.5,
+     "multiple_these_drivers_justify_today": 133.58,
+     "multiple_in_three_years": 78.85,
+     "annual_return": 0.265
+    }
+   ],
+   "summary": "Snowflake is a fast-growing consumption-software business. Revenue growth has risen for four straight quarters to 35%, and the operating loss is narrowing. But the $93.5B price is 17 times revenue, with a 1.2% free cash flow yield that turns negative once stock pay is counted. Even on a generous 20% normal net margin the price is about 86 times earnings, and the multiple model says only a very long period of high growth and high returns would justify it. The lead's headline 'Avoid' did not match its own code output, which was Strong Avoid. After a modest softening of the bear case the code output is still Strong Avoid, so I state that.",
+   "would_change_view": [
+    "Revenue growth holds at 33% or above for four more quarters while GAAP operating margin reaches -10% or better, which would support the bull case.",
+    "Stock pay falls below 25% of revenue and the free cash flow after stock pay yield turns positive.",
+    "The share price falls toward $135, which the code gives as the three-year 'priced about right' level on unchanged cases.",
+    "Debt disclosure shows large net cash and low leverage, or retention and customer data show durable consumption growth.",
+    "Revenue growth drops below 25% or gross margin falls, which would confirm the bear case."
+   ],
+   "dissent": "The strongest objection I did not accept is the skeptic's: the 20% normal margin may be too low and the base case too conservative. The operating margin has moved from -92% to about -17% in the latest quarter, free cash flow is $1.12B, and incremental returns look high because capex is only 2% of revenue. A margin of 26% or more, 27% growth and 11 years would raise the expected return and narrow the gap to the required return. I held back because no profitable year exists in the record, stock pay is a real cost that dilutes owners, and even the skeptic concedes the result stays below the required return.",
+   "evidence_sha256": "8d271d7ac0ed0c3481e9e937d4e297422b91e439fad41bc2c932109c9c9fb7cf"
+  },
+  {
+   "cik": "0001671933",
+   "company": "Trade Desk",
+   "ticker": "TTD",
+   "share_price_usd": 14.09,
+   "rating": "Hold",
+   "rating_horizon_years": 3,
+   "required_return": 0.0672,
+   "expected_annual_return": 0.0679,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Buy",
+     "expected_annual_return": 0.11
+    },
+    "3_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0679
+    },
+    "5_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0654
+    },
+    "10_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0645
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 13.37,
+    "priced_about_right_at": 14.12,
+    "avoid_above": 14.91,
+    "share_price_today": 14.09
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0559,
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.1376
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0622,
+     "rating": "Buy",
+     "expected_annual_return": 0.0967
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0672,
+     "rating": "Hold",
+     "expected_annual_return": 0.0679
+    }
+   },
+   "lead_rating_before_challenges": "Hold",
+   "earnings_basis": "reported",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.3,
+     "earnings_growth": 0.0,
+     "return_on_new_investment": 0.08,
+     "advantage_years": 2.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "never: growth at this return adds no value, so no number of years justifies the price",
+     "multiple_these_drivers_justify_today": 14.88,
+     "multiple_in_three_years": 14.88,
+     "annual_return": -0.0457
+    },
+    {
+     "name": "base",
+     "weight": 0.5,
+     "earnings_growth": 0.08,
+     "return_on_new_investment": 0.18,
+     "advantage_years": 6.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 7.2,
+     "multiple_these_drivers_justify_today": 19.46,
+     "multiple_in_three_years": 17.13,
+     "annual_return": 0.0497
+    },
+    {
+     "name": "bull",
+     "weight": 0.2,
+     "earnings_growth": 0.14,
+     "return_on_new_investment": 0.25,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 3.4,
+     "multiple_these_drivers_justify_today": 35.23,
+     "multiple_in_three_years": 27.66,
+     "annual_return": 0.2837
+    }
+   ],
+   "summary": "Trade Desk has a strong nine-year growth record, but revenue growth has slid to -0.47% and the latest quarter's net income fell 67% against a year ago. At $14.09 the stock is on about 20 times trailing earnings, which the model says pays for roughly 7 years of advantage at 8% growth and a 20% return on new investment. The three cases give an expected return of 6.79% a year against a required 6.72%, so Hold. That margin is thin: the earnings base is probably overstated and the recovery case is unproven, and these roughly offset. I accept no case changes, because the challenges either cancel each other or restate what the cases already carry.",
+   "would_change_view": [
+    "Revenue growth against a year ago back above 10% for two consecutive quarters with operating margin above 20% would move the rating toward Buy.",
+    "Q4 2026 net income well below the 186,950,000 of Q4 2025 with revenue growth below -5% and operating margin under 10% would move the rating to Avoid, because the trailing earnings base would fall further.",
+    "Cash and short-term investments falling below about 1,000,000,000 while buybacks continue would remove the balance-sheet support.",
+    "A recovery in quarterly net margin to the 13-15% range on flat revenue would show the 2026 weakness was cost-driven and would support a normal_margin basis and a higher rating."
+   ],
+   "dissent": "The forensic's point on the earnings base is the strongest objection I did not accept. Trailing earnings of 0.69 still include Q4 2025 net income of 186,950,000, while the three 2026 quarters earned far less. If Q4 2026 is weak, trailing earnings fall further and the 20x multiple is really higher. The Hold rests on an expected return only 0.07 points above the required return, with a 20% bull case at a 28% annual return carrying it. A modest haircut to the base, or a lighter bull case, would move the rating to Avoid. I left the cases unchanged because the skeptic argues the opposite on the same unknown, but the Hold is fragile and leans toward Avoid if Q4 disappoints.",
+   "evidence_sha256": "435e75aecddc411c80c87143c0fba62ce37d39aa873c7eed7d1abcc7ede9e1df"
+  },
+  {
+   "cik": "0001682852",
+   "company": "Moderna",
+   "ticker": "MRNA",
+   "share_price_usd": 220.84,
+   "rating": "Strong Avoid",
+   "rating_horizon_years": 3,
+   "required_return": 0.1022,
+   "expected_annual_return": -0.5129,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.8905
+    },
+    "3_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.5129
+    },
+    "5_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.3299
+    },
+    "10_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.1511
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 18.05,
+    "priced_about_right_at": 19.05,
+    "avoid_above": 20.13,
+    "share_price_today": 220.84
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0909,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.4855
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0972,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.5012
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.1022,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.5129
+    }
+   },
+   "lead_rating_before_challenges": "Strong Avoid",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.35,
+     "earnings_growth": 0.05,
+     "return_on_new_investment": 0.08,
+     "advantage_years": 3.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "never: growth at this return adds no value, so no number of years justifies the price",
+     "multiple_these_drivers_justify_today": 9.48,
+     "multiple_in_three_years": 9.78,
+     "annual_return": -0.6005
+    },
+    {
+     "name": "base",
+     "weight": 0.45,
+     "earnings_growth": 0.18,
+     "return_on_new_investment": 0.15,
+     "advantage_years": 7.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 48.5,
+     "multiple_these_drivers_justify_today": 13.92,
+     "multiple_in_three_years": 11.9,
+     "annual_return": -0.5339
+    },
+    {
+     "name": "bull",
+     "weight": 0.2,
+     "earnings_growth": 0.3,
+     "return_on_new_investment": 0.25,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 18.7,
+     "multiple_these_drivers_justify_today": 45.44,
+     "multiple_in_three_years": 28.21,
+     "annual_return": -0.3122
+    }
+   ],
+   "summary": "At $220.84 Moderna is valued at about $95.0B on trailing revenue of $2.5B and a trailing net loss of $2.8B. Revenue has fallen from $19.3B in 2022 to $1.9B in 2025, and 8 of the last 10 years were losses. The September 2026 quarter shows a $162M profit on $1.3B of revenue, which is real but a single quarter. Even on a generous 20% normal margin the price is about 188 times normal earnings. Every case, including a bull case of 30% growth for 10 years, is valued far below the price. I kept the lead's numbers because none of the challenges moves the rating. The gap to the Strong Avoid line is more than 60 points of annual return. The one genuine unknown is whatever lifted the share price from about $49 in February to $220 now, and the file does not explain it.",
+   "would_change_view": [
+    "Trailing-twelve-month revenue above about $6B with positive net income for four consecutive quarters, showing the recovery is not a single seasonal quarter",
+    "A normal net margin demonstrably above 25% on that revenue with R&D held below revenue",
+    "Evidence (news, trial data, contracts) explaining the move from about $49 to $220 that supports a much larger earnings base",
+    "Open-market insider purchases at current prices",
+    "A share price falling toward the range where the cases' value is reached (market value to revenue near the 10.5x upper quartile)"
+   ],
+   "dissent": "The strongest surviving objection, from the forensic and skeptic reviews, is that the whole valuation rests on a margin applied to trough trailing revenue of $2.5B. It also ignores whatever event lifted the stock from about $49 to $220 this year, which may be trial data, approvals or contracts. If the market is pricing a revenue rebuild toward the 2021-22 level, the earnings base could be several times larger and the return figures of about -51% a year would overstate the downside. I did not accept this because the bull case already allows 30% growth for 10 years. That growth rebuilds revenue beyond the 2021-22 peak at a constant margin, and it still falls short of the price. The objection does mean the size of the loss is uncertain, though not the rating.",
+   "evidence_sha256": "1c9ea4dd069aabc3d2b202c39383ce33f1d37f41248a4aa07c6db952408bbf07"
+  },
+  {
+   "cik": "0001783879",
+   "company": "Robinhood",
+   "ticker": "HOOD",
+   "share_price_usd": 65.78,
+   "rating": "Avoid",
+   "rating_horizon_years": 3,
+   "required_return": 0.0822,
+   "expected_annual_return": 0.038,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0821
+    },
+    "3_year": {
+     "rating": "Avoid",
+     "expected_annual_return": 0.038
+    },
+    "5_year": {
+     "rating": "Avoid",
+     "expected_annual_return": 0.049
+    },
+    "10_year": {
+     "rating": "Avoid",
+     "expected_annual_return": 0.061
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 55.08,
+    "priced_about_right_at": 58.15,
+    "avoid_above": 61.44,
+    "share_price_today": 65.78
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0709,
+     "rating": "Buy",
+     "expected_annual_return": 0.1081
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0772,
+     "rating": "Hold",
+     "expected_annual_return": 0.0674
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0822,
+     "rating": "Avoid",
+     "expected_annual_return": 0.038
+    }
+   },
+   "lead_rating_before_challenges": "Strong Avoid",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.25,
+     "earnings_growth": 0.05,
+     "return_on_new_investment": 0.12,
+     "advantage_years": 5.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "more than 60",
+     "multiple_these_drivers_justify_today": 13.13,
+     "multiple_in_three_years": 12.57,
+     "annual_return": -0.2106
+    },
+    {
+     "name": "base",
+     "weight": 0.55,
+     "earnings_growth": 0.15,
+     "return_on_new_investment": 0.22,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 12.8,
+     "multiple_these_drivers_justify_today": 26.85,
+     "multiple_in_three_years": 21.48,
+     "annual_return": 0.012
+    },
+    {
+     "name": "bull",
+     "weight": 0.2,
+     "earnings_growth": 0.2,
+     "return_on_new_investment": 0.35,
+     "advantage_years": 15.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 7.8,
+     "multiple_these_drivers_justify_today": 73.51,
+     "multiple_in_three_years": 52.75,
+     "annual_return": 0.4201
+    }
+   ],
+   "summary": "Robinhood earned $1.883B on $4.473B of revenue in 2025, and trailing earnings are $2.16 a share. At $65.78 the stock trades at 30.5 times those earnings. The record is short, with 3 profitable years in the last ten, and the earnings depend on trading, crypto and interest income that swing with markets. I accepted the challenges that the lead's 33% normal margin and 30% bear case were too harsh. I moved the margin to 36%, softened the bear case and raised base growth to 15%. The cases still value the stock below today's price, so I expect it to trail the market over three years. The lead's 'Avoid' headline did not match its own cases, which produced Strong Avoid. My revised cases are meant to give Avoid, but I have not seen the code's output for them.",
+   "would_change_view": [
+    "Net margin stays at or above 40% for several quarters, including in a weak trading or crypto period, which would show the lead's cyclicality concern was overdone.",
+    "Net income growth against a year earlier turns positive and stays positive for four quarters, with revenue growth back above 20%.",
+    "The share price falls to roughly $50 or below with no deterioration in the business, which would put it near the cases' value.",
+    "Further unplanned open-market buying by several insiders at or below today's price.",
+    "Net margin below 25% for two or more quarters, or revenue growth turning negative, which would move the rating toward Strong Avoid."
+   ],
+   "dissent": "The strongest objection I did not accept is the skeptic's: the cost base has been structurally reset (R&D 7.9% and stock pay 6.8% of revenue), ROE is rising to 20.6%, and returns on new investment in a low-capital software business are probably understated by ROE. So 12 or more years at a 25% return and a margin nearer 38% would be more consistent with the record, and would put the stock closer to Hold. I held back because profits have lasted only two years, no weak-market year is on record, and an advantage beyond ten years is a strong claim.",
+   "evidence_sha256": "1c36416ce7524ebd4e04b5890ececc6d68c7c41ef663cbb52980e0b533e0f5ff"
+  },
+  {
+   "cik": "0001792789",
+   "company": "DoorDash",
+   "ticker": "DASH",
+   "share_price_usd": 166.4,
+   "rating": "Strong Avoid",
+   "rating_horizon_years": 3,
+   "required_return": 0.0822,
+   "expected_annual_return": -0.0258,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.1292
+    },
+    "3_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0258
+    },
+    "5_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": 0.0108
+    },
+    "10_year": {
+     "rating": "Avoid",
+     "expected_annual_return": 0.0421
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 115.26,
+    "priced_about_right_at": 121.72,
+    "avoid_above": 128.67,
+    "share_price_today": 166.4
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0709,
+     "rating": "Avoid",
+     "expected_annual_return": 0.0445
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0772,
+     "rating": "Strong Avoid",
+     "expected_annual_return": 0.0037
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0822,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0258
+    }
+   },
+   "lead_rating_before_challenges": "Strong Avoid",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.2,
+     "earnings_growth": 0.08,
+     "return_on_new_investment": 0.15,
+     "advantage_years": 7.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "more than 60",
+     "multiple_these_drivers_justify_today": 15.23,
+     "multiple_in_three_years": 13.92,
+     "annual_return": -0.2956
+    },
+    {
+     "name": "base",
+     "weight": 0.55,
+     "earnings_growth": 0.18,
+     "return_on_new_investment": 0.25,
+     "advantage_years": 11.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 15.0,
+     "multiple_these_drivers_justify_today": 36.88,
+     "multiple_in_three_years": 27.68,
+     "annual_return": -0.046
+    },
+    {
+     "name": "bull",
+     "weight": 0.25,
+     "earnings_growth": 0.22,
+     "return_on_new_investment": 0.35,
+     "advantage_years": 14.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 10.9,
+     "multiple_these_drivers_justify_today": 79.46,
+     "multiple_in_three_years": 54.47,
+     "annual_return": 0.2343
+    }
+   ],
+   "summary": "DoorDash is a dominant, fast-growing delivery platform whose profits are only about two years old. At $166.40 it trades on 68.5 times trailing earnings, a 2.97% free cash flow yield and a 1.53% yield after stock pay. On a normal net margin of 8% (about 53.7 times those earnings) the lead's cases produced a three-year expected return of -4.0% a year, 12.2 points below the 8.22% required return. After my small changes the expected return is still slightly negative, so the rating follows the cases and is Strong Avoid, not the lead's manual Avoid. The director's $100M purchase and the pullback in the multiple against its own history are real but cannot offset a price that pays for about 15 years of 18% growth in a business with a short profit record.",
+   "would_change_view": [
+    "Trailing operating margin at 8% or more for four consecutive quarters with stock pay under 6% of revenue: this would support a normal net margin of 10% or more and could move the rating to Hold.",
+    "Organic revenue growth above 25% with operating income growing faster than revenue in each of the next four quarters.",
+    "A share price below about $123 on the same earnings, which would move the stock out of Avoid on the lead's original cases.",
+    "Operating margin falling back below 4% for two quarters, or revenue growth under 15%, which would confirm the bear case.",
+    "A 10-K/A that restates results, or unscheduled insider selling at prices below today's."
+   ],
+   "dissent": "The skeptic's strongest objection, which I did not accept, is that 8% understates normal earnings power. The September 2026 quarter earned 442M on 4,616M revenue (about 9.6% operating margin), stock pay has fallen from 12.6% to 7.7% of revenue, and a net margin of 10-11% would put normalised EPS near 4.1. On that basis the same cases would give an expected return near the required return, around Hold. The call is decisive and not safe: I rejected it because the same year's quarters swung between roughly 3.5% and 9.6% operating margin, the tax charge is near zero, and the file has no footnotes or guidance to show the September quarter is repeatable.",
+   "evidence_sha256": "f6506a194a9602cd9347189d2c4b2cc526ef7ad610bd6b2a8cb237435b6cc4cd"
+  },
+  {
+   "cik": "0001818874",
+   "company": "SoFi",
+   "ticker": "SOFI",
+   "share_price_usd": 13.07,
+   "rating": "Hold",
+   "rating_horizon_years": 3,
+   "required_return": 0.0772,
+   "expected_annual_return": 0.0604,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0751
+    },
+    "3_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0604
+    },
+    "5_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0647
+    },
+    "10_year": {
+     "rating": "Hold",
+     "expected_annual_return": 0.0677
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 11.77,
+    "priced_about_right_at": 12.45,
+    "avoid_above": 13.19,
+    "share_price_today": 13.07
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0659,
+     "rating": "Strong Buy",
+     "expected_annual_return": 0.1549
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0722,
+     "rating": "Buy",
+     "expected_annual_return": 0.1002
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0772,
+     "rating": "Hold",
+     "expected_annual_return": 0.0604
+    }
+   },
+   "lead_rating_before_challenges": "Avoid",
+   "earnings_basis": "reported",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.3,
+     "earnings_growth": 0.08,
+     "return_on_new_investment": 0.08,
+     "advantage_years": 4.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "more than 60",
+     "multiple_these_drivers_justify_today": 13.09,
+     "multiple_in_three_years": 12.99,
+     "annual_return": -0.1117
+    },
+    {
+     "name": "base",
+     "weight": 0.45,
+     "earnings_growth": 0.2,
+     "return_on_new_investment": 0.12,
+     "advantage_years": 9.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 8.9,
+     "multiple_these_drivers_justify_today": 23.53,
+     "multiple_in_three_years": 18.82,
+     "annual_return": 0.08
+    },
+    {
+     "name": "bull",
+     "weight": 0.25,
+     "earnings_growth": 0.22,
+     "return_on_new_investment": 0.15,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 6.2,
+     "multiple_these_drivers_justify_today": 35.12,
+     "multiple_in_three_years": 25.42,
+     "annual_return": 0.2315
+    }
+   ],
+   "summary": "The lead's own cases produced Avoid, not Hold: expected return 4.6% a year against a 7.72% required return. The lead's summary should not have called that 'close'. I changed one number, the base-case earnings growth (17% to 20%), because the price already pays for about 9 years at 20% growth and 12% return, and the recent run-rate and stabilising share count support it. With that change I expect the cases to land near the Hold/Avoid line, with Hold on the better side. The case is thin: the profit record is two years, credit quality is invisible, and the stock has already roughly halved from its $28 level while earnings rose.",
+   "would_change_view": [
+    "TTM ROE rising above 12% for four consecutive quarters with a flat or falling share count would move the view toward Buy.",
+    "A share price below about $10 with quarterly net income still growing year on year would move the view toward Buy.",
+    "Quarterly net income falling year on year, or quarterly EPS falling back below 0.12, would move the view toward Avoid.",
+    "Disclosed rises in charge-offs or funding costs that cut net income would move the view toward Avoid.",
+    "Diluted shares resuming growth above 10% a year while ROE stays below 8% would move the view toward Avoid."
+   ],
+   "dissent": "The forensic challenger's earnings-quality objection is the strongest I did not fully accept. TTM net income of 737,861,000 exceeds TTM revenue of 616,767,000, quarterly net income is lumpy (332,473,000 then 71,116,000), operating cash flow was -3,742,458,000 in FY2025, and revenue growth slowed to 0.0421 while profit grew 0.7289. If the profit step-up rests on provisions, gains or tax effects, the 20% base is too high and the rating is Avoid. I held the base because FY2025 tax was a normal charge and the revenue field is not net revenue, but I cannot prove the earnings are clean from this file.",
+   "evidence_sha256": "028eec31bc63c40781127757645dbd0079a086cc8c7c4f376f0e7331d053d4d1"
+  },
+  {
+   "cik": "0001874178",
+   "company": "Rivian",
+   "ticker": "RIVN",
+   "share_price_usd": 11.71,
+   "rating": "Strong Avoid",
+   "rating_horizon_years": 3,
+   "required_return": 0.1022,
+   "expected_annual_return": -0.2531,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.6493
+    },
+    "3_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.2531
+    },
+    "5_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.1202
+    },
+    "10_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0154
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 3.19,
+    "priced_about_right_at": 3.38,
+    "avoid_above": 3.59,
+    "share_price_today": 11.71
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0909,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.1954
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0972,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.2283
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.1022,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.2531
+    }
+   },
+   "lead_rating_before_challenges": "Strong Avoid",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.35,
+     "earnings_growth": 0.08,
+     "return_on_new_investment": 0.04,
+     "advantage_years": 3.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "never: growth at this return adds no value, so no number of years justifies the price",
+     "multiple_these_drivers_justify_today": 6.32,
+     "multiple_in_three_years": 9.78,
+     "annual_return": -0.3581
+    },
+    {
+     "name": "base",
+     "weight": 0.45,
+     "earnings_growth": 0.2,
+     "return_on_new_investment": 0.11,
+     "advantage_years": 7.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "more than 60",
+     "multiple_these_drivers_justify_today": 9.58,
+     "multiple_in_three_years": 9.68,
+     "annual_return": -0.2796
+    },
+    {
+     "name": "bull",
+     "weight": 0.2,
+     "earnings_growth": 0.3,
+     "return_on_new_investment": 0.16,
+     "advantage_years": 10.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 12.4,
+     "multiple_these_drivers_justify_today": 26.77,
+     "multiple_in_three_years": 18.56,
+     "annual_return": -0.0095
+    }
+   ],
+   "summary": "Rivian has lost money in every reported year. It still burns cash (free cash flow yield -14.7%) and has added shares fast (1,220M to 1,446M in a year). Revenue growth is real (Q3 2026 up 38%) and gross profit has been positive for several quarters, but the operating loss is still about 0.88B a quarter. At $11.71 the price needs a profitable, scaled automaker with a long growth runway, and the file shows no profit yet. I raised the base and bull growth and the base return on new investment, and lowered the bear weight. The cases still land well below the price, so the rating is Strong Avoid, as the lead's own case table already implied.",
+   "would_change_view": [
+    "Gross margin held above about 10% for several consecutive quarters, with the quarterly operating loss falling below about 0.4B",
+    "Trailing twelve-month free cash flow turning positive without a new equity raise",
+    "Diluted share count growth falling below about 5% a year",
+    "A share price falling well below about $8 with these trends intact, which would put more of the downside in the price",
+    "Evidence of price cuts or loss of subsidy-driven demand would deepen the negative view"
+   ],
+   "dissent": "The strongest objection I did not accept is that a 7% margin on today's revenue with a 9.8x steady-state multiple values a business growing revenue 38% at about a quarter of the price. That makes the framework's output look implausible, and the price (2.6 times revenue, rank 13 of 30, and 0.52 of its own median) may reflect a scale-up that the normal-margin lens understates. At a 9-10% margin and a longer base advantage the value would be materially higher. I rejected it because the file has no evidence for a margin above 7%, no profit year, and a share count still rising at about 19% a year. Even with a generous margin the cases still sit well below the price, so the direction of the rating survives. The size of the downside is the most uncertain part.",
+   "evidence_sha256": "c3f6d7385c4689a281769546dedfa7c5b80f6675a43ca192319f9a1556dc779c"
+  },
+  {
+   "cik": "0001878848",
+   "company": "IREN",
+   "ticker": "IREN",
+   "share_price_usd": 12.85,
+   "rating": "Strong Avoid",
+   "rating_horizon_years": 3,
+   "required_return": 0.0972,
+   "expected_annual_return": -0.0695,
+   "by_holding_period": {
+    "1_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.1409
+    },
+    "3_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0695
+    },
+    "5_year": {
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0049
+    },
+    "10_year": {
+     "rating": "Avoid",
+     "expected_annual_return": 0.04
+    }
+   },
+   "price_levels_for_a_three_year_hold": {
+    "buy_below": 6.96,
+    "priced_about_right_at": 7.41,
+    "avoid_above": 7.88,
+    "share_price_today": 12.85
+   },
+   "rating_under_other_calibrations": {
+    "market_priced_for_10_years": {
+     "required_return": 0.0859,
+     "rating": "Avoid",
+     "expected_annual_return": 0.0475
+    },
+    "market_priced_for_15_years": {
+     "required_return": 0.0922,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0182
+    },
+    "market_priced_for_20_years": {
+     "required_return": 0.0972,
+     "rating": "Strong Avoid",
+     "expected_annual_return": -0.0695
+    }
+   },
+   "lead_rating_before_challenges": "Strong Avoid",
+   "earnings_basis": "normal_margin",
+   "cases": [
+    {
+     "name": "bear",
+     "weight": 0.3,
+     "earnings_growth": 0.05,
+     "return_on_new_investment": 0.05,
+     "advantage_years": 3.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "never: growth at this return adds no value, so no number of years justifies the price",
+     "multiple_these_drivers_justify_today": 9.02,
+     "multiple_in_three_years": 10.29,
+     "annual_return": -0.2607
+    },
+    {
+     "name": "base",
+     "weight": 0.45,
+     "earnings_growth": 0.4,
+     "return_on_new_investment": 0.12,
+     "advantage_years": 6.0,
+     "years_the_price_pays_for_at_this_growth_and_return": "more than 60",
+     "multiple_these_drivers_justify_today": 8.63,
+     "multiple_in_three_years": 9.75,
+     "annual_return": -0.2075
+    },
+    {
+     "name": "bull",
+     "weight": 0.25,
+     "earnings_growth": 0.6,
+     "return_on_new_investment": 0.18,
+     "advantage_years": 8.0,
+     "years_the_price_pays_for_at_this_growth_and_return": 5.4,
+     "multiple_these_drivers_justify_today": 65.97,
+     "multiple_in_three_years": 26.3,
+     "annual_return": 0.4085
+    }
+   ],
+   "summary": "IREN is a loss-making, debt-funded build-out. Revenue has stopped growing (the quarter to 2026-09-30 is 5% below a year ago), operating losses are large, debt rose about 2.3bn in one quarter, and the share count keeps rising. The price of about one times book value means the market is already paying only for assets at cost. The lead's own cases returned Strong Avoid at every horizon, while its text said Avoid. I accept that mismatch and I widen the cases modestly for the ramp the lead's basis undervalued. My rough estimate is that the revised cases still fall well more than six points a year short of the 9.72% required return, so the rating stays Strong Avoid. The file has no contract, utilisation or pricing data to justify more.",
+   "would_change_view": [
+    "Quarterly revenue growth returns above 50% a year with positive operating income for two consecutive quarters, which would move the view toward Hold or Buy.",
+    "Filed disclosures showing most built capacity under long-term contract, with customer names and terms, and net margins of 25% or more after interest and depreciation.",
+    "An explanation of the FY2026 operating cash flow of 2,100,418,000 showing it is recurring customer cash, not financing-type flows.",
+    "Net debt falling while capex slows, or open-market insider buying of meaningful size.",
+    "Further debt or share issuance on worse terms, or revenue declining again, which would confirm the Strong Avoid."
+   ],
+   "dissent": "The strongest objection I did not accept is the skeptic's: the capital markets funded about 9.9bn of debt and heavy equity issuance for the build-out, the price equals book, and 20.6bn of assets earning even a modest return would support today's price. On that view a Strong Avoid reflects a framework that applies growth to depressed revenue, not a finding. I accept that the framework understates a successful ramp, and I widened the cases for it. I did not accept it fully because the file shows no revenue conversion (trailing revenue is below FY2026's, with the latest quarter 5% below a year ago), no return above the required return in any year, rising debt and dilution, and no contract or utilisation data. A funded build-out is not an earning one, and book value is not a floor for fast-ageing, leveraged hardware.",
+   "evidence_sha256": "395ff10731ec5b0e10ff41fcbf591da133cf98f2166e5fda4e07d07d3dbf77f1"
+  }
+ ]
+}

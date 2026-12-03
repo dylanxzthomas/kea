@@ -71,3 +71,34 @@ def conviction(*, labels_by_calibration: list, cases: list, expected_minus_requi
     failed = [name for name, ok in checks.items() if not ok]
     level = "high" if not failed else "medium" if len(failed) == 1 and checks["growth is funded by the business's own returns"] else "low"
     return {"level": level, "failed": failed, "checks": checks}
+
+
+def conviction_by_implied_return(*, implied_return: float, required_return: float, base_case_implied_return: float | None,
+                                 cases: list, figure_problems: int, calibration_spread: float,
+                                 lead_implied_return: float | None = None) -> dict:
+    """High, medium or low, from fixed checks on the implied return.
+
+    This replaces `conviction` for new ratings. That function asked whether a
+    fixed-threshold label held under three market calibrations, but the label
+    a reader sees now comes from rank, which a calibration cannot move.
+
+    `calibration_spread` is how far the market's required return moves between
+    the calibrations in use (the market's multiple read as paying for 10 years
+    of advantage against 20). It is the one yardstick for "close": a view that
+    sits within it of the required return, or that the challengers moved by
+    more than it, is not a firm view.
+    """
+    gap = implied_return - required_return
+    checks = {
+        "the view is the same under every market calibration": abs(gap) > calibration_spread,
+        "growth is funded by the business's own returns": not fragile(cases),
+        "the base case alone points the same way as the weighted result":
+            base_case_implied_return is not None and (base_case_implied_return > required_return) == (gap > 0),
+        "every cited figure traced to the evidence": figure_problems == 0,
+    }
+    if lead_implied_return is not None:
+        checks["the challengers moved the implied return by less than the calibration spread"] = (
+            abs(implied_return - lead_implied_return) <= calibration_spread)
+    failed = [name for name, ok in checks.items() if not ok]
+    level = "high" if not failed else "medium" if len(failed) == 1 and checks["growth is funded by the business's own returns"] else "low"
+    return {"level": level, "failed": failed, "checks": checks}

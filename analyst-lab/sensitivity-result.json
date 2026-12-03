@@ -1,0 +1,1162 @@
+{
+ "companies": 63,
+ "measure_1_current_moves_two_or_more_steps": 37,
+ "current_moves_one_step": 9,
+ "measure_2_implied_moves_two_or_more_steps": 0,
+ "implied_moves_one_step": 27,
+ "condition_a_implied_return_found_for_all": true,
+ "condition_b_rank_correlation": 0.97,
+ "condition_b_pass": true,
+ "labels_now": {
+  "Strong Avoid": 27,
+  "Avoid": 12,
+  "Hold": 7,
+  "Buy": 11,
+  "Strong Buy": 6
+ },
+ "labels_by_implied_return": {
+  "Strong Avoid": 1,
+  "Avoid": 8,
+  "Hold": 52,
+  "Buy": 2,
+  "Strong Buy": 0
+ },
+ "label_differs_between_methods": 55,
+ "label_differs_by_two_or_more": 22,
+ "rows": [
+  {
+   "name": "Apple",
+   "set": "four-sonnet",
+   "required_return": 0.0622,
+   "current_gap": -0.0268,
+   "implied_return": 0.0615,
+   "implied_gap": -0.0007,
+   "current_labels": [
+    "Buy",
+    "Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Microsoft",
+   "set": "four-sonnet",
+   "required_return": 0.0672,
+   "current_gap": 0.036,
+   "implied_return": 0.0743,
+   "implied_gap": 0.0071,
+   "current_labels": [
+    "Strong Buy",
+    "Buy",
+    "Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Walmart",
+   "set": "four-sonnet",
+   "required_return": 0.0622,
+   "current_gap": -0.1093,
+   "implied_return": 0.0519,
+   "implied_gap": -0.0103,
+   "current_labels": [
+    "Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Avoid"
+   ]
+  },
+  {
+   "name": "JPMorgan Chase",
+   "set": "four-sonnet",
+   "required_return": 0.0672,
+   "current_gap": 0.0751,
+   "implied_return": 0.0807,
+   "implied_gap": 0.0135,
+   "current_labels": [
+    "Strong Buy",
+    "Strong Buy",
+    "Hold"
+   ],
+   "implied_labels": [
+    "Buy",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "UnitedHealth",
+   "set": "four-sonnet",
+   "required_return": 0.0672,
+   "current_gap": 0.0225,
+   "implied_return": 0.0714,
+   "implied_gap": 0.0042,
+   "current_labels": [
+    "Strong Buy",
+    "Buy",
+    "Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Chevron",
+   "set": "four-sonnet",
+   "required_return": 0.0822,
+   "current_gap": -0.1117,
+   "implied_return": 0.0637,
+   "implied_gap": -0.0185,
+   "current_labels": [
+    "Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Avoid"
+   ]
+  },
+  {
+   "name": "Nvidia",
+   "set": "four-sonnet",
+   "required_return": 0.0722,
+   "current_gap": 0.0414,
+   "implied_return": 0.0879,
+   "implied_gap": 0.0157,
+   "current_labels": [
+    "Strong Buy",
+    "Buy",
+    "Hold"
+   ],
+   "implied_labels": [
+    "Buy",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Costco",
+   "set": "four-sonnet",
+   "required_return": 0.0622,
+   "current_gap": -0.0264,
+   "implied_return": 0.0615,
+   "implied_gap": -0.0007,
+   "current_labels": [
+    "Strong Buy",
+    "Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Ford",
+   "set": "four-sonnet",
+   "required_return": 0.0922,
+   "current_gap": 0.0116,
+   "implied_return": 0.0953,
+   "implied_gap": 0.0031,
+   "current_labels": [
+    "Strong Buy",
+    "Hold",
+    "Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Meta",
+   "set": "four-sonnet",
+   "required_return": 0.0672,
+   "current_gap": 0.0567,
+   "implied_return": 0.0762,
+   "implied_gap": 0.009,
+   "current_labels": [
+    "Strong Buy",
+    "Buy",
+    "Hold"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Salesforce",
+   "set": "four-sonnet",
+   "required_return": 0.0672,
+   "current_gap": 0.0205,
+   "implied_return": 0.0716,
+   "implied_gap": 0.0044,
+   "current_labels": [
+    "Strong Buy",
+    "Buy",
+    "Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Nike",
+   "set": "four-sonnet",
+   "required_return": 0.0722,
+   "current_gap": 0.0563,
+   "implied_return": 0.0832,
+   "implied_gap": 0.011,
+   "current_labels": [
+    "Strong Buy",
+    "Buy",
+    "Hold"
+   ],
+   "implied_labels": [
+    "Buy",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Intel",
+   "set": "four-sonnet",
+   "required_return": 0.1022,
+   "current_gap": -0.2381,
+   "implied_return": 0.0697,
+   "implied_gap": -0.0325,
+   "current_labels": [
+    "Strong Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Avoid",
+    "Avoid",
+    "Avoid"
+   ]
+  },
+  {
+   "name": "Boeing",
+   "set": "four-sonnet",
+   "required_return": 0.0922,
+   "current_gap": -0.1361,
+   "implied_return": 0.0737,
+   "implied_gap": -0.0185,
+   "current_labels": [
+    "Strong Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Avoid"
+   ]
+  },
+  {
+   "name": "Starbucks",
+   "set": "four-sonnet",
+   "required_return": 0.0722,
+   "current_gap": -0.178,
+   "implied_return": 0.0488,
+   "implied_gap": -0.0234,
+   "current_labels": [
+    "Strong Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Avoid",
+    "Avoid"
+   ]
+  },
+  {
+   "name": "Uber",
+   "set": "four-sonnet",
+   "required_return": 0.0872,
+   "current_gap": 0.0128,
+   "implied_return": 0.0928,
+   "implied_gap": 0.0056,
+   "current_labels": [
+    "Strong Buy",
+    "Hold",
+    "Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Delta Air Lines",
+   "set": "four-sonnet",
+   "required_return": 0.0822,
+   "current_gap": 0.0227,
+   "implied_return": 0.0868,
+   "implied_gap": 0.0046,
+   "current_labels": [
+    "Strong Buy",
+    "Buy",
+    "Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Southern Company",
+   "set": "four-sonnet",
+   "required_return": 0.0722,
+   "current_gap": -0.0688,
+   "implied_return": 0.0651,
+   "implied_gap": -0.0071,
+   "current_labels": [
+    "Hold",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Pfizer",
+   "set": "four-sonnet",
+   "required_return": 0.0772,
+   "current_gap": -0.069,
+   "implied_return": 0.0664,
+   "implied_gap": -0.0108,
+   "current_labels": [
+    "Hold",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Avoid"
+   ]
+  },
+  {
+   "name": "DoorDash",
+   "set": "four-sonnet",
+   "required_return": 0.0822,
+   "current_gap": -0.0932,
+   "implied_return": 0.074,
+   "implied_gap": -0.0082,
+   "current_labels": [
+    "Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Snowflake",
+   "set": "four-sonnet",
+   "required_return": 0.0922,
+   "current_gap": -0.149,
+   "implied_return": 0.0803,
+   "implied_gap": -0.0119,
+   "current_labels": [
+    "Strong Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Avoid"
+   ]
+  },
+  {
+   "name": "Robinhood",
+   "set": "four-sonnet",
+   "required_return": 0.0822,
+   "current_gap": -0.0302,
+   "implied_return": 0.0842,
+   "implied_gap": 0.002,
+   "current_labels": [
+    "Buy",
+    "Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Trade Desk",
+   "set": "four-sonnet",
+   "required_return": 0.0672,
+   "current_gap": 0.0077,
+   "implied_return": 0.0707,
+   "implied_gap": 0.0035,
+   "current_labels": [
+    "Strong Buy",
+    "Hold",
+    "Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Rivian",
+   "set": "four-sonnet",
+   "required_return": 0.1022,
+   "current_gap": -0.2876,
+   "implied_return": 0.0657,
+   "implied_gap": -0.0365,
+   "current_labels": [
+    "Strong Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Avoid",
+    "Avoid",
+    "Avoid"
+   ]
+  },
+  {
+   "name": "Cloudflare",
+   "set": "four-sonnet",
+   "required_return": 0.0922,
+   "current_gap": -0.3406,
+   "implied_return": 0.0549,
+   "implied_gap": -0.0373,
+   "current_labels": [
+    "Strong Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Avoid",
+    "Avoid",
+    "Avoid"
+   ]
+  },
+  {
+   "name": "Moderna",
+   "set": "four-sonnet",
+   "required_return": 0.1022,
+   "current_gap": -0.5972,
+   "implied_return": 0.0208,
+   "implied_gap": -0.0814,
+   "current_labels": [
+    "Strong Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Strong Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ]
+  },
+  {
+   "name": "Shake Shack",
+   "set": "four-sonnet",
+   "required_return": 0.0822,
+   "current_gap": -0.0377,
+   "implied_return": 0.0816,
+   "implied_gap": -0.0006,
+   "current_labels": [
+    "Buy",
+    "Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "SoFi",
+   "set": "four-sonnet",
+   "required_return": 0.0772,
+   "current_gap": 0.0317,
+   "implied_return": 0.0833,
+   "implied_gap": 0.0061,
+   "current_labels": [
+    "Strong Buy",
+    "Buy",
+    "Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "IREN",
+   "set": "four-sonnet",
+   "required_return": 0.0972,
+   "current_gap": 0.0351,
+   "implied_return": 0.1157,
+   "implied_gap": 0.0185,
+   "current_labels": [
+    "Strong Buy",
+    "Buy",
+    "Avoid"
+   ],
+   "implied_labels": [
+    "Buy",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Wingstop",
+   "set": "four-sonnet",
+   "required_return": 0.0672,
+   "current_gap": -0.0076,
+   "implied_return": 0.0701,
+   "implied_gap": 0.0029,
+   "current_labels": [
+    "Strong Buy",
+    "Hold",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Qualcomm Inc/De",
+   "set": "holdout-sonnet",
+   "required_return": 0.0828,
+   "current_gap": -0.1107,
+   "implied_return": 0.0645,
+   "implied_gap": -0.0183,
+   "current_labels": [
+    "Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Avoid"
+   ]
+  },
+  {
+   "name": "American Express Co",
+   "set": "holdout-sonnet",
+   "required_return": 0.0728,
+   "current_gap": 0.0506,
+   "implied_return": 0.0823,
+   "implied_gap": 0.0095,
+   "current_labels": [
+    "Strong Buy",
+    "Buy",
+    "Hold"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Advanced Micro Devices, Inc",
+   "set": "holdout-sonnet",
+   "required_return": 0.0728,
+   "current_gap": -0.1152,
+   "implied_return": 0.0636,
+   "implied_gap": -0.0092,
+   "current_labels": [
+    "Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Bofa Finance Llc",
+   "set": "holdout-sonnet",
+   "required_return": 0.0678,
+   "current_gap": 0.1782,
+   "implied_return": 0.0969,
+   "implied_gap": 0.0291,
+   "current_labels": [
+    "Strong Buy",
+    "Strong Buy",
+    "Strong Buy"
+   ],
+   "implied_labels": [
+    "Buy",
+    "Buy",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Home Depot,\u00a0Inc.",
+   "set": "holdout-sonnet",
+   "required_return": 0.0628,
+   "current_gap": -0.0276,
+   "implied_return": 0.0599,
+   "implied_gap": -0.0029,
+   "current_labels": [
+    "Buy",
+    "Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Hp Inc.",
+   "set": "holdout-sonnet",
+   "required_return": 0.0678,
+   "current_gap": 0.0838,
+   "implied_return": 0.0838,
+   "implied_gap": 0.016,
+   "current_labels": [
+    "Strong Buy",
+    "Strong Buy",
+    "Buy"
+   ],
+   "implied_labels": [
+    "Buy",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Alphabet Inc.",
+   "set": "holdout-sonnet",
+   "required_return": 0.0678,
+   "current_gap": 0.0558,
+   "implied_return": 0.0793,
+   "implied_gap": 0.0115,
+   "current_labels": [
+    "Strong Buy",
+    "Buy",
+    "Hold"
+   ],
+   "implied_labels": [
+    "Buy",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Thermo Fisher Scientific Inc",
+   "set": "holdout-sonnet",
+   "required_return": 0.0728,
+   "current_gap": -0.156,
+   "implied_return": 0.0541,
+   "implied_gap": -0.0187,
+   "current_labels": [
+    "Strong Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Avoid"
+   ]
+  },
+  {
+   "name": "Micron Technology, Inc.",
+   "set": "holdout-sonnet",
+   "required_return": 0.0828,
+   "current_gap": 0.0183,
+   "implied_return": 0.0916,
+   "implied_gap": 0.0088,
+   "current_labels": [
+    "Strong Buy",
+    "Hold",
+    "Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Caterpillar Inc",
+   "set": "holdout-sonnet",
+   "required_return": 0.0778,
+   "current_gap": 0.0156,
+   "implied_return": 0.0813,
+   "implied_gap": 0.0035,
+   "current_labels": [
+    "Strong Buy",
+    "Hold",
+    "Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Kkr\u00a0&\u00a0Co.\u00a0Inc.",
+   "set": "holdout-sonnet",
+   "required_return": 0.0778,
+   "current_gap": -0.0265,
+   "implied_return": 0.0765,
+   "implied_gap": -0.0013,
+   "current_labels": [
+    "Buy",
+    "Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Danaher Corporation",
+   "set": "holdout-sonnet",
+   "required_return": 0.0728,
+   "current_gap": -0.2016,
+   "implied_return": 0.0471,
+   "implied_gap": -0.0257,
+   "current_labels": [
+    "Strong Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Avoid",
+    "Avoid"
+   ]
+  },
+  {
+   "name": "Norfolk Southern Corp",
+   "set": "holdout-sonnet",
+   "required_return": 0.0728,
+   "current_gap": -0.0941,
+   "implied_return": 0.0603,
+   "implied_gap": -0.0125,
+   "current_labels": [
+    "Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Avoid"
+   ]
+  },
+  {
+   "name": "State Street Corporation",
+   "set": "holdout-sonnet",
+   "required_return": 0.0678,
+   "current_gap": 0.0794,
+   "implied_return": 0.0811,
+   "implied_gap": 0.0133,
+   "current_labels": [
+    "Strong Buy",
+    "Strong Buy",
+    "Hold"
+   ],
+   "implied_labels": [
+    "Buy",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Royal Caribbean Cruises Ltd",
+   "set": "holdout-sonnet",
+   "required_return": 0.0878,
+   "current_gap": -0.1177,
+   "implied_return": 0.069,
+   "implied_gap": -0.0188,
+   "current_labels": [
+    "Strong Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Avoid"
+   ]
+  },
+  {
+   "name": "Dollar Tree, Inc.",
+   "set": "holdout-sonnet",
+   "required_return": 0.0828,
+   "current_gap": -0.0349,
+   "implied_return": 0.0778,
+   "implied_gap": -0.005,
+   "current_labels": [
+    "Buy",
+    "Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Autonation, Inc.",
+   "set": "holdout-sonnet",
+   "required_return": 0.0628,
+   "current_gap": 0.2527,
+   "implied_return": 0.1103,
+   "implied_gap": 0.0475,
+   "current_labels": [
+    "Strong Buy",
+    "Strong Buy",
+    "Strong Buy"
+   ],
+   "implied_labels": [
+    "Buy",
+    "Buy",
+    "Buy"
+   ]
+  },
+  {
+   "name": "Kla Corp",
+   "set": "holdout-sonnet",
+   "required_return": 0.0728,
+   "current_gap": -0.0093,
+   "implied_return": 0.074,
+   "implied_gap": 0.0012,
+   "current_labels": [
+    "Strong Buy",
+    "Hold",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Exelon Corporation",
+   "set": "holdout-sonnet",
+   "required_return": 0.0778,
+   "current_gap": -0.0533,
+   "implied_return": 0.0702,
+   "implied_gap": -0.0076,
+   "current_labels": [
+    "Hold",
+    "Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "American Electric Power Comp",
+   "set": "holdout-sonnet",
+   "required_return": 0.0728,
+   "current_gap": -0.0742,
+   "implied_return": 0.0622,
+   "implied_gap": -0.0106,
+   "current_labels": [
+    "Hold",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Avoid"
+   ]
+  },
+  {
+   "name": "Xpo, Inc.",
+   "set": "holdout-sonnet",
+   "required_return": 0.0728,
+   "current_gap": -0.0845,
+   "implied_return": 0.0671,
+   "implied_gap": -0.0057,
+   "current_labels": [
+    "Hold",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Elastic N.V.",
+   "set": "holdout-sonnet",
+   "required_return": 0.0928,
+   "current_gap": -0.162,
+   "implied_return": 0.0715,
+   "implied_gap": -0.0213,
+   "current_labels": [
+    "Strong Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Avoid",
+    "Avoid"
+   ]
+  },
+  {
+   "name": "Monolithic Power Systems, In",
+   "set": "holdout-sonnet",
+   "required_return": 0.0678,
+   "current_gap": -0.0323,
+   "implied_return": 0.0741,
+   "implied_gap": 0.0063,
+   "current_labels": [
+    "Buy",
+    "Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "E.L.F. Beauty, Inc.",
+   "set": "holdout-sonnet",
+   "required_return": 0.0728,
+   "current_gap": -0.0341,
+   "implied_return": 0.0736,
+   "implied_gap": 0.0008,
+   "current_labels": [
+    "Buy",
+    "Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Okta, Inc.",
+   "set": "holdout-sonnet",
+   "required_return": 0.0828,
+   "current_gap": -0.2824,
+   "implied_return": 0.0471,
+   "implied_gap": -0.0357,
+   "current_labels": [
+    "Strong Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Avoid",
+    "Avoid",
+    "Avoid"
+   ]
+  },
+  {
+   "name": "Autodesk, Inc.",
+   "set": "holdout-sonnet",
+   "required_return": 0.0828,
+   "current_gap": -0.0406,
+   "implied_return": 0.0801,
+   "implied_gap": -0.0027,
+   "current_labels": [
+    "Buy",
+    "Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Palantir Technologies Inc.",
+   "set": "holdout-sonnet",
+   "required_return": 0.0828,
+   "current_gap": -0.1931,
+   "implied_return": 0.0719,
+   "implied_gap": -0.0109,
+   "current_labels": [
+    "Strong Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Avoid"
+   ]
+  },
+  {
+   "name": "Workday, Inc.",
+   "set": "holdout-sonnet",
+   "required_return": 0.0878,
+   "current_gap": -0.1175,
+   "implied_return": 0.0778,
+   "implied_gap": -0.01,
+   "current_labels": [
+    "Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Avoid"
+   ]
+  },
+  {
+   "name": "Uipath, Inc.",
+   "set": "holdout-sonnet",
+   "required_return": 0.0828,
+   "current_gap": -0.1154,
+   "implied_return": 0.0684,
+   "implied_gap": -0.0144,
+   "current_labels": [
+    "Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Avoid"
+   ]
+  },
+  {
+   "name": "Globalfoundries Inc.",
+   "set": "holdout-sonnet",
+   "required_return": 0.0878,
+   "current_gap": -0.1298,
+   "implied_return": 0.072,
+   "implied_gap": -0.0158,
+   "current_labels": [
+    "Strong Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Avoid"
+   ]
+  },
+  {
+   "name": "Nvidia",
+   "set": "memo",
+   "required_return": 0.0728,
+   "current_gap": 0.0706,
+   "implied_return": 0.0911,
+   "implied_gap": 0.0183,
+   "current_labels": [
+    "Strong Buy",
+    "Strong Buy",
+    "Hold"
+   ],
+   "implied_labels": [
+    "Buy",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Wingstop",
+   "set": "memo",
+   "required_return": 0.0678,
+   "current_gap": -0.0287,
+   "implied_return": 0.067,
+   "implied_gap": -0.0008,
+   "current_labels": [
+    "Buy",
+    "Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Hold",
+    "Hold"
+   ]
+  },
+  {
+   "name": "Rivian",
+   "set": "memo",
+   "required_return": 0.1028,
+   "current_gap": -0.2455,
+   "implied_return": 0.0746,
+   "implied_gap": -0.0282,
+   "current_labels": [
+    "Strong Avoid",
+    "Strong Avoid",
+    "Strong Avoid"
+   ],
+   "implied_labels": [
+    "Hold",
+    "Avoid",
+    "Avoid"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,40 @@
+{
+ "setup": "holdout-sonnet",
+ "conditions": [
+  {
+   "condition": "1 companies rated",
+   "result": "30 of 30",
+   "passed": true
+  },
+  {
+   "condition": "2 wrong figures",
+   "result": "0 of 801",
+   "passed": true
+  },
+  {
+   "condition": "3 untraceable figures",
+   "result": "0 of 801 (0.0%)",
+   "passed": true
+  },
+  {
+   "condition": "4 rank order stable across calibration",
+   "result": "Spearman 0.994",
+   "passed": true
+  },
+  {
+   "condition": "5 base growth above anything in the record",
+   "result": "0 of 30 []",
+   "passed": true
+  },
+  {
+   "condition": "6 repeat run within one step",
+   "result": "10 of 10",
+   "passed": true
+  },
+  {
+   "condition": "7 fragile cases given high conviction",
+   "result": "0 []",
+   "passed": true
+  }
+ ]
+}
