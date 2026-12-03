@@ -13,7 +13,7 @@ struct AnalystTabView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    AnalystHeader()
+                    AnalystHeader(listening: composing)
                     switch analyst.deskState {
                     case .idle, .loading where analyst.desk == nil:
                         AnalystLoadingCard()
@@ -168,10 +168,12 @@ enum AnalystStyle {
 
 private struct AnalystHeader: View {
     @EnvironmentObject private var analyst: AnalystDeskStore
+    var listening = false
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
-            AnalystAvatar(size: 52, live: analyst.runs.values.contains(where: \.isActive))
+            AnalystAvatar(size: 52, mood: analyst.runs.values.contains(where: \.isActive) ? .working
+                          : analyst.isThinking ? .thinking : listening ? .listening : .idle)
             VStack(alignment: .leading, spacing: 3) {
                 Text("Kea").font(.display(size: 34, weight: .light)).foregroundStyle(Palette.ink)
                 Text(status).font(.kea(.footnote)).foregroundStyle(Palette.muted)

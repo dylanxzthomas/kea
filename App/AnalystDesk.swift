@@ -75,7 +75,7 @@ struct AnalystRun: Decodable, Equatable, Identifiable {
 struct AnalystRunEnvelope: Decodable { let run: AnalystRun? }
 
 struct AnalystChatReply: Decodable, Equatable {
-    struct Action: Decodable, Equatable, Hashable {
+    struct Action: Codable, Equatable, Hashable {
         let kind: String
         let ticker: String
         let cik: String?
@@ -111,15 +111,16 @@ struct OwnerAnalystTransport {
 
 // MARK: - Conversation
 
-struct AnalystMessage: Identifiable, Equatable {
-    enum Role: Equatable { case kea, you }
-    let id = UUID()
+struct AnalystMessage: Identifiable, Equatable, Codable {
+    enum Role: String, Equatable, Codable { case kea, you }
+    var id = UUID()
     let role: Role
     var text: String
     var actions: [AnalystChatReply.Action] = []
     var calls: [String] = []
     var runTicker: String?
     var offline = false
+    var sentAt = Date()
 }
 
 @MainActor
@@ -128,7 +129,7 @@ final class AnalystDeskStore: ObservableObject {
 
     @Published private(set) var desk: AnalystDesk?
     @Published private(set) var deskState: DeskState = .idle
-    @Published private(set) var messages: [AnalystMessage] = []
+    @Published private(set) var messages: [AnalystMessage] = [] { didSet { if messages != oldValue { persist() } } }
     @Published private(set) var runs: [String: AnalystRun] = [:]
     @Published private(set) var isThinking = false
     @Published private(set) var suggestions: [String] = []
@@ -137,6 +138,8 @@ final class AnalystDeskStore: ObservableObject {
     @Published var focus: String?
 
     private var transport: OwnerAnalystTransport?
+    /// The conversation is kept on this iPhone (last 40 messages) so Kea remembers where you left off.
+    private var storageKey = "kea.analyst.conversation"
     private var memos: [String: AnalystMemo] = [:]
     private var polling: [String: Task<Void, Never>] = [:]
     private var generation = 0
@@ -151,12 +154,30 @@ final class AnalystDeskStore: ObservableObject {
         polling = [:]
         self.transport = transport
         isSample = sample
+        storageKey = sample ? "kea.analyst.conversation.sample" : "kea.analyst.conversation"
         desk = nil
         memos = [:]
         runs = [:]
-        messages = []
+        messages = Self.restore(storageKey)
         suggestions = []
         deskState = .idle
+    }
+
+    private static func restore(_ key: String) -> [AnalystMessage] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let saved = try? JSONDecoder().decode([AnalystMessage].self, from: data) else { return [] }
+        return saved
+    }
+
+    private func persist() {
+        guard let data = try? JSONEncoder().encode(Array(messages.suffix(40))) else { return }
+        UserDefaults.standard.set(data, forKey: storageKey)
+    }
+
+    func clearConversation() {
+        messages = []
+        persist()
+        greet()
     }
 
     func loadIfNeeded() async {
@@ -181,7 +202,8 @@ final class AnalystDeskStore: ObservableObject {
             desk = fresh
             deskState = .loaded
             for run in fresh.runs ?? [] { track(run) }
-            if messages.isEmpty { greet() }
+            // A new greeting once a day; earlier conversation stays above it.
+            if messages.last(where: { $0.role == .kea }).map({ !Calendar.current.isDateInToday($0.sentAt) }) ?? true { greet() }
         } catch {
             guard current == generation else { return }
             if desk == nil { deskState = .unavailable((error as? LocalizedError)?.errorDescription ?? "Kea couldn't reach your analyst.") }
