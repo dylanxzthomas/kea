@@ -130,7 +130,8 @@ class AnalystDesk:
     def memo(self, ticker: str):
         if not valid_ticker(ticker):
             raise ValueError("Invalid ticker.")
-        return self._memos().get(ticker)
+        from .crosscheck import attach  # valuation cross-checks beside the published call
+        return attach(self._memos().get(ticker))
 
     # ---- traces --------------------------------------------------------
     def trace(self, ticker: str):
