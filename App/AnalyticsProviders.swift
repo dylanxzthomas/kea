@@ -366,6 +366,15 @@ enum KeaAnalyticsSetup {
         var base: [String: AnalyticsValue] = [:]
         if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String { base["app_version"] = .string(version) }
         if let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String { base["app_build"] = .string(build) }
+        // Test traffic is tagged so dashboards can filter it out (PostHog: internal and test users).
+        #if DEBUG
+        base["build_type"] = "debug"
+        #else
+        base["build_type"] = "release"
+        #endif
+        #if targetEnvironment(simulator)
+        base["is_simulator"] = true
+        #endif
         analytics.superProperties.merge(base) { _, new in new }
         if config.analyticsEnabled, let key = config.postHogKey, let host = config.postHogHost {
             let provider = PostHogProvider(apiKey: key, host: host)

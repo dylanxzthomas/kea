@@ -334,6 +334,7 @@ struct SettingsView: View {
                     header
                     KeaSettingsIdentity()
                     KeaAccountSettings()
+                    KeaInviteCard()
                     KeaAnalystSettings()
                     source
                     OwnerSettingsSection()

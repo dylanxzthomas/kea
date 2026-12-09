@@ -21,5 +21,11 @@ enum KeaTap: String {
         props["button_name"] = .string(rawValue)
         props["screen"] = .string(KeaScreenContext.current)
         KeaAnalytics.shared.track(rawValue, props)
+        switch self {
+        case .openMemo: KeaActivation.record(.openedMemo, properties)
+        case .askKea: KeaActivation.record(.askedKea, properties)
+        case .analyze: KeaActivation.record(.requestedAnalysis, properties)
+        default: break
+        }
     }
 }

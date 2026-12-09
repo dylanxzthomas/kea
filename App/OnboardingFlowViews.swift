@@ -65,31 +65,30 @@ struct OnboardingOption: Identifiable, Hashable {
     let key: String
     let title: String
     let detail: String?
-    let symbol: String
     var id: String { key }
 }
 
 enum OnboardingOptions {
     static let experience = [
-        OnboardingOption(key: "just_starting", title: "Just starting", detail: "New to picking stocks", symbol: "leaf"),
-        OnboardingOption(key: "few_years", title: "A few years", detail: "I've bought and held a handful", symbol: "chart.line.uptrend.xyaxis"),
-        OnboardingOption(key: "seasoned", title: "Seasoned", detail: "I read filings and run my own numbers", symbol: "doc.text.magnifyingglass"),
+        OnboardingOption(key: "just_starting", title: "Just starting", detail: "New to picking stocks"),
+        OnboardingOption(key: "few_years", title: "A few years", detail: "I've bought and held a handful"),
+        OnboardingOption(key: "seasoned", title: "Seasoned", detail: "I read filings and run my own numbers"),
     ]
     static let goals = [
-        OnboardingOption(key: "find_stocks", title: "Find good stocks", detail: "Calls on companies worth a look", symbol: "sparkle.magnifyingglass"),
-        OnboardingOption(key: "understand_holdings", title: "Understand what I own", detail: "What drives the companies I hold", symbol: "chart.pie"),
-        OnboardingOption(key: "buy_sell_timing", title: "Know when to buy or sell", detail: "Prices worth acting on, and why", symbol: "arrow.left.arrow.right"),
-        OnboardingOption(key: "learn_analysis", title: "Learn how to analyze", detail: "See how a call is built", symbol: "graduationcap"),
+        OnboardingOption(key: "find_stocks", title: "Find good stocks", detail: "Calls on companies worth a look"),
+        OnboardingOption(key: "understand_holdings", title: "Understand what I own", detail: "What drives the companies I hold"),
+        OnboardingOption(key: "buy_sell_timing", title: "Know when to buy or sell", detail: "Prices worth acting on, and why"),
+        OnboardingOption(key: "learn_analysis", title: "Learn how to analyze", detail: "See how a call is built"),
     ]
     static let horizon = [
-        OnboardingOption(key: "months", title: "Months", detail: nil, symbol: "calendar"),
-        OnboardingOption(key: "few_years", title: "A few years", detail: nil, symbol: "calendar.badge.clock"),
-        OnboardingOption(key: "five_plus", title: "5+ years", detail: nil, symbol: "hourglass"),
+        OnboardingOption(key: "months", title: "Months", detail: nil),
+        OnboardingOption(key: "few_years", title: "A few years", detail: nil),
+        OnboardingOption(key: "five_plus", title: "5+ years", detail: nil),
     ]
     static let drawdown = [
-        OnboardingOption(key: "sell", title: "Sell", detail: "Cut it before it falls further", symbol: "arrow.down.right"),
-        OnboardingOption(key: "wait", title: "Wait and see", detail: "Find out what happened first", symbol: "pause"),
-        OnboardingOption(key: "buy_more", title: "Buy more", detail: "If the reasons still hold, it's cheaper", symbol: "plus"),
+        OnboardingOption(key: "sell", title: "Sell", detail: "Cut it before it falls further"),
+        OnboardingOption(key: "wait", title: "Wait and see", detail: "Find out what happened first"),
+        OnboardingOption(key: "buy_more", title: "Buy more", detail: "If the reasons still hold, it's cheaper"),
     ]
 }
 
@@ -231,18 +230,17 @@ private struct OnboardingWelcome: View {
     var body: some View {
         StepScaffold {
             VStack(alignment: .leading, spacing: 26) {
-                KeaBirdAvatar(size: 96, mood: .idle).padding(.top, 24)
+                KeaBirdAvatar(size: 80, mood: .idle).keaEntrance(0)
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Your own analyst.").font(.display(size: 42, weight: .light)).foregroundStyle(KeaBrand.ice)
                         .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                     Text("Kea reads the filings, earnings calls and news, then tells you which stocks it would buy, which it would avoid, and exactly why.")
                         .font(.kea(.body)).foregroundStyle(KeaBrand.welcomeMuted).fixedSize(horizontal: false, vertical: true)
                 }
-                VStack(alignment: .leading, spacing: 12) {
-                    proof("checkmark.seal", "Every call shows its reasoning and sources")
-                    proof("chart.line.uptrend.xyaxis", "Prices tracked against each call")
-                    proof("lock", "Read-only: Kea never trades for you")
-                }
+                .keaEntrance(1)
+                OnboardingLiveCall(caption: "ONE OF KEA'S CALLS TODAY").keaEntrance(3)
+                Text("Read-only. Kea never trades for you.")
+                    .font(.kea(.footnote)).foregroundStyle(KeaBrand.welcomeMuted).keaEntrance(4)
             }
         } footer: {
             OnboardingError()
@@ -258,7 +256,7 @@ private struct OnboardingWelcome: View {
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            OnboardingPrimaryButton(title: "Get started") { account.next() }
+            OnboardingPrimaryButton(title: "See today's calls") { account.next() }
             HStack {
                 Button(showsInvite ? "Hide invite code" : "Have an invite code?") {
                     withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { showsInvite.toggle() }
@@ -273,13 +271,6 @@ private struct OnboardingWelcome: View {
     }
 
     private func apply() { Task { await account.applyInviteCode(inviteCode) } }
-
-    private func proof(_ symbol: String, _ text: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(AnalystStyle.ice).frame(width: 24)
-            Text(text).font(.kea(.subheadline)).foregroundStyle(KeaBrand.ice)
-        }
-    }
 }
 
 private struct OnboardingReferralWelcome: View {
@@ -328,6 +319,171 @@ private struct OnboardingReferralWelcome: View {
     }
 }
 
+/// The product on the first screen: the strongest call Kea has published, as Kea would show it.
+/// While the desk loads it holds its shape (no empty moment); offline, it says what Kea does instead.
+private struct OnboardingLiveCall: View {
+    @EnvironmentObject private var analyst: AnalystDeskStore
+    let caption: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(caption).font(.kea(.caption, weight: .semibold)).tracking(0.8).foregroundStyle(KeaBrand.welcomeMuted)
+            if let call = featured {
+                OnboardingCallCard(call: call).transition(.opacity.combined(with: .scale(scale: 0.98)))
+            } else if case .unavailable = analyst.deskState {
+                Text("Kea's calls load when you're online. Each one comes with the price it would buy at, and why.")
+                    .font(.kea(.subheadline)).foregroundStyle(KeaBrand.ice)
+            } else {
+                OnboardingCallPlaceholder()
+            }
+        }
+        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: featured?.ticker)
+        .task { await analyst.loadIfNeeded() }
+    }
+
+    /// The highest-conviction buy, else the first call on the desk.
+    private var featured: AnalystDesk.Company? {
+        let calls = analyst.calls
+        return calls.first { $0.label == "Strong Buy" } ?? calls.first { $0.label == "Buy" } ?? calls.first
+    }
+}
+
+/// One call, large: who, the call in its signal color, the line of reasoning, and the price levels.
+struct OnboardingCallCard: View {
+    let call: AnalystDesk.Company
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(call.company).font(.kea(.headline)).foregroundStyle(KeaBrand.ice).lineLimit(1)
+                Text(call.ticker).font(.kea(.subheadline, weight: .medium)).foregroundStyle(KeaBrand.welcomeMuted)
+                Spacer(minLength: 8)
+                Text(call.label).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(KeaSignal.rating(call.label))
+            }
+            if let line = call.summary ?? call.business {
+                Text(line).font(.kea(.subheadline)).foregroundStyle(KeaBrand.ice.opacity(0.86))
+                    .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 18) {
+                if let implied = call.impliedAnnualReturn {
+                    figure(AnalystMemoFormat.percent(implied, decimals: 1), "a year at today's price")
+                }
+                if let buy = call.buyBelow {
+                    figure(Self.price(buy), "buys below")
+                }
+            }
+        }
+        .padding(18)
+        .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.1)))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Whole dollars from $100 up; cents below, so a $3.40 level never reads as "$3".
+    static func price(_ value: Double) -> String {
+        "$" + String(format: value >= 100 ? "%.0f" : "%.2f", value)
+    }
+
+    private func figure(_ value: String, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value).font(.kea(.title3, weight: .semibold)).monospacedDigit().foregroundStyle(KeaBrand.ice)
+            Text(label).font(.kea(.caption)).foregroundStyle(KeaBrand.welcomeMuted)
+        }
+    }
+}
+
+/// The card's shape while the desk loads, breathing softly.
+private struct OnboardingCallPlaceholder: View {
+    @State private var dim = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Capsule().frame(width: 180, height: 14)
+            Capsule().frame(height: 10)
+            Capsule().frame(width: 220, height: 10)
+            HStack(spacing: 18) { Capsule().frame(width: 70, height: 20); Capsule().frame(width: 60, height: 20) }
+        }
+        .foregroundStyle(Color.white.opacity(dim ? 0.06 : 0.12))
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .onAppear { withAnimation(.easeInOut(duration: 0.9).repeatForever()) { dim = true } }
+        .accessibilityLabel("Loading Kea's calls")
+    }
+}
+
+/// The selection mark on answer rows: a ring that fills, with a drawn check. Circle for one answer, rounded square for many.
+struct KeaSelectMark: View {
+    let selected: Bool
+    var square = false
+
+    var body: some View {
+        ZStack {
+            shape.strokeBorder(selected ? Color.clear : Color.white.opacity(0.28), lineWidth: 1.5)
+            shape.fill(AnalystStyle.ice).scaleEffect(selected ? 1 : 0.4).opacity(selected ? 1 : 0)
+            KeaCheck().trim(from: 0, to: selected ? 1 : 0)
+                .stroke(KeaBrand.ink, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                .frame(width: 10, height: 8)
+        }
+        .frame(width: 22, height: 22)
+        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: selected)
+        .accessibilityHidden(true)
+    }
+
+    private var shape: AnyInsettableShape { square ? AnyInsettableShape(RoundedRectangle(cornerRadius: 6, style: .continuous)) : AnyInsettableShape(Circle()) }
+}
+
+private struct KeaCheck: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.width * 0.38, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        return path
+    }
+}
+
+/// Type-erased insettable shape, so the mark can switch between circle and square.
+struct AnyInsettableShape: InsettableShape {
+    private let base: (CGRect) -> Path
+    private let inset: (CGFloat) -> AnyInsettableShape
+    init<S: InsettableShape>(_ shape: S) {
+        base = { shape.path(in: $0) }
+        inset = { AnyInsettableShape(shape.inset(by: $0)) }
+    }
+    func path(in rect: CGRect) -> Path { base(rect) }
+    func inset(by amount: CGFloat) -> AnyInsettableShape { inset(amount) }
+}
+
+/// Rows press in slightly and spring back, like the rest of Cosmos.
+struct OnboardingPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+extension View {
+    /// Content rises into place in order on each step: 60 ms apart, nothing when Reduce Motion is on.
+    func keaEntrance(_ order: Int) -> some View { modifier(KeaEntrance(order: order)) }
+}
+
+private struct KeaEntrance: ViewModifier {
+    let order: Int
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown || reduceMotion ? 1 : 0)
+            .offset(y: shown || reduceMotion ? 0 : 14)
+            .onAppear {
+                guard !shown else { return }
+                withAnimation(.spring(response: 0.5, dampingFraction: 0.86).delay(0.08 + Double(order) * 0.06)) { shown = true }
+            }
+    }
+}
+
 // MARK: - Account
 
 private struct OnboardingEmailStep: View {
@@ -337,10 +493,10 @@ private struct OnboardingEmailStep: View {
 
     var body: some View {
         StepScaffold {
-            StepHeading(title: account.variant == .questionsFirst ? "Save your answers" : "Create your account",
-                        subtitle: account.variant == .questionsFirst
-                            ? "Kea keeps your answers and watchlist with your account. No password: we'll email you a code."
-                            : "No password. We'll email you a 6-digit code.")
+            StepHeading(title: account.variant == .accountFirst ? "Create your account" : "Save your watchlist",
+                        subtitle: account.variant == .accountFirst
+                            ? "No password. We'll email you a 6-digit code."
+                            : "Free. Your account opens Kea's full memos and lets you ask Kea anything. No password: we'll email you a code.")
             if account.appleSignInEnabled {
                 SignInWithAppleButton(.continue) { request in
                     nonce = Self.randomNonce()
@@ -408,6 +564,7 @@ private struct OnboardingCodeStep: View {
                 // One hidden field drives six boxes, so paste and one-time-code autofill work.
                 TextField("", text: $code)
                     .keyboardType(.numberPad).textContentType(.oneTimeCode)
+                    .foregroundStyle(.clear).tint(.clear)
                     .focused($focused).opacity(0.02)
                     .onChange(of: code) { _, value in
                         let digits = String(value.filter(\.isNumber).prefix(6))
@@ -474,34 +631,29 @@ private struct OnboardingChoiceStep: View {
         StepScaffold {
             StepHeading(title: title, subtitle: subtitle)
             VStack(spacing: 12) {
-                ForEach(options) { option in
+                ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
                     let selected = picked.contains(option.key)
                     Button { toggle(option.key) } label: {
                         HStack(spacing: 14) {
-                            Image(systemName: option.symbol).font(.system(size: 18, weight: .semibold))
-                                .foregroundStyle(selected ? KeaBrand.ink : AnalystStyle.ice)
-                                .frame(width: 42, height: 42)
-                                .background(selected ? AnalystStyle.ice : Color.white.opacity(0.08), in: Circle())
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(option.title).font(.kea(.headline)).foregroundStyle(KeaBrand.ice)
                                 if let detail = option.detail { Text(detail).font(.kea(.subheadline)).foregroundStyle(KeaBrand.welcomeMuted) }
                             }
                             .multilineTextAlignment(.leading)
                             Spacer(minLength: 8)
-                            Image(systemName: selected ? (multiple ? "checkmark.square.fill" : "checkmark.circle.fill") : (multiple ? "square" : "circle"))
-                                .font(.system(size: 20)).foregroundStyle(selected ? AnalystStyle.ice : Color.white.opacity(0.3))
+                            KeaSelectMark(selected: selected, square: multiple)
                         }
-                        .padding(16)
+                        .padding(.horizontal, 18).padding(.vertical, 17)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(selected ? AnalystStyle.ice.opacity(0.12) : Color.white.opacity(0.06),
                                     in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
                             .strokeBorder(selected ? AnalystStyle.ice.opacity(0.8) : Color.white.opacity(0.1), lineWidth: selected ? 1.5 : 1))
-                        .scaleEffect(selected ? 1.0 : 0.995)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(OnboardingPressStyle())
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .sensoryFeedback(.selection, trigger: selected)
+                    .keaEntrance(index + 1)
                 }
             }
         } footer: {
@@ -574,13 +726,12 @@ private struct OnboardingCompaniesStep: View {
     var body: some View {
         let inviter = account.referralPreview
         StepScaffold {
-            StepHeading(title: inviter?.inviterFirstName != nil ? "Start your watchlist" : "Follow a few companies",
-                        subtitle: "Kea watches these for new filings and puts its calls on them first. You can link a brokerage later from Portfolio.")
+            StepHeading(title: inviter?.inviterFirstName != nil ? "Start your watchlist" : "Pick a few companies",
+                        subtitle: "Kea watches these for new filings and shows you its calls on them first.")
             if let inviter, let name = inviter.inviterFirstName, !inviter.tickers.isEmpty {
                 Button { account.startWithInviterWatchlist.toggle() } label: {
                     HStack(spacing: 14) {
-                        Image(systemName: account.startWithInviterWatchlist ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 22)).foregroundStyle(account.startWithInviterWatchlist ? AnalystStyle.ice : Color.white.opacity(0.3))
+                        KeaSelectMark(selected: account.startWithInviterWatchlist)
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Start with \(name)'s watchlist").font(.kea(.headline)).foregroundStyle(KeaBrand.ice)
                             Text(inviter.tickers.joined(separator: " · ")).font(.mono(.subheadline)).foregroundStyle(KeaBrand.welcomeMuted)
@@ -611,7 +762,8 @@ private struct OnboardingCompaniesStep: View {
                                     .foregroundStyle(selected ? KeaBrand.ink.opacity(0.7) : KeaBrand.welcomeMuted)
                             }
                             if let label = item.label {
-                                Circle().fill(KeaSignal.rating(label)).frame(width: 7, height: 7)
+                                Text(label).font(.kea(.caption2, weight: .semibold))
+                                    .foregroundStyle(selected ? KeaBrand.ink.opacity(0.75) : KeaSignal.rating(label))
                                     .accessibilityLabel("Kea rates it \(label)")
                             }
                         }
@@ -620,13 +772,14 @@ private struct OnboardingCompaniesStep: View {
                         .background(selected ? AnalystStyle.ice : Color.white.opacity(0.08), in: Capsule())
                         .overlay(Capsule().strokeBorder(selected ? Color.clear : Color.white.opacity(0.12)))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(OnboardingPressStyle())
                     .sensoryFeedback(.selection, trigger: selected)
                 }
             }
+            .keaEntrance(1)
         } footer: {
             let count = account.chosenCompanies.count + (account.startWithInviterWatchlist ? (inviter?.tickers.count ?? 0) : 0)
-            OnboardingPrimaryButton(title: count == 0 ? "Skip for now" : "Follow \(count) \(count == 1 ? "company" : "companies")") {
+            OnboardingPrimaryButton(title: count == 0 ? "Show me Kea's calls" : "See Kea's calls on \(count == 1 ? "it" : "these \(count)")") {
                 for company in following.directory where account.chosenCompanies.keys.contains(company.symbol) && !following.isFollowing(company) {
                     following.toggle(company)
                 }
@@ -667,10 +820,10 @@ private struct OnboardingFirstWin: View {
     var body: some View {
         StepScaffold {
             VStack(alignment: .leading, spacing: 22) {
-                KeaBirdAvatar(size: 84, mood: .celebrating).padding(.top, 16)
-                StepHeading(title: greeting, subtitle: lead)
-                ForEach(picks) { call in
-                    AnalystInlineCall(call: call).environment(\.colorScheme, .dark)
+                KeaBirdAvatar(size: 72, mood: .celebrating).keaEntrance(0)
+                StepHeading(title: greeting, subtitle: lead).keaEntrance(1)
+                ForEach(Array(picks.enumerated()), id: \.element.id) { index, call in
+                    OnboardingCallCard(call: call).keaEntrance(index + 2)
                 }
                 if picks.isEmpty {
                     Text("Ask me about any company and I'll read its latest filings, earnings call and news, then give you a call with every reason shown.")
@@ -678,7 +831,11 @@ private struct OnboardingFirstWin: View {
                 }
             }
         } footer: {
-            OnboardingPrimaryButton(title: "Meet Kea") { account.next() }
+            OnboardingPrimaryButton(title: account.session == nil ? "Save my watchlist" : "Meet Kea") { account.next() }
+            if account.session == nil {
+                Text("Free account. Opens every memo and lets you ask Kea anything.")
+                    .font(.kea(.caption)).foregroundStyle(KeaBrand.welcomeMuted).frame(maxWidth: .infinity)
+            }
         }
         .task { await analyst.loadIfNeeded() }
         .onAppear { KeaAnalytics.shared.track("first_win_viewed", ["calls_shown": .number(Double(picks.count))]) }
@@ -686,7 +843,7 @@ private struct OnboardingFirstWin: View {
 
     private var greeting: String {
         if let name = account.profile.firstName { return "Hi \(name). I'm Kea." }
-        return "Hi. I'm Kea."
+        return picks.count > 1 ? "Here's where I stand." : "Hi. I'm Kea."
     }
 
     /// The first line follows what the user said they want; the calls are the same for everyone.
@@ -707,15 +864,46 @@ private struct OnboardingFirstWin: View {
 
 // MARK: - Notifications
 
+/// What a Kea alert looks like, using one of the user's own companies. Labeled as an example.
+private struct OnboardingNotificationPreview: View {
+    @EnvironmentObject private var account: AccountStore
+    @EnvironmentObject private var analyst: AnalystDeskStore
+
+    var body: some View {
+        let call = analyst.calls.first { account.chosenCompanies.keys.contains($0.ticker) } ?? analyst.calls.first
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 12) {
+                KeaBirdAvatar(size: 38, mood: .idle)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        Text("Kea").font(.kea(.subheadline, weight: .semibold))
+                        Spacer()
+                        Text("now").font(.kea(.caption)).foregroundStyle(KeaBrand.welcomeMuted)
+                    }
+                    Text(call.map { "\($0.company) just filed its quarterly results. I read them: my \($0.label) call holds, and here's what changed." }
+                         ?? "A company you follow just filed its quarterly results. I read them: here's what changed and whether my call moved.")
+                        .font(.kea(.subheadline)).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .foregroundStyle(KeaBrand.ice)
+            .padding(14)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            Text("EXAMPLE").font(.kea(.caption2, weight: .semibold)).tracking(0.8).foregroundStyle(KeaBrand.welcomeMuted)
+                .padding(.leading, 6)
+        }
+    }
+}
+
 private struct OnboardingNotificationsStep: View {
     @EnvironmentObject private var account: AccountStore
 
     var body: some View {
         StepScaffold {
             VStack(alignment: .leading, spacing: 22) {
-                Image(systemName: "bell.badge").font(.system(size: 40, weight: .light)).foregroundStyle(AnalystStyle.ice).padding(.top, 24)
                 StepHeading(title: "Want a heads-up when a call changes?",
                             subtitle: "Kea tells you when a company you follow files results, or when one of its calls moves. Nothing else.")
+                    .padding(.top, 24).keaEntrance(0)
+                OnboardingNotificationPreview().keaEntrance(1)
             }
         } footer: {
             OnboardingPrimaryButton(title: "Turn on notifications") {

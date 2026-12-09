@@ -46,10 +46,10 @@ final class AccountStore: ObservableObject {
 
     var step: Step { steps.indices.contains(stepIndex) ? steps[stepIndex] : .welcome }
     var showsGate: Bool { state == .signedOut || state == .needsOnboarding }
-    /// Progress across the questions and setup, for the bar at the top (account steps don't count).
+    /// Every step after the welcome counts, sign-in included, so the bar only ever moves forward.
     var progress: Double {
-        let counted = steps.filter { !$0.isAccount && $0 != .welcome && $0 != .referralWelcome }
-        guard let position = counted.firstIndex(of: step) else { return step.isAccount ? 0.05 : 0 }
+        let counted = steps.filter { $0 != .welcome && $0 != .referralWelcome }
+        guard let position = counted.firstIndex(of: step) else { return 0 }
         return Double(position + 1) / Double(counted.count)
     }
 
@@ -67,7 +67,10 @@ final class AccountStore: ObservableObject {
             return id
         }()
         let stored = defaults.string(forKey: Self.variantKey).flatMap(OnboardingVariant.init(rawValue:))
-        let assigned = stored ?? OnboardingVariant.assign(installID: install)
+        // Installs assigned to the old 50/50 arms before finishing move to the launch order.
+        let kept = stored.flatMap { [.valueFirst, .referral].contains($0) ? $0 : nil }
+        let assigned = kept ?? OnboardingVariant.assign(installID: install,
+                                                         flag: KeaAnalytics.variant("onboarding-order", fallback: ""))
         defaults.set(assigned.rawValue, forKey: Self.variantKey)
         variant = assigned
         if let data = defaults.data(forKey: Self.profileKey), let saved = try? JSONDecoder().decode(InvestorProfile.self, from: data) {
@@ -131,7 +134,9 @@ final class AccountStore: ObservableObject {
     private func planSteps() {
         switch (flow, variant) {
         case (.referral, _), (_, .referral):
-            steps = [.referralWelcome, .email, .code, .goals, .horizon, .makeItYours, .firstWin, .notifications]
+            steps = [.referralWelcome, .makeItYours, .firstWin, .email, .code, .firstName, .notifications]
+        case (_, .valueFirst):
+            steps = [.welcome, .goals, .makeItYours, .firstWin, .email, .code, .firstName, .notifications]
         case (_, .questionsFirst):
             steps = [.welcome, .experience, .goals, .horizon, .drawdown, .firstName, .email, .code, .makeItYours, .firstWin, .notifications]
         case (_, .accountFirst):

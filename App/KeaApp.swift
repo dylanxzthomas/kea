@@ -43,8 +43,15 @@ struct KeaApp: App {
                 .task {
                     KeaAnalyticsSetup.configure()
                     connectAccountHooks()
+                    KeaActivation.afterFirstActivation = { Task { await KeaReferralActivation.record() } }
+                    KeaSession.analyticsReady = true
+                    if scenePhase == .active { KeaSession.didBecomeActive() }
                 }
-                .onChange(of: account.session) { _, _ in connectAccountHooks() }
+                .onChange(of: account.session) { previous, session in
+                    connectAccountHooks()
+                    // Signing in opens memos, news and chat on the cloud analyst.
+                    if (previous == nil) != (session == nil) { adoptAnalyst() }
+                }
                 // Friends (signed-in members) reach Kea's public route with their own sign-in.
                 .task(id: account.session?.accessToken) { await keepMemberConnected() }
                 .environmentObject(priceAlertChecks)
@@ -86,6 +93,8 @@ struct KeaApp: App {
                 }
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .active { KeaSession.didBecomeActive() }
+            if phase == .background { KeaSession.didEnterBackground() }
             if phase != .active { store.flush() }
             else { ownerStore.refreshAccess() }
             if phase == .background { Task { await scheduleFilingRefresh() } }
@@ -111,6 +120,9 @@ struct KeaApp: App {
             analystStore.adopt(transport, sample: false)
         } else if store.mode == .demo {
             analystStore.adopt(AnalystSampleDesk.transport(live: false), sample: true)
+        } else if let cloud = KeaCloudAnalyst.transport() {
+            // Launch: everyone else reads Kea's published calls from Supabase; nobody reaches the Mac.
+            analystStore.adopt(cloud, sample: false)
         } else {
             analystStore.adopt(nil, sample: false)
         }
@@ -289,7 +301,11 @@ final class ReportingNotificationDelegate: NSObject, UIApplicationDelegate, UNUs
         let request = response.notification.request
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
               let route = Self.notificationRoute(identifier: request.identifier, userInfo: request.content.userInfo) else { return }
-        await MainActor.run { pendingRoute = route }
+        await MainActor.run {
+            KeaSession.pendingSource = "notification"
+            KeaAnalytics.shared.track("notification_opened", ["kind": .string(request.content.categoryIdentifier.isEmpty ? "filing" : request.content.categoryIdentifier)])
+            pendingRoute = route
+        }
     }
 
     nonisolated static func notificationRoute(identifier: String, userInfo: [AnyHashable: Any]) -> Route? {

@@ -154,8 +154,10 @@ final class AuthStubProtocol: URLProtocol {
         precondition(InviteLink.code(from: URL(string: "https://kea.app/i/Kea2026")!, inviteBase: URL(string: "https://kea.app/i")) == "KEA2026")
         precondition(InviteLink.code(from: URL(string: "https://evil.example/i/KEA2026")!, inviteBase: URL(string: "https://kea.app/i")) == nil)
         precondition(InviteLink.normalize("ab") == nil && InviteLink.normalize("bad code!") == nil)
-        precondition(OnboardingVariant.assign(installID: "A") != OnboardingVariant.assign(installID: "B")
-                     || OnboardingVariant.allCases.count == 3)
+        precondition(OnboardingVariant.assign(installID: "A") == .valueFirst && OnboardingVariant.assign(installID: "B") == .valueFirst)
+        precondition(OnboardingVariant.assign(installID: "A", flag: "default-account-first") == .accountFirst)
+        precondition(OnboardingVariant.assign(installID: "A", flag: "referral-v1") == .valueFirst
+                     && OnboardingVariant.assign(installID: "A", flag: "nonsense") == .valueFirst)
         precondition(AccountSession(accessToken: "", refreshToken: "", expiresAt: 100, userID: "u", email: nil)
                         .needsRefresh(now: Date(timeIntervalSince1970: 50)))
 

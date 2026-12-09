@@ -68,17 +68,20 @@ enum OnboardingFlow: String, Codable, Sendable { case standard = "default", refe
 /// The A/B arm a new user lands in. Assigned once before the first screen, persisted, recorded on
 /// every event and on the profile. A PostHog feature flag can replace the local assignment later.
 enum OnboardingVariant: String, Codable, CaseIterable, Sendable {
-    /// Account first, then the questions (the plan's default order).
+    /// Dec 9 launch default: value before the account. A real call on the first screen, one
+    /// question, pick companies, see Kea's calls on them, then an account to save it all.
+    case valueFirst = "default-value-first"
+    /// Earlier arms, kept so stored assignments and old funnel data still decode.
     case accountFirst = "default-account-first"
-    /// Questions first, then "create an account to save your answers".
     case questionsFirst = "default-questions-first"
-    /// Word-of-mouth sign-ups: shorter, with the inviter's name and watchlist.
+    /// Word-of-mouth sign-ups: the inviter's name and watchlist, then the same value-first path.
     case referral = "referral-v1"
 
-    /// Deterministic 50/50 split from a per-install id, so a relaunch never reshuffles a user.
-    static func assign(installID: String) -> OnboardingVariant {
-        let sum = installID.unicodeScalars.reduce(UInt32(0)) { ($0 &* 31) &+ $1.value }
-        return sum % 2 == 0 ? .accountFirst : .questionsFirst
+    /// Everyone new gets the value-first order. A PostHog flag (`onboarding-order`) can move an
+    /// install to an earlier arm for a test; the split is deterministic per install id.
+    static func assign(installID: String, flag: String? = nil) -> OnboardingVariant {
+        if let flag, let forced = OnboardingVariant(rawValue: flag), forced != .referral { return forced }
+        return .valueFirst
     }
 }
 

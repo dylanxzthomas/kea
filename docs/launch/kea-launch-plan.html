@@ -1,0 +1,223 @@
+<title>Kea Launch Funnel</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&display=swap">
+<style>
+/* Layout: one reading column, with the funnel drawn to scale as the centerpiece and a live calculator at the end. */
+:root {
+  --bg: #F4F6FB; --surface: #FFFFFF; --ink: #0B1033; --muted: #59607E; --line: #DDE2EF;
+  --accent: #3A56D4; --buy: #1F9D63; --hold: #B7861F; --avoid: #C8453A;
+  --bar: #3A56D4; --bar-soft: #C9D3F7;
+  --display: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --body: "Geist", ui-sans-serif, system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #040525; --surface: #0D1140; --ink: #E7EEFF; --muted: #9AA4CC; --line: #22285C;
+  --accent: #9DB4FF; --buy: #4FD39A; --hold: #E9BD5C; --avoid: #FF8A7E; --bar: #9DB4FF; --bar-soft: #2B336E; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #040525; --surface: #0D1140; --ink: #E7EEFF; --muted: #9AA4CC; --line: #22285C;
+  --accent: #9DB4FF; --buy: #4FD39A; --hold: #E9BD5C; --avoid: #FF8A7E; --bar: #9DB4FF; --bar-soft: #2B336E; color-scheme: dark }
+body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+main { max-width: 880px; margin: 0 auto; padding-block: 40px 72px; display: grid; gap: 48px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; }
+h1 { font-weight: 300; font-size: clamp(32px, 6vw, 48px); letter-spacing: -0.02em; line-height: 1.05; }
+h2 { font-weight: 500; font-size: 22px; letter-spacing: -0.01em; }
+h3 { font-weight: 600; font-size: 15px; }
+p { margin: 0; max-width: 68ch; }
+.lede { color: var(--muted); font-size: 17px; }
+.eyebrow { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
+section { display: grid; gap: 16px; min-width: 0; }
+.num { font-variant-numeric: tabular-nums; }
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 14px; }
+th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 500; color: var(--muted); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; }
+tr:last-child td { border-bottom: 0; }
+td code, p code, li code { font-size: 12.5px; background: color-mix(in srgb, var(--accent) 12%, transparent); padding: 1px 6px; border-radius: 6px; }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.tabs button { font: inherit; font-size: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.tabs button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.funnel { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 20px; overflow-x: auto; }
+.funnel svg { display: block; width: 100%; min-width: 520px; height: auto; }
+.loop { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.loop div { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; display: grid; gap: 6px; min-width: 0; }
+.loop .when { font-size: 13px; color: var(--muted); }
+.calc { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 20px; display: grid; gap: 18px; }
+.sliders { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px 24px; }
+.sliders label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.sliders label span { color: var(--ink); font-weight: 500; }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+.result { display: flex; flex-wrap: wrap; gap: 28px; align-items: baseline; }
+.big { font-size: 40px; font-weight: 300; letter-spacing: -0.02em; }
+.small { font-size: 13px; color: var(--muted); }
+.shot { margin: 0; display: grid; gap: 8px; }
+.shot img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 14px; display: block; }
+.shot figcaption { font-size: 13px; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) { .bar { transition: width .4s cubic-bezier(.2,.8,.2,1); } }
+</style>
+
+<main>
+  <header style="display:grid;gap:14px">
+    <div class="eyebrow">Kea · launch plan · December 9, 2026</div>
+    <h1>From first open to a weekly habit</h1>
+    <p class="lede">Kea is an AI analyst. It reads company filings, earnings calls and news, then says which stocks it would buy or avoid, at what price, and why. This page lays out what a new user does in their first five minutes, where we measure it, why they come back, and how many downloads it takes to reach 100 daily users.</p>
+  </header>
+
+  <section>
+    <h2>The first five minutes</h2>
+    <p>Value comes before the account: a real Kea call is on the first screen, and the email form only appears after the user has seen Kea's calls on companies they picked. Every row is an event in PostHog.</p>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-a" aria-selected="true" data-pane="a">Organic install</button>
+      <button role="tab" id="tab-b" aria-selected="false" data-pane="b">Invited by a friend</button>
+      <button role="tab" id="tab-c" aria-selected="false" data-pane="c">Returning</button>
+    </div>
+    <div class="tablewrap" id="pane-a">
+      <table>
+        <tr><th>Step</th><th>Screen</th><th>What they do</th><th>Event</th></tr>
+        <tr><td class="num">0</td><td>Launch</td><td>Opens Kea for the first time</td><td><code>app_opened</code> first_open</td></tr>
+        <tr><td class="num">1</td><td>Welcome, with one of Kea's real calls today</td><td>Reads the call, taps <b>See today's calls</b></td><td><code>onboarding_step_viewed</code> welcome</td></tr>
+        <tr><td class="num">2</td><td>What do you want from Kea?</td><td>Picks goals, or skips</td><td>step goals</td></tr>
+        <tr><td class="num">3</td><td>Pick a few companies (each chip shows Kea's call)</td><td>Taps 1–5 companies</td><td>step make_it_yours</td></tr>
+        <tr><td class="num">4</td><td>First win: Kea's calls on their picks</td><td>Reads them, taps <b>Save my watchlist</b></td><td><code>first_win_viewed</code></td></tr>
+        <tr><td class="num">5</td><td>Save your watchlist (email)</td><td>Enters email, gets a 6-digit code</td><td><code>signup_code_sent</code></td></tr>
+        <tr><td class="num">6</td><td>Check your email</td><td>Pastes the code (autofill)</td><td><code>signup_completed</code></td></tr>
+        <tr><td class="num">7</td><td>What should Kea call you?</td><td>First name</td><td>step first_name</td></tr>
+        <tr><td class="num">8</td><td>Heads-up when a call changes? (example alert on their company)</td><td>Turns on notifications or Not now</td><td><code>notifications_prompt_answered</code></td></tr>
+        <tr><td class="num">9</td><td>Kea tab: greeting by name, their companies first</td><td>Taps a call or asks Kea a question</td><td><code>onboarding_completed</code></td></tr>
+        <tr><td class="num">10</td><td>Memo or Kea's reply</td><td>Reads the reasons, risks and price levels</td><td><b><code>activated</code></b>, <code>core_action</code></td></tr>
+      </table>
+    </div>
+    <div class="tablewrap" id="pane-b" hidden>
+      <table>
+        <tr><th>Step</th><th>Screen</th><th>What they do</th><th>Event</th></tr>
+        <tr><td class="num">0</td><td>Invite link or typed code</td><td>Opens Kea from a friend's link</td><td><code>referral_opened</code>, <code>app_opened</code></td></tr>
+        <tr><td class="num">1</td><td>"Dylan invited you to Kea": their companies and one of Kea's calls on them</td><td>Taps <b>Join Dylan on Kea</b></td><td>step referral_welcome</td></tr>
+        <tr><td class="num">2</td><td>Start your watchlist (Dylan's is preselected)</td><td>Keeps it, adds their own</td><td>step make_it_yours</td></tr>
+        <tr><td class="num">3</td><td>First win on the shared watchlist</td><td>Taps <b>Save my watchlist</b></td><td><code>first_win_viewed</code></td></tr>
+        <tr><td class="num">4–7</td><td>Email, code, name, notifications</td><td>Same as organic</td><td><code>signup_completed</code>; referral accepted</td></tr>
+        <tr><td class="num">8</td><td>Kea tab → memo or question</td><td>First real use</td><td><code>activated</code>; inviter's referral marked activated</td></tr>
+      </table>
+    </div>
+    <div class="tablewrap" id="pane-c" hidden>
+      <table>
+        <tr><th>Trigger</th><th>Lands on</th><th>Event</th></tr>
+        <tr><td>A followed company files results</td><td>The filing, with Kea's read and whether the call moved</td><td><code>notification_opened</code>, <code>app_opened</code> source=notification</td></tr>
+        <tr><td>Their requested analysis is ready</td><td>The new memo</td><td><code>open_memo</code> → <code>core_action</code></td></tr>
+        <tr><td>Opens the app</td><td>Kea tab: what changed since last visit</td><td><code>app_opened</code> with hours since last open</td></tr>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>The funnel</h2>
+    <p>Major milestones only, as targets for share of first opens. Bars are drawn to scale.</p>
+    <div class="funnel" id="funnel"></div>
+    <p class="small">Notifications branch off after the account and don't gate activation. Invites feed new users back in at the top through the referral flow.</p>
+  </section>
+
+  <section>
+    <h2>The metrics server</h2>
+    <p>Every step above is a PostHog event from the iPhone app, with a copy of the key ones in Kea's own Supabase table. The <b>Kea launch</b> dashboard in PostHog holds eight insights: the FTUE funnel, people reaching each onboarding step, retention (finished onboarding, then came back and did something), daily actives with real use and new activations, median session length, the referral loop, notification opt-in, and sign-up errors.</p>
+    <p class="small">Pre-launch: the numbers below are one simulator test run on December 9, tagged <code>build_type=debug</code> so they can be filtered out once real users arrive. The test stopped at "Finished onboarding" without opening a memo, which is why activation reads 0%.</p>
+    <figure class="shot"><img src="posthog-ftue-funnel.jpg" alt="PostHog funnel: Opened app, Saw a real Kea call, First win, Created account, Finished onboarding, each at 100% for one test user; Activated at 0%."><figcaption>FTUE funnel, first open to activation</figcaption></figure>
+    <figure class="shot"><img src="posthog-onboarding-steps.jpg" alt="PostHog bar chart of unique people reaching each onboarding step."><figcaption>People reaching each onboarding step (older steps such as drawdown are from the previous flow's tests)</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>Why people come back</h2>
+    <p>Kea is research, not a feed. People return when something about their companies changes, so each return trigger is tied to one.</p>
+    <div class="loop">
+      <div><h3>Results and filings</h3><p>Kea reads each new quarterly report on a followed company and sends one alert: what changed and whether its call moved.</p><span class="when">12–20 times a year for 3–5 companies; peaks in earnings season, starting late January</span></div>
+      <div><h3>A requested analysis is ready</h3><p>Ask Kea to cover a new company; it joins the reading queue and the memo arrives within hours.</p><span class="when">Strongest day-1 return</span></div>
+      <div><h3>A price crosses Kea's level</h3><p>A stock drops below Kea's buy-below price or rises past its avoid-above price.</p><span class="when">Rare, high intent</span></div>
+      <div><h3>New calls and a fresh greeting</h3><p>Kea adds companies to the desk, and its greeting leads with what changed since the last visit.</p><span class="when">Weekly</span></div>
+    </div>
+    <p>Expected rhythm: first return within a day for anyone who requested an analysis or turned on alerts, within 3–7 days for everyone else, then a weekly habit (2–3 opens a week) that turns daily during earnings season. Daily users should be about a quarter of monthly users.</p>
+  </section>
+
+  <section>
+    <h2>Retention targets and downloads for 100 daily users</h2>
+    <div class="tablewrap">
+      <table>
+        <tr><th>Milestone</th><th>Target, share of installs</th></tr>
+        <tr><td>Saw a real call</td><td class="num">95%</td></tr>
+        <tr><td>Picked companies</td><td class="num">70%</td></tr>
+        <tr><td>First win</td><td class="num">65%</td></tr>
+        <tr><td>Created account</td><td class="num">45%</td></tr>
+        <tr><td>Activated (opened a memo or asked Kea)</td><td class="num">35%</td></tr>
+        <tr><td>Active on day 1 / 7 / 30 / 90</td><td class="num">14% / 8% / 5.3% / 3.9%</td></tr>
+      </table>
+    </div>
+    <div class="calc">
+      <h3>Try the assumptions</h3>
+      <div class="sliders">
+        <label for="s-act">Activation (share of installs) <span id="v-act"></span><input id="s-act" type="range" min="15" max="60" value="35"></label>
+        <label for="s-d1">Day-1 return among activated <span id="v-d1"></span><input id="s-d1" type="range" min="20" max="70" value="40"></label>
+        <label for="s-d30">Day-30 return among activated <span id="v-d30"></span><input id="s-d30" type="range" min="5" max="40" value="15"></label>
+        <label for="s-days">Days to reach 100 daily users <span id="v-days"></span><input id="s-days" type="range" min="14" max="180" value="30"></label>
+      </div>
+      <div class="result">
+        <div><div class="big num" id="r-total"></div><div class="small">downloads needed in total</div></div>
+        <div><div class="big num" id="r-day"></div><div class="small">downloads a day</div></div>
+      </div>
+      <p class="small">Model: share of installs active on day t is activation × a power curve through the day-1 and day-30 values, levelling off at 73% of the day-30 value from day 90. Daily users = installs per day × (1 + sum of that share over the days so far).</p>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  // Tabs
+  document.querySelectorAll('.tabs button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.tabs button').forEach(function (x) { x.setAttribute('aria-selected', x === b ? 'true' : 'false'); });
+      ['a', 'b', 'c'].forEach(function (k) { document.getElementById('pane-' + k).hidden = k !== b.dataset.pane; });
+    });
+  });
+
+  // Funnel, drawn to scale
+  var steps = [
+    ['Opened app', 'app_opened', 100, 'Can send notifications once allowed'],
+    ['Saw a real Kea call', 'welcome viewed', 95, ''],
+    ['Picked companies', 'make_it_yours', 70, ''],
+    ['Saw calls on their picks', 'first_win_viewed', 65, 'The aha moment'],
+    ['Created account', 'signup_completed', 45, 'Can email them'],
+    ['Activated: memo or question', 'activated', 35, ''],
+    ['Back and active on day 7', 'core_action', 8, ''],
+    ['Invited a friend', 'share_invite', 3.5, 'Feeds the referral flow']
+  ];
+  var W = 760, labelW = 230, barMax = W - labelW - 70, rowH = 44, H = steps.length * rowH + 10;
+  var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Funnel from first open to invite">';
+  steps.forEach(function (st, i) {
+    var y = i * rowH + 6, w = Math.max(3, barMax * st[2] / 100);
+    s += '<text x="0" y="' + (y + 16) + '" fill="var(--ink)" font-size="14" font-weight="500">' + st[0] + '</text>';
+    s += '<text x="0" y="' + (y + 33) + '" fill="var(--muted)" font-size="12">' + st[1] + (st[3] ? ' · ' + st[3] : '') + '</text>';
+    s += '<rect x="' + labelW + '" y="' + (y + 6) + '" width="' + barMax + '" height="24" rx="6" fill="var(--bar-soft)" opacity="0.45"></rect>';
+    s += '<rect x="' + labelW + '" y="' + (y + 6) + '" width="' + w + '" height="24" rx="6" fill="var(--bar)"></rect>';
+    s += '<text x="' + (labelW + w + 8) + '" y="' + (y + 23) + '" fill="var(--ink)" font-size="13" font-weight="600" style="font-variant-numeric:tabular-nums">' + st[2] + '%</text>';
+  });
+  document.getElementById('funnel').innerHTML = s + '</svg>';
+
+  // Calculator
+  function model(act, d1, d30, days) {
+    var b = Math.log(d1 / d30) / Math.log(30), floor = d30 * 0.73, sum = 1;
+    for (var t = 1; t <= days; t++) sum += act * Math.max(d1 * Math.pow(t, -b), floor);
+    var perDay = 100 / sum;
+    return { perDay: perDay, total: perDay * days };
+  }
+  function update() {
+    var act = +document.getElementById('s-act').value, d1 = +document.getElementById('s-d1').value,
+        d30 = Math.min(+document.getElementById('s-d30').value, d1), days = +document.getElementById('s-days').value;
+    document.getElementById('v-act').textContent = act + '%';
+    document.getElementById('v-d1').textContent = d1 + '%';
+    document.getElementById('v-d30').textContent = d30 + '%';
+    document.getElementById('v-days').textContent = days + ' days';
+    var r = model(act / 100, d1 / 100, d30 / 100, days);
+    document.getElementById('r-total').textContent = Math.round(r.total).toLocaleString();
+    document.getElementById('r-day').textContent = r.perDay.toFixed(1);
+  }
+  ['s-act', 's-d1', 's-d30', 's-days'].forEach(function (id) { document.getElementById(id).addEventListener('input', update); });
+  update();
+})();
+</script>
