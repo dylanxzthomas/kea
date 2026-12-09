@@ -132,12 +132,14 @@ for filename, appearance in [("AppIcon.png", None), ("AppIconDark.png", "dark"),
     "info": {"author": "xcode", "version": 1},
 }, indent=2) + "\n")
 
-# The system launch storyboard uses PNGs from the same approved artwork as the vector Welcome field.
+# The launch screen is the near-black field with the bird centred; the living field swirls in from it.
 for asset_name, filename in (("KeaLaunchMark", "LaunchMark.png"), ("KeaLaunchField", "LaunchField.png"), ("KeaWelcomeField", "WelcomeField.svg")):
     image_set = ROOT / "App" / "Assets.xcassets" / f"{asset_name}.imageset"
     image_set.mkdir(exist_ok=True)
     contents = {
-        "images": [{"filename": filename, "idiom": "universal"}],
+        # Scales matter: a launch image with no scale is read as 1x points and rendered at 3x,
+        # which overran the launch-screen limits and got Kea's launch screen denylisted (black).
+        "images": [{"filename": filename, "idiom": "universal", **({"scale": "3x"} if asset_name == "KeaLaunchMark" else {})}],
         "info": {"author": "xcode", "version": 1},
     }
     if filename.endswith(".svg"):
@@ -148,7 +150,7 @@ launch_color = ROOT / "App" / "Assets.xcassets" / "LaunchBackground.colorset"
 launch_color.mkdir(exist_ok=True)
 (launch_color / "Contents.json").write_text(json.dumps({
     "colors": [{"idiom": "universal", "color": {"color-space": "srgb",
-        "components": {"red": "0.012", "green": "0.020", "blue": "0.090", "alpha": "1.000"}}}],
+        "components": {"red": "0.008", "green": "0.012", "blue": "0.075", "alpha": "1.000"}}}],
     "info": {"author": "xcode", "version": 1}
 }, indent=2) + "\n")
 

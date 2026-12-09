@@ -8,29 +8,74 @@ import UserNotifications
 struct AccountGateView: View {
     @EnvironmentObject private var account: AccountStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var brand
+    /// 0 is the launch screen (near-black, the bird centred); 1 is the full living field.
+    @State private var ignition: Double = 0
+    @State private var introDone = false
 
     var body: some View {
-        // The brand field is a background, so its aspect-fill size never sizes the layout, and the
-        // funnel is pinned to the visible area (keyboard included) so no step can push it wider.
+        // The field is a background, so its size never drives the layout, and the funnel is
+        // pinned to the visible area (keyboard included) so no step can push it wider.
         GeometryReader { geo in
             VStack(spacing: 0) {
-                OnboardingTopBar()
+                OnboardingTopBar().opacity(introDone ? 1 : 0)
                 ZStack {
-                    stepView(account.step)
-                        .id(account.step)
-                        .transition(reduceMotion ? .opacity : .asymmetric(
-                            insertion: .move(edge: account.stepDirection > 0 ? .trailing : .leading).combined(with: .opacity),
-                            removal: .move(edge: account.stepDirection > 0 ? .leading : .trailing).combined(with: .opacity)))
+                    if introDone {
+                        stepView(account.step)
+                            .id(account.step)
+                            .transition(reduceMotion ? .opacity : (account.stepDirection > 0 ? .keaRise : .keaFall))
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
-        .background { OnboardingBackdrop() }
-        .animation(reduceMotion ? nil : .spring(response: 0.48, dampingFraction: 0.86), value: account.step)
+        .overlay {
+            // The launch screen's bird, in the same place, until it glides into the welcome.
+            if !introDone {
+                GeometryReader { full in
+                    KeaBirdGlyph(size: 112)
+                        .matchedGeometryEffect(id: "kea.bird", in: brand)
+                        .position(x: full.size.width / 2, y: full.size.height / 2)
+                }
+                .ignoresSafeArea()
+            }
+        }
+        .background { KeaAurora(mood: mood(for: account.step), ignition: ignition) }
+        .environment(\.keaBrandNamespace, brand)
+        .animation(reduceMotion ? nil : .spring(response: 0.62, dampingFraction: 0.88), value: account.step)
         .environment(\.colorScheme, .dark)
-        .onAppear { account.beginIfNeeded() }
+        .onAppear {
+            account.beginIfNeeded()
+            startIntro()
+        }
+    }
+
+    /// Launch screen → living field: the light swirls in from black, then the bird lifts into place.
+    private func startIntro() {
+        guard !introDone else { return }
+        let opensOnWelcome = account.step == .welcome || account.step == .referralWelcome
+        if reduceMotion || !opensOnWelcome {
+            ignition = 1
+            introDone = true
+            return
+        }
+        withAnimation(.easeOut(duration: 1.1)) { ignition = 1 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            withAnimation(.spring(response: 0.6, dampingFraction: 0.84)) { introDone = true }
+        }
+    }
+
+    private func mood(for step: AccountStore.Step) -> KeaAuroraMood {
+        guard introDone || ignition > 0 else { return .launch }
+        switch step {
+        case .welcome, .referralWelcome: return .welcome
+        case .experience, .goals, .horizon, .drawdown, .firstName: return .question
+        case .makeItYours: return .picks
+        case .firstWin: return .win
+        case .email, .code: return .account
+        case .notifications: return .alerts
+        }
     }
 
     @ViewBuilder private func stepView(_ step: AccountStore.Step) -> some View {
@@ -94,19 +139,30 @@ enum OnboardingOptions {
 
 // MARK: - Chrome
 
-private struct OnboardingBackdrop: View {
+/// Kea's bird as a bare glyph with a soft cyan halo, floating a few points on a slow breath.
+struct KeaBirdGlyph: View {
+    var size: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                Color(hex: 0x040525)
-                Image("KeaWelcomeField").resizable().scaledToFill()
-                    .frame(width: geo.size.width, height: geo.size.height).clipped().opacity(0.85)
-                LinearGradient(colors: [Color(hex: 0x040525).opacity(0.2), Color(hex: 0x040525).opacity(0.85)],
-                               startPoint: .top, endPoint: .bottom)
-            }
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
+            let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
+            KeaBirdShape()
+                .fill(LinearGradient(colors: [Color.white, KeaRGB.ice.color], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .frame(width: size, height: size)
+                .shadow(color: KeaRGB.cyan.color.opacity(0.55), radius: size * 0.18)
+                .offset(y: CGFloat(sin(t * 2 * .pi / 4.2)) * size * 0.03)
         }
-        .ignoresSafeArea()
+        .frame(width: size, height: size)
         .accessibilityHidden(true)
+    }
+}
+
+private struct KeaBrandNamespaceKey: EnvironmentKey { static let defaultValue: Namespace.ID? = nil }
+extension EnvironmentValues {
+    var keaBrandNamespace: Namespace.ID? {
+        get { self[KeaBrandNamespaceKey.self] }
+        set { self[KeaBrandNamespaceKey.self] = newValue }
     }
 }
 
@@ -118,8 +174,8 @@ private struct OnboardingTopBar: View {
         let showsChrome = step != .welcome && step != .referralWelcome && step != .firstWin
         HStack(spacing: 14) {
             Button { account.back() } label: {
-                Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold))
-                    .frame(width: 40, height: 40).background(Color.white.opacity(0.08), in: Circle())
+                Image(systemName: "chevron.left").font(.system(size: 16, weight: .semibold))
+                    .frame(width: 40, height: 40).keaGlass(cornerRadius: 20)
             }
             .buttonStyle(.plain)
             .opacity(showsChrome && canGoBack ? 1 : 0)
@@ -127,9 +183,10 @@ private struct OnboardingTopBar: View {
             .accessibilityLabel("Back")
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.12))
-                    Capsule().fill(LinearGradient(colors: [AnalystStyle.ice, Color(hex: 0x7C9EFF)], startPoint: .leading, endPoint: .trailing))
+                    Capsule().fill(Color.white.opacity(0.14))
+                    Capsule().fill(LinearGradient(colors: [KeaRGB.cyan.color, Color.white], startPoint: .leading, endPoint: .trailing))
                         .frame(width: max(8, geo.size.width * account.progress))
+                        .shadow(color: KeaRGB.cyan.color.opacity(0.8), radius: 6)
                 }
             }
             .frame(height: 5)
@@ -202,8 +259,10 @@ private struct OnboardingPrimaryButton: View {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(PrimaryButtonStyle(ink: KeaBrand.ink, fill: KeaBrand.ice))
+        .shadow(color: KeaRGB.cyan.color.opacity(enabled ? 0.45 : 0), radius: 18, y: 4)
         .disabled(!enabled || busy)
-        .opacity(enabled ? 1 : 0.5)
+        .opacity(enabled ? 1 : 0.45)
+        .animation(.easeOut(duration: 0.25), value: enabled)
     }
 }
 
@@ -230,9 +289,11 @@ private struct OnboardingWelcome: View {
     var body: some View {
         StepScaffold {
             VStack(alignment: .leading, spacing: 26) {
-                KeaBirdAvatar(size: 80, mood: .idle).keaEntrance(0)
+                welcomeBird
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Your own analyst.").font(.display(size: 42, weight: .light)).foregroundStyle(KeaBrand.ice)
+                    Text("KEA").font(.kea(.caption, weight: .semibold)).tracking(4).foregroundStyle(KeaRGB.cyan.color)
+                    Text("Your own\nanalyst.").font(.display(size: 54, weight: .light)).foregroundStyle(KeaBrand.ice)
+                        .lineSpacing(-4)
                         .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                     Text("Kea reads the filings, earnings calls and news, then tells you which stocks it would buy, which it would avoid, and exactly why.")
                         .font(.kea(.body)).foregroundStyle(KeaBrand.welcomeMuted).fixedSize(horizontal: false, vertical: true)
@@ -250,7 +311,7 @@ private struct OnboardingWelcome: View {
                         .font(.mono(.body, weight: .medium)).textInputAutocapitalization(.characters).autocorrectionDisabled()
                         .focused($inviteFocused).submitLabel(.go).onSubmit(apply)
                         .padding(.horizontal, 16).frame(height: 50)
-                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .keaGlass(cornerRadius: 14)
                     Button("Use", action: apply).font(.kea(.body, weight: .semibold)).foregroundStyle(AnalystStyle.ice)
                         .disabled(account.busy || inviteCode.count < 4)
                 }
@@ -271,6 +332,12 @@ private struct OnboardingWelcome: View {
     }
 
     private func apply() { Task { await account.applyInviteCode(inviteCode) } }
+
+    @Environment(\.keaBrandNamespace) private var brand
+    @ViewBuilder private var welcomeBird: some View {
+        if let brand { KeaBirdGlyph(size: 64).matchedGeometryEffect(id: "kea.bird", in: brand).padding(.top, 8) }
+        else { KeaBirdGlyph(size: 64).padding(.top, 8) }
+    }
 }
 
 private struct OnboardingReferralWelcome: View {
@@ -283,7 +350,7 @@ private struct OnboardingReferralWelcome: View {
         StepScaffold {
             VStack(alignment: .leading, spacing: 24) {
                 HStack(spacing: -12) {
-                    KeaBirdAvatar(size: 72, mood: .celebrating)
+                    KeaBirdGlyph(size: 64)
                     Text(String(inviter.prefix(1)).uppercased())
                         .font(.display(size: 28, weight: .semibold)).foregroundStyle(KeaBrand.ink)
                         .frame(width: 60, height: 60).background(AnalystStyle.ice, in: Circle())
@@ -299,7 +366,7 @@ private struct OnboardingReferralWelcome: View {
                             ForEach(tickers, id: \.self) { ticker in
                                 Text(ticker).font(.mono(.subheadline, weight: .semibold)).foregroundStyle(KeaBrand.ice)
                                     .padding(.horizontal, 12).padding(.vertical, 7)
-                                    .background(Color.white.opacity(0.08), in: Capsule())
+                                    .keaGlass(cornerRadius: 18)
                             }
                         }
                     }
@@ -374,8 +441,7 @@ struct OnboardingCallCard: View {
             }
         }
         .padding(18)
-        .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.1)))
+        .keaGlass(cornerRadius: 24)
         .accessibilityElement(children: .combine)
     }
 
@@ -402,10 +468,10 @@ private struct OnboardingCallPlaceholder: View {
             Capsule().frame(width: 220, height: 10)
             HStack(spacing: 18) { Capsule().frame(width: 70, height: 20); Capsule().frame(width: 60, height: 20) }
         }
-        .foregroundStyle(Color.white.opacity(dim ? 0.06 : 0.12))
+        .foregroundStyle(Color.white.opacity(dim ? 0.08 : 0.18))
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .keaGlass(cornerRadius: 24)
         .onAppear { withAnimation(.easeInOut(duration: 0.9).repeatForever()) { dim = true } }
         .accessibilityLabel("Loading Kea's calls")
     }
@@ -524,9 +590,7 @@ private struct OnboardingEmailStep: View {
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .submitLabel(.continue).onSubmit(send).focused($focused)
                 .padding(.horizontal, 18).frame(height: 58)
-                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(focused ? AnalystStyle.ice.opacity(0.7) : Color.white.opacity(0.12), lineWidth: 1))
+                .keaGlass(cornerRadius: 18, lit: focused)
             Text("By continuing you agree to Kea's terms and privacy policy.")
                 .font(.kea(.caption)).foregroundStyle(KeaBrand.welcomeMuted.opacity(0.8))
         } footer: {
@@ -578,10 +642,9 @@ private struct OnboardingCodeStep: View {
                         Text(filled ? String(characters[index]) : "")
                             .font(.mono(.title, weight: .medium)).foregroundStyle(KeaBrand.ice)
                             .frame(maxWidth: .infinity).frame(height: 62)
-                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(index == characters.count && focused ? AnalystStyle.ice.opacity(0.8) : Color.white.opacity(0.12),
-                                              lineWidth: index == characters.count && focused ? 1.5 : 1))
+                            .keaGlass(cornerRadius: 16, lit: index == characters.count && focused)
+                            .scaleEffect(filled ? 1 : 0.96)
+                            .animation(.spring(response: 0.3, dampingFraction: 0.6), value: filled)
                     }
                 }
                 .allowsHitTesting(false)
@@ -645,10 +708,7 @@ private struct OnboardingChoiceStep: View {
                         }
                         .padding(.horizontal, 18).padding(.vertical, 17)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(selected ? AnalystStyle.ice.opacity(0.12) : Color.white.opacity(0.06),
-                                    in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .strokeBorder(selected ? AnalystStyle.ice.opacity(0.8) : Color.white.opacity(0.1), lineWidth: selected ? 1.5 : 1))
+                        .keaGlass(cornerRadius: 20, lit: selected)
                     }
                     .buttonStyle(OnboardingPressStyle())
                     .accessibilityAddTraits(selected ? .isSelected : [])
@@ -695,9 +755,7 @@ private struct OnboardingNameStep: View {
                 .textContentType(.givenName).textInputAutocapitalization(.words).autocorrectionDisabled()
                 .submitLabel(.continue).onSubmit(save).focused($focused)
                 .padding(.horizontal, 18).frame(height: 58)
-                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(focused ? AnalystStyle.ice.opacity(0.7) : Color.white.opacity(0.12), lineWidth: 1))
+                .keaGlass(cornerRadius: 18, lit: focused)
         } footer: {
             OnboardingPrimaryButton(title: "Continue", enabled: !trimmed.isEmpty, action: save)
         }
@@ -739,9 +797,7 @@ private struct OnboardingCompaniesStep: View {
                         Spacer()
                     }
                     .padding(16)
-                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(account.startWithInviterWatchlist ? AnalystStyle.ice.opacity(0.8) : Color.white.opacity(0.1)))
+                    .keaGlass(cornerRadius: 20, lit: account.startWithInviterWatchlist)
                 }
                 .buttonStyle(.plain)
             }
@@ -769,8 +825,9 @@ private struct OnboardingCompaniesStep: View {
                         }
                         .foregroundStyle(selected ? KeaBrand.ink : KeaBrand.ice)
                         .padding(.horizontal, 14).padding(.vertical, 10)
-                        .background(selected ? AnalystStyle.ice : Color.white.opacity(0.08), in: Capsule())
-                        .overlay(Capsule().strokeBorder(selected ? Color.clear : Color.white.opacity(0.12)))
+                        .background { if selected { Capsule().fill(KeaBrand.ice) } }
+                        .keaGlass(cornerRadius: 24, lit: selected)
+                        .scaleEffect(selected ? 1.04 : 1)
                     }
                     .buttonStyle(OnboardingPressStyle())
                     .sensoryFeedback(.selection, trigger: selected)
@@ -820,7 +877,7 @@ private struct OnboardingFirstWin: View {
     var body: some View {
         StepScaffold {
             VStack(alignment: .leading, spacing: 22) {
-                KeaBirdAvatar(size: 72, mood: .celebrating).keaEntrance(0)
+                KeaBirdGlyph(size: 56).keaEntrance(0)
                 StepHeading(title: greeting, subtitle: lead).keaEntrance(1)
                 ForEach(Array(picks.enumerated()), id: \.element.id) { index, call in
                     OnboardingCallCard(call: call).keaEntrance(index + 2)
@@ -887,7 +944,7 @@ private struct OnboardingNotificationPreview: View {
             }
             .foregroundStyle(KeaBrand.ice)
             .padding(14)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .keaGlass(cornerRadius: 24)
             Text("EXAMPLE").font(.kea(.caption2, weight: .semibold)).tracking(0.8).foregroundStyle(KeaBrand.welcomeMuted)
                 .padding(.leading, 6)
         }

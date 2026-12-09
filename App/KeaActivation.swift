@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// App opens and session length: the events retention is measured on. Every foreground fires
 /// `app_opened` (with how long since install and since the last open); every background fires
@@ -9,10 +10,32 @@ enum KeaSession {
     private static let lastOpenKey = "kea.analytics.lastOpenedAt"
     private static let openCountKey = "kea.analytics.openCount"
     private static var startedAt: Date?
+    private static var launchReported = false
     /// Set by the notification delegate just before the app comes forward, so the open is attributed.
     static var pendingSource: String?
     /// Set once providers are registered at launch, so the first open isn't sent to nobody.
     static var analyticsReady = false
+
+    /// When the process started, from the kernel, so launch time covers dyld and static init too.
+    static let processStart: Date? = {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0 else { return nil }
+        let start = info.kp_proc.p_un.__p_starttime
+        return Date(timeIntervalSince1970: Double(start.tv_sec) + Double(start.tv_usec) / 1_000_000)
+    }()
+    /// Milliseconds from process start to Kea's first drawn frame, set once.
+    private(set) static var launchMilliseconds: Double?
+    private static let log = Logger(subsystem: "com.dylanszeto.kea", category: "launch")
+
+    /// Call from the first view's onAppear.
+    static func markFirstFrame(_ label: String, now: Date = .now) {
+        guard let start = processStart else { return }
+        let ms = (now.timeIntervalSince(start) * 1000).rounded()
+        log.notice("launch \(label, privacy: .public) \(ms, privacy: .public) ms")
+        if label == "first_frame", launchMilliseconds == nil { launchMilliseconds = ms }
+    }
 
     static func didBecomeActive(now: Date = .now, defaults: UserDefaults = .standard) {
         guard analyticsReady, startedAt == nil else { return }
@@ -29,6 +52,10 @@ enum KeaSession {
             "days_since_install": .number(Double(days(from: installed ?? now, to: now))),
             "source": .string(pendingSource ?? "direct"),
         ]
+        if !launchReported, let ms = launchMilliseconds {
+            properties["launch_ms"] = .number(ms)
+            launchReported = true
+        }
         if let last { properties["hours_since_last_open"] = .number((now.timeIntervalSince(last) / 360).rounded() / 10) }
         pendingSource = nil
         KeaAnalytics.shared.track("app_opened", properties)

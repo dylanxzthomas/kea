@@ -18,6 +18,7 @@ struct KeaApp: App {
     private static let filingRefreshID = "com.dylanszeto.kea.filing-refresh"
 
     init() {
+        KeaSession.markFirstFrame("app_init")
         KeaChrome.applyTypography()
         #if DEBUG
         _account = StateObject(wrappedValue: AccountStore.debugStore() ?? AccountStore())
@@ -813,6 +814,7 @@ struct KeaAccountRoot: View {
             }
         }
         .animation(.easeInOut(duration: 0.35), value: account.showsGate)
+        .onAppear { KeaSession.markFirstFrame("first_frame") }
         .onChange(of: account.state) { previous, state in
             // Finishing the account funnel replaces the old welcome and opens on Kea.
             guard state == .ready, previous == .needsOnboarding else { return }
