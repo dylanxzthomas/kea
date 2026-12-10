@@ -133,6 +133,7 @@ All docs are in [`docs/`](docs/README.md), which also indexes the older document
 - **[Analyst v2: a deeper, broader, more personal analyst](docs/future/analyst-v2.md)**
 - [Data for members and a hosted worker](docs/future/member-data-and-hosted-worker.md)
 - [Push notifications](docs/future/push-notifications.md)
+- [Kea on the web](docs/future/web-app.md)
 
 **Product and process**
 - [Product definition](docs/PRODUCT.md)
