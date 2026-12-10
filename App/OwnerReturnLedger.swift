@@ -1,3 +1,14 @@
+//
+//  OwnerReturnLedger.swift
+//  Kea
+//
+//  `OwnerReturnLedger` remembers, per owner-server origin and company, which private brief versions the
+//  owner has read, so the desk can say whether a stored brief is new, about a different filing, or
+//  already seen. Stored in `owner-return.json` through a `ResearchFileStore`, with bounded sizes
+//  (8 origins, 100 companies, 8 seen versions each) and a closed-schema check on read.
+//  Design: docs/design/ios-app.md
+//
+
 import Foundation
 import Combine
 

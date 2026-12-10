@@ -1,5 +1,7 @@
 # Kea’s core jobs and data connections
 
+> **Stale (December 10, 2026).** Written before the analyst. Current sources are in [data sources](design/data-sources.md). Status of every doc: [docs index](README.md).
+
 Kea is a personal assistant for stock investors. Open it to see what changed in your holdings, understand why it matters from original sources, and return to the same research when the next result arrives.
 
 ## The three jobs

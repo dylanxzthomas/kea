@@ -2,6 +2,8 @@
 
 Arithmetic is calculated from explicitly typed source figures, never model prose.
 These checks do not establish the semantic meaning of a table or source quote.
+
+Design: docs/design/company-research.md
 """
 from __future__ import annotations
 

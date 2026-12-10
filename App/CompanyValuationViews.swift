@@ -1,3 +1,15 @@
+//
+//  CompanyValuationViews.swift
+//  Kea
+//
+//  Valuation tools for a company: per-share ratios (`PerShareValuation`), a five-year discounted
+//  cash flow model with saved cases (`DiscountedCashFlow`, `DCFScenario`, `DCFCaseComparison`),
+//  declared dividend history and, on iOS, the valuation reader sheet with TSMC's dividend schedule
+//  and the Treasury discount-rate reference (`owner/v1/treasury-reference`).
+//  Design: docs/design/company-research.md
+//  Design: docs/ui/company.md
+//
+
 import Foundation
 
 // Foundation-only math. All inputs describe one traded share, in the same currency.
@@ -68,6 +80,8 @@ struct DiscountedCashFlow: Codable, Equatable {
     }
 }
 
+/// One saved DCF case (base, downside, upside) with its currency. `read(_:)` drops stored cases
+/// whose currency isn't a 3-letter code or whose model no longer calculates.
 struct DCFScenario: Codable, Equatable {
     enum Case: String, CaseIterable, Identifiable, Codable {
         case base = "Base", downside = "Downside", upside = "Upside"
@@ -389,6 +403,7 @@ extension DividendDeclarationHistory {
     }
 }
 
+/// Fictional per-share earnings and dividends for sample mode, seeded from the ticker.
 struct SampleDividendYear {
     let earnings: Decimal
     let payments: [Decimal]
@@ -424,6 +439,7 @@ struct SampleDividendYear {
 import Charts
 import SwiftUI
 
+/// The "Valuation" button that opens the valuation reader sheet.
 struct CompanyValuationEntry: View {
     let company: ResearchCompany
     let isSample: Bool
@@ -445,6 +461,7 @@ struct CompanyValuationEntry: View {
     }
 }
 
+/// The valuation sheet: price ratios, dividends, DCF cases and reference rates for one company.
 private struct CompanyValuationReader: View {
     private struct Reported {
         let key: String
@@ -921,6 +938,7 @@ private struct CompanyValuationReader: View {
     }
 }
 
+/// TSMC's declared dividend schedule, read from `owner/v1/dividend-schedule`.
 private struct TSMDividendScheduleSection: View {
     let company: ResearchCompany
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -1592,6 +1610,7 @@ private struct DCFCaseComparisonView: View {
     }
 }
 
+/// U.S. Treasury yields as a reference for the DCF discount rate.
 private struct TreasuryDiscountReference: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.locale) private var locale

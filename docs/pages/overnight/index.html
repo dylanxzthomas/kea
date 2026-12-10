@@ -1,0 +1,134 @@
+<title>Kea Overnight Build</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;600&family=Geist+Mono:wght@500&display=swap">
+<style>
+/* Layout: one reading column; a "needs you" strip first, then what changed, then the evidence. */
+:root { --bg:#0B0C0F; --surface:#151821; --raised:#222634; --ink:#F1F3F8; --muted:#A5ACBC; --rule:#333640;
+  --ice:#24C5FA; --ultra:#121F9B; --green:#3DDC97; --amber:#F0B357;
+  --display:"Geist", ui-sans-serif, system-ui, sans-serif; --mono:"Geist Mono", ui-monospace, Menlo, monospace; color-scheme:dark; }
+body { background:var(--bg); color:var(--ink); font:16px/1.6 var(--display); }
+main { max-width:900px; margin:0 auto; padding-block:40px 80px; padding-left:max(16px, env(safe-area-inset-left,0px)); padding-right:max(16px, env(safe-area-inset-right,0px)); display:grid; gap:40px; }
+.kicker { font:500 12px/1 var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+h1 { font-weight:300; font-size:clamp(36px,6vw,56px); line-height:1.04; margin:10px 0 12px; text-wrap:balance; }
+h2 { font-weight:300; font-size:28px; margin:0 0 12px; }
+h3 { font-weight:600; font-size:17px; margin:0 0 4px; }
+p { margin:0 0 10px; max-width:68ch; }
+.lede { color:var(--muted); font-size:18px; }
+.needs { display:grid; gap:12px; }
+.need { background:var(--surface); border:1px solid var(--rule); border-left:4px solid var(--amber); border-radius:16px; padding:16px 18px; }
+.need p { margin:4px 0 0; color:var(--muted); }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:14px; }
+.card { background:var(--surface); border-radius:16px; padding:16px 18px; min-width:0; }
+.card ul { margin:8px 0 0; padding-left:18px; display:grid; gap:5px; color:var(--muted); font-size:15px; }
+.card li strong { color:var(--ink); font-weight:600; }
+.tw { overflow-x:auto; border:1px solid var(--rule); border-radius:14px; background:var(--surface); }
+table { border-collapse:collapse; width:100%; min-width:560px; font-size:14px; font-variant-numeric:tabular-nums; }
+th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--rule); vertical-align:top; }
+th { font:500 12px var(--mono); letter-spacing:.04em; text-transform:uppercase; color:var(--muted); }
+tr:last-child td { border-bottom:none; }
+.buy { color:var(--green); } .hold { color:var(--muted); } .avoid { color:#FF6B6B; }
+.shots img { width:100%; height:auto; border-radius:18px; display:block; }
+a { color:var(--ice); }
+.links { display:flex; flex-wrap:wrap; gap:10px; }
+.links a { display:inline-block; padding:10px 14px; border-radius:999px; background:var(--raised); text-decoration:none; color:var(--ink); }
+</style>
+<main>
+  <header>
+    <div class="kicker">Kea · Overnight build · Dec 3, 2026</div>
+    <h1>Kea now leads with its analyst</h1>
+    <p class="lede">A center Kea tab with a personality, live analyses from the server, every call in one ledger with dates and prices, a step-by-step trace of how each call was made, and a redesigned app around it. The server has been running the new backend since about 2:30 AM.</p>
+  </header>
+
+  <section>
+    <div class="kicker">Needs you</div>
+    <h2>Three things only you can do</h2>
+    <div class="needs">
+      <div class="need"><h3>Approve the keychain prompt so build 95 goes on your iPhone</h3>
+        <p>Signing stalled on a macOS prompt asking to use your Apple Development key. That needs your password, so I didn't answer it. Approve it on the Mac ("Always Allow"), then ask me to install. Your phone still has build 94 (the old layout), valid until Dec 10.</p></div>
+      <div class="need"><h3>Add a licensed price feed before anyone else uses Kea</h3>
+        <p>Calls are now re-priced daily from Alpha Vantage closes using your existing key. That key is licensed for personal, non-commercial use only, and its free tier caps requests. The server's own quote service is still "not configured", which is also why company pages show no price chart. A free Alpaca account's keys on the server fix both.</p></div>
+      <div class="need"><h3>Decide on the loss-maker test</h3>
+        <p>Rivian-type companies (no profit yet) don't repeat across two runs. The fixed test is three such companies, four runs each, about $30 at measured cost, out of the $38.81 left under your $185 cap. I didn't run it.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="kicker">Live on the server</div>
+    <h2>The desk right now</h2>
+    <div class="tw"><table>
+      <thead><tr><th>Company</th><th>Call today</th><th>Conviction</th><th>Since the call</th><th>Second model</th></tr></thead>
+      <tbody>
+        <tr><td>Nvidia</td><td class="buy">Strong Buy</td><td>High</td><td>+1.6%</td><td>Price needs 9.4% FCF growth; base case 20%. Agrees: cheap.</td></tr>
+        <tr><td>Microsoft <span class="kicker">live run tonight</span></td><td class="buy">Buy <span class="kicker">was Hold</span></td><td>Medium</td><td>−2.7%</td><td>Price needs 13% FCF growth; base case 12%. Agrees: fair.</td></tr>
+        <tr><td>Alphabet</td><td class="hold">Hold</td><td>Medium</td><td>+6.8%</td><td>One class apart (cash flow says cheap)</td></tr>
+        <tr><td>Lam Research</td><td class="hold">Hold</td><td>Medium</td><td>— <span class="kicker">price pending</span></td><td>Agrees</td></tr>
+        <tr><td>Wingstop</td><td class="hold">Hold</td><td>Medium</td><td>+10.6%</td><td>Agrees</td></tr>
+        <tr><td>Apple</td><td class="hold">Hold</td><td>Medium</td><td>−1.3%</td><td>One class apart (cash flow says fair)</td></tr>
+        <tr><td>Rivian</td><td class="avoid">Strong Avoid</td><td>Low</td><td>— <span class="kicker">price pending</span></td><td>Not computable (negative FCF)</td></tr>
+      </tbody>
+    </table></div>
+    <p style="margin-top:10px;color:var(--muted)">Re-priced at Dec 2 closes with no model cost; the original call, date and price stay frozen for the track record. Microsoft moved to Buy because its price fell. Kea can now analyze any US SEC filer, not only the 61 prepared companies (CrowdStrike, Deere and Costco evidence built and checked, no model spend). Microsoft was the one justified paid run: the first live end-to-end analysis through the server's own job. It cost $3.39 and took 9 minutes, and its two independent runs agreed (7.13% and 6.97%). Tonight's total model spend was about $3.89, including two $0.25 news checks.</p>
+  </section>
+
+  <section>
+    <div class="kicker">What changed</div>
+    <h2>The app</h2>
+    <div class="grid">
+      <div class="card"><h3>Kea, the center tab</h3><ul>
+        <li><strong>Greets you</strong> with today's calls in Kea's voice, once a day; remembers the conversation.</li>
+        <li><strong>Ask anything</strong>: answers come from the published memos, in first person.</li>
+        <li><strong>Suggests analyses</strong> for companies you hold or follow that it hasn't covered, and runs them with a live progress card.</li>
+        <li><strong>All calls</strong>: rating, date and price called, buy/fair/avoid band, rank, change since the call (once live prices are on).</li></ul></div>
+      <div class="card"><h3>Every memo</h3><ul>
+        <li><strong>How I got here</strong>: thesis, the drivers that decide the value with their reported history, the second-model check, and whether the two runs agreed.</li>
+        <li><strong>How this call was built</strong>: each step's model, tokens, cost and time; each role's output; the arithmetic from cases to rating; every check.</li>
+        <li>Sources stay one tap away, never in front.</li></ul></div>
+      <div class="card"><h3>Around the app</h3><ul>
+        <li>New Kea tab bar with the bird in the center; refresh button gone.</li>
+        <li>Today and Updates are one tab; Saved is gone; Settings is a tab.</li>
+        <li>Company pages lead with the chart and Kea's call, use Kea's current description, and can scan news across sources.</li>
+        <li>Portfolio: link a brokerage or use Kea alone; no manual portfolios; one value; uniform holdings with Kea's rating.</li>
+        <li>One green and one red everywhere; consistent large light titles; Kea-styled Settings, Companies and search.</li></ul></div>
+      <div class="card"><h3>The Kea bird</h3><ul>
+        <li>Nine moods tied to real state (thinking, working, bullish, cautious, celebrating and more), and four research-team personas.</li>
+        <li>Vector exports in brand/assets/kea-character and a brand packet page.</li></ul></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="kicker">What changed</div>
+    <h2>The analyst backend</h2>
+    <div class="grid">
+      <div class="card"><h3>Connected</h3><ul>
+        <li>Desk, memo, run, chat, trace and news routes on your private server.</li>
+        <li>The driver-first pipeline runs as a server job, two runs averaged, checked before publishing, under your $185 cap.</li></ul></div>
+      <div class="card"><h3>Sources</h3><ul>
+        <li><strong>News fan-out</strong>: code runs about 20 searches at once, reads the pages, keeps only verbatim quotes and counts independent outlets per event. Microsoft: $0.25 versus $0.58, 31 pages, 25 events.</li>
+        <li>Full sources survey with costs and licensing: see the link below.</li></ul></div>
+      <div class="card"><h3>Valuation</h3><ul>
+        <li>Reverse-DCF and owner-earnings cross-checks: 6 of 7 agree in direction, none opposed.</li>
+        <li>Daily re-pricing of published calls with no model cost; each call frozen for the track record.</li></ul></div>
+      <div class="card"><h3>Strategy lenses</h3><ul>
+        <li><strong>Quality compounders</strong> (10 pass): ROIC above 15% in 5 of 7 years, net debt under 2x EBITDA, steady growth.</li>
+        <li><strong>Dividend growers</strong> (10 pass): a raise every year for up to ten years, paid from under 70% of free cash flow. Utility figures (AEP) need a check.</li>
+        <li><strong>Deep value</strong> (0 pass): Nvidia is within 5% of its buy-below price.</li>
+        <li>Each company shows the exact figures and a one-line reason; no model cost.</li></ul></div>
+    </div>
+  </section>
+
+  <section class="shots">
+    <div class="kicker">Screens</div>
+    <h2>Simulator, 3:50 AM</h2>
+    <img src="screens.jpg" alt="Twelve screens: Kea tab, a chat, the Nvidia memo, all calls, the trace, Today, the Nvidia company page, Companies, Portfolio choice, sample holdings, Settings and the research team.">
+    <p style="margin-top:10px;color:var(--muted)">Checked in the iPhone 17 simulator with the server's published memos. Not yet checked on your phone (see Needs you).</p>
+  </section>
+
+  <section>
+    <div class="kicker">Read more</div>
+    <div class="links">
+      <a href="https://claude.ai/artifact/QTpFoLVfuYCffbccqMWpXy">Analyst data sources</a>
+      <a href="https://claude.ai/artifact/FdWX4Jfza2F6oiFTZee11S">Kea character packet</a>
+    </div>
+    <p style="margin-top:12px;color:var(--muted)">Code: branch claude/kea-overnight-analyst (not pushed or merged to main). Plans: docs/ANALYST-EXTENSIONS.md and docs/ANALYST-DATA-SOURCES.md.</p>
+  </section>
+</main>

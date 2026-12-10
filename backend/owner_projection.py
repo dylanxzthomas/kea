@@ -2,6 +2,8 @@
 
 The caller must authenticate the local operator and verify publication absence.
 This projection does not grant display rights, create reviews or acquire sources.
+
+Design: docs/design/backend-services.md
 """
 from __future__ import annotations
 
@@ -77,12 +79,14 @@ def _verified(version, *, company, now):
 
 
 def source_access_expired(version, *, now):
+    """True if any source's display permission has expired at `now`."""
     read_at = _instant(now)
     return any(source.permissions.expires_at is not None and read_at >= _instant(source.permissions.expires_at)
                for source in version.packet.evidence)
 
 
 def project_summary(version, *, company, now):
+    """Short list entry for a private draft; the title is hidden once source access has expired."""
     _verified(version, company=company, now=now)
     return {
         "version_id": version.id, "event_id": version.packet.event_id,
@@ -92,6 +96,11 @@ def project_summary(version, *, company, now):
 
 
 def project_owner_draft(version, *, company, now):
+    """Full owner-draft-v1 projection of a verified private research version.
+
+    Raises OwnerUnavailable when any source permission has expired. Adds a
+    warning when saved calculations fall outside the supported comparisons.
+    """
     _verified(version, company=company, now=now)
     if source_access_expired(version, now=now):
         raise OwnerUnavailable()

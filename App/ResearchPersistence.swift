@@ -1,3 +1,14 @@
+//
+//  ResearchPersistence.swift
+//  Kea
+//
+//  Device-only reading state for the public feed: `ResearchLocalState` (followed symbols, saved snapshots,
+//  read records, mode, server, onboarding flag; version 3) and `ResearchFileStore`, the JSON file helper
+//  under Application Support (Research/, PrivateResearch/ for the owner) that moves unreadable files
+//  aside instead of overwriting them. Foundation-only so fixture scripts can run it.
+//  Design: docs/design/ios-app.md
+//
+
 import Foundation
 
 // Local, device-only reading state. Foundation-only so scripts/native_fixture_check.swift
@@ -20,6 +31,8 @@ struct ReadRecord: Codable, Hashable {
     var viewedEvidence: [String] = []
 }
 
+/// Everything ResearchStore saves in `reading-state.json`. Older versions migrate on decode; a newer
+/// version is treated as unreadable so it is preserved rather than dropped.
 struct ResearchLocalState: Codable, Equatable {
     // Structured comparison snapshots need a new envelope version: older builds
     // must preserve an unreadable newer file rather than decode/drop its figures.
@@ -120,6 +133,7 @@ struct ResearchReadingDataExport: Encodable {
     ]
 }
 
+/// Failures from Settings' reset of local reading data.
 enum ResearchDataControlError: LocalizedError {
     case unsafeDirectory
     case incompleteRemoval
@@ -134,6 +148,7 @@ enum ResearchDataControlError: LocalizedError {
     }
 }
 
+/// Result of loading a JSON file: missing, loaded, or unreadable (and whether it was moved aside).
 enum ResearchLoadResult<T> {
     case missing
     case loaded(T)
@@ -142,6 +157,7 @@ enum ResearchLoadResult<T> {
     case unreadable(preservedAt: URL?)
 }
 
+/// Reads and writes Codable JSON files in one directory with ISO 8601 dates and sorted keys.
 struct ResearchFileStore {
     let directory: URL
 

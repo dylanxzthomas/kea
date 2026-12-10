@@ -1,5 +1,7 @@
 # App Store readiness
 
+> **Stale (December 10, 2026).** Written for an account-free reader. Accounts, analytics and AI chat (see [accounts, analytics and growth](design/accounts-analytics-growth.md)) are not yet covered here. Status of every doc: [docs index](README.md).
+
 Verified November 18, 2026. Updated after GPT backend and Claude native integration. This is a release plan for the new first-app repository, not a public-release claim. See BUILD-STATUS.md and tasks/CLAUDE-01-RESULT.md for actual build and simulator evidence.
 
 ## What we can release first

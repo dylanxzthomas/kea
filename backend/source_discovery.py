@@ -1,4 +1,7 @@
-"""Bounded source-only literal passage discovery; the CLI defaults to no I/O."""
+"""Bounded source-only literal passage discovery; the CLI defaults to no I/O.
+
+Design: docs/design/data-sources.md
+"""
 from __future__ import annotations
 
 import argparse
@@ -22,6 +25,7 @@ from .source_passages import (DiscoveryError, DiscoveredDocument, LiteralMatch,
 
 @dataclass(frozen=True)
 class DiscoveryConfig:
+    """Operator plan for a literal text search in one filing (or one of its EX-99.1 exhibits)."""
     company_symbol: str
     filing_id: str
     source_basis: str
@@ -126,6 +130,7 @@ def discover(config: DiscoveryConfig, *, metadata_service, document_client) -> d
 
 
 def main(argv=None, *, out=None, err=None, environment=None) -> int:
+    """CLI: validate a discovery plan (dry run by default); with --fetch, search the filing and print matches."""
     out, err = out or sys.stdout, err or sys.stderr
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--symbol", required=True)

@@ -5,6 +5,8 @@ return on new investment and how many years the advantage lasts. This module
 does the arithmetic: the return for each holding period, a rating against
 the company's required return, whether the stock clears a range of investor
 target returns, and the prices at which the rating would change.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -25,6 +27,7 @@ class CaseError(ValueError):
 
 
 def rating_for(gap: float) -> str:
+    """Rating for expected minus required return, by THRESHOLDS (each bound inclusive)."""
     for bound, name in THRESHOLDS:
         if gap >= bound:
             return name
@@ -65,6 +68,7 @@ def _cases(scenarios: dict) -> list[tuple]:
 
 
 def expected_return(price: float, earnings: float, cases: list[tuple], required_return: float, holding_years: int) -> float:
+    """Weight-averaged annual return over `holding_years` across (name, weight, growth, roi, years) cases."""
     total = sum(c[1] for c in cases)
     return sum(weight * value_model.holding_return(price / earnings, growth, roi, years, required_return, holding_years)["annual_return"]
                for _, weight, growth, roi, years in cases) / total

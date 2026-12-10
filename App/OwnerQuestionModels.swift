@@ -1,3 +1,15 @@
+//
+//  OwnerQuestionModels.swift
+//  Kea
+//
+//  Wire models and validation for the owner server's private assistant API (`assistant/v1/capabilities`,
+//  `assistant/v1/questions`, `assistant/v1/research`, `assistant/v1/jobs`): capabilities, question and
+//  research submissions, job receipts, answers with citations, and `OwnerQuestionValidator`, which checks
+//  that every answer belongs to the exact brief version asked about and quotes only that version's sources.
+//  Used by OwnerQuestionStore and OwnerResearchJobStore.
+//  Design: docs/design/analyst.md
+//
+
 import Foundation
 
 // Wire records for the private assistant API v1 (docs/PRIVATE-ASSISTANT-API.md, Root c5a1460).
@@ -22,6 +34,8 @@ private func assistantFields(_ decoder: Decoder, _ fields: Set<String>) throws {
 
 // MARK: - Capabilities
 
+/// What the server's assistant allows (`assistant-capabilities-v1`): questions, research jobs, the
+/// question length limit and how many jobs may run at once.
 struct OwnerAssistantCapabilities: Decodable, Equatable {
     let schemaVersion: String
     let questionsEnabled: Bool
@@ -78,6 +92,7 @@ struct OwnerResearchSubmission: Encodable, Equatable {
 
 // MARK: - Question answer
 
+/// One quote an answer relies on, tied to an evidence id and source version in the brief.
 struct OwnerQuestionCitation: Decodable, Hashable {
     let evidenceId: String
     let sourceVersion: String
@@ -133,6 +148,7 @@ struct OwnerAnswerPoint: Decodable, Hashable {
     func quotes(for evidenceID: String) -> [String] { citations.filter { Data($0.evidenceId.utf8) == Data(evidenceID.utf8) }.map(\.quote) }
 }
 
+/// Which provider and model wrote an answer, and when.
 struct OwnerAnswerProvenance: Decodable, Hashable {
     let provider: String
     let model: String
@@ -159,6 +175,8 @@ struct OwnerAnswerProvenance: Decodable, Hashable {
     }
 }
 
+/// An answer (`owner-answer-v1`) to one question about one exact brief version: answered or
+/// insufficient evidence, with facts quoted from sources kept apart from AI-written interpretation.
 struct OwnerQuestionAnswer: Decodable, Hashable {
     enum Status: String, Decodable { case answered, insufficientEvidence = "insufficient_evidence" }
     let schemaVersion: String
@@ -202,6 +220,8 @@ struct OwnerQuestionAnswer: Decodable, Hashable {
 
 // MARK: - Research result
 
+/// The outcome of a research job (`assistant-research-result-v1`): the new version id and how it
+/// relates to the previous one.
 struct OwnerResearchJobResult: Decodable, Hashable {
     enum ChangeKind: String, Decodable {
         case initialResearch = "initial_research", newFiling = "new_filing", changedSourceSnapshot = "changed_source_snapshot"
@@ -233,6 +253,7 @@ struct OwnerResearchJobResult: Decodable, Hashable {
 
 // MARK: - Job receipt
 
+/// A server-written failure reason attached to a failed or blocked job.
 struct OwnerJobError: Decodable, Hashable {
     let code: String
     /// Server-owned, static and bounded. Shown as written.
@@ -247,6 +268,8 @@ struct OwnerJobError: Decodable, Hashable {
     init(code: String, message: String) { self.code = code; self.message = message }
 }
 
+/// A job receipt (`assistant-job-v1`) for a question or research request. `requestId` is the client's
+/// idempotency key; `result` is present only once the job has succeeded.
 struct OwnerAssistantJob: Decodable, Equatable {
     enum Kind: String, Decodable { case question, research }
     enum State: String, Decodable {
@@ -299,6 +322,7 @@ struct OwnerAssistantJob: Decodable, Equatable {
 
 // MARK: - Validation
 
+/// User-facing failures for the assistant flows. Each says what was not shown or not sent.
 enum OwnerQuestionError: LocalizedError, Equatable {
     case unavailable, invalidQuestion, invalidJob, unverifiableAnswer, conflict
     var errorDescription: String? {
@@ -312,6 +336,8 @@ enum OwnerQuestionError: LocalizedError, Equatable {
     }
 }
 
+/// Checks questions before sending (at most 500 code points / 2,000 UTF-8 bytes, no control characters)
+/// and every receipt and answer after. Strings are compared byte-for-byte, not with Unicode equivalence.
 enum OwnerQuestionValidator {
     static let maxCodePoints = 500
     static let maxUTF8Bytes = 2_000

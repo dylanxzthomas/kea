@@ -1,5 +1,7 @@
 # Kea analyst architecture: what to know and how to judge it
 
+> **Partly stale (December 10, 2026).** The analyst is now served to the app and through Supabase. How v1 runs today is in [design/analyst.md](design/analyst.md); the next version is in [future/analyst-v2.md](future/analyst-v2.md). Status of every doc: [docs index](README.md).
+
 **Status, November 26, 2026:** design tested and frozen in the Claude lane, which the user put in charge of the analyst redesign. The calculation layer is in `backend/analyst/` with tests. Nothing is wired into the product, and whether the ratings beat the market is unknown. This is not legal advice.
 
 **How to read this document:** the first part is the current design and its evidence. Everything after "Appendix: design history" is the record of how the design got here; where it differs from the first part, the first part wins.

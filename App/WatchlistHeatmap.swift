@@ -1,3 +1,13 @@
+//
+//  WatchlistHeatmap.swift
+//  Kea
+//
+//  The watchlist heatmap: `WatchlistHeatmap` turns quotes into equal-size tiles colored by the day's move
+//  (Foundation-only logic so checks can run it), and `WatchlistHeatmapGrid`, the layout toggle and
+//  `KeaChangePill` draw it on Today. Quotes come from the owner server's market reads.
+//  Design: docs/ui/today-and-updates.md
+//
+
 import Foundation
 
 /// The Today watchlist as a heatmap of the day's moves (after the reference watchlist heatmap and the Cosmos
@@ -87,6 +97,7 @@ enum WatchlistMarketLayout: String, CaseIterable, Identifiable {
     static let storageKey = "kea.today.marketMoves.layout"
 }
 
+/// Grid of heatmap tiles; tapping a tile opens that company.
 struct WatchlistHeatmapGrid: View {
     let map: WatchlistHeatmap.Map
     let open: (String) -> Void

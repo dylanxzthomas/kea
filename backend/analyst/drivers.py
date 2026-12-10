@@ -6,6 +6,8 @@ its quote and the quote in the release (see latest.figure_in_quote and
 sources.quote_found); code then reports whether the driver moved with results
 in the company's own record; and code checks that the memo's cases and
 conditions are actually built on the drivers it named.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 

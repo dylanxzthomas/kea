@@ -1,3 +1,16 @@
+//
+//  SettingsViews.swift
+//  Kea
+//
+//  The Settings tab and side panel. `SettingsView` gathers identity, account, invite, analyst, feed
+//  source, private desk, appearance, help, privacy and data, and (DEBUG) developer galleries. Also defines
+//  the side-panel presentation (`keaSidePanel`, `settingsPanel`, with a FOUNDATION lifecycle block
+//  extracted by test scripts), shared settings building blocks, `ConnectionView` (public feed server)
+//  and recorded-balance controls. Reads ResearchStore, OwnerResearchStore, AccountStore and UserDefaults.
+//  Design: docs/ui/settings.md
+//  Design: docs/design/ios-app.md
+//
+
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -148,12 +161,14 @@ extension View {
         keaSidePanel(isPresented: isPresented) { close in SettingsView(close: close) }
     }
 
+    /// Presents any panel from the trailing edge; `panel` receives a close action.
     func keaSidePanel<Panel: View>(isPresented: Binding<Bool>, onDismiss: @escaping () -> Void = {},
                                   @ViewBuilder panel: @escaping (@escaping () -> Void) -> Panel) -> some View {
         modifier(KeaSidePanel(isPresented: isPresented, panel: panel, didDismiss: onDismiss))
     }
 }
 
+/// Title bar with a close button used at the top of side panels.
 struct KeaPanelBar: View {
     let title: String
     let close: () -> Void
@@ -187,13 +202,22 @@ struct SettingsSection<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.display(.title3)).foregroundStyle(Palette.ink)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title.uppercased()).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+                .padding(.leading, 4)
                 .accessibilityAddTraits(.isHeader)
+            // One card per section. The last row's hairline is pushed past the card's edge and clipped,
+            // so every divider inside a card is the same inset line.
             VStack(alignment: .leading, spacing: 0) { content }
+                .padding(.bottom, -1)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Palette.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.hairline.opacity(0.6), lineWidth: 1))
             if let footer {
                 Text(footer).font(.kea(.footnote)).foregroundStyle(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+                    .fixedSize(horizontal: false, vertical: true).padding(.top, 2).padding(.horizontal, 4)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -215,8 +239,10 @@ struct SettingsRow: View {
             if let symbol {
                 // Decorative, at a fixed size: a scaled symbol in a fixed column ran into the title
                 // at accessibility sizes.
-                Image(systemName: symbol).font(.system(size: 17)).foregroundStyle(tint == Palette.ink ? Palette.muted : tint)
-                    .frame(width: 26, alignment: .leading).accessibilityHidden(true)
+                KeaSymbol(name: symbol, size: 14).font(.system(size: 14, weight: .semibold)).foregroundStyle(tint == Palette.ink ? Palette.ink : tint)
+                    .frame(width: 30, height: 30)
+                    .background(Palette.raised, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .accessibilityHidden(true)
             }
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
             layout {
@@ -248,6 +274,7 @@ struct SettingsRow: View {
 
 // MARK: - Settings
 
+/// Lets the reader delete on-device recorded (or statement) brokerage balances, with confirmation.
 private struct RecordedBalancesSettings: View {
     var statements = false
     @State private var hasRecordings = false
@@ -297,6 +324,7 @@ private struct RecordedBalancesSettings: View {
     }
 }
 
+/// The Settings screen, shown as its own tab (`isTab`) or as a side panel (`close`).
 struct SettingsView: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
@@ -309,6 +337,8 @@ struct SettingsView: View {
     @State private var dataControlStatus: String?
     /// Closes the panel. Settings is not a system presentation, so `dismiss` does not apply.
     var close: () -> Void = {}
+    /// Settings is a tab: no back control, and choosing a source moves to Today instead of closing.
+    var isTab = false
 
     private var appearanceBinding: Binding<AppAppearance> {
         Binding(get: { AppAppearance(rawValue: appearance) ?? .dark }, set: { appearance = $0.rawValue })
@@ -317,8 +347,12 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 34) {
+                VStack(alignment: .leading, spacing: 28) {
                     header
+                    KeaSettingsIdentity()
+                    KeaAccountSettings()
+                    KeaInviteCard()
+                    KeaAnalystSettings()
                     source
                     OwnerSettingsSection()
                     SettingsSection(title: "Appearance") {
@@ -326,24 +360,19 @@ struct SettingsView: View {
                             .accessibilityLabel("Theme")
                         Text("Dark is the default.").font(.kea(.footnote)).foregroundStyle(Palette.muted).padding(.top, 8)
                     }
+                    KeaSupportSettings()
                     SettingsSection(title: "Help") {
                         NavigationLink { SupportHelpView() } label: {
                             SettingsRow(title: "Help & support", symbol: "questionmark.circle", trailing: .chevron)
                         }
                         .buttonStyle(RowPressStyle())
                     }
-                    SettingsSection(title: "Coverage in this build") {
-                        note("Each item identifies whether it covers filing metadata or source excerpts. Open the evidence to inspect the source, dates and coverage. Source statements, interpretations and calculated comparisons are labeled separately.")
-                        note("Company pages show reported SEC figures in Financials, each linked to its original filing, and sourced issuer profiles in About. Only sample mode's figures and overviews are fictional.")
-                        note("The private desk's server checks supported companies' SEC filings automatically and can prepare briefs for new ones. Updates shows what it found and when it last checked. It can also answer questions about an exact brief. Saved versions stay separate.")
-                    }
-                    SettingsSection(title: "Market and brokerage data") {
-                        note("Portfolio’s Linked accounts uses a read-only brokerage connection. Each account shows when its positions and cash were synced. Market quotes have their own source and time.")
-                        note("Filing notifications and price targets are under Updates.")
-                    }
-                    SettingsSection(title: "Privacy") {
-                        note("Reading preferences and saved snapshots are stored locally. Connected requests send selected company symbols to the research service. Asking a private question sends its text and selected excerpts to that service and its AI provider. Sample mode works without a server.")
-                        note("No app account is created. Device backups and copies you previously exported are outside these local controls.")
+                    SettingsSection(title: "Privacy and data") {
+                        NavigationLink { KeaDataNotesView() } label: {
+                            SettingsRow(title: "How Kea uses your data", symbol: "hand.raised", trailing: .chevron)
+                        }
+                        .buttonStyle(RowPressStyle())
+                        KeaAnalyticsToggleRow()
                         RecordedBalancesSettings()
                         RecordedBalancesSettings(statements: true)
                     }
@@ -352,6 +381,9 @@ struct SettingsView: View {
                     SettingsSection(title: "Developer", footer: "Synthetic fixtures and fictional local numbers, labeled and read-only. Nothing here touches saved data, follows or the server. Debug builds only.") {
                         NavigationLink { StatePreviewGallery() } label: {
                             SettingsRow(title: "Contract state previews", symbol: "testtube.2", trailing: .chevron)
+                        }.buttonStyle(RowPressStyle())
+                        NavigationLink { KeaCharacterSheet() } label: {
+                            SettingsRow(title: "Kea character sheet", symbol: "kea.bird", trailing: .chevron)
                         }.buttonStyle(RowPressStyle())
                         NavigationLink { AnalystMemoPreviewGallery() } label: {
                             SettingsRow(title: "Analyst memos (test output)", symbol: "text.document", trailing: .chevron)
@@ -380,7 +412,7 @@ struct SettingsView: View {
                 .readableWidth()
             }
             .canvasBackground()
-            .safeAreaInset(edge: .top, spacing: 0) { backBar }
+            .safeAreaInset(edge: .top, spacing: 0) { if !isTab { backBar } }
             .toolbar(.hidden, for: .navigationBar)
             // An alert, not a popover dialog: destructive confirmation keeps an explicit way out.
             .alert("Reset reading data on this device?", isPresented: $confirmReset) {
@@ -402,6 +434,7 @@ struct SettingsView: View {
             }
         }
         .tint(Palette.accent)
+        .trackScreen("settings")
     }
 
     /// The way out is where the panel came from: a back control at the leading edge. It stays
@@ -433,7 +466,8 @@ struct SettingsView: View {
     }
 
     private var header: some View {
-        Text("Settings").font(.display(.largeTitle, weight: .bold)).foregroundStyle(Palette.ink)
+        Text("Settings").font(.display(size: 34, weight: .light)).foregroundStyle(Palette.ink)
+            .padding(.top, isTab ? 12 : 0)
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -532,6 +566,7 @@ private struct ReadingDataDocument: FileDocument {
     }
 }
 
+/// Read-only view of what ResearchStore keeps on this device: followed companies, saves and reads.
 private struct LocalReadingDataView: View {
     @EnvironmentObject private var store: ResearchStore
 
@@ -586,6 +621,7 @@ private struct LocalReadingDataView: View {
     }
 }
 
+/// Enter a public research feed server address and switch ResearchStore to connected mode.
 struct ConnectionView: View {
     @EnvironmentObject private var store: ResearchStore
     @Environment(\.dismiss) private var dismiss
@@ -634,5 +670,235 @@ struct ConnectionView: View {
             }
         }
         .onAppear { if address.isEmpty { address = store.server } }
+    }
+}
+
+
+// MARK: - Kea identity and data notes
+
+/// The top of Settings: which Kea this is. Linked portfolio and analyst are the two ways to use it.
+private struct KeaSettingsIdentity: View {
+    @EnvironmentObject private var owner: OwnerResearchStore
+    @EnvironmentObject private var analyst: AnalystDeskStore
+    @EnvironmentObject private var router: AppRouter
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                AnalystAvatar(size: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Your Kea").font(.display(.title3)).foregroundStyle(KeaBrand.ice)
+                    Text(owner.isConnected ? "Private server connected" : "Not connected to a Kea server")
+                        .font(.kea(.footnote)).foregroundStyle(KeaBrand.welcomeMuted)
+                }
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 10) {
+                mode(title: "Portfolio", detail: linked ? "Brokerage linked" : "Link a brokerage", symbol: "chart.pie", active: linked) {
+                    router.portfolio = []; router.show(.portfolio)
+                }
+                mode(title: "Analyst", detail: callsDetail, symbol: "kea.bird", active: true) {
+                    router.analyst = []; router.show(.analyst)
+                }
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .keaFluidField(cornerRadius: 22)
+    }
+
+    private var linked: Bool { owner.recentBrokeragePortfolio != nil }
+    private var callsDetail: String {
+        let count = analyst.desk?.companies.count ?? 0
+        return count == 0 ? "Ask Kea anything" : "\(count) \(count == 1 ? "call" : "calls") on the desk"
+    }
+
+    private func mode(title: String, detail: String, symbol: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                KeaSymbol(name: symbol, size: 15).font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(active ? AnalystStyle.ice : KeaBrand.welcomeMuted)
+                Text(title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(KeaBrand.ice)
+                Text(detail).font(.kea(.caption)).foregroundStyle(KeaBrand.welcomeMuted).lineLimit(2)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
+            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(AnalystStyle.edge.opacity(active ? 0.45 : 0.2), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// What used to be three walls of text in Settings, one tap away.
+struct KeaDataNotesView: View {
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                Text("How Kea uses your data").font(.display(size: 28, weight: .light)).foregroundStyle(Palette.ink)
+                group("Sources", [
+                    "Kea's analysis cites the filings, calls and news it read. Every source stays one tap away under the memo.",
+                    "Company pages show reported SEC figures, each linked to its original filing. Only sample mode's figures are fictional."
+                ])
+                group("Brokerage and market data", [
+                    "Portfolio uses a read-only brokerage connection. Each account shows when its positions and cash were synced.",
+                    "Market quotes have their own source and time."
+                ])
+                group("Privacy", [
+                    "Reading preferences and saved snapshots are stored on this iPhone. Connected requests send company symbols to your Kea server.",
+                    "Talking to Kea sends your message and the related research to your server and its AI provider.",
+                    "No app account is created. Device backups and earlier exports are outside these controls."
+                ])
+            }
+            .padding(20)
+            .readableWidth()
+        }
+        .canvasBackground()
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func group(_ title: String, _ lines: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title.uppercased()).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(lines, id: \.self) { line in
+                    Text(line).font(.kea(.subheadline)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .surface()
+        }
+    }
+}
+
+
+/// The analyst's running costs and its character, for the owner.
+private struct KeaAnalystSettings: View {
+    @EnvironmentObject private var analyst: AnalystDeskStore
+    @EnvironmentObject private var router: AppRouter
+    @State private var confirmClear = false
+
+    var body: some View {
+        SettingsSection(title: "Analyst", footer: "New analyses draw on the research budget set on your Kea server. Published calls cost nothing to read or discuss beyond a small chat allowance.") {
+            SettingsRow(title: "Research budget left", symbol: "dollarsign.circle",
+                        trailing: .value(analyst.desk?.budget?.remainingUsd.map { String(format: "$%.2f", $0) } ?? "—"))
+            SettingsRow(title: "Cost per analysis", symbol: "gauge.with.dots.needle.50percent",
+                        trailing: .value(analyst.desk?.budget?.perAnalysisUsdEstimate.map { String(format: "about $%.2f", $0) } ?? "—"))
+            Button { router.analyst = [.analystCalls]; router.show(.analyst) } label: {
+                SettingsRow(title: "Calls on the desk", symbol: "list.bullet.rectangle", trailing: .value("\(analyst.desk?.companies.count ?? 0)"))
+            }
+            .buttonStyle(RowPressStyle())
+            NavigationLink { KeaCharacterSheet() } label: {
+                SettingsRow(title: "Meet Kea", symbol: "kea.bird", trailing: .chevron)
+            }
+            .buttonStyle(RowPressStyle())
+            Button { confirmClear = true } label: {
+                SettingsRow(title: "Clear conversation", symbol: "bubble.left.and.exclamationmark.bubble.right", tint: Palette.caution)
+            }
+            .buttonStyle(RowPressStyle())
+            .confirmationDialog("Clear your conversation with Kea?", isPresented: $confirmClear, titleVisibility: .visible) {
+                Button("Clear conversation", role: .destructive) { analyst.clearConversation() }
+            } message: {
+                Text("Calls and memos stay. Only the messages on this iPhone are removed.")
+            }
+        }
+    }
+}
+
+
+// MARK: - Account, support and analytics
+
+/// The signed-in account: who you are, sign out, and delete everything.
+private struct KeaAccountSettings: View {
+    @ObservedObject private var account = KeaAccountHooks.shared
+    @State private var confirmDelete = false
+    @State private var working = false
+    @State private var problem: String?
+
+    var body: some View {
+        SettingsSection(title: "Account", footer: account.isSignedIn
+                        ? "Deleting your account removes your profile, answers, watchlists and feedback from Kea's servers. It can't be undone."
+                        : nil) {
+            if account.isSignedIn {
+                SettingsRow(title: account.email ?? "Signed in", symbol: "person.crop.circle", trailing: .value("Signed in"))
+                    .accessibilityElement(children: .combine)
+                Button {
+                    working = true
+                    Task { await account.signOut?(); working = false }
+                } label: {
+                    SettingsRow(title: "Sign out", symbol: "rectangle.portrait.and.arrow.right")
+                }
+                .buttonStyle(RowPressStyle())
+                .disabled(working || account.signOut == nil)
+                Button { confirmDelete = true } label: {
+                    SettingsRow(title: "Delete my account", symbol: "trash", tint: Palette.caution)
+                }
+                .buttonStyle(RowPressStyle())
+                .disabled(working || account.deleteAccount == nil)
+                if let problem {
+                    NoticeView(text: problem, symbol: "exclamationmark.triangle", tone: .caution).padding(.vertical, 8)
+                }
+            } else {
+                SettingsRow(title: "Not signed in", symbol: "person.crop.circle.badge.questionmark",
+                            trailing: .value(KeaConfig.shared.accountsEnabled ? "" : "Accounts not set up"))
+            }
+        }
+        // An alert, not a dialog: deleting needs an explicit way out.
+        .alert("Delete your Kea account?", isPresented: $confirmDelete) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) { delete() }
+        } message: {
+            Text("Your profile, answers, watchlists and feedback are removed from Kea's servers and you're signed out. This can't be undone.")
+        }
+    }
+
+    private func delete() {
+        working = true
+        problem = nil
+        Task {
+            do {
+                try await account.deleteAccount?()
+                KeaAnalytics.shared.track("account_deleted")
+                KeaAnalyticsSetup.postHog?.discardQueue()
+                KeaAnalytics.shared.reset()
+            } catch {
+                problem = "Kea couldn't delete the account just now. Check your connection and try again."
+            }
+            working = false
+        }
+    }
+}
+
+/// Report a problem or send an idea, from anywhere in Settings.
+private struct KeaSupportSettings: View {
+    var body: some View {
+        SettingsSection(title: "Support", footer: "You can also shake your iPhone anywhere in Kea to report a problem.") {
+            Button { FeedbackCenter.shared.open(kind: .bug, source: "settings") } label: {
+                SettingsRow(title: "Report a problem", symbol: "ladybug", trailing: .chevron)
+            }
+            .buttonStyle(RowPressStyle())
+            Button { FeedbackCenter.shared.open(kind: .idea, source: "settings") } label: {
+                SettingsRow(title: "Suggest an idea", symbol: "lightbulb", trailing: .chevron)
+            }
+            .buttonStyle(RowPressStyle())
+        }
+    }
+}
+
+/// Product analytics on or off. Off stops sending and clears anything waiting on this iPhone.
+private struct KeaAnalyticsToggleRow: View {
+    @State private var enabled = KeaAnalyticsConsent.isEnabled
+    var body: some View {
+        Toggle(isOn: $enabled) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Share usage analytics").font(.kea(.body)).foregroundStyle(Palette.ink)
+                Text("Which screens you use and how long, to improve Kea. Never what you type or your amounts.")
+                    .font(.kea(.caption)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .tint(Palette.focus)
+        .padding(.vertical, 10)
+        .frame(minHeight: 52)
+        .overlay(alignment: .bottom) { Hairline() }
+        .onChange(of: enabled) { _, value in KeaAnalyticsSetup.setEnabled(value) }
     }
 }

@@ -1,5 +1,18 @@
+//
+//  ResearchModels.swift
+//  Kea
+//
+//  Wire models for the public research feed API v1 (`ResearchCompany`, `ResearchBrief`, claims,
+//  evidence, comparisons, feed and company responses), the shared snake_case `ResearchJSON.decoder`, and
+//  `ResearchDate` parsing/display helpers. Mirrors docs/API-CONTRACT.md and
+//  contracts/research-v1.schema.json. Used across the app, including by owner-server code.
+//  Design: docs/design/ios-app.md
+//
+
 import Foundation
 
+/// CSV field helpers for comparison export. Values starting with = + - @ get a leading quote so
+/// spreadsheets do not treat them as formulas.
 enum ComparisonCSVValue {
     static func field(_ value: String) -> String {
         let first = value.trimmingCharacters(in: .whitespacesAndNewlines).first
@@ -16,11 +29,13 @@ enum ComparisonCSVValue {
 // These mirror docs/API-CONTRACT.md and contracts/research-v1.schema.json exactly.
 // Presentation helpers below are derived, never encoded back to the wire.
 
+/// Which feed the reader chose: fictional samples (`demo`) or a connected server (`live`).
 enum FeedMode: String, Codable, CaseIterable {
     case demo, live
     var label: String { self == .demo ? "Fictional samples" : "Connected research" }
 }
 
+/// A company in the directory: ticker, name and SEC CIK. `initial` is the bundled default directory.
 struct ResearchCompany: Codable, Identifiable, Hashable {
     var symbol: String
     var name: String
@@ -254,6 +269,7 @@ enum ResearchKind: String, CaseIterable {
     case filing, earnings, companyUpdate = "company_update"
 }
 
+/// One reviewed research brief from the feed, with its claims, evidence and optional comparison.
 struct ResearchBrief: Codable, Identifiable, Hashable {
     var id: String
     var symbol: String
@@ -396,6 +412,7 @@ struct ResearchFixtureEnvelope: Codable {
     var payload: ResearchFeedResponse
 }
 
+/// The decoder used for every server response in the app (snake_case keys to camelCase).
 enum ResearchJSON {
     static var decoder: JSONDecoder {
         let decoder = JSONDecoder()

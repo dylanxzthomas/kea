@@ -6,6 +6,8 @@ never be reworded after the fact. Scoring compares each company's return with
 the market's over the same period and reports every label and every
 conviction level, including the ones that did badly. Nothing is left out for
 looking bad, and a group too small to judge is marked as such.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 

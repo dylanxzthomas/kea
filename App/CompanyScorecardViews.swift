@@ -1,3 +1,14 @@
+//
+//  CompanyScorecardViews.swift
+//  Kea
+//
+//  `CompanyScorecard`: revenue growth and margins anchored on one revenue period, all from the same
+//  filed statement, and `CompanyScorecardView`, which shows them with annual/quarterly selection.
+//  Data comes from the company's financial history (`owner/v1/financials` or bundled).
+//  Design: docs/design/company-research.md
+//  Design: docs/ui/company.md
+//
+
 import Foundation
 
 /// A company scorecard uses one revenue period as its anchor. Margin numerators must
@@ -134,6 +145,7 @@ struct CompanyScorecard {
 #if canImport(UIKit)
 import SwiftUI
 
+/// The scorecard screen for one company, with a sample preview toggle.
 struct CompanyScorecardView: View {
     let company: ResearchCompany
     @EnvironmentObject private var owner: OwnerResearchStore

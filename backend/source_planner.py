@@ -2,6 +2,8 @@
 
 No acquisition, environment, storage, provider, financial normalization or grants.
 Rules are explicitly supplied server data; this module ships no issuer coverage.
+
+Design: docs/design/data-sources.md
 """
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -39,6 +41,7 @@ _HASH = re.compile(r'[0-9a-f]{64}\Z', re.ASCII)
 
 
 class SourcePlanningError(ValueError):
+    """Raised when a planning rule, snapshot or proposed passage fails validation."""
     pass
 
 
@@ -119,6 +122,12 @@ class NormalizedSourceSnapshot:
 
 @dataclass(frozen=True)
 class PassageRule:
+    """Literal-text rule that locates one passage in a normalized filing snapshot.
+
+    The passage runs from `start_heading` to the first of `end_heading(s)` and
+    must contain the period, unit and required literals and none of the
+    forbidden ones. Length is bounded to 200-2,000 code points.
+    """
     role: str
     start_heading: str
     end_heading: str | tuple[str, ...]
@@ -151,6 +160,11 @@ class PassageRule:
 
 @dataclass(frozen=True)
 class SelectionRule:
+    """Server-side rule mapping filing forms to up to three ordered passage rules.
+
+    `document_scope` 'primary' covers 10-Q, 10-K and 424B4 primary documents;
+    'index_bound_ex99_1' covers the EX-99.1 exhibit of 8-K and 6-K filings.
+    """
     rule_id: str
     document_scope: str
     forms: tuple[str, ...]
@@ -173,6 +187,7 @@ class SelectionRule:
 
 @dataclass(frozen=True)
 class LiteralWitness:
+    """Where a required literal was found inside a planned passage (character offsets)."""
     kind: str
     literal: str
     start_character: int
@@ -181,6 +196,7 @@ class LiteralWitness:
 
 @dataclass(frozen=True)
 class PlannedPassage:
+    """A proposed passage: its role, character range in the snapshot, text and literal witnesses."""
     role: str
     start_character: int
     end_character: int
@@ -194,6 +210,7 @@ class PlannedPassage:
 
 @dataclass(frozen=True)
 class SourceReceipt:
+    """Identity and hashes of the normalized filing snapshot a plan was made from."""
     filing: FilingIdentity
     source_url: str
     retrieved_at: str
@@ -206,6 +223,7 @@ class SourceReceipt:
 
 @dataclass(frozen=True)
 class SelectionOutcome:
+    """Result of planning: status, optional reason code, the source receipt and selected passages."""
     schema_version: str
     status: str
     reason_code: str | None

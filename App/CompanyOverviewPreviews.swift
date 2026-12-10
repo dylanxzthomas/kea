@@ -1,3 +1,14 @@
+//
+//  CompanyOverviewPreviews.swift
+//  Kea
+//
+//  Overview previews on a company page: latest filings, latest insider transactions and
+//  same-industry peers, read from data the private server already keeps. Foundation logic first
+//  (`CompanyOverviewPreview`), SwiftUI views below.
+//  Design: docs/ui/company.md
+//  Design: docs/design/company-research.md
+//
+
 import Foundation
 
 /// Overview previews: the latest filings, the latest insider transactions and same-industry

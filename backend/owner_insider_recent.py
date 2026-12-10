@@ -1,4 +1,7 @@
-"""Refresh the bounded period after the newest bulk archive from original SEC Form 4 XML."""
+"""Refresh the bounded period after the newest bulk archive from original SEC Form 4 XML.
+
+Design: docs/design/data-sources.md
+"""
 
 import argparse
 from hashlib import sha256
@@ -47,6 +50,12 @@ def _xml_owners(root):
 
 
 def read_ownership_xml(raw, *, cik, form, accession, filed_at):
+    """Parse one Form 4 or 4/A XML into non-derivative purchase and sale rows.
+
+    Rejects documents over 200 KB, any DOCTYPE/ENTITY declaration, a
+    mismatched issuer or form, and more than 400 lines. Filers not subject to
+    Section 16 return [].
+    """
     if type(raw) is not bytes or not 0 < len(raw) <= _MAX_XML_BYTES:
         raise ValueError("An SEC ownership document exceeded the source bound.")
     source = raw.decode("utf-8-sig")
@@ -117,6 +126,12 @@ def _recent_filings(listing, snapshot, since):
 
 
 def refresh_recent_insider(archive, sec, listing, *, now=utc_now, limit=_MAX_FILES):
+    """Read Form 4 filings filed since the newest quarterly archive and store them.
+
+    Fetches up to `limit` (at most 12) not-yet-stored filings per pass with an
+    8-second deadline each; a filing that fails is skipped and retried later.
+    Returns counts of examined, recent and accepted filings and trades.
+    """
     if type(limit) is not int or not 1 <= limit <= _MAX_FILES:
         raise ValueError("Choose up to twelve new ownership filings per issuer per pass.")
     archive_end = archive.archived_through()
@@ -149,6 +164,7 @@ def refresh_recent_insider(archive, sec, listing, *, now=utc_now, limit=_MAX_FIL
 
 
 def main(argv=None):
+    """CLI: refresh recent Form 4 filings for one confirmed listing and print the counts."""
     from .owner_listings import ListingNotFound, OwnerSECListings
 
     parser = argparse.ArgumentParser(description=__doc__)

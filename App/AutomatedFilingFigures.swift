@@ -1,3 +1,14 @@
+//
+//  AutomatedFilingFigures.swift
+//  Kea
+//
+//  Revenue context for an automated filing update: the reported revenue for the filing's period
+//  against the prior-year period, read from the connected server's financial history
+//  (10-Q / 10-K / 20-F), the TSM quarter report (6-K) or the ANT prospectus (424B4). Also picks a
+//  short self-contained finding for the feed. Used by AutomatedFilingUpdates.
+//  Design: docs/design/monitoring-and-alerts.md
+//
+
 import Foundation
 
 extension OwnerDraftContent {
@@ -31,6 +42,8 @@ struct AutomatedFilingFigure {
     let currentSource: URL
     let priorSource: URL
 
+    /// What to read for one ready filing item, chosen from its form. Init fails for forms and
+    /// companies with no supported source, or if the item doesn't belong to the company's CIK.
     struct Request: Equatable {
         private enum Source: Equatable {
             case companyFacts(quarterly: Bool)
@@ -58,6 +71,7 @@ struct AutomatedFilingFigure {
             self.session = session
         }
 
+        /// Reads the source for this filing. Throws `CancellationError` if the server session changed.
         @MainActor func read(using owner: OwnerResearchStore) async throws -> AutomatedFilingFigure? {
             guard owner.isConnected, owner.sessionID == session else { throw CancellationError() }
             switch source {
@@ -70,6 +84,8 @@ struct AutomatedFilingFigure {
             }
         }
 
+        /// The year-over-year revenue pair whose current value comes from this exact filing (same form and
+        /// accession) and whose prior value was filed earlier or in the same filing.
         func figure(from history: OwnerFinancialHistory) -> AutomatedFilingFigure? {
             guard case let .companyFacts(quarterly) = source, history.symbol == company.symbol, history.cik == company.cik,
                   let metric = history.metrics.first(where: { $0.id == .revenue }),

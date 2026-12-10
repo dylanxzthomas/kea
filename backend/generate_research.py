@@ -1,4 +1,7 @@
-"""Explicit local operator source-to-draft generation. Default CLI is dry-run."""
+"""Explicit local operator source-to-draft generation. Default CLI is dry-run.
+
+Design: docs/design/backend-services.md
+"""
 from __future__ import annotations
 
 import argparse
@@ -28,10 +31,12 @@ MAX_CONFIG_BYTES = 16_000
 
 
 class GenerationError(ValueError):
+    """Raised when a generation config or its preflight checks are invalid."""
     pass
 
 
 def utc_now():
+    """Current UTC time as an ISO-8601 string to the second, with a Z suffix."""
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
@@ -95,6 +100,13 @@ class BaselineSource:
 
 @dataclass(frozen=True)
 class GenerationConfig:
+    """Validated operator config for one research generation run.
+
+    Binds a supported company and exact filing ID, model and rate card,
+    execution limits, budget period and cap, source permissions and excerpt
+    windows. Optional baseline, financial context, exhibit and context windows
+    are cross-checked so every cited role has a selected source.
+    """
     company_symbol: str
     filing_id: str
     call_id: str
@@ -159,6 +171,7 @@ class GenerationConfig:
 
 
 def parse_config(value) -> GenerationConfig:
+    """Build a GenerationConfig from parsed operator-generation-v1 JSON; unknown or missing fields raise."""
     _shape(value, {"schema", "company_symbol", "filing_id", "call_id", "source_permissions", "storage_basis", "model", "rates", "execution", "budget", "maximum_excerpt_characters"}, {"start_character", "baseline_source", "financial_context", "source_document", "current_context", "reasoning_effort", "supporting_context"})
     if value["schema"] != CONFIG_SCHEMA:
         raise GenerationError("Unsupported generation configuration version.")
@@ -191,6 +204,7 @@ def parse_config(value) -> GenerationConfig:
 
 
 def load_config(path: Path) -> GenerationConfig:
+    """Read and parse a config JSON file of at most 16 KB; any error becomes a generic GenerationError."""
     if not path.is_file():
         raise GenerationError("Configuration must be an explicitly supplied regular JSON file.")
     with path.open("rb") as stream:
@@ -206,6 +220,7 @@ def load_config(path: Path) -> GenerationConfig:
 
 @dataclass(frozen=True)
 class GenerationOutcome:
+    """Result of generate(): final state, saved version and packet hash, reservation and reasons."""
     state: str
     version_id: str | None = None
     packet_hash: str | None = None
@@ -341,6 +356,11 @@ def _paths(research_db: Path, cost_db: Path):
 
 
 def main(argv=None, *, out=None, err=None, environment=None) -> int:
+    """CLI: validate a config (dry run by default); with --execute, fetch sources and make one paid model call.
+
+    Reads OPENAI_API_KEY and SEC_USER_AGENT only with --execute. Returns 0 only
+    when a draft reaches review_required.
+    """
     out, err = out or sys.stdout, err or sys.stderr
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True, type=Path)

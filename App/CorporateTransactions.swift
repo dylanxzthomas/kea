@@ -1,6 +1,23 @@
+//
+//  CorporateTransactions.swift
+//  Kea
+//
+//  Announced mergers and acquisitions between two SEC filers (sec-transaction-announcement-v1),
+//  read from bundled JSON in `IncludedFinancials/` and validated against the original 8-K/6-K
+//  filings. `CorporateTransactionEntry` lists recent ones on Updates and company pages;
+//  `CorporateTransactionPage` shows the offer terms, conditions and filing links.
+//  Design: docs/design/monitoring-and-alerts.md
+//  Design: docs/ui/today-and-updates.md
+//
+
 import Foundation
 
+/// One announced deal: buyer, target, reported value, what target shareholders receive (shares
+/// at a ratio, or cash at a stated premium), expected close and conditions. Amounts are decimal
+/// strings as reported; nothing is recalculated.
 struct CorporateTransaction: Decodable, Identifiable {
+    /// One side of the deal and the SEC filing it made (form, exhibit and index URLs, hashes and
+    /// retrieval times).
     struct Party: Decodable {
         let symbol: String
         let company: String
@@ -17,6 +34,9 @@ struct CorporateTransaction: Decodable, Identifiable {
 
         var formName: String { "Form \(form ?? "8-K")" }
 
+        /// Checks the CIK, accession, ticker and form, that every URL sits inside this filing's EDGAR
+        /// folder, that hashes are SHA-256 hex, and that announcement ≤ exhibit retrieval ≤ form
+        /// retrieval ≤ now.
         func valid(announced: String, now: Date) -> Bool {
             guard cik.range(of: #"\A[0-9]{10}\z"#, options: .regularExpression) != nil, let issuer = Int(cik), issuer > 0,
                   accession.range(of: #"\A[0-9]{10}-[0-9]{2}-[0-9]{6}\z"#, options: .regularExpression) != nil,
@@ -37,6 +57,7 @@ struct CorporateTransaction: Decodable, Identifiable {
         }
     }
 
+    /// Which share price the reported implied value or premium was measured against.
     enum ReferencePrice: String, Decodable {
         case closing
         case fiveDayVWAP = "five_day_vwap"
@@ -72,6 +93,7 @@ struct CorporateTransaction: Decodable, Identifiable {
     var approvalConditions: String {
         conditions ?? "\(target.company) shareholder approval, regulatory approvals and customary closing conditions."
     }
+    /// Extra terms from the file, or fixed text for the bundled CrowdStrike–Zscaler deal.
     var otherTerms: String? {
         if let additionalTerms { return additionalTerms }
         if id == Self.crowdStrikeID {
@@ -93,6 +115,8 @@ struct CorporateTransaction: Decodable, Identifiable {
         return "\(shares) \(issuedSecurity) per \(targetSecurity)"
     }
 
+    /// A cash deal must carry cash per share, a premium to the unaffected close and an equity value,
+    /// and no share terms. A stock deal must carry a positive ratio and implied value.
     private var validPayment: Bool {
         if cashPerTargetShareUsd != nil || reportedTargetPremiumPercent != nil || referencePrice == .unaffectedClosing {
             return cashConsideration != nil && targetPremiumPercent != nil && referencePrice == .unaffectedClosing
@@ -102,12 +126,16 @@ struct CorporateTransaction: Decodable, Identifiable {
         return exchangeRatio > 0 && impliedValue > 0
     }
 
+    /// Parses a positive decimal string (up to 8 integer and 6 fraction digits).
     private static func number(_ value: String?) -> Decimal? {
         guard let value, value.range(of: #"\A[0-9]{1,8}(\.[0-9]{1,6})?\z"#, options: .regularExpression) != nil,
               let number = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")), number > 0 else { return nil }
         return number
     }
 
+    /// Decodes and validates one bundled file (at most 16 KB). Returns nil if any check fails:
+    /// distinct parties, valid filings, a basis day within 7 days before the announcement, exactly
+    /// one value basis, valid payment terms and bounded text lengths.
     static func decode(_ data: Data, now: Date) -> Self? {
         guard data.count <= 16_384 else { return nil }
         let decoder = JSONDecoder()
@@ -126,10 +154,12 @@ struct CorporateTransaction: Decodable, Identifiable {
         return result
     }
 
+    /// Whether the buyer or target is in `ciks`; nil means every issuer.
     func matches(_ ciks: Set<String>?) -> Bool {
         ciks.map { $0.contains(buyer.cik) || $0.contains(target.cik) } ?? true
     }
 
+    /// Announced within the last 30 days.
     func recent(asOf now: Date) -> Bool {
         guard let day = OwnerFilingCheckValidator.timestamp(announcedOn, dateAllowed: true) else { return false }
         return (0...(30 * 86_400)).contains(now.timeIntervalSince(day))
@@ -138,10 +168,12 @@ struct CorporateTransaction: Decodable, Identifiable {
     static let crowdStrikeID = "sec-merger:0001535527:0001713683:2026-11-23"
     static let crowdStrikeAnnouncementURL = "https://ir.crowdstrike.com/news-releases/news-release-details/crowdstrike-acquire-zscaler-bringing-network-security-and-zero"
 
+    /// Whether `url` is the CrowdStrike press release for the bundled deal.
     static func isIncludedAnnouncement(_ url: URL, transactions: [Self] = included) -> Bool {
         url.absoluteString == crowdStrikeAnnouncementURL && transactions.contains { $0.id == crowdStrikeID }
     }
 
+    /// The bundled transactions, newest first, decoded once on first use.
     static let included: [Self] = {
         let names = ["corporate-transaction", "corporate-transaction-eaglerock", "corporate-transaction-insmed"]
         let now = Date.now
@@ -160,6 +192,7 @@ struct CorporateTransaction: Decodable, Identifiable {
 #if os(iOS)
 import SwiftUI
 
+/// Rows linking to transaction pages, filtered to `issuers` and, by default, the last 30 days.
 struct CorporateTransactionEntry: View {
     let issuers: Set<String>?
     var recentOnly = true
@@ -189,6 +222,7 @@ struct CorporateTransactionEntry: View {
     }
 }
 
+/// One transaction: value, offer terms, what is still required and the original SEC filings.
 struct CorporateTransactionPage: View {
     let id: String
 

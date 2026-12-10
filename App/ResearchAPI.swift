@@ -1,5 +1,17 @@
+//
+//  ResearchAPI.swift
+//  Kea
+//
+//  Client for the public research feed API (`v1/companies`, `v1/feed`; see docs/API-CONTRACT.md).
+//  `ResearchAPI` validates the server address (HTTPS, or HTTP only on localhost), batches feed requests
+//  in groups of up to 8 symbols (keeping share classes together), and caps responses at 5 MB.
+//  `ResearchCompanyValidator` and `ResearchFeedValidator` check what comes back. Used by ResearchStore.
+//  Design: docs/design/ios-app.md
+//
+
 import Foundation
 
+/// User-facing errors for the public feed; each says that nothing was replaced or refreshed.
 enum ResearchAPIError: LocalizedError, Equatable {
     case invalidServer, insecureServer, serverStatus(Int), invalidResponse, mismatchedMode, offline, timedOut
 
@@ -33,6 +45,7 @@ enum ResearchTransport {
     }
 }
 
+/// One configured feed server. No credentials are sent; requests time out after 25 seconds.
 struct ResearchAPI {
     let baseURL: URL
     private let session: URLSession

@@ -1,5 +1,7 @@
 # Canonical native research workflows
 
+> **Stale (December 10, 2026).** Describes the November tab set. Current screens and interactions are in the [UI specs](ui/README.md). Status of every doc: [docs index](README.md).
+
 Updated November 25, 2026. The table below describes the current development checkout. See [BUILD-STATUS.md](BUILD-STATUS.md) for simulator and iPhone verification. Read with [ARCHITECTURE.md](ARCHITECTURE.md), [API-CONTRACT.md](API-CONTRACT.md), [PRODUCT.md](PRODUCT.md), and [BRAND-AND-UX.md](BRAND-AND-UX.md).
 
 ## Product and navigation

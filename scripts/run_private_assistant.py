@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Explicit local launcher; default is configuration/path-only dry-run."""
+"""Explicit local launcher; default is configuration/path-only dry-run.
+
+Design: docs/design/operations.md
+"""
 from pathlib import Path
 import sys
 

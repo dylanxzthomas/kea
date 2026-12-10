@@ -2,6 +2,8 @@
 
 Facts remain extractive, citations resolve original indexed ranges, and interpretive
 prose is explicitly qualified. Mechanical validation is not an entailment review.
+
+Design: docs/design/backend-services.md
 """
 from __future__ import annotations
 
@@ -35,6 +37,7 @@ class QuestionError(ValueError):
 
 
 def validate_question(value):
+    """Return the question if it is nonblank, at most 500 characters and 2,000 UTF-8 bytes, without control characters (newline and tab allowed); else raise QuestionError."""
     if (not isinstance(value, str) or not value.strip() or len(value) > 500
             or any(unicodedata.category(c) == "Cc" and c not in "\n\t" for c in value)):
         raise QuestionError("Use a nonblank question of at most 500 characters.")
@@ -48,6 +51,7 @@ def validate_question(value):
 
 @dataclass(frozen=True)
 class EvidenceQuestion:
+    """One user question about one exact private research version of a supported company."""
     symbol: str
     version: ResearchVersion
     question: str
@@ -61,10 +65,12 @@ class EvidenceQuestion:
 
     @property
     def fingerprint(self):
+        """SHA-256 of schema, symbol, version ID and question; identifies repeat questions."""
         value = [MODEL_SCHEMA, self.symbol, self.version.id, self.question]
         return hashlib.sha256(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
 
     def check_access(self, at):
+        """Raise QuestionError unless the draft is still viewable and every source permits model use at `at`."""
         # Original version identity, company, provenance and exact draft are all
         # validated by the same boundary as ordinary private inspection.
         project_owner_draft(self.version, company=COMPANY_BY_SYMBOL[self.symbol], now=at)
@@ -80,6 +86,7 @@ class EvidenceQuestion:
         return frozenset(e.id for e in self.version.packet.evidence if len(e.excerpt) <= 2000)
 
     def model_data(self):
+        """Model input: the question, company and each source's segmented excerpts (no raw quotes to retype)."""
         return {
             "schema": MODEL_SCHEMA,
             "version_id": self.version.id,
@@ -123,6 +130,12 @@ INSTRUCTIONS = (
 
 
 def answer_schema(question):
+    """Strict JSON schema for the model's answer to `question`.
+
+    Citations may name only this version's evidence and valid segment ranges;
+    short sources must be cited whole. At most one fact and one interpretation;
+    interpretations contain no digits and must say 'may'.
+    """
     def obj(props):
         return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
     citation = {"anyOf": [obj({
@@ -145,6 +158,12 @@ def answer_schema(question):
 
 
 def validate_answer(raw, question, *, require_complete_context=True):
+    """Check a model answer and resolve its segment citations into exact quotes.
+
+    Raises QuestionError for any schema, citation or wording violation; resolved
+    quotes are capped at 6,000 characters in total. Returns answer_status,
+    facts (text is the first cited quote) and interpretations.
+    """
     if (type(raw) is not dict or set(raw) != {"schema", "version_id", "answer_status", "facts", "interpretations"}
             or raw["schema"] != MODEL_SCHEMA or raw["version_id"] != question.version.id
             or raw["answer_status"] not in {"answered", "insufficient_evidence"}):
@@ -214,6 +233,7 @@ def validate_answer(raw, question, *, require_complete_context=True):
 
 @dataclass(frozen=True)
 class QuestionOutcome:
+    """Result of run_question: final state plus the answer, error code or budget reservation."""
     state: str
     result: dict | None = None
     error_code: str | None = None

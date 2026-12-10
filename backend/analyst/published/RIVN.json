@@ -1,0 +1,1367 @@
+{
+ "ticker": "RIVN",
+ "company": "Rivian",
+ "cik": "0001874178",
+ "written_on": "2026-11-26",
+ "share_price": 11.71,
+ "price_date": "2026-11-25",
+ "label": "Strong Avoid",
+ "rank": 60,
+ "ranked_among": 61,
+ "conviction": "low",
+ "conviction_failed_checks": [
+  "growth is funded by the business's own returns",
+  "separate runs of the analysis agree within the calibration spread"
+ ],
+ "implied_annual_return": 0.0593,
+ "required_return": 0.1028,
+ "buy_below": 3.5,
+ "priced_about_right_at": 4.85,
+ "avoid_above": 7.0,
+ "target_prices": [
+  {
+   "target": 0.06,
+   "price": 11.5
+  },
+  {
+   "target": 0.08,
+   "price": 7.4
+  },
+  {
+   "target": 0.1,
+   "price": 5.09
+  },
+  {
+   "target": 0.12,
+   "price": 3.66
+  },
+  {
+   "target": 0.15,
+   "price": 2.35
+  }
+ ],
+ "holding_periods": [
+  {
+   "years": 1,
+   "expected_annual_return": -0.543
+  },
+  {
+   "years": 3,
+   "expected_annual_return": -0.1999
+  },
+  {
+   "years": 5,
+   "expected_annual_return": -0.0955
+  },
+  {
+   "years": 10,
+   "expected_annual_return": -0.0086
+  }
+ ],
+ "earnings_basis": "normal_margin",
+ "earnings_per_share_used": 0.2913,
+ "what_the_price_assumes": "At $11.71 the market is paying about $16.9B for a company that lost $(2,973)M over the last twelve months. That price assumes the R2 launch turns the car business profitable, funding arrives without much more dilution, and autonomy software replaces Volkswagen revenue that ends around mid-2028.",
+ "reasons": [
+  {
+   "text": "The price pays for roughly the bull case, many years of very high per-share growth and returns on new money, from a company with no profitable year and a net margin of about -68%; the record is that very fast growth fades.",
+   "citations": [
+    "QR-1",
+    "AR-1",
+    "AR-33",
+    "QR-48"
+   ]
+  },
+  {
+   "text": "Consolidated gross profit rests on software, and 59% of that comes from a Volkswagen contract recognised only to about mid-2028, while the automotive side still loses money and benefits from credits and a tariff refund.",
+   "citations": [
+    "RR-6",
+    "RR-7",
+    "RR-25",
+    "QR-11",
+    "QR-8",
+    "QR-9",
+    "RR-11"
+   ]
+  },
+  {
+   "text": "Funding is large but conditional and dilutive: shares rose 18% in nine months, the DOE loan needs positive gross margin and $2.0B minimum liquidity, and 2027 capex steps up.",
+   "citations": [
+    "RR-38",
+    "QR-25",
+    "RR-32",
+    "EC-16",
+    "RR-17",
+    "N-14"
+   ]
+  }
+ ],
+ "risks": [
+  {
+   "text": "Autonomy value could be recognised quickly (Level 4 in 2028, Uber milestones, Autonomy and AI Day on 2026-12-09) and drive the share price above my cases regardless of near-term economics.",
+   "citations": [
+    "EC-26",
+    "RR-27",
+    "RR-28",
+    "N-48"
+   ]
+  },
+  {
+   "text": "R2 could scale faster than assumed, with a second shift and 4,000 per week at Normal, giving positive automotive gross profit by Q1 2027.",
+   "citations": [
+    "EC-37",
+    "E3-14",
+    "EC-13",
+    "D1-11"
+   ]
+  },
+  {
+   "text": "Rivian could be acquired or receive more partner capital at a premium; Volkswagen holds 14.0% of votes and Amazon 10.8%, and dual-class control has ended.",
+   "citations": [
+    "QR-41",
+    "CU-1",
+    "CU-3"
+   ]
+  },
+  {
+   "text": "A weak US EV market and tight supply chain could push the bear case faster, including a failed DOE draw and a stop-sale, which would hit the stock harder than my bear case.",
+   "citations": [
+    "N-24",
+    "EC-12",
+    "AR-19",
+    "QR-50",
+    "B-1"
+   ]
+  }
+ ],
+ "change_conditions": [
+  {
+   "condition": "Automotive gross profit excluding regulatory credits and tariff refunds is positive for two quarters.",
+   "measure": "Automotive segment gross profit, with regulatory credits ($81M in Q3) and the IEEPA refund stripped out, in the Q4 2026 and Q1 2027 releases",
+   "threshold": "Positive in both quarters on that basis, with COGS per unit still falling",
+   "check_by": "2027-05-15",
+   "reported_in": "Q4 2026 results release (about late February 2027) and Q1 2027 10-Q"
+  },
+  {
+   "condition": "Q4 2026 deliveries reach the guided range with R2 the majority.",
+   "measure": "Vehicles delivered in Q4 2026",
+   "threshold": "At least about 25,200 (low end of 67,000-70,000 for the year); below about 23,000 would worsen the view",
+   "check_by": "2027-02-26",
+   "reported_in": "Rivian Q4 2026 production and deliveries release and Q4 results release"
+  },
+  {
+   "condition": "The DOE loan draws on schedule without another discounted equity raise.",
+   "measure": "First DOE draw (expected by early 2027), liquidity versus the $2.0B covenant and the share count",
+   "threshold": "First draw completed by 2027-03-31 and shares outstanding below about 1,500M; a delay past mid-2027 or a raise at under $10 would worsen the view",
+   "check_by": "2027-03-31",
+   "reported_in": "8-K filings, Q4 2026 results release and 10-K"
+  },
+  {
+   "condition": "Rivian discloses Autonomy+ economics showing replacement of JV revenue.",
+   "measure": "Autonomy+ attach rate, subscribers or recurring revenue, and software and services gross profit excluding the JV",
+   "threshold": "A disclosed attach rate and software gross profit staying at or above $256M a quarter in Q4 2026 and Q1 2027",
+   "check_by": "2027-05-15",
+   "reported_in": "Autonomy and AI Day (2026-12-09), Q4 2026 and Q1 2027 results"
+  },
+  {
+   "condition": "R2 quality issues escalate or stay contained.",
+   "measure": "Number of R2 vehicles in NHTSA recalls, any stop-sale, and the warranty reserve in the 10-K",
+   "threshold": "A recall covering more than about 10,000 R2 vehicles, a stop-sale, or a warranty reserve well above $463M would worsen the view",
+   "check_by": "2027-03-31",
+   "reported_in": "NHTSA recall database, Rivian recall page and the FY2026 10-K warranty rollforward"
+  }
+ ],
+ "cases": [
+  {
+   "name": "bear",
+   "weight": 0.3,
+   "earnings_growth": 0.03,
+   "return_on_new_investment": 0.035,
+   "advantage_years": 3.0,
+   "implied_return": 0.026,
+   "revenue": "Revenue reaches about $9-10B by 2028 on 80,000-90,000 deliveries, with Amazon van volume flat to lower and R2 limited to launch-trim buyers. US EV demand stays weak.",
+   "margin": "Ex-credit automotive gross profit stays negative per vehicle and software profit falls after mid-2028. Net margin stays negative to breakeven, well below the 8% normal.",
+   "share_count": "Share count rises well above 1.9B through discounted raises and conversions.",
+   "arithmetic": "Modest revenue growth, no margin gain and roughly 25-30% more shares leave per-share normal earnings growing about 4% a year for three years, after which the business is worth only a steady-state multiple.",
+   "citations": [
+    "QR-24",
+    "QR-25",
+    "RR-31",
+    "RR-32",
+    "QR-21",
+    "RR-38",
+    "RR-25",
+    "QR-11",
+    "B-1",
+    "B-3",
+    "N-24"
+   ]
+  },
+  {
+   "name": "base",
+   "weight": 0.465,
+   "earnings_growth": 0.155,
+   "return_on_new_investment": 0.125,
+   "advantage_years": 8.0,
+   "implied_return": 0.052,
+   "revenue": "Revenue is about $10B in 2027 (R2 mid and base trims, vans steady) and about $19-21B by 2034 (Georgia from late 2028, Autonomy+ and licensing replacing most of the JV revenue). That is about 15% a year from trailing revenue, slowing as the run-rate base is passed.",
+   "margin": "Net margin reaches the mature 7% by about 2030 and holds. The early loss years are not credited in the model, so the case is generous on timing.",
+   "share_count": "Share count rises to about 1.9-2.0B (partner tranches, raises and stock pay), which the growth rate absorbs only in part.",
+   "arithmetic": "Starting from about $0.36 a share, 13% a year gives about $0.94 in year 8. That is roughly $1.8B of net income on 1.95B shares and revenue of about $26B at 7%, so the case is still generous against the $19-21B build and does not shade for the dilution twice. The multiple then falls to the steady-state 9.7.",
+   "citations": [
+    "EC-13",
+    "EC-8",
+    "RR-21",
+    "RR-41",
+    "QR-24",
+    "RR-48",
+    "RR-49",
+    "RR-26",
+    "RR-25",
+    "E3-12",
+    "AR-7",
+    "AR-9"
+   ]
+  },
+  {
+   "name": "bull",
+   "weight": 0.235,
+   "earnings_growth": 0.24,
+   "return_on_new_investment": 0.215,
+   "advantage_years": 10.0,
+   "implied_return": 0.092,
+   "revenue": "Revenue grows to roughly $32-40B by 2036 on 400,000-500,000 vehicles at around $50,000, plus several billion dollars of software and autonomy revenue.",
+   "margin": "Net margin rises to about 10-12% (software mix plus fixed-cost leverage on 515,000 units of capacity).",
+   "share_count": "Share count rises to about 1.9-2.1B, but with the stock higher the raises are less dilutive.",
+   "arithmetic": "From about $0.36 a share, 23% a year reaches about $2.8 in year 10. That is already generous against a 10-12% margin on $32-40B and about 2B shares, which gives roughly $1.6-2.3 a share. It needs margin gains and is not conservative.",
+   "citations": [
+    "RR-26",
+    "EC-26",
+    "EC-31",
+    "RR-48",
+    "C1-10",
+    "RR-41",
+    "QR-15",
+    "E3-12",
+    "N-16",
+    "RR-43"
+   ]
+  }
+ ],
+ "competitors": {
+  "text": "Tesla leads with about 54% of the US EV market, 486,532 deliveries in Q3 2026 and an ex-credit automotive gross margin of 18.1%, while its US sales fell about 20% year on year. I use Tesla only as a gross-margin and pricing benchmark. Rivian is second in US EV share at 7.2% (Cox) but is far smaller and still has a negative automotive gross profit. It has less capacity to absorb price cuts. Lucid, with revenue of $350M and a $(857.6)M operating loss, shows how hard sub-scale EV makers find it, and relies on PIF funding.",
+  "citations": [
+   "C1-2",
+   "C1-11",
+   "N-16",
+   "N-28",
+   "C2-1",
+   "C2-5",
+   "C2-7",
+   "AR-27",
+   "QR-49"
+  ]
+ },
+ "consensus": {
+  "view": "Analysts rate RIVN a consensus Buy (25 analysts: 14 Buy or better, 6 Hold, 5 Sell) with an average target of about $17.9 and a range of $10-$25. They expect 2027 revenue of about $11.6B (single source) and a 2027 loss per share of about $2.33, widened from $2.18 in 90 days.",
+  "differs": true,
+  "how": "I agree on the direction (revenue growth, narrowing gross loss) but not on value. A $17.9 target needs a clear path to profit at scale, and consensus losses are widening, not narrowing. Targets follow the price and do not count dilution as I do. I am more cautious on JV run-off and funding terms.",
+  "citations": [
+   "N-13",
+   "N-14",
+   "N-consensus"
+  ]
+ },
+ "single_source_claims": [
+  "D1-4",
+  "N-14",
+  "N-17",
+  "D4-6",
+  "D4-8",
+  "D5-8",
+  "N-25"
+ ],
+ "sources": [
+  {
+   "id": "QR-2",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "Gross profit $ (130) $ (80) $ 50 38 % $ (373) $ (178) $ 195 52 %"
+  },
+  {
+   "id": "RR-8",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "quote": "Automotive gross profit loss for the third quarter was $(80) million compared to $(130) million"
+  },
+  {
+   "id": "RR-10",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "quote": "Automotive COGS per unit improved by over $12,000 quarter-over-quarter as a result of a higher R2 mix and fixed cost leverage"
+  },
+  {
+   "id": "EC-8",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2026Q3",
+   "filed": null,
+   "quote": "we saw about a $12,000 per-unit step-down in cost of goods sold per unit delivered."
+  },
+  {
+   "id": "EC-9",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2026Q3",
+   "filed": null,
+   "quote": "The way we phrased it in the prepared remarks was that we intend to exit the quarter at an Automotive gross profit."
+  },
+  {
+   "id": "QR-8",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "we have recorded an IEEPA tariff refund receivable with a corresponding reduction to automotive cost of revenues during the three and nine months ended September 30, 2026."
+  },
+  {
+   "id": "QR-9",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "Many of the programs governing such tradable credits have been or may be modified or are being phased out, and the Company‘s ability to continue earning and selling the corresponding credits is uncertain at this time."
+  },
+  {
+   "id": "QR-6",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "we recognized approximately $120 million and $220 million, respectively, in incremental cost of revenues due to the ramp of R2 production"
+  },
+  {
+   "id": "D1-4",
+   "kind": "news",
+   "claim": "Rivian's CFO said Q3 2026 automotive gross profit excluding regulatory credits was positive on a cash basis, and that the company expects this to continue as R2 ramps.",
+   "corroboration": "single source",
+   "urls": [
+    "https://fool.com/earnings/call-transcripts/2026/10/30/rivian-rivn-q3-2026-earnings-call-transcript/?amp=&amp=&amp=&amp="
+   ]
+  },
+  {
+   "id": "QR-4",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "During the three months ended September 30, 2026, we produced 19,751 vehicles and delivered 19,248 vehicles."
+  },
+  {
+   "id": "RR-2",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "quote": "The company had record deliveries of 19,248 units with R2 delivering much of the gain quarter-over-quarter."
+  },
+  {
+   "id": "RR-21",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "quote": "Full year delivery guidance is improving from 65,000 - 70,000 units to 67,000 - 70,000 units"
+  },
+  {
+   "id": "EC-13",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2026Q3",
+   "filed": null,
+   "quote": "in the fourth quarter, we expect R2 to represent the majority of our total delivery volume."
+  },
+  {
+   "id": "N-10",
+   "kind": "news",
+   "claim": "Hitting the new delivery range requires roughly 25,193 to 28,193 deliveries in Q4, given 41,807 delivered through September. Management expects R2 to account for a majority of Q4 deliveries.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://electrek.co/2026/10/29/rivian-rivn-q3-2026-earnings-r2-best-seller/",
+    "https://finance.yahoo.com/markets/stocks/articles/rivian-automotive-rivn-said-q3-011406782.html"
+   ]
+  },
+  {
+   "id": "N-16",
+   "kind": "news",
+   "claim": "Cox Automotive estimates put Rivian second among US EV brands in Q3 2026 with a 7.2% share, up from 10th a year earlier, behind only Tesla.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.motor1.com/news/812736/rivian-climbs-second-place-us/",
+    "https://electronmotion.com/2026/10/17/us-ev-sales-q3-2026/"
+   ]
+  },
+  {
+   "id": "N-17",
+   "kind": "news",
+   "claim": "Cox Automotive estimated Rivian sold 3,456 R2s in the US in Q3 2026, about 18% of its US sales and 1.3% of the US EV market. Only the roughly $59,485 Performance trim has shipped so far.",
+   "corroboration": "single source",
+   "urls": [
+    "https://eletric-vehicles.com/rivian/rivian-sold-3456-r2s-in-us-in-third-quarter-cox-automotive-says/"
+   ]
+  },
+  {
+   "id": "N-24",
+   "kind": "news",
+   "claim": "The US EV market contracted 15% in the first half of 2026 after the federal EV tax credit ended, and Q3 US EV sales were 266,630 per Kelley Blue Book, with Tesla at 54% share.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://primaryignition.com/2026/10/04/rivian-r2-deliveries-beat-estimates-but-losses-frame-the-real-test/",
+    "https://electronmotion.com/2026/10/17/us-ev-sales-q3-2026/"
+   ]
+  },
+  {
+   "id": "QR-12",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "The Company recorded $298 million and $596 million for the three months ended September 30, 2025 and 2026, respectively, and $573 million and $1,618 million"
+  },
+  {
+   "id": "QR-14",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "it does not include any minimum purchase requirements or otherwise restrict Logistics from developing last mile vehicles"
+  },
+  {
+   "id": "RR-43",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "quote": "Demo Drives3 30,000+ 24,000+ 36,000+ 57,000+ 103,000+ 243%"
+  },
+  {
+   "id": "RR-17",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "quote": "resulted in free cash flow of $(1,124) million compared to $(421) million for the same quarter of the prior year."
+  },
+  {
+   "id": "RR-19",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "quote": "would be total available liquidity of $7.095 billion."
+  },
+  {
+   "id": "RR-29",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "quote": "Total Available Liquidity and Targeted Future Capital $13,005"
+  },
+  {
+   "id": "RR-31",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "quote": "Includes $0.5B of capitalized Interest during construction, first draw expected by early 2027"
+  },
+  {
+   "id": "RR-32",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "quote": "Sponsor covenants include max 55% debt/ tangible assets, min 1.25x current ratio, and $2.0B min consolidated liquidity"
+  },
+  {
+   "id": "QR-18",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "Net cash used in operating activities increased during the nine months ended September 30, 2026, primarily reflecting increased cash used by working capital"
+  },
+  {
+   "id": "QR-21",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "The net proceeds from the offering were approximately $1,317 million, after deducting underwriting discounts and commissions."
+  },
+  {
+   "id": "QR-24",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "the first tranche consisting of an approximately 15-year-term loan in an aggregate principal amount of up to $3,355 million"
+  },
+  {
+   "id": "QR-25",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "minimum Liquidity of $2,000 million."
+  },
+  {
+   "id": "RR-38",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "quote": "1,240 and 1,460 shares issued and outstanding as of December 31, 2025 and September 30, 2026, respectively"
+  },
+  {
+   "id": "B-3",
+   "kind": "news",
+   "claim": "On 2026-04-30 Rivian cut its DOE loan from $6.57B to $4.5B. It expects to start drawing in early 2027, with Georgia R2 production in late 2028. The loan now covers a single 300,000-unit phase, and CEO Scaringe said any later expansion would be funded by the company.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.cnbc.com/2026/04/30/rivian-renegotiates-doe-loan-adjusts-capacity-plans-for-georgia-plant.html",
+    "https://techcrunch.com/2026/04/30/rivian-downsizes-doe-loan-to-4-5b-of-georgia-factory/"
+   ]
+  },
+  {
+   "id": "QR-3",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "Software and services gross profit increased for the three and nine months ended September 30, 2026 compared to the three and nine months ended September 30, 2025, respectively"
+  },
+  {
+   "id": "QR-10",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "The Company recognized revenues of $214 million and $354 million for the three months ended September 30, 2025 and 2026, respectively"
+  },
+  {
+   "id": "QR-11",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "we expect to experience a reduction during 2028 upon the expected satisfaction of the Joint Venture’s combined performance obligation"
+  },
+  {
+   "id": "RR-6",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "quote": "$354 million or 59 percent of software and services revenue was attributable to the company’s joint venture with Volkswagen Group."
+  },
+  {
+   "id": "RR-7",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "quote": "Software and services gross profit for the third quarter was $256 million, a 42 percent margin"
+  },
+  {
+   "id": "RR-25",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "quote": "We expect to recognize revenue through approximately mid-2028 for RV Tech's performance obligation"
+  },
+  {
+   "id": "EC-25",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2026Q3",
+   "filed": null,
+   "quote": "We're not giving the attach rate. Maybe someday we will, but we're not giving it here."
+  },
+  {
+   "id": "D4-6",
+   "kind": "news",
+   "claim": "Autonomy+ paid software began in April 2026 and contributed to Q3 segment revenue and gross profit growth. Management said at an Evercore forum that revenue is still small because the installed base is limited. It is priced at $50 a month or $2,500 upfront.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.investing.com/news/transcripts/rivian-at-evercores-9th-annual-adas-av--ai-forum-autonomy-push-93CH-4923643",
+    "https://www.sec.gov/Archives/edgar/data/0001874178/000187417826000065/ex-9923q26rivianearnings.htm"
+   ]
+  },
+  {
+   "id": "B-1",
+   "kind": "news",
+   "claim": "As of 2026-11-25 the R2 has had three NHTSA recalls since launch in June 2026. These are a rearview-camera software recall of 98,828 R1 and R2 vehicles on 2026-09-16, a 14-vehicle high-voltage battery fastener recall on 2026-09-29, and a tire-label recall of 1,619 vehicles on 2026-11-19.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://evxl.co/2026/11/25/rivian-r2-third-recall-wrong-tire-labels-fmvss-110/",
+    "https://rivian.com/support/article/recall-information"
+   ]
+  },
+  {
+   "id": "B-2",
+   "kind": "news",
+   "claim": "The R2 battery fastener recall covers only 14 vehicles, built between May 18 and August 27, 2026. Rivian says it reprogrammed the station to reject improperly torqued parts.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://static.nhtsa.gov/odi/rcl/2026/RCAK-26V625-8214.pdf",
+    "https://unbiasedheadlines.com/article/rivian-recalls-14-r2-suvs-over-loose-battery-bolts-its-second-recall-in-a-month"
+   ]
+  },
+  {
+   "id": "QR-36",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "Adjustments to pre-existing warranties (5) 27 (38) 39"
+  },
+  {
+   "id": "QR-67",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "Such estimates are inherently uncertain, particularly for new vehicle launches such as R2, and in light of our limited operating history and limited field data available to us"
+  },
+  {
+   "id": "QR-68",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "Since the launch of our first vehicles, we have initiated multiple field actions, including several voluntary recalls, and we expect such field actions to continue and potentially increase in number."
+  },
+  {
+   "id": "QR-1",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "Total revenues 1,558 2,155 4,101 5,194"
+  },
+  {
+   "id": "AR-1",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2025-12-31",
+   "filed": "2026-02-12",
+   "quote": "net losses of $5,432 million, $4,746 million, and $3,626 million for the years ended December 31, 2023, 2024 and 2025, respectively"
+  },
+  {
+   "id": "AR-33",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2025-12-31",
+   "filed": "2026-02-12",
+   "quote": "We have incurred substantial losses during our history and do not expect to become profitable in the foreseeable future, and we may never achieve profitability."
+  },
+  {
+   "id": "QR-48",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "We do not expect to be profitable for the foreseeable future as we continue to invest in our business"
+  },
+  {
+   "id": "RR-11",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "quote": "Consolidated gross profit was $176 million, a $152 million improvement over the same quarter of the prior year."
+  },
+  {
+   "id": "EC-16",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2026Q3",
+   "filed": null,
+   "quote": "This brings our revised 2026 CapEx range to $1.4 billion to $1.5 billion."
+  },
+  {
+   "id": "N-14",
+   "kind": "news",
+   "claim": "Consensus 2027 loss per share widened to $2.33 from $2.18 over the prior 90 days, even as analysts expect revenue of about $11.6 billion in 2027. Rivian's share count rose 18% in the first nine months of 2026.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.tikr.com/blog/could-rivian-actually-get-back-to-22-stifel-thinks-so-even-as-2027-loss-estimates-widen"
+   ]
+  },
+  {
+   "id": "EC-26",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2026Q3",
+   "filed": null,
+   "quote": "ultimately lead to the Level 4 capability that we're planning for 2028."
+  },
+  {
+   "id": "RR-27",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "quote": "with a general release to all Autonomy+ subscribers expected in 2027"
+  },
+  {
+   "id": "RR-28",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "quote": "which is anticipated to unlock an additional $250 million of equity investment from Uber to support our autonomy development roadmap."
+  },
+  {
+   "id": "N-48",
+   "kind": "news",
+   "claim": "Rivian's second Autonomy & AI Day is scheduled for 2026-12-09.",
+   "corroboration": "single source",
+   "urls": [
+    "https://riviantrackr.com/news/"
+   ]
+  },
+  {
+   "id": "EC-37",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2026Q3",
+   "filed": null,
+   "quote": "the most important very near-term thing that we're doing is focusing on getting better fixed-cost absorption through getting more output from the plant"
+  },
+  {
+   "id": "E3-14",
+   "kind": "document",
+   "document": "Earlier earnings call",
+   "period": "2026Q1",
+   "filed": null,
+   "quote": "R2 production is starting with a single-shift operation, and we expect to scale to two shifts by the end of 2026"
+  },
+  {
+   "id": "D1-11",
+   "kind": "news",
+   "claim": "Rivian's long-term target is 4,000 R2 units per week at Normal, with R2 bill of materials expected to be roughly half that of R1; a third shift is planned for 2027.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://marketbeat.com/instant-alerts/event-rivian-eyes-late-year-autonomy-rollout-as-r2-production-ramp-takes-center-stage-2026-09-29/?amp=",
+    "https://eletric-vehicles.com/rivian/rivian-begins-volume-saleable-production-of-r2-suv/"
+   ]
+  },
+  {
+   "id": "QR-41",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "representing 14.0% of our voting power as of September 30, 2026."
+  },
+  {
+   "id": "CU-1",
+   "kind": "document",
+   "document": "8-K reports since the last periodic report",
+   "period": "since 2026-10-29",
+   "filed": "2026-11-17",
+   "quote": "each outstanding share of Class B common stock, par value $0.001 per share (the “Class B Common Stock”), of Rivian Automotive, Inc. (the “Company”), automatically converted"
+  },
+  {
+   "id": "CU-3",
+   "kind": "document",
+   "document": "8-K reports since the last periodic report",
+   "period": "since 2026-10-29",
+   "filed": "2026-11-17",
+   "quote": "all former holders of shares of Class B common stock are now holders of an equal number of shares of Class A common stock, which are entitled to cast only one vote per share"
+  },
+  {
+   "id": "EC-12",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2026Q3",
+   "filed": null,
+   "quote": "we can only ramp as fast as our slowest-ramping supplier."
+  },
+  {
+   "id": "AR-19",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2025-12-31",
+   "filed": "2026-02-12",
+   "quote": "our EVs contain thousands of components that we purchase from hundreds of mostly single- or limited-source suppliers"
+  },
+  {
+   "id": "QR-50",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "China's changes to its export control requirements on certain materials, including rare earth minerals, have impacted, and could continue to impact, our ability to receive raw materials and components"
+  },
+  {
+   "id": "C1-2",
+   "kind": "document",
+   "document": "Tesla, Inc. results release (competitor)",
+   "period": "2026-10-21",
+   "filed": "2026-10-21",
+   "quote": "Total deliveries(1) 497,099 418,227 358,023 480,126 486,532 -2%"
+  },
+  {
+   "id": "C1-11",
+   "kind": "document",
+   "document": "Tesla, Inc. results release (competitor)",
+   "period": "2026-10-21",
+   "filed": "2026-10-21",
+   "quote": "Automotive gross margin (GAAP) 17.0% 20.4% 21.1% 16.9% 18.5%"
+  },
+  {
+   "id": "N-28",
+   "kind": "news",
+   "claim": "Tesla reported Q3 2026 deliveries of 486,532, down 2.1% from its Q3 2025 record and up 1.3% from Q2. Its US sales fell 19.7% year over year to 144,094 per Kelley Blue Book estimates.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://theevreport.com/ev-sales-monitor-q3-2026",
+    "https://electronmotion.com/2026/10/17/us-ev-sales-q3-2026/"
+   ]
+  },
+  {
+   "id": "C2-1",
+   "kind": "document",
+   "document": "Lucid Group, Inc. results release (competitor)",
+   "period": "2026-11-09",
+   "filed": "2026-11-09",
+   "quote": "Lucid reported third quarter revenue of $350 million, up 4% year over-year in a US BEV market down 41% over the same period1"
+  },
+  {
+   "id": "C2-5",
+   "kind": "document",
+   "document": "Lucid Group, Inc. results release (competitor)",
+   "period": "2026-11-09",
+   "filed": "2026-11-09",
+   "quote": "Adjusted EBITDA (non-GAAP) $ (726,273) $ (717,703) $ (2,408,002) $ (1,913,265)"
+  },
+  {
+   "id": "C2-7",
+   "kind": "document",
+   "document": "Lucid Group, Inc. results release (competitor)",
+   "period": "2026-11-09",
+   "filed": "2026-11-09",
+   "quote": "Lucid ended the quarter with $2.0 billion in total liquidity, or $3.75 billion on a pro forma basis including the $1.75 billion increase to the DDTL facility with PIF announced today."
+  },
+  {
+   "id": "AR-27",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2025-12-31",
+   "filed": "2026-02-12",
+   "quote": "any adjustment in pricing strategies that we undertake will have a greater impact on our business"
+  },
+  {
+   "id": "QR-49",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "Many of our competitors have announced changes in EV production plans and their pricing strategy, including vehicle price reductions and incentives, which may continue to result in downward price pressure."
+  },
+  {
+   "id": "N-13",
+   "kind": "news",
+   "claim": "Stifel reiterated a Buy rating and $22 price target on 2026-11-12. StoneX maintained Buy with a $20 target on 2026-11-17, and UBS upgraded to Buy from Neutral on 2026-11-02.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://stockanalysis.com/stocks/rivn/forecast/",
+    "https://www.lighthorse.io/tickers/rivn/forecast"
+   ]
+  },
+  {
+   "id": "N-consensus",
+   "kind": "news",
+   "claim": "Analysts rate RIVN a consensus Buy (25 analysts: 14 Strong Buy/Buy, 6 Hold, 5 Sell/Strong Sell), with average targets of roughly $17.85-$17.94 and a range of $10-$25. Sources disagree on the 2027 EPS estimate: Yahoo Finance and TIKR show a consensus loss of $2.33 per share, while WallStreetZen shows -$1.79.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://stockanalysis.com/stocks/rivn/forecast/",
+    "https://www.benzinga.com/quote/RIVN/price-targets",
+    "https://www.alphaspread.com/security/nasdaq/rivn/analyst-estimates",
+    "https://finance.yahoo.com/quote/RIVN/analysis/",
+    "https://www.tikr.com/blog/could-rivian-actually-get-back-to-22-stifel-thinks-so-even-as-2027-loss-estimates-widen",
+    "https://www.wallstreetzen.com/stocks/us/nasdaq/rivn/stock-forecast"
+   ]
+  },
+  {
+   "id": "RR-41",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "quote": "Supports capacity growth up to 515,000 vehicles per year with significant room for future expansion in later phases"
+  },
+  {
+   "id": "RR-48",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "quote": "Additional investment of up to $700M by Uber Technologies is targeted through 2031"
+  },
+  {
+   "id": "RR-49",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "quote": "An additional Volkswagen Group equity investment of $460M is targeted at the earlier of the first Volkswagen Group vehicle with RV Tech hardware and software on the road or January 2028"
+  },
+  {
+   "id": "RR-26",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "quote": "Continued strong momentum in our Autonomy+ offering with take rates trending ahead of our expectations"
+  },
+  {
+   "id": "E3-12",
+   "kind": "document",
+   "document": "Earlier earnings call",
+   "period": "2026Q1",
+   "filed": null,
+   "quote": "We expect the 515,000 total units of capacity between our Illinois and Georgia plants will provide Rivian a path to free cash flow positive once fully ramped."
+  },
+  {
+   "id": "AR-7",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2025-12-31",
+   "filed": "2026-02-12",
+   "quote": "The annual installed capacity split is expected to be up to 155,000 R2 vehicles, 85,000 R1 vehicles, and 65,000 Rivian Commercial Van’s"
+  },
+  {
+   "id": "AR-9",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2025-12-31",
+   "filed": "2026-02-12",
+   "quote": "We plan to build the plant in two phases, each consisting of 200,000 units of annual capacity."
+  },
+  {
+   "id": "EC-31",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2026Q3",
+   "filed": null,
+   "quote": "So this is the Volkswagen ID.1 product. This is a roughly EUR 20,000 EV that Volkswagen is producing for Europe."
+  },
+  {
+   "id": "C1-10",
+   "kind": "document",
+   "document": "Tesla, Inc. results release (competitor)",
+   "period": "2026-10-21",
+   "filed": "2026-10-21",
+   "quote": "Active FSD Subscriptions(3) (mil) 1.04 1.10 1.28 1.48 1.74"
+  },
+  {
+   "id": "QR-15",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "The Company will receive up to an aggregate $950 million across the four remaining Milestones defined in the Subscription Agreement"
+  }
+ ],
+ "documents_read": [
+  {
+   "kind": "Annual report",
+   "period": "2025-12-31",
+   "filed": "2026-02-12",
+   "notes": 115
+  },
+  {
+   "kind": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "notes": 91
+  },
+  {
+   "kind": "Results release",
+   "period": "2026-10-27",
+   "filed": "2026-10-29",
+   "notes": 51
+  },
+  {
+   "kind": "Earnings call",
+   "period": "2026Q3",
+   "filed": null,
+   "notes": 37
+  },
+  {
+   "kind": "Last year's annual report",
+   "period": "2024-12-31",
+   "filed": "2025-02-24",
+   "notes": 74
+  },
+  {
+   "kind": "Proxy statement",
+   "period": "2026-06-22",
+   "filed": "2026-04-27",
+   "notes": 29
+  },
+  {
+   "kind": "8-K reports since the last periodic report",
+   "period": "since 2026-10-29",
+   "filed": "2026-11-17",
+   "notes": 8
+  },
+  {
+   "kind": "Earlier earnings call",
+   "period": "2026Q2",
+   "filed": null,
+   "notes": 26
+  },
+  {
+   "kind": "Earlier earnings call",
+   "period": "2026Q1",
+   "filed": null,
+   "notes": 26
+  },
+  {
+   "kind": "Tesla, Inc. results release (competitor)",
+   "period": "2026-10-21",
+   "filed": "2026-10-21",
+   "notes": 21
+  },
+  {
+   "kind": "Lucid Group, Inc. results release (competitor)",
+   "period": "2026-11-09",
+   "filed": "2026-11-09",
+   "notes": 17
+  }
+ ],
+ "checks": {
+  "quotes_checked": 3,
+  "figures_checked": 31,
+  "citations": 122
+ },
+ "summary": "Kea rates Rivian Strong Avoid with low conviction: at today's price the business offers about 5.9% a year, less than the 10.3% it should earn for its risk.",
+ "thesis": "Rivian is improving fast: Q3 revenue grew 38%, deliveries hit a record 19,248, and the automotive gross loss narrowed to $(80)M. At $11.71 the market value is about $16.9B against a trailing operating loss of $(3,431)M and free cash flow of about $(1.1)B a quarter. Consolidated gross profit depends on a Volkswagen contract that is recognised only to about mid-2028, and funding comes with dilution (shares up from 1,240M to 1,460M in nine months). The price pays for roughly the bull case, a long run of very high per-share growth from a company that has never made a profit. The challenges that held moved the starting earnings and the weights modestly, and the rating did not change. Reaching Avoid would need growth assumptions the file does not support.",
+ "business": "Rivian designs and builds premium electric trucks, SUVs and Amazon delivery vans, and sells software and development services to Volkswagen through a 50/50 joint venture. It has never been profitable and is funded by equity, partner money and debt.",
+ "drivers": [
+  {
+   "name": "Automotive gross profit per vehicle",
+   "why": "Rivian still loses money on each car sold, and the route to profit runs through R2 unit cost.",
+   "measure": "Automotive gross profit (loss)",
+   "unit": "USD",
+   "latest": "Automotive gross loss was $(80)M in Q3 2026 versus $(130)M a year earlier, helped by $81M of regulatory credits and a tariff refund receivable. R2 ramp costs were about $120M. COGS per unit fell by over $12,000 quarter on quarter. Management intends a positive exit rate in Q4 but not a positive full quarter, and says ex-credit gross profit was cash-positive in Q3 (single source, unquantified).",
+   "direction": "improving",
+   "what_the_price_assumes": "The Q3 automotive gross loss of $(80)M turns durably positive with R2 volume, as management intends for the Q4 exit.",
+   "what_history_shows": "Automotive gross profit has been negative for six straight quarters; the last positive quarters came with large credit sales, and the narrowing since has been uneven and helped by one-off items.",
+   "unknowable": false,
+   "citations": [
+    "QR-2",
+    "RR-8",
+    "RR-10",
+    "EC-8",
+    "EC-9",
+    "QR-8",
+    "QR-9",
+    "QR-6",
+    "D1-4"
+   ],
+   "history": [
+    {
+     "quarter_end": "2023-09-30",
+     "value": -30648.0
+    },
+    {
+     "quarter_end": "2023-12-31",
+     "value": -43372.0
+    },
+    {
+     "quarter_end": "2024-03-31",
+     "value": -38784.0
+    },
+    {
+     "quarter_end": "2024-09-30",
+     "value": -39130.0
+    },
+    {
+     "quarter_end": "2024-12-31",
+     "value": 110000000.0
+    },
+    {
+     "quarter_end": "2025-03-31",
+     "value": 92000000.0
+    },
+    {
+     "quarter_end": "2025-06-30",
+     "value": -335000000.0
+    },
+    {
+     "quarter_end": "2025-09-30",
+     "value": -130000000.0
+    },
+    {
+     "quarter_end": "2025-12-31",
+     "value": -59000000.0
+    },
+    {
+     "quarter_end": "2026-03-31",
+     "value": -62000000.0
+    },
+    {
+     "quarter_end": "2026-06-30",
+     "value": -36000000.0
+    },
+    {
+     "quarter_end": "2026-09-30",
+     "value": -80000000.0
+    }
+   ]
+  },
+  {
+   "name": "R2 deliveries and demand",
+   "why": "Volume sets revenue growth and how fast the plant's fixed costs are absorbed; Amazon vans are the other large block of volume.",
+   "measure": "Vehicles delivered",
+   "unit": "units",
+   "latest": "Q3 deliveries were a record 19,248 and R2 was the best seller. Guidance of 67,000-70,000 implies a large Q4 jump. Cox puts Rivian second in US EV share at 7.2%, but only the launch trim has shipped and the US EV market is down about 40% year on year. Amazon revenue was $596M in Q3 with no minimum purchase commitment, and no second large fleet customer is confirmed.",
+   "direction": "improving",
+   "what_the_price_assumes": "Q4 deliveries of about 25,000-28,000 are reached and R2 keeps scaling beyond launch-trim buyers.",
+   "what_history_shows": "Quarterly deliveries swung between about 8,600 and 15,600 for three years before the Q3 2026 jump to 19,248, and delivery growth went with revenue growth.",
+   "unknowable": false,
+   "citations": [
+    "QR-4",
+    "RR-2",
+    "RR-21",
+    "EC-13",
+    "N-10",
+    "N-16",
+    "N-17",
+    "N-24",
+    "QR-12",
+    "QR-14",
+    "RR-43"
+   ],
+   "history": [
+    {
+     "quarter_end": "2023-12-31",
+     "value": 13972.0
+    },
+    {
+     "quarter_end": "2024-03-31",
+     "value": 13588.0
+    },
+    {
+     "quarter_end": "2024-06-30",
+     "value": 13790.0
+    },
+    {
+     "quarter_end": "2024-09-30",
+     "value": 10018.0
+    },
+    {
+     "quarter_end": "2024-12-31",
+     "value": 14183.0
+    },
+    {
+     "quarter_end": "2025-03-31",
+     "value": 8640.0
+    },
+    {
+     "quarter_end": "2025-06-30",
+     "value": 10661.0
+    },
+    {
+     "quarter_end": "2025-09-30",
+     "value": 13201.0
+    },
+    {
+     "quarter_end": "2025-12-31",
+     "value": 9745.0
+    },
+    {
+     "quarter_end": "2026-03-31",
+     "value": 10365.0
+    },
+    {
+     "quarter_end": "2026-06-30",
+     "value": 12194.0
+    },
+    {
+     "quarter_end": "2026-09-30",
+     "value": 19248.0
+    }
+   ]
+  },
+  {
+   "name": "Cash runway and funding terms",
+   "why": "Rivian burns about $1.1B a quarter, so survival and per-share value depend on the cost and terms of new money.",
+   "measure": "Free cash flow",
+   "unit": "USD",
+   "latest": "Free cash flow was $(1,124)M in Q3 and $(3,048)M over nine months. Cash and short-term investments were $5,502M, with total available liquidity of $7,095M pro forma for the VW loan. The DOE loan of up to $4.5B first draws by early 2027, subject to gross-margin and $2.0B liquidity conditions. Shares rose from 1,240M to 1,460M.",
+   "direction": "unclear",
+   "what_the_price_assumes": "About $13.0B of liquidity and targeted capital is reached on time with little more dilution than the 18% share growth seen in nine months.",
+   "what_history_shows": "Free cash flow has moved with operating margin; it improved from a $(1.5)B quarterly burn in 2024 to about $(0.4)B in mid-2025, then worsened again to about $(1.1)B on the R2 build.",
+   "unknowable": false,
+   "citations": [
+    "RR-17",
+    "RR-19",
+    "RR-29",
+    "RR-31",
+    "RR-32",
+    "QR-18",
+    "QR-21",
+    "QR-24",
+    "QR-25",
+    "RR-38",
+    "B-3"
+   ],
+   "history": [
+    {
+     "quarter_end": "2023-12-31",
+     "value": -1405000000.0
+    },
+    {
+     "quarter_end": "2024-03-31",
+     "value": -1523000000.0
+    },
+    {
+     "quarter_end": "2024-06-30",
+     "value": -1037000000.0
+    },
+    {
+     "quarter_end": "2024-09-30",
+     "value": -1153000000.0
+    },
+    {
+     "quarter_end": "2024-12-31",
+     "value": 856000000.0
+    },
+    {
+     "quarter_end": "2025-03-31",
+     "value": -526000000.0
+    },
+    {
+     "quarter_end": "2025-06-30",
+     "value": -398000000.0
+    },
+    {
+     "quarter_end": "2025-09-30",
+     "value": -421000000.0
+    },
+    {
+     "quarter_end": "2025-12-31",
+     "value": -1144000000.0
+    },
+    {
+     "quarter_end": "2026-03-31",
+     "value": -1075000000.0
+    },
+    {
+     "quarter_end": "2026-06-30",
+     "value": -849000000.0
+    },
+    {
+     "quarter_end": "2026-09-30",
+     "value": -1124000000.0
+    }
+   ]
+  },
+  {
+   "name": "Volkswagen JV software revenue",
+   "why": "Software and services provides all of consolidated gross profit, and 59% of its revenue is a fixed-term VW contract.",
+   "measure": "Software and services gross profit",
+   "unit": "USD",
+   "latest": "Software and services gross profit rose five quarters running to $256M at a 42% margin. JV revenue was $354M of $605M. Recognition is expected to run through about mid-2028, with a reduction in software gross profit in 2028, and the run-off shape is not reconcilable from the file. No Autonomy+ attach rate has been disclosed.",
+   "direction": "improving",
+   "what_the_price_assumes": "Software is a durable earner and Autonomy+ replaces the JV revenue that ends around mid-2028.",
+   "what_history_shows": "Software gross profit rose from $60M in Q4 2024 to $256M in Q3 2026 and its quarter-to-quarter changes moved with margin, but the contract-driven growth has a built-in end date.",
+   "unknowable": false,
+   "citations": [
+    "QR-3",
+    "QR-10",
+    "QR-11",
+    "RR-6",
+    "RR-7",
+    "RR-25",
+    "EC-25",
+    "D4-6"
+   ],
+   "history": [
+    {
+     "quarter_end": "2024-12-31",
+     "value": 60000000.0
+    },
+    {
+     "quarter_end": "2025-03-31",
+     "value": 114000000.0
+    },
+    {
+     "quarter_end": "2025-06-30",
+     "value": 129000000.0
+    },
+    {
+     "quarter_end": "2025-09-30",
+     "value": 154000000.0
+    },
+    {
+     "quarter_end": "2025-12-31",
+     "value": 179000000.0
+    },
+    {
+     "quarter_end": "2026-03-31",
+     "value": 181000000.0
+    },
+    {
+     "quarter_end": "2026-06-30",
+     "value": 215000000.0
+    },
+    {
+     "quarter_end": "2026-09-30",
+     "value": 256000000.0
+    }
+   ]
+  },
+  {
+   "name": "R2 launch quality and warranty cost per vehicle",
+   "why": "Recalls and warranty costs on a new platform cut gross profit and can stop sales, and the DOE loan depends on gross margin.",
+   "measure": null,
+   "unit": null,
+   "latest": "Three R2-era recalls in about two months: a software recall of 98,828 R1 and R2 vehicles, a 14-vehicle high-voltage battery fastener recall that can cause loss of drive power, and a 1,619-vehicle tire-label recall. The warranty reserve was flat at $463M in the latest quarter, and the company says R2 warranty estimates are especially uncertain given limited field data.",
+   "direction": "unclear",
+   "what_the_price_assumes": "Early R2 recalls stay minor and warranty cost stays near current levels.",
+   "what_history_shows": "Rivian says it expects field actions and recalls to continue and possibly increase. The file has no per-vehicle warranty series, so this driver has no verified record.",
+   "unknowable": false,
+   "citations": [
+    "B-1",
+    "B-2",
+    "QR-36",
+    "QR-67",
+    "QR-68"
+   ],
+   "history": []
+  }
+ ],
+ "runs_averaged": 2,
+ "runs_agree": false,
+ "runs_disagreement": "Two separate runs on the same evidence landed 1.8 points apart, more than the 1.1-point spread Kea treats as noise, so conviction stays low.",
+ "single_run_implied_returns": [
+  0.0496,
+  0.0677
+ ],
+ "implied_gap": -0.0435
+}

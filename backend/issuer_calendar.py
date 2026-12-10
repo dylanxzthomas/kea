@@ -1,4 +1,7 @@
-"""Read confirmed reporting dates from first-party investor calendars."""
+"""Read confirmed reporting dates from first-party investor calendars.
+
+Design: docs/design/monitoring-and-alerts.md
+"""
 from calendar import monthrange
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
@@ -311,6 +314,12 @@ def _nvda(feed, now, fetch_detail):
 
 
 def parse_schedule(symbol, raw, retrieved_at, *, fetch_detail=None):
+    """Parse one issuer's calendar page (or NVIDIA's RSS feed) into upcoming events.
+
+    Keeps events from `retrieved_at` to 400 days ahead, sorted by start time. Raises
+    ValueError for oversized pages, unsupported symbols or conflicting dates for one
+    event id. `fetch_detail` reads linked event pages (NVDA and ADSK only).
+    """
     if type(raw) is not bytes or not 0 < len(raw) <= _MAX_BYTES:
         raise ValueError("Investor calendar is too large or empty.")
     if symbol not in CALENDAR_SOURCES:
@@ -335,6 +344,7 @@ def parse_schedule(symbol, raw, retrieved_at, *, fetch_detail=None):
 
 
 def _fetch(url):
+    """GET an investor page without redirects, 6 s overall deadline and 1 MB cap."""
     deadline = time.monotonic() + _TIMEOUT
     accepted = {"text/xml", "application/xml", "application/rss+xml"} if url == _NVDA_RSS else {"text/html"}
     req = request.Request(url, headers={"Accept": ", ".join(sorted(accepted)), "Accept-Encoding": "identity",
@@ -363,7 +373,11 @@ class _ScheduleCache:
 
 
 class IssuerCalendar:
-    """Independent source results with a bounded stale window on refresh failure."""
+    """Independent source results with a bounded stale window on refresh failure.
+
+    Each issuer refreshes every 30 minutes (60 s retry after a failure); cached events
+    are served as `stale` for up to 24 hours, after which the source is `unavailable`.
+    """
     def __init__(self, *, fetcher=_fetch, now=utc_now, clock=time.monotonic):
         self._fetcher, self._now, self._clock = fetcher, now, clock
         self._cache = {symbol: _ScheduleCache() for symbol in CALENDAR_SOURCES}
@@ -385,6 +399,11 @@ class IssuerCalendar:
             cache.failed, cache.retry_at = False, cache.obtained + _TTL
 
     def schedule(self, symbols):
+        """Return the `issuer-calendar-v1` receipt for distinct supported symbols.
+
+        Starts due refreshes in parallel and waits up to 6 s for them; slower sources
+        answer from cache. Only events that have not started yet are returned.
+        """
         if not symbols or len(symbols) > len(CALENDAR_SOURCES) or len(set(symbols)) != len(symbols) or any(s not in CALENDAR_SOURCES for s in symbols):
             raise ValueError("Choose supported investor calendar symbols.")
         pending = []

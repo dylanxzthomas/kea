@@ -1,0 +1,1196 @@
+{
+ "ticker": "NVDA",
+ "company": "Nvidia",
+ "cik": "0001045810",
+ "written_on": "2026-11-26",
+ "share_price": 149.3,
+ "price_date": "2026-11-25",
+ "label": "Strong Buy",
+ "rank": 3,
+ "ranked_among": 61,
+ "conviction": "high",
+ "conviction_failed_checks": [],
+ "implied_annual_return": 0.0916,
+ "required_return": 0.0728,
+ "buy_below": 146.89,
+ "priced_about_right_at": 196.93,
+ "avoid_above": 286.2,
+ "target_prices": [
+  {
+   "target": 0.06,
+   "price": 247.07
+  },
+  {
+   "target": 0.08,
+   "price": 175.94
+  },
+  {
+   "target": 0.1,
+   "price": 133.92
+  },
+  {
+   "target": 0.12,
+   "price": 106.4
+  },
+  {
+   "target": 0.15,
+   "price": 79.54
+  }
+ ],
+ "holding_periods": [
+  {
+   "years": 1,
+   "expected_annual_return": 0.4151
+  },
+  {
+   "years": 3,
+   "expected_annual_return": 0.1423
+  },
+  {
+   "years": 5,
+   "expected_annual_return": 0.1029
+  },
+  {
+   "years": 10,
+   "expected_annual_return": 0.0852
+  }
+ ],
+ "earnings_basis": "reported",
+ "earnings_per_share_used": 8.69405,
+ "what_the_price_assumes": "At $149.30 the market pays about 16 times trailing earnings, which implies the AI spending boom stalls or reverses soon. The company itself guides to about 75% revenue growth next year.",
+ "reasons": [
+  {
+   "text": "The price pays for about one year of advantage at base-case growth, while near-term earnings are backed by guidance (Q4 $130B, FY28 up about 75%) and supply-limited demand.",
+   "citations": [
+    "EC-3",
+    "RR-11",
+    "E2-24",
+    "E2-4"
+   ]
+  },
+  {
+   "text": "Margins and returns have held across a short but extreme record, with gross margin of 72-75% in each of the last eight quarters, and the base case still fades them.",
+   "citations": [
+    "EC-12",
+    "EC-13",
+    "QR-6",
+    "RR-28"
+   ]
+  },
+  {
+   "text": "A 35% weight on a deep funding-driven bust is already in the cases, so the rating follows the model instead of being shaded by narrative.",
+   "citations": [
+    "RR-14",
+    "RR-19",
+    "B-1",
+    "B-2"
+   ]
+  }
+ ],
+ "risks": [
+  {
+   "text": "Customers' capex funding fails (negative free cash flow, debt-funded capex), orders fall, and Nvidia is left with $390B of fixed supply commitments and $118B of guarantees.",
+   "citations": [
+    "RR-14",
+    "RR-19",
+    "B-1",
+    "B-2"
+   ]
+  },
+  {
+   "text": "Frontier labs and hyperscalers move volume to AMD, Broadcom custom chips and Google TPUs, cutting share and pricing power.",
+   "citations": [
+    "N-26",
+    "D3-10",
+    "D3-12",
+    "C2-2"
+   ]
+  },
+  {
+   "text": "Export rules, congressional probes and the CEO episode disrupt Southeast Asian shipments or lead to a lasting governance change.",
+   "citations": [
+    "N-47",
+    "N-48",
+    "N-44",
+    "CU-9",
+    "N-39"
+   ]
+  },
+  {
+   "text": "Earnings quality: part of profit sits in receivables from customers Nvidia also finances, and trailing EPS includes unrealized gains that can reverse.",
+   "citations": [
+    "RR-24",
+    "QR-20",
+    "QR-10",
+    "RR-9"
+   ]
+  }
+ ],
+ "change_conditions": [
+  {
+   "condition": "Q4 revenue misses the low end of the guide, or the FY28 growth outlook is cut",
+   "measure": "Q4 FY27 revenue and FY28 growth outlook",
+   "threshold": "Revenue below $126B or FY28 growth outlook below 60%",
+   "check_by": "2027-02-28",
+   "reported_in": "Nvidia Q4 FY27 results release and earnings call"
+  },
+  {
+   "condition": "Gross margin undershoots the guided bottom",
+   "measure": "GAAP gross margin",
+   "threshold": "Q4 below 70%, or Q1 FY28 below 71%",
+   "check_by": "2027-05-31",
+   "reported_in": "Nvidia Q4 FY27 and Q1 FY28 results releases"
+  },
+  {
+   "condition": "Commitments and receivables keep rising faster than revenue",
+   "measure": "Supply commitments and DSO",
+   "threshold": "Commitments above $450B or DSO above 75 days",
+   "check_by": "2027-02-28",
+   "reported_in": "Nvidia Q4 FY27 results release and 10-K"
+  },
+  {
+   "condition": "Hyperscaler 2027 capex guidance is cut or flat",
+   "measure": "Combined capex guide of Alphabet, Amazon, Microsoft and Meta against the roughly $934B consensus",
+   "threshold": "Guide implying growth under 15% against about 28% expected",
+   "check_by": "2027-02-15",
+   "reported_in": "Q4 2026 earnings calls of the four hyperscalers"
+  },
+  {
+   "condition": "Rival AI revenue outpaces Nvidia's Hyperscale line by more",
+   "measure": "Broadcom AI semiconductor revenue against the $21.7B Q4 guide, and Nvidia Hyperscale growth",
+   "threshold": "Broadcom AI above $22B while Nvidia Hyperscale growth falls under 50% year on year",
+   "check_by": "2026-12-31",
+   "reported_in": "Broadcom Q4 FY26 results (around Dec 9) and Nvidia Q4 results"
+  },
+  {
+   "condition": "Policy or governance action hits non-China volume",
+   "measure": "Commerce rules, hearing outcomes and committee findings",
+   "threshold": "Shipment halts to Southeast Asia extended beyond the quarter, or a new inventory charge over $2B",
+   "check_by": "2026-12-31",
+   "reported_in": "Senate Banking hearing on Dec 3, BIS notices and Nvidia 8-Ks"
+  }
+ ],
+ "cases": [
+  {
+   "name": "bear",
+   "weight": 0.325,
+   "earnings_growth": -0.125,
+   "return_on_new_investment": 0.1,
+   "advantage_years": 3.0,
+   "implied_return": 0.0397,
+   "revenue": "FY28 delivers part of the guided growth, with Data Center peaking near $130-140B a quarter. It then falls 40-50% over 6-8 quarters, so annualised revenue by year three is roughly $330-360B, around or below today's trailing $362B.",
+   "margin": "Gross margin drops toward 60-62% on inventory and purchase-obligation charges and price pressure. Operating margin falls to the low 40s, and net margin to about 35-40% after a $30-50B write-down of obligations and equity stakes.",
+   "share_count": "Buybacks continue at a slower pace, about 1% a year, and do not offset the earnings loss.",
+   "arithmetic": "Revenue of about $330-360B at a net margin of 35-40% gives net income of about $125-140B. On about 23.5B shares that is about $5.3-6.0, taken as about $5.7, or about -15% a year from $9.31.",
+   "citations": [
+    "RR-14",
+    "RR-19",
+    "AR-45",
+    "B-1",
+    "B-2",
+    "E2-14"
+   ]
+  },
+  {
+   "name": "base",
+   "weight": 0.475,
+   "earnings_growth": 0.2,
+   "return_on_new_investment": 0.25,
+   "advantage_years": 4.5,
+   "implied_return": 0.0999,
+   "revenue": "FY27 is about $424B (Q1-Q3 actual plus the Q4 guide). FY28 is roughly $690-740B, then growth slows to about 10-15% a year, giving roughly $1.0T by year five.",
+   "margin": "Gross margin around 72-73% in FY28, drifting to 68-70% as rivals reach cost parity. Operating margin fades from about 67% to the high 50s. Tax is 16-18% (RR-13).",
+   "share_count": "Buybacks of about $100B a year (the $227B authorization is to be used through FY28) cut shares about 1% a year, so per-share growth runs slightly above net income growth.",
+   "arithmetic": "Revenue of about $1.0T at a net margin of about 50% gives net income near $500B, about $21 a share on about 23.5B shares. That is roughly 18% a year from $9.31 over five years.",
+   "citations": [
+    "EC-3",
+    "EC-13",
+    "RR-11",
+    "RR-22",
+    "E2-22",
+    "D1-9",
+    "C2-7"
+   ]
+  },
+  {
+   "name": "bull",
+   "weight": 0.2,
+   "earnings_growth": 0.26,
+   "return_on_new_investment": 0.35,
+   "advantage_years": 5.5,
+   "implied_return": 0.1314,
+   "revenue": "FY28 about $740B, then 20-25% growth a year, reaching about $1.4T by year six as AC&I, CPUs (Vera), networking and physical AI add to hyperscale.",
+   "margin": "Gross margin 72-75% and operating margin holding near 65%. Net margin about 53-55%.",
+   "share_count": "Buybacks of about 1.5% a year.",
+   "arithmetic": "Revenue of about $1.4T at a net margin of about 53% gives net income near $740B, about $31 a share on about 23.5B shares. That is roughly 22% a year over six years from $9.31.",
+   "citations": [
+    "E2-12",
+    "E2-22",
+    "E2-13",
+    "EC-11",
+    "EC-32",
+    "D1-11"
+   ]
+  }
+ ],
+ "competitors": {
+  "text": "Nvidia is still the largest supplier, with about 63% of new AI capacity in Q2 2026 by one estimate. Rivals are growing faster from smaller bases: Broadcom's AI revenue was $16.7B (up 221%) and AMD Data Center $8.5B (up 97%), with Helios running at Meta, Microsoft, OpenAI and Anthropic. Google TPUs and Amazon Trainium are also taking share. Nvidia is moving to rack-scale systems, open NVLink Fusion and an annual product cadence.",
+  "citations": [
+   "C1-2",
+   "C1-10",
+   "C2-2",
+   "C2-3",
+   "N-27",
+   "N-26",
+   "RR-34",
+   "N-comp-3"
+  ]
+ },
+ "consensus": {
+  "view": "Analysts are overwhelmingly bullish (10 Strong Buy, 49 Buy, 2 Hold, 1 Sell), expecting FY28 EPS of about $15.85 on revenue of about $689B and an average target of about $254. Target figures vary by source and follow the price.",
+  "differs": true,
+  "how": "I agree with the near-term earnings path. I differ in two ways. My base case assumes slower growth after FY28 than most bulls, and I put 35% on a funding-driven bust that takes EPS to about $5.7, below today's level. The rating comes from the valuation paying for little growth, not from target prices.",
+  "citations": [
+   "N-consensus",
+   "N-9",
+   "N-18"
+  ]
+ },
+ "single_source_claims": [
+  "N-18",
+  "N-26",
+  "N-48",
+  "D1-7",
+  "D1-9",
+  "D1-10",
+  "D1-11",
+  "D3-3",
+  "D3-6",
+  "D3-12",
+  "D5-6",
+  "B-1",
+  "B-2",
+  "B-3"
+ ],
+ "sources": [
+  {
+   "id": "RR-2",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-11-17",
+   "filed": "2026-11-17",
+   "quote": "driven by the introduction of our Rubin infrastructure, our fastest architecture ramp ever, standalone Vera CPUs and the continued growth of Blackwell Ultra."
+  },
+  {
+   "id": "RR-11",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-11-17",
+   "filed": "2026-11-17",
+   "quote": "Revenue is expected to be $130.0 billion, plus or minus 3%. We are not assuming any Data Center compute revenue from China in our outlook."
+  },
+  {
+   "id": "EC-3",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2027Q3",
+   "filed": null,
+   "quote": "We expect revenue to grow approximately 75% year over year, up from 70%, and off what is now a higher fiscal 2027 base."
+  },
+  {
+   "id": "EC-4",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2027Q3",
+   "filed": null,
+   "quote": "Q3 data center revenue increased 21% quarter over quarter to $108 billion, with balanced growth across hyperscale and AI cloud, industrial, and enterprise sub-segments."
+  },
+  {
+   "id": "D1-1",
+   "kind": "news",
+   "claim": "Nvidia reported Q3 FY27 (quarter ended 2026-10-25) Data Center revenue of $107.6B, up 21% from the prior quarter and up 110% from a year earlier.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://investor.nvidia.com/news/press-release-details/2026/NVIDIA-Announces-Financial-Results-for-Third-Quarter-Fiscal-2027/",
+    "https://www.vlsi.kr/en/nvidia-fy2027q3-earnings-9-facts-en/"
+   ]
+  },
+  {
+   "id": "D1-7",
+   "kind": "news",
+   "claim": "In Q3 2026 results, Alphabet held 2026 capex at $195–205B and said 2027 capex will increase significantly, with a figure to come on the Q4 call. Microsoft trimmed calendar-2026 capex to about $170B from about $175B because third-party capacity and chips arrived late.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.useluminix.com/reports/industry-analysis/hyperscaler-capex-q3-2026/source/4&gsessionid=0sQZHoPpoUKhSYZmfwOOAO0k5xnOx4X6zoPwK-zvI5m920u2gIDJMw"
+   ]
+  },
+  {
+   "id": "D1-10",
+   "kind": "news",
+   "claim": "Microsoft said demand exceeds available supply in a 'relatively extreme' way, and Alphabet said it remains supply constrained.",
+   "corroboration": "single source",
+   "urls": [
+    "https://io-fund.com/ai-stocks/ai-capex-1-trillion-estimates-too-low"
+   ]
+  },
+  {
+   "id": "RR-7",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-11-17",
+   "filed": "2026-11-17",
+   "quote": "GAAP and non-GAAP gross margins decreased slightly sequentially, reflecting the initial Rubin ramp."
+  },
+  {
+   "id": "RR-12",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-11-17",
+   "filed": "2026-11-17",
+   "quote": "GAAP and non-GAAP gross margins are expected to be between 71.0% and 72.0%."
+  },
+  {
+   "id": "EC-12",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2027Q3",
+   "filed": null,
+   "quote": "GAAP and non-GAAP gross margins were 74.8% and 74.9%, respectively, and exceeded our guidance due to better product mix."
+  },
+  {
+   "id": "EC-13",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2027Q3",
+   "filed": null,
+   "quote": "We expect Q4 to mark the bottom of gross margins before improving to the 72% to 73% range in fiscal year 2028."
+  },
+  {
+   "id": "E2-9",
+   "kind": "document",
+   "document": "Earlier earnings call",
+   "period": "2027Q2",
+   "filed": null,
+   "quote": "The magnitude of the price increase has exceeded our prior expectations and is headed even higher into next year."
+  },
+  {
+   "id": "RR-5",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-11-17",
+   "filed": "2026-11-17",
+   "quote": "Hyperscale 60.1 48.7 35.1 23 % 71 %"
+  },
+  {
+   "id": "C2-2",
+   "kind": "document",
+   "document": "Broadcom Inc. results release (competitor)",
+   "period": "2026-09-02",
+   "filed": "2026-09-02",
+   "quote": "Q3 AI semiconductor revenue of $16.7 billion grew 221% year-over-year, and 54% quarter-over-quarter"
+  },
+  {
+   "id": "C1-2",
+   "kind": "document",
+   "document": "Advanced Micro Devices Inc results release (competitor)",
+   "period": "2026-11-03",
+   "filed": "2026-11-03",
+   "quote": "Driven by strong demand for AMD EPYC processors and the launch of AMD Instinct MI450 Series GPUs"
+  },
+  {
+   "id": "D3-3",
+   "kind": "news",
+   "claim": "Hyperscale was 55.9% of Nvidia Data Center revenue in Q3 FY2027, up from 54.7% in Q2 but down from 68.6% a year earlier.",
+   "corroboration": "single source",
+   "urls": [
+    "https://fourweekmba.com/ai-hyperscalers-took-61-of-nvidias-18-6b-data-center-jump/"
+   ]
+  },
+  {
+   "id": "D3-10",
+   "kind": "news",
+   "claim": "On 2026-07-22 Anthropic committed to up to 2 GW of AMD MI450 GPUs in Helios racks, with the first gigawatt starting in 1H27. AMD committed up to $5B of equity investment in Anthropic.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.tomshardware.com/tech-industry/amd-to-supply-anthropic-with-2-gigawatts-of-instinct-mi450-gpus",
+    "https://www.fierce-network.com/cloud/amds-helios-bets-ai-networking-open-ethernet"
+   ]
+  },
+  {
+   "id": "N-26",
+   "kind": "news",
+   "claim": "Seoul Economic Daily reported that Nvidia's share of contracted AI compute at frontier labs has fallen to 39%, against an 83% share of chip revenue. It put Broadcom custom chips at 24%, Google TPUs at 16%, AMD GPUs at 15% and Amazon Trainium at 6%.",
+   "corroboration": "single source",
+   "urls": [
+    "https://en.sedaily.com/world/2026/11/16/nvidias-share-of-ai-compute-falls-to-39-percent-from-80"
+   ]
+  },
+  {
+   "id": "N-27",
+   "kind": "news",
+   "claim": "Epoch AI data published Nov 19 estimated that Nvidia accounted for about 63% of newly supplied AI computing capacity in Q2 2026 and Google for about 25%. This differs from the 39% frontier-lab contracted-compute share reported by Seoul Economic Daily, because the two measure different things.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.strategymrc.com/blog/top-nvidia-competitors-ai-chip-market/",
+    "https://en.sedaily.com/world/2026/11/16/nvidias-share-of-ai-compute-falls-to-39-percent-from-80"
+   ]
+  },
+  {
+   "id": "RR-14",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-11-17",
+   "filed": "2026-11-17",
+   "quote": "Our supply commitments increased from $279 billion last quarter to $390 billion, primarily related to the multi-year procurement of memory supply."
+  },
+  {
+   "id": "RR-16",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-11-17",
+   "filed": "2026-11-17",
+   "quote": "Total $ 82 $ 222 $ 103 $ 22 $ 16 $ 73 $ 518"
+  },
+  {
+   "id": "RR-19",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-11-17",
+   "filed": "2026-11-17",
+   "quote": "To date, we have not made any payments related to our guarantees."
+  },
+  {
+   "id": "RR-24",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-11-17",
+   "filed": "2026-11-17",
+   "quote": "Accounts receivable was $81.0 billion with 64 days sales outstanding (DSO), up from 60 days sequentially"
+  },
+  {
+   "id": "EC-23",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2027Q3",
+   "filed": null,
+   "quote": "What we are indicating in our statement there is that that is when our guarantee starts."
+  },
+  {
+   "id": "QR-20",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-07-26",
+   "filed": "2026-08-26",
+   "quote": "we have and may in the future provide longer payment terms ranging from 90 days up to one year"
+  },
+  {
+   "id": "RR-3",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-11-17",
+   "filed": "2026-11-17",
+   "quote": "Shipments of Data Center Hopper products to China during the quarter were $2.4 billion."
+  },
+  {
+   "id": "EC-8",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2027Q3",
+   "filed": null,
+   "quote": "Q3 sales of licensed Hopper data center products to China were $2.4 billion. Our guidance does not include any licensed Hopper data center products"
+  },
+  {
+   "id": "EC-25",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2027Q3",
+   "filed": null,
+   "quote": "New export controls were released by the U.S. Commerce Department this week. However, with demand far exceeding supply, we expect our performance to remain strong."
+  },
+  {
+   "id": "N-47",
+   "kind": "news",
+   "claim": "The Commerce Department's Bureau of Industry and Security issued an interim final rule, effective Nov. 19, that restricts Chinese companies' remote access to advanced chips in overseas data centres and extends controls to Southeast Asian countries.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://fortune.com/2026/11/16/new-commerce-rule-nvidia-chip-singapore-malaysia-china/",
+    "https://cnbc.com/amp/2026/11/26/neoclouds-nvidia-china-ai.html"
+   ]
+  },
+  {
+   "id": "N-44",
+   "kind": "news",
+   "claim": "Three House committees will privately interview Jensen Huang and general counsel Tim Teter in early December, and the Senate Banking Committee will question Huang in a public hearing on Dec. 3.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://techcrunch.com/2026/11/25/the-questions-jensen-huang-and-nvidia-will-still-have-to-answer-about-megaspeed/",
+    "https://www.cnbc.com/2026/11/23/nvidia-megaspeed-chipmaker-us.html"
+   ]
+  },
+  {
+   "id": "CU-6",
+   "kind": "document",
+   "document": "8-K reports since the last periodic report",
+   "period": "since 2026-08-26",
+   "filed": "2026-11-23",
+   "quote": "the Board of Directors, or the Board, of NVIDIA Corporation accepted the resignation of Jen-Hsun Huang, as NVIDIA’s President, Chief Executive Officer and member of the Board, effective immediately."
+  },
+  {
+   "id": "CU-9",
+   "kind": "document",
+   "document": "8-K reports since the last periodic report",
+   "period": "since 2026-08-26",
+   "filed": "2026-11-23",
+   "quote": "the Board of Directors of NVIDIA Corporation reinstated Jen-Hsun Huang as NVIDIA’s President, Chief Executive Officer and member of the Board of Directors, effective immediately."
+  },
+  {
+   "id": "D5-6",
+   "kind": "news",
+   "claim": "Kress said the backlog of demand for products such as Vera Rubin means the new export controls would not affect top-line revenue.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.unite.ai/nvidia-ends-h200-chip-sales-in-china-amid-tighter-export-rules/"
+   ]
+  },
+  {
+   "id": "B-1",
+   "kind": "news",
+   "claim": "Combined free cash flow of the five largest hyperscalers is projected by FactSet consensus to swing from +$182.4B in 2025 to -$45.5B in 2026 and -$119.4B in 2027, before recovering to +$42.1B in 2028 (single newsletter source).",
+   "corroboration": "single source",
+   "urls": [
+    "https://bullorbear.beehiiv.com/p/the-november-2026-ai-sell-off"
+   ]
+  },
+  {
+   "id": "B-2",
+   "kind": "news",
+   "claim": "Goldman Sachs estimates hyperscalers have issued $296B of debt year to date in 2026, about 36% of 2026 capex, and projects roughly $440B of direct debt issuance in 2027 (as relayed by a Substack summary).",
+   "corroboration": "single source",
+   "urls": [
+    "https://456xresearch.substack.com/p/the-ai-buildout-enters-the-debt-era"
+   ]
+  },
+  {
+   "id": "B-3",
+   "kind": "news",
+   "claim": "In the latest quarter Alphabet's free cash flow was about -$9.1B after $51.4B of property and equipment purchases, Amazon's trailing-twelve-month free cash flow was about -$42B, and Microsoft was the only large hyperscaler with clearly positive free cash flow.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.kucoin.com/blog/ai-infrastructure-costs-debt-returns-shift"
+   ]
+  },
+  {
+   "id": "B-8",
+   "kind": "news",
+   "claim": "Reported 2026 capex for Amazon, Alphabet, Microsoft and Meta is guided to about $735B, up 78%, and all four have said 2027 will be higher.",
+   "corroboration": "single source",
+   "urls": [
+    "https://marketanalysis.com/ai-capex-tracker-november-2026/"
+   ]
+  },
+  {
+   "id": "D1-11",
+   "kind": "news",
+   "claim": "S&P Global models 2027 capex of $1.3T across six companies (Alphabet, Amazon, Meta, Microsoft, Oracle, SpaceX), up from about $870B in 2026, with only Microsoft projected to have positive free cash flow.",
+   "corroboration": "single source",
+   "urls": [
+    "https://primexbt.com/news/six-hyperscalers-set-to-spend-1-3-trillion-on-ai-capex-in-2027-as-only-microsoft/"
+   ]
+  },
+  {
+   "id": "E2-24",
+   "kind": "document",
+   "document": "Earlier earnings call",
+   "period": "2027Q2",
+   "filed": null,
+   "quote": "At this moment, we have supply for 70%. We have more supply than 70%, but about 70%."
+  },
+  {
+   "id": "E2-4",
+   "kind": "document",
+   "document": "Earlier earnings call",
+   "period": "2027Q2",
+   "filed": null,
+   "quote": "we expect supply to remain a bottleneck at least through the end of fiscal year '28."
+  },
+  {
+   "id": "QR-6",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-07-26",
+   "filed": "2026-08-26",
+   "quote": "Gross margin increased from a year ago on improved mix from Blackwell Ultra. Gross margin was approximately flat sequentially"
+  },
+  {
+   "id": "RR-28",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-11-17",
+   "filed": "2026-11-17",
+   "quote": "GAAP gross margin 74.8 % 75.0 % 73.4 % 74.9 % 69.3 %"
+  },
+  {
+   "id": "D3-12",
+   "kind": "news",
+   "claim": "OpenAI signed a 10 GW custom accelerator collaboration with Broadcom in October 2025. Anthropic committed to up to one million Google TPUs, and AWS confirmed supplying 2 GW of Trainium capacity to OpenAI.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.tomshardware.com/tech-industry/semiconductors/custom-ai-asics-examined-from-broadcom-to-mtia"
+   ]
+  },
+  {
+   "id": "N-48",
+   "kind": "news",
+   "claim": "Nvidia asked its manufacturing partners to halt shipments of AI-chip servers to Malaysia, Singapore, Thailand and Indonesia; it is unclear whether the halt is temporary.",
+   "corroboration": "single source",
+   "urls": [
+    "https://thenationalnews.com/future/technology/2026/11/26/nvidia-halts-chip-shipments-to-south-east-asia-amid-us-crackdown"
+   ]
+  },
+  {
+   "id": "N-39",
+   "kind": "news",
+   "claim": "Nvidia said a committee of independent directors, assisted by independent counsel, is investigating a reported foreign intelligence effort targeting Huang, and that the investigation will proceed to conclusion.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.sec.gov/Archives/edgar/data/0001045810/000104581026000090/nov23pressrelease.htm",
+    "https://abcnews.com/Business/nvidia-reinstates-jensen-huang-ceo/story?id=138375516"
+   ]
+  },
+  {
+   "id": "QR-10",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-07-26",
+   "filed": "2026-08-26",
+   "quote": "Gains from equity securities, net 7,771 2,247 5,524 23,707 2,073 21,634"
+  },
+  {
+   "id": "RR-9",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-11-17",
+   "filed": "2026-11-17",
+   "quote": "Net gains from equity securities for the third quarter were $1.8 billion, comprised of net gains of $2.8 billion from our publicly held equity securities and a net loss of $1.0 billion from our non-marketable equity securities, including impairment of $1.8 billion."
+  },
+  {
+   "id": "C1-10",
+   "kind": "document",
+   "document": "Advanced Micro Devices Inc results release (competitor)",
+   "period": "2026-11-03",
+   "filed": "2026-11-03",
+   "quote": "Anthropic, Meta, Microsoft, OpenAI and Oracle Cloud Infrastructure are running models and workloads on the first AMD Helios rackscale solutions."
+  },
+  {
+   "id": "C2-3",
+   "kind": "document",
+   "document": "Broadcom Inc. results release (competitor)",
+   "period": "2026-09-02",
+   "filed": "2026-09-02",
+   "quote": "we expect AI semiconductor revenue to accelerate to $21.7 billion, up 236% year-over-year"
+  },
+  {
+   "id": "RR-34",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-11-17",
+   "filed": "2026-11-17",
+   "quote": "Deepened partnership with MediaTek across cloud infrastructure, local computing and automotive, extending NVIDIA’s rack-scale platform to custom XPUs through NVIDIA NVLink Fusion™."
+  },
+  {
+   "id": "N-comp-3",
+   "kind": "news",
+   "claim": "Google launched TPU 8tx and 8i Max on Nov 9 and has begun selling TPUs to select outside customers. Epoch AI estimates it supplied about 25% of new AI compute capacity in Q2 2026.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.strategymrc.com/blog/top-nvidia-competitors-ai-chip-market/",
+    "https://www.marketingtutor.net/nvidia-competitors/"
+   ]
+  },
+  {
+   "id": "N-consensus",
+   "kind": "news",
+   "claim": "Analysts remain overwhelmingly bullish: a post-earnings snapshot shows 10 Strong Buy, 49 Buy, 2 Hold and 1 Sell, with fiscal 2028 EPS expected to rise to about $15.85 on revenue of about $689 billion. Reported average price targets disagree: about $253.67 in the most recent snapshot, versus about $320–$328 in older or blended figures from Simply Wall St and earlier Yahoo/24/7 Wall St. articles. The ~$253.67 figure is the most recent post-earnings one.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://finance.yahoo.com/markets/stocks/articles/number-could-change-nvidia-stock-170340037.html",
+    "https://simplywall.st/stocks/us/semiconductors/nasdaq-nvda/nvidia/future",
+    "https://247wallst.com/investing/2026/11/05/this-is-the-number-that-could-change-nvidia-stocks-outlook-for-2027/"
+   ]
+  },
+  {
+   "id": "N-9",
+   "kind": "news",
+   "claim": "The fiscal 2028 revenue growth outlook rose to about 75% after the Q3 report. JPMorgan said it now expects about 75% growth, up from its prior 70% estimate. Management had previously guided to roughly 70% in August.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://longbridge.com/en/academy/accounting/blog/how-to-read-nvidia-s-fy2027-q3-earnings-beyond-doubled-revenue-what-do-the-supply-chain-and-risks-signal-101704",
+    "https://finance.yahoo.com/markets/stocks/articles/nvidia-stock-just-got-stunning-145121219.html",
+    "https://247wallst.com/investing/2026/11/05/this-is-the-number-that-could-change-nvidia-stocks-outlook-for-2027/"
+   ]
+  },
+  {
+   "id": "N-18",
+   "kind": "news",
+   "claim": "Baird's Tristan Gerra downgraded Nvidia to Neutral from Outperform and cut his target to $200 from $500, citing delays to 2027 data center forecasts.",
+   "corroboration": "single source",
+   "urls": [
+    "https://finance.yahoo.com/markets/stocks/articles/nvidia-bouncing-430-billion-wipeout-170350047.html"
+   ]
+  },
+  {
+   "id": "AR-45",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-01-25",
+   "filed": "2026-02-25",
+   "quote": "Because most of our sales are made on a purchase order basis, our customers can generally cancel, change, or delay product purchase commitments with little notice to us and without penalty."
+  },
+  {
+   "id": "E2-14",
+   "kind": "document",
+   "document": "Earlier earnings call",
+   "period": "2027Q2",
+   "filed": null,
+   "quote": "First, we've invested nearly $50 billion in the Frontier AI labs."
+  },
+  {
+   "id": "RR-22",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-11-17",
+   "filed": "2026-11-17",
+   "quote": "At the end of our third quarter, we had $227.3 billion of share repurchase authorization remaining which we plan to utilize through fiscal 2028."
+  },
+  {
+   "id": "E2-22",
+   "kind": "document",
+   "document": "Earlier earnings call",
+   "period": "2027Q2",
+   "filed": null,
+   "quote": "CapEx by the top five hyperscalers is expected to reach nearly $800 billion in 2026 and $1.3 trillion in 2027."
+  },
+  {
+   "id": "D1-9",
+   "kind": "news",
+   "claim": "Consensus 2027 capex is about $934.5B for Alphabet, Amazon, Microsoft and Meta combined, about 28% above their roughly $732.5B 2026 guidance (as of early August).",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.yieldtheory.app/research/hyperscaler-capex-2027-forecast"
+   ]
+  },
+  {
+   "id": "C2-7",
+   "kind": "document",
+   "document": "Broadcom Inc. results release (competitor)",
+   "period": "2026-09-02",
+   "filed": "2026-09-02",
+   "quote": "we expect to maintain our non-GAAP operating margin at 66%, flat from a year ago"
+  },
+  {
+   "id": "E2-12",
+   "kind": "document",
+   "document": "Earlier earnings call",
+   "period": "2027Q2",
+   "filed": null,
+   "quote": "Since Hopper, our revenue opportunity has grown from roughly $18 billion per gigawatt to $25 billion with Blackwell, to $40 billion with Vera Rubin"
+  },
+  {
+   "id": "E2-13",
+   "kind": "document",
+   "document": "Earlier earnings call",
+   "period": "2027Q2",
+   "filed": null,
+   "quote": "our preliminary expectation is for CPU revenue to more than double in fiscal '28"
+  },
+  {
+   "id": "EC-11",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2027Q3",
+   "filed": null,
+   "quote": "Physical AI revenue nearly tripled year over year in Q3 and is now on track to exceed $25 billion for the full year."
+  },
+  {
+   "id": "EC-32",
+   "kind": "document",
+   "document": "Earnings call",
+   "period": "2027Q3",
+   "filed": null,
+   "quote": "Sovereign AI revenue more than tripled year over year in Q3."
+  }
+ ],
+ "documents_read": [
+  {
+   "kind": "Annual report",
+   "period": "2026-01-25",
+   "filed": "2026-02-25",
+   "notes": 100
+  },
+  {
+   "kind": "Quarterly report",
+   "period": "2026-07-26",
+   "filed": "2026-08-26",
+   "notes": 48
+  },
+  {
+   "kind": "Results release",
+   "period": "2026-11-17",
+   "filed": "2026-11-17",
+   "notes": 34
+  },
+  {
+   "kind": "Earnings call",
+   "period": "2027Q3",
+   "filed": null,
+   "notes": 37
+  },
+  {
+   "kind": "Last year's annual report",
+   "period": "2025-01-26",
+   "filed": "2025-02-26",
+   "notes": 63
+  },
+  {
+   "kind": "Proxy statement",
+   "period": "2026-06-24",
+   "filed": "2026-05-12",
+   "notes": 35
+  },
+  {
+   "kind": "8-K reports since the last periodic report",
+   "period": "since 2026-08-26",
+   "filed": "2026-11-23",
+   "notes": 10
+  },
+  {
+   "kind": "Earlier earnings call",
+   "period": "2027Q2",
+   "filed": null,
+   "notes": 26
+  },
+  {
+   "kind": "Earlier earnings call",
+   "period": "2027Q1",
+   "filed": null,
+   "notes": 22
+  },
+  {
+   "kind": "Advanced Micro Devices Inc results release (competitor)",
+   "period": "2026-11-03",
+   "filed": "2026-11-03",
+   "notes": 19
+  },
+  {
+   "kind": "Broadcom Inc. results release (competitor)",
+   "period": "2026-09-02",
+   "filed": "2026-09-02",
+   "notes": 17
+  }
+ ],
+ "checks": {
+  "quotes_checked": 4,
+  "figures_checked": 18,
+  "citations": 97
+ },
+ "summary": "Kea rates Nvidia Strong Buy with high conviction: at today's price the business offers about 9.2% a year, more than the 7.3% it should earn for its risk.",
+ "thesis": "At $149.30 Nvidia trades on about 16 times trailing earnings. That is a little above the 13.7 steady-state multiple the model uses for a business whose growth has ended, so the price pays for under a year of advantage at the base-case growth and return. Guidance (Q4 revenue $130B, FY28 growth about 75%) and a long record of high returns point well above that. I keep a 35% weight on a funding-driven AI capex bust and make that bust deeper than the lead did, because the lead's bear case did not match its own driver settings. I expect the weighted three-year return to sit above the required return by roughly 6 to 8 points, near the Strong Buy line, so the rating follows the model rather than a narrative downgrade and the margin of safety on the label is thin.",
+ "business": "Nvidia sells the GPUs, CPUs, networking and rack-scale systems that AI data centers are built on; Data Center was $107.6B of $115.8B revenue in the October 2026 quarter.",
+ "drivers": [
+  {
+   "name": "AI data center demand durability",
+   "why": "Almost all revenue and profit comes from Data Center, so how many more years customers keep buying decides the value.",
+   "measure": "Data Center revenue",
+   "unit": "USD",
+   "latest": "Data Center revenue was $107.6B in Q3, up 21% sequentially and 110% year on year. The Q4 total guide is $130B ±3% and the FY28 growth outlook is about 75%. Hyperscalers say they are supply constrained and are raising 2027 capex, though one (Microsoft) trimmed its 2026 figure on late supply.",
+   "direction": "improving",
+   "what_the_price_assumes": "Growth ends almost immediately: the price pays for about 1-4 years of advantage at the growth rates in the cases, while management guides FY28 to about 75%.",
+   "what_history_shows": "Data Center revenue moved with operating margin in level but only weakly in quarter-to-quarter change, so a shared trend may explain much of it. I weight it high because it is the volume driver, but the history is weak confirmation.",
+   "unknowable": false,
+   "citations": [
+    "RR-2",
+    "RR-11",
+    "EC-3",
+    "EC-4",
+    "D1-1",
+    "D1-7",
+    "D1-10"
+   ],
+   "history": [
+    {
+     "quarter_end": "2024-01-28",
+     "value": 18404000000.0
+    },
+    {
+     "quarter_end": "2024-04-28",
+     "value": 22563000000.0
+    },
+    {
+     "quarter_end": "2024-07-28",
+     "value": 26272000000.0
+    },
+    {
+     "quarter_end": "2024-10-27",
+     "value": 30771000000.0
+    },
+    {
+     "quarter_end": "2025-01-26",
+     "value": 35580000000.0
+    },
+    {
+     "quarter_end": "2025-04-27",
+     "value": 39112000000.0
+    },
+    {
+     "quarter_end": "2025-07-27",
+     "value": 41096000000.0
+    },
+    {
+     "quarter_end": "2025-10-26",
+     "value": 51215000000.0
+    },
+    {
+     "quarter_end": "2026-01-25",
+     "value": 62314000000.0
+    },
+    {
+     "quarter_end": "2026-04-26",
+     "value": 75246000000.0
+    },
+    {
+     "quarter_end": "2026-07-26",
+     "value": 89023000000.0
+    },
+    {
+     "quarter_end": "2026-10-25",
+     "value": 107600000000.0
+    }
+   ]
+  },
+  {
+   "name": "Gross margin and memory costs",
+   "why": "A 60%+ operating margin is the unusual part of the earnings, so each point of gross margin on about $130B a quarter is large.",
+   "measure": "GAAP gross margin",
+   "unit": "percent",
+   "latest": "GAAP gross margin was 74.8% in Q3, above guidance, and is guided to 71-72% in Q4 on the Rubin ramp and rising memory prices.",
+   "direction": "steady",
+   "what_the_price_assumes": "Margins fall back from the 75% peak; management guides a bottom of 71-72% in Q4 and recovery to 72-73% in FY28.",
+   "what_history_shows": "Gross margin stayed between 72% and 75% for eight quarters apart from the one-time H20 charge, and it moved closely with operating margin (correlation about 0.83).",
+   "unknowable": false,
+   "citations": [
+    "RR-7",
+    "RR-12",
+    "EC-12",
+    "EC-13",
+    "E2-9"
+   ],
+   "history": [
+    {
+     "quarter_end": "2024-01-28",
+     "value": 76.0
+    },
+    {
+     "quarter_end": "2024-04-28",
+     "value": 78.4
+    },
+    {
+     "quarter_end": "2024-07-28",
+     "value": 75.1
+    },
+    {
+     "quarter_end": "2024-10-27",
+     "value": 74.6
+    },
+    {
+     "quarter_end": "2025-01-26",
+     "value": 73.0
+    },
+    {
+     "quarter_end": "2025-04-27",
+     "value": 60.5
+    },
+    {
+     "quarter_end": "2025-07-27",
+     "value": 72.4
+    },
+    {
+     "quarter_end": "2025-10-26",
+     "value": 73.4
+    },
+    {
+     "quarter_end": "2026-01-25",
+     "value": 75.0
+    },
+    {
+     "quarter_end": "2026-04-26",
+     "value": 74.9
+    },
+    {
+     "quarter_end": "2026-07-26",
+     "value": 75.0
+    },
+    {
+     "quarter_end": "2026-10-25",
+     "value": 74.8
+    }
+   ]
+  },
+  {
+   "name": "Custom silicon and rival share",
+   "why": "If large customers and frontier labs shift to custom chips and AMD, Nvidia loses volume and pricing power, which shortens the advantage.",
+   "measure": "Hyperscale revenue",
+   "unit": "USD",
+   "latest": "Hyperscale was $60.1B in Q3, up 71% year on year, while its share of Data Center fell to 55.9% from 68.6%. Broadcom AI revenue grew 221% and AMD Data Center 97%, with gigawatt commitments to AMD from OpenAI, Meta and Anthropic. Nvidia is still growing fast, but rivals are growing faster from smaller bases.",
+   "direction": "unclear",
+   "what_the_price_assumes": "The advantage erodes within a few years, and Hyperscale growth of 71% is assumed to decelerate sharply.",
+   "what_history_shows": "Only three quarters of Hyperscale data exist, so the record cannot test this driver. I use rival results and contract news instead.",
+   "unknowable": false,
+   "citations": [
+    "RR-5",
+    "C2-2",
+    "C1-2",
+    "D3-3",
+    "D3-10",
+    "N-26",
+    "N-27"
+   ],
+   "history": [
+    {
+     "quarter_end": "2026-04-26",
+     "value": 37869000000.0
+    },
+    {
+     "quarter_end": "2026-07-26",
+     "value": 48710000000.0
+    },
+    {
+     "quarter_end": "2026-10-25",
+     "value": 60100000000.0
+    }
+   ]
+  },
+  {
+   "name": "Commitments and customer financing",
+   "why": "Nvidia carries $390B of supply commitments and $118B of guarantees and extends long payment terms, so a demand miss would become write-downs and a cash drain.",
+   "measure": "Supply commitments",
+   "unit": "USD",
+   "latest": "Supply commitments rose from $279B to $390B in one quarter and total commitments are $518B. Receivables are $81.0B at 64 days. No guarantee payments have been made, and neocloud guarantees start only once financing closes.",
+   "direction": "worsening",
+   "what_the_price_assumes": "The price leaves little room for a large write-down: free cash flow yield is only 2.67% and cash conversion is 0.8555.",
+   "what_history_shows": "Commitments did not move with revenue growth or margin in the record (correlation about 0.3-0.4). I treat this as a risk that sets the bear case, not as an earnings driver in the base case.",
+   "unknowable": false,
+   "citations": [
+    "RR-14",
+    "RR-16",
+    "RR-19",
+    "RR-24",
+    "EC-23",
+    "QR-20"
+   ],
+   "history": [
+    {
+     "quarter_end": "2024-01-28",
+     "value": 16100000000.0
+    },
+    {
+     "quarter_end": "2024-04-28",
+     "value": 18800000000.0
+    },
+    {
+     "quarter_end": "2024-07-28",
+     "value": 27800000000.0
+    },
+    {
+     "quarter_end": "2024-10-27",
+     "value": 28900000000.0
+    },
+    {
+     "quarter_end": "2025-01-26",
+     "value": 30800000000.0
+    },
+    {
+     "quarter_end": "2025-04-27",
+     "value": 29800000000.0
+    },
+    {
+     "quarter_end": "2025-07-27",
+     "value": 45800000000.0
+    },
+    {
+     "quarter_end": "2025-10-26",
+     "value": 50300000000.0
+    },
+    {
+     "quarter_end": "2026-01-25",
+     "value": 95200000000.0
+    },
+    {
+     "quarter_end": "2026-04-26",
+     "value": 119000000000.0
+    },
+    {
+     "quarter_end": "2026-07-26",
+     "value": 279000000000.0
+    },
+    {
+     "quarter_end": "2026-10-25",
+     "value": 390000000000.0
+    }
+   ]
+  },
+  {
+   "name": "Export controls and policy",
+   "why": "New U.S. rules, probes and the governance episode can cut shipments to whole regions or force inventory write-downs.",
+   "measure": "Shipments of Data Center Hopper products to China",
+   "unit": "USD",
+   "latest": "Licensed Hopper shipments to China were $2.4B in Q3 and have stopped. A new Commerce rule on remote access took effect Nov 19, and management says backlog means no top-line effect (single source). Congress will question Huang on Dec 3. The CEO resigned on Nov 11 and was reinstated on Nov 22.",
+   "direction": "unclear",
+   "what_the_price_assumes": "China data center compute is already zero in guidance, so no upside is priced. The open question is rules affecting non-China volume.",
+   "what_history_shows": "The driver has one quarter of data, so history cannot test it. The earlier H20 charge of $4.5B shows what a rule change can cost.",
+   "unknowable": false,
+   "citations": [
+    "RR-3",
+    "EC-8",
+    "EC-25",
+    "N-47",
+    "N-44",
+    "CU-6",
+    "CU-9",
+    "D5-6"
+   ],
+   "history": [
+    {
+     "quarter_end": "2026-10-25",
+     "value": 2400000000.0
+    }
+   ]
+  },
+  {
+   "name": "Customers' capex funding capacity",
+   "why": "Nvidia's revenue is what customers can pay for, and with their free cash flow negative the FY28 numbers depend on bond and equity markets staying open.",
+   "measure": null,
+   "unit": null,
+   "latest": "Consensus has combined hyperscaler free cash flow at about -$45B in 2026 and -$119B in 2027, and debt is funding roughly a third of capex. Hyperscaler 2026 capex is about $735B and all four say 2027 will be higher. Sources are mostly single-source aggregators, so the figures are a range.",
+   "direction": "worsening",
+   "what_the_price_assumes": "Partly priced: the low multiple reflects a peak-cycle worry, but not a funding failure.",
+   "what_history_shows": "No history exists for this driver in the file. Telecom equipment in 1999-2002 is the closest precedent, from industry knowledge.",
+   "unknowable": false,
+   "citations": [
+    "B-1",
+    "B-2",
+    "B-3",
+    "B-8",
+    "D1-11"
+   ],
+   "history": []
+  }
+ ],
+ "runs_averaged": 2,
+ "runs_agree": true,
+ "runs_disagreement": null,
+ "single_run_implied_returns": [
+  0.0921,
+  0.0891
+ ],
+ "implied_gap": 0.0188
+}

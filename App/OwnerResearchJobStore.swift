@@ -1,3 +1,14 @@
+//
+//  OwnerResearchJobStore.swift
+//  Kea
+//
+//  Explicit "create research" jobs for a selected filing, sent through the owner server's assistant API
+//  (`assistant/v1/research`, then polled via `assistant/v1/jobs`). Tracks one current attempt plus a
+//  short verified history per source (at most 32 sources, 4 history entries). Memory-only; reset when
+//  the owner session changes. Used by OwnerResearchJobViews.
+//  Design: docs/design/analyst.md
+//
+
 import Foundation
 import Combine
 

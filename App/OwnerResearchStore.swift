@@ -1,6 +1,21 @@
+//
+//  OwnerResearchStore.swift
+//  Kea
+//
+//  The app's connection to the owner's private research server (or, for signed-in members, the public
+//  analyst route). `OwnerResearchStore` owns the connection and session id, the company registry, brief
+//  lists and the selected brief, saved briefs on disk (OwnerResearchPersistence), and one `read...` method
+//  per server read with validation, session checks, de-duplicated in-flight reads and short caches.
+//  `OwnerResearchLoaders` is the injectable set of calls, built from `OwnerResearchAPIClient` in the app
+//  and from fakes in tests. Created once in KeaApp and injected as an environment object.
+//  Design: docs/design/ios-app.md
+//
+
 import Foundation
 import Combine
 
+/// Every server call the store can make, as closures. Optional members are features an older or
+/// member-only server may lack; a nil loader makes the matching `read...` return nil or throw unavailable.
 struct OwnerResearchLoaders {
     var companies: () async throws -> [ResearchCompany]
     var drafts: (String) async throws -> OwnerDraftListResponse
@@ -48,6 +63,8 @@ struct OwnerResearchLoaders {
     var reportingCalendar: ((Set<String>) async throws -> IssuerCalendarReceipt?)?
     /// Optional private assistant. Only explicit question and research actions use it.
     var assistant: OwnerAssistantTransport?
+    /// The researched analyst: published calls, new analyses and conversation.
+    var analyst: OwnerAnalystTransport?
 
     init(client: OwnerResearchAPIClient) {
         companies = { try await client.companies() }
@@ -99,6 +116,16 @@ struct OwnerResearchLoaders {
             submitQuestion: { try await client.submitQuestion($0) },
             submitResearch: { try await client.submitResearch($0) },
             job: { try await client.assistantJob(id: $0) })
+        analyst = OwnerAnalystTransport(
+            desk: { try await client.analystDesk() },
+            memo: { try await client.analystMemo(ticker: $0) },
+            startRun: { try await client.startAnalystRun(ticker: $0, cik: $1) },
+            run: { try await client.analystRun(ticker: $0) },
+            chat: { try await client.analystChat(messages: $0, focus: $1) },
+            trace: { try await client.analystTrace(ticker: $0) },
+            news: { try await client.analystNews(ticker: $0) },
+            startNews: { try await client.startAnalystNews(ticker: $0, cik: $1) },
+            lenses: { try await client.analystLenses() })
     }
 
     init(companies: @escaping () async throws -> [ResearchCompany],
@@ -269,6 +296,7 @@ final class OwnerResearchStore: ObservableObject {
     private var brokerageHistoryReads: [String: (id: UUID, epoch: Int, task: Task<BrokerageValueHistory?, Error>)] = [:]
     @Published private var reviewedBrokerageFunding = BrokerageActivity.ReviewedFunding()
     private var lastForegroundFilingAlertRead: (enablement: UUID, at: Date)?
+    /// Minimum spacing for foreground filing-alert reads and for linked brokerage portfolio reads (seconds).
     static let filingAlertRefreshInterval: TimeInterval = 120
     static let brokerageRefreshInterval: TimeInterval = 120
     private let brokerageReceipts = PassthroughSubject<(session: UUID, receipt: BrokeragePortfolioReceipt), Never>()
@@ -325,7 +353,10 @@ final class OwnerResearchStore: ObservableObject {
         refreshAccess()
     }
 
+    // MARK: Connection
     var isConnected: Bool { connection == .connected }
+    /// The analyst on the connected private server, if this session has one.
+    var analystTransport: OwnerAnalystTransport? { isConnected ? loaders?.analyst : nil }
     var priorityCompanies: [ResearchCompany] {
         Self.prioritySymbols.compactMap { symbol in companies.first { $0.symbol == symbol } }
     }
@@ -343,6 +374,21 @@ final class OwnerResearchStore: ObservableObject {
         }
         let proposed = try factory(address, sessionToken)
         beginConnect(proposed, address: address, remembering: intent, forgetRememberedOnSuccess: !remember)
+    }
+
+    /// True when this session is a signed-in Kea member on the public analyst route (not the owner).
+    @Published private(set) var isMemberConnection = false
+
+    /// A signed-in member reaches the public Kea route with their Supabase access token. The server
+    /// allows members only the analyst and public-data routes; brokerage stays the owner's.
+    func connectMember(analystURL: URL, accessToken: String) throws {
+        guard analystURL.scheme == "https", let host = analystURL.host(), !accessToken.isEmpty else {
+            throw OwnerResearchError.invalidConnection
+        }
+        let origin = "https://" + host + (analystURL.port.map { ":\($0)" } ?? "")
+        let proposed = try remoteFactory(analystURL.absoluteString, accessToken, origin)
+        beginConnect(proposed, address: analystURL.absoluteString)
+        isMemberConnection = true
     }
 
     /// Internal connection seam used only by the ephemeral import capability.
@@ -388,6 +434,7 @@ final class OwnerResearchStore: ObservableObject {
     }
 
     func disconnect() {
+        isMemberConnection = false
         clearSession()
         forgetRememberedConnection()
     }
@@ -567,6 +614,7 @@ final class OwnerResearchStore: ObservableObject {
         }
     }
 
+    // MARK: Brief lists and briefs
     func loadDrafts(symbol: String) {
         guard isConnected, let loaders, companies.contains(where: { $0.symbol == symbol }) else { return }
         listTasks[symbol]?.cancel()
@@ -705,6 +753,7 @@ final class OwnerResearchStore: ObservableObject {
         return response
     }
 
+    // MARK: Issuer reports, filing checks and filing watch
     func readTSMQuarterReport() async throws -> OwnerTSMQuarterReport {
         try Task.checkCancellation()
         guard isConnected, companies.contains(where: { $0.symbol == "TSM" && $0.cik == "0001046179" }),
@@ -761,6 +810,8 @@ final class OwnerResearchStore: ObservableObject {
     }
 
     /// Read the server's stored monitoring receipt. Readers of the same private session share an in-flight check.
+    /// Validation runs off the main actor. Each shared read updates `currentFilingWatch` and fires
+    /// `didReadFilingWatch` (filing alerts) once, however many callers awaited it.
     func readFilingWatch() async throws -> OwnerFilingWatch? {
         try Task.checkCancellation()
         guard isConnected else { throw CancellationError() }
@@ -873,6 +924,8 @@ final class OwnerResearchStore: ObservableObject {
         return receipt
     }
 
+    /// Financial history for a registered company. One in-flight read per company and depth; a validated
+    /// result is cached until 5 minutes after its `retrievedAt`. Throws if the session changes mid-read.
     func readFinancialHistory(for company: ResearchCompany, depth: FinancialHistoryDepth = .recent) async throws -> OwnerFinancialHistory {
         try Task.checkCancellation()
         guard isConnected, let registered = companies.first(where: { $0.symbol == company.symbol && $0.cik == company.cik }) else {
@@ -922,6 +975,7 @@ final class OwnerResearchStore: ObservableObject {
         return task
     }
 
+    // MARK: Market data and SEC listings
     var canReadMarket: Bool { loaders?.market != nil }
 
     func readMarketQuotes(_ symbols: [String]) async throws -> [MarketSnapshot]? {
@@ -1041,6 +1095,7 @@ final class OwnerResearchStore: ObservableObject {
         return latest
     }
 
+    /// Listing detail, cached per listing for 45 seconds and shared across concurrent callers.
     func readSECListing(_ listing: SECListing) async throws -> SECListingDetailReceipt? {
         try Task.checkCancellation()
         guard listing.valid, isConnected, let loader = loaders?.secListingDetail else { return nil }
@@ -1204,6 +1259,7 @@ final class OwnerResearchStore: ObservableObject {
         return receipt
     }
 
+    // MARK: Holdings filings and brokerage
     func readHeldSECFilings(_ listings: [HeldSECListing]) async throws -> HeldSECFilingReceipt? {
         try Task.checkCancellation()
         guard isConnected, let loader = loaders?.heldSECFilings else { return nil }
@@ -1297,6 +1353,7 @@ final class OwnerResearchStore: ObservableObject {
         return receipt
     }
 
+    /// Seconds until the next brokerage portfolio read is allowed (120 s after the last one).
     var brokeragePortfolioReadDelay: TimeInterval {
         guard let lastBrokerageRead else { return 0 }
         let elapsed = now().timeIntervalSince(lastBrokerageRead)
@@ -1501,6 +1558,7 @@ final class OwnerResearchStore: ObservableObject {
         return reviewedBrokerageFunding.funding(accounts: accounts, interval: interval, currency: currency)
     }
 
+    // MARK: Headlines, calendar and quotes
     func readIssuerHeadlines(for company: ResearchCompany? = nil, issuers: Set<String>? = nil) async throws -> IssuerHeadlineReceipt? {
         try Task.checkCancellation()
         guard isConnected, let loader = loaders?.issuerHeadlines else { return nil }
@@ -1630,6 +1688,7 @@ final class OwnerResearchStore: ObservableObject {
         return quotes
     }
 
+    // MARK: Saved briefs and source access
     func isSaved(_ versionID: String) -> Bool { saved.contains { $0.id == versionID } }
     func savedSnapshot(_ versionID: String) -> OwnerSavedSnapshot? { saved.first { $0.id == versionID } }
     func availableSavedDraft(_ versionID: String) -> OwnerDraft? {
@@ -1825,6 +1884,7 @@ private enum OwnerReadClock {
     }
 }
 
+/// Failures saving private briefs to disk. At most 20 saved briefs are kept.
 enum OwnerLocalError: LocalizedError {
     case savedLimit, preservedFile, writeFailed
     var errorDescription: String? {

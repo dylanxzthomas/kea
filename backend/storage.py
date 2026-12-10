@@ -2,6 +2,8 @@
 
 No network, default database path, credentials or public endpoints. A caller must
 supply the reviewed storage basis; SourcePermissions alone grants no storage use.
+
+Design: docs/design/backend-services.md
 """
 from __future__ import annotations
 
@@ -28,6 +30,7 @@ MAX_PUBLICATION_SCAN = 100
 
 
 class StorageError(ValueError):
+    """Raised when stored research is missing, conflicting or fails verification."""
     pass
 
 
@@ -210,6 +213,11 @@ class PilotStore:
             raise StorageError("Stored evidence could not be verified.") from exc
 
     def save_version(self, version: ResearchVersion, *, storage_basis: str):
+        """Store an immutable research version and its evidence; return its ID.
+
+        Saving the same version again is a no-op; a different digest or storage
+        basis under the same ID raises StorageError.
+        """
         storage_basis = _basis(storage_basis)
         version = _version(json.loads(_json(version)))
         snapshot, digest = _json(version), _hash(version)
@@ -226,6 +234,10 @@ class PilotStore:
         return self._atomic(operation)
 
     def get_version(self, version_id: str) -> ResearchVersion | None:
+        """Load and verify a stored research version, or None if absent.
+
+        Oversized or digest-mismatched snapshots raise StorageError.
+        """
         row = self.connection.execute("SELECT CASE WHEN typeof(snapshot)='text' AND length(CAST(snapshot AS BLOB))<=? THEN snapshot END, CASE WHEN typeof(digest)='text' AND length(digest)=64 THEN digest END FROM research WHERE id=?", (MAX_SNAPSHOT_BYTES, version_id)).fetchone()
         if row is None:
             return None
@@ -245,6 +257,7 @@ class PilotStore:
         return review_id
 
     def save_review(self, review: ReviewReceipt) -> str:
+        """Store a review receipt for an already stored version; return its review ID."""
         review = _construct(ReviewReceipt, json.loads(_json(review)))
         if self.get_version(review.version_id) is None:
             raise StorageError("Review requires a stored research version.")
@@ -252,6 +265,11 @@ class PilotStore:
         return self._atomic(lambda: self._insert_review(review))
 
     def publish(self, version_id: str, review: ReviewReceipt, *, published_at: str) -> PublishedResearch:
+        """Publish a stored version with an approving review at `published_at`.
+
+        Publication is immutable: republishing with a different review or time
+        raises StorageError; a correction needs a new version.
+        """
         def operation():
             version = self.get_version(version_id)
             if version is None:
@@ -268,6 +286,11 @@ class PilotStore:
         return self._atomic(operation)
 
     def get_published(self, version_id: str, *, at: str) -> PublishedResearch | None:
+        """Return a publication only if it is still eligible to serve at time `at`.
+
+        Re-checks the review and evidence permissions at `at`, and refuses to serve
+        before the original publication time.
+        """
         row = self.connection.execute("SELECT CASE WHEN typeof(r.snapshot)='text' AND length(CAST(r.snapshot AS BLOB))<=? THEN r.snapshot END, CASE WHEN typeof(r.digest)='text' AND length(r.digest)=64 THEN r.digest END,p.published_at FROM publications p JOIN reviews r ON r.id=p.review_id WHERE p.version_id=?", (MAX_SNAPSHOT_BYTES, version_id)).fetchone()
         if row is None:
             return None
@@ -285,6 +308,12 @@ class PilotStore:
             raise StorageError("Stored publication is not currently eligible for display.") from exc
 
     def list_published(self, company_id: str, *, at: str, limit: int = 100) -> tuple[PublishedResearch, ...]:
+        """Return up to `limit` (1-100) currently servable publications for a company, newest first.
+
+        Versions whose evidence permissions have lapsed at `at` are skipped. Scans
+        at most MAX_PUBLICATION_SCAN (100) rows and raises rather than return a
+        silently incomplete list.
+        """
         if type(limit) is not int or not 1 <= limit <= 100:
             raise StorageError("Publication read limit must be 1–100.")
         ids = self.connection.execute("SELECT CASE WHEN typeof(p.version_id)='text' AND length(p.version_id)<=100 THEN p.version_id END FROM publications p JOIN research v ON v.id=p.version_id WHERE v.company_id=? ORDER BY p.published_at DESC,p.version_id LIMIT ?", (company_id, MAX_PUBLICATION_SCAN+1)).fetchall()

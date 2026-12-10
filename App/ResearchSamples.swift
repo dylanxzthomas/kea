@@ -1,3 +1,12 @@
+//
+//  ResearchSamples.swift
+//  Kea
+//
+//  Fictional sample briefs for Sample mode (`ResearchSamples`), placed under real tickers only to
+//  demonstrate the reading flow, plus `ResearchNumber` formatting helpers. Everything is bundled in code.
+//  Design: docs/design/ios-app.md
+//
+
 import Foundation
 
 /// Original fictional learning material for Sample mode. Every brief is `is_demo = true`,
@@ -177,6 +186,7 @@ struct SampleCompanyProfile {
     }
 }
 
+/// Fixed-precision and signed number formatting for sample text.
 enum ResearchNumber {
     static func format(_ value: Decimal, digits: Int = 1) -> String {
         value.formatted(.number.precision(.fractionLength(digits)))

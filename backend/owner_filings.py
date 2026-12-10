@@ -1,6 +1,8 @@
 """Explicit owner-triggered SEC metadata reads, separate from stored research.
 
 No research database, source-body, provider, budget or publication capability.
+
+Design: docs/design/data-sources.md
 """
 import threading
 
@@ -8,10 +10,12 @@ from .disclosure_check import DisclosureCheckConfig, check_disclosures
 
 
 class FilingCheckUnavailable(ValueError):
+    """Raised when the owner filing check is not configured."""
     pass
 
 
 class FilingCheckBusy(ValueError):
+    """Raised when another filing check is already running."""
     pass
 
 
@@ -29,6 +33,7 @@ class OwnerFilingChecker:
         self._inflight = threading.Lock()
 
     def check(self, symbols):
+        """Run one SEC metadata check for the given symbols; only one check runs at a time (else FilingCheckBusy)."""
         config = DisclosureCheckConfig(tuple(symbols), self.source_basis)
         if not self._inflight.acquire(blocking=False):
             raise FilingCheckBusy()

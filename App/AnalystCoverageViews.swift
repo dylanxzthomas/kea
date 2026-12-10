@@ -1,5 +1,19 @@
+//
+//  AnalystCoverageViews.swift
+//  Kea
+//
+//  The "Earnings & estimates" screen for a company. Builds a quarter timeline from reported
+//  results (SEC financial history, earnings-release exhibits, bundled TSM/ANT receipts) and keeps
+//  analyst consensus separate: `AnalystCoverageProvider` (sample only today) and the attributed
+//  `owner/v1/analyst` snapshot. Main types: `ReportedEarningsScorecard`, `ReportedQuarterTimeline`,
+//  `AnalystCoverageView`, `AttributedAnalystSection`, `SECListingAnalystView`.
+//  Design: docs/design/company-research.md
+//  Design: docs/ui/company.md
+//
+
 import Foundation
 
+/// One reported diluted EPS figure for a fiscal interval, with the filing it came from.
 struct CoverageEarningsPoint: Identifiable {
     let start: String
     let end: String
@@ -10,6 +24,8 @@ struct CoverageEarningsPoint: Identifiable {
     let filing: URL?
     var id: String { end }
 
+    /// Quarterly diluted EPS from an available history that matches the company's ticker and CIK.
+    /// Only per-share units with a stated accounting basis and https SEC filing links are kept.
     static func reported(in history: OwnerFinancialHistory?, for company: ResearchCompany) -> [Self] {
         guard let history, history.status == .available, history.symbol == company.symbol, history.cik == company.cik,
               let eps = history.allMetrics.first(where: { $0.id == .dilutedEPS && $0.status == .available }),
@@ -313,6 +329,9 @@ struct PublishedEarningsQuarter {
     }
 }
 
+/// Up to `ReportedEarningsScorecard.quarterLimit` quarter ends, newest first, each pairing the
+/// latest published earnings release with statement figures. Live (connected) statements win over
+/// the bundled ones for the same quarter end.
 struct ReportedQuarterTimeline {
     struct Statements {
         let quarters: [ReportedEarningsScorecard.Quarter]
@@ -346,6 +365,8 @@ struct ReportedQuarterTimeline {
     func selected(_ end: String?) -> Quarter? { quarters.first { $0.end == end } ?? quarters.first }
 }
 
+/// A consensus EPS snapshot for one fiscal interval. `revision` is the change from an earlier
+/// snapshot, shown only when that snapshot is genuinely older.
 struct AnalystEstimate: Identifiable {
     let periodStart: String
     let periodEnd: String
@@ -363,6 +384,9 @@ struct AnalystEstimate: Identifiable {
     }
 
     /// Absolute EPS difference retains meaning for zero estimates and loss-making quarters.
+    ///
+    /// Returns nil unless the interval, currency and basis match and the consensus was taken
+    /// before the result was filed.
     func difference(from actual: CoverageEarningsPoint) -> Decimal? {
         guard periodStart == actual.start, periodEnd == actual.end, currency == actual.currency,
               basis == actual.basis, asOf < actual.filed, contributors > 0 else { return nil }
@@ -370,6 +394,7 @@ struct AnalystEstimate: Identifiable {
     }
 }
 
+/// Consensus history, the next quarter's estimate and a rating distribution from one provider.
 struct AnalystCoverage {
     struct Distribution {
         let positive: Int
@@ -392,6 +417,7 @@ protocol AnalystCoverageProvider {
     func coverage(for company: ResearchCompany) async throws -> AnalystCoverage?
 }
 
+/// Fictional coverage for demo mode and the preview toggle. Always marked `isSample`.
 struct SampleAnalystCoverage: AnalystCoverageProvider {
     func coverage(for company: ResearchCompany) async throws -> AnalystCoverage? { Self.example(for: company) }
 
@@ -418,6 +444,8 @@ struct SampleAnalystCoverage: AnalystCoverageProvider {
 #if canImport(UIKit)
 import SwiftUI
 
+/// Reported quarters first, then analyst estimates. In sample mode only the fictional estimates
+/// are shown, under a banner.
 struct AnalystCoverageView: View {
     let company: ResearchCompany
     var provider: (any AnalystCoverageProvider)?
@@ -474,6 +502,9 @@ struct AnalystCoverageView: View {
         .task(id: request) { await load(request) }
     }
 
+    /// Shows bundled figures immediately, then replaces them with connected reads (financial
+    /// history, filing watch, TSM and ANT reports) and finally adds analyst data. Each stage checks
+    /// that `key` is still the current request before publishing, so a stale load never overwrites.
     private func load(_ key: Request) async {
         if key.sample {
             loaded = .init(request: key, actuals: SampleAnalystCoverage.actuals(), coverage: SampleAnalystCoverage.example(for: key.company))

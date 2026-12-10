@@ -1,3 +1,16 @@
+//
+//  OwnerWorkspace.swift
+//  Kea
+//
+//  Entry points, routes and presentation helpers for the private owner workspace: `OwnerRoute` and
+//  `OwnerWorkspaceStart` (its own navigation stack), environment keys, `OwnerCoverage` (what can be said
+//  about a company's private briefs), `OwnerDraft` display helpers and the desk entry rows. Data comes
+//  from OwnerResearchStore; nothing here makes requests or writes files. The FOUNDATION block is
+//  extracted by test scripts.
+//  Design: docs/design/company-research.md
+//  Design: docs/ui/company.md
+//
+
 import SwiftUI
 
 // Private owner workspace — entry, routes and presentation helpers.
@@ -237,6 +250,7 @@ extension View {
 
 // MARK: - What can honestly be said about one company
 
+/// The honest availability of private research for one company, from the store's current lists.
 enum OwnerCoverage: Equatable {
     /// Newest draft stored on the owner server ("stored", not "latest for the company").
     case stored(OwnerDraftSummary, more: Int, inspectedAt: String, refreshError: String?)
@@ -436,6 +450,7 @@ struct OwnerDeskEntry: View {
     }
 }
 
+/// Rows that lead from the reviewed reader into the private desk, marked with read state from the ledger.
 private struct OwnerDeskEntryRows: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dynamicTypeSize) private var typeSize

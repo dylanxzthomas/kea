@@ -1,4 +1,7 @@
-"""Extract TWD cash flows and matching consolidated revenue from a bound TSMC 20-F."""
+"""Extract TWD cash flows and matching consolidated revenue from a bound TSMC 20-F.
+
+Design: docs/design/data-sources.md
+"""
 from datetime import date
 from decimal import Decimal
 from hashlib import sha256

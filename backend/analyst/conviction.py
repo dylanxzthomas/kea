@@ -5,6 +5,8 @@ calibration nobody can defend to the decimal. The order of companies barely
 moves with it. So the label comes from a company's rank among all companies
 rated together, and conviction comes from fixed checks, never from how sure
 the prose sounds.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 

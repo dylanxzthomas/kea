@@ -1,4 +1,7 @@
-"""Exact annual DCF inputs from verified issuer Company Facts."""
+"""Exact annual DCF inputs from verified issuer Company Facts.
+
+Design: docs/design/company-research.md
+"""
 
 from datetime import date
 from decimal import Decimal, localcontext
@@ -39,6 +42,12 @@ def _value(concepts, tag, unit, *, key, day, start=None):
 
 
 def valuation_reference(archive, company, *, now):
+    """Build sec-valuation-reference-v1: annual DCF inputs from the latest 10-K in Company Facts.
+
+    Only supported issuers are covered ('not_covered' otherwise). The 10-K must
+    span 350-380 days, be US GAAP and end within 550 days of `now`, or status
+    is 'unavailable'.
+    """
     cik, symbol = company["cik"], company["symbol"]
     reply = {"schema_version": "sec-valuation-reference-v1", "symbol": symbol, "cik": cik,
              "status": "not_covered", "report": None}

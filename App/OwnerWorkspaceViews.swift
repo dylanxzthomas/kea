@@ -1,3 +1,15 @@
+//
+//  OwnerWorkspaceViews.swift
+//  Kea
+//
+//  Views of the private owner workspace: the desk (`OwnerDeskView`), the private company page, version
+//  rows, the anchored hero figure, the connection flow (session file import, remote review, remember
+//  on this device), the Settings entry and the "return to privately read research" card. Data comes
+//  from OwnerResearchStore, OwnerReturnLedger and OwnerFilingCheckStore.
+//  Design: docs/design/company-research.md
+//  Design: docs/ui/company.md
+//
+
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -836,6 +848,7 @@ struct OwnerCompanyPage: View {
     }
 }
 
+/// Link to the company's investor relations site; hidden inside the synthetic gallery.
 struct OwnerInvestorRelationsLink: View {
     @Environment(\.ownerSyntheticFixture) private var fixture
     let company: ResearchCompany
@@ -863,6 +876,7 @@ struct OwnerOriginalLink: View {
     }
 }
 
+/// One brief version row with its title, detail and status marks; opens an `OwnerRoute`.
 struct OwnerVersionRow: View {
     let route: OwnerRoute
     let title: String
@@ -1446,7 +1460,7 @@ struct OwnerSettingsSection: View {
     @State private var start: OwnerWorkspaceStart?
 
     var body: some View {
-        SettingsSection(title: "Private owner workspace",
+        SettingsSection(title: "Private desk",
                         footer: "Your private, AI-generated briefs are stored separately on this device. Review is not verified.") {
             Button {
                 showOnToday = true

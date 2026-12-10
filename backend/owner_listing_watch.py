@@ -1,4 +1,7 @@
-"""Retain new SEC filings for listings the owner explicitly follows."""
+"""Retain new SEC filings for listings the owner explicitly follows.
+
+Design: docs/design/monitoring-and-alerts.md
+"""
 
 from contextlib import closing
 from datetime import timedelta
@@ -39,6 +42,12 @@ class ListingWatchFull(ValueError):
 
 
 class OwnerListingWatch:
+    """SQLite-backed watch of up to MAX_FOLLOWS (20) SEC listings the owner follows.
+
+    tick() polls one due listing at a time (every 30 minutes, 5 minutes after a
+    failure) and retains its recent filings; optional collaborators add
+    statement previews, report passages, management context and insider data.
+    """
     def __init__(self, path, listings, *, documents=None, management=None, read_management=None, insider=None,
                  financial_preview=None, now=utc_now):
         self.path, self.listings, self.documents, self.now = Path(path), listings, documents, now
@@ -85,6 +94,10 @@ class OwnerListingWatch:
         return symbol, cik, exchange
 
     def set_followed(self, body):
+        """Follow or unfollow one confirmed listing and return the new snapshot.
+
+        Raises ListingWatchFull when following would exceed MAX_FOLLOWS.
+        """
         identity = self._key(body)
         if body["followed"]:
             listing = self.listings.confirmed_listing(*identity)
@@ -95,6 +108,7 @@ class OwnerListingWatch:
         return self.snapshot()
 
     def follow_batch(self, body):
+        """Follow up to MAX_FOLLOWS listings at once ({'listings': [{symbol, cik, exchange}]}); return the new snapshot."""
         if (type(body) is not dict or set(body) != {"listings"} or type(body["listings"]) is not list
                 or not 1 <= len(body["listings"]) <= MAX_FOLLOWS):
             raise ValueError("Select up to the watch's existing limit of exact listings.")
@@ -122,6 +136,11 @@ class OwnerListingWatch:
                                      [(*identity, name, uuid4().hex, enrolled_at) for identity, name in new])
 
     def snapshot(self):
+        """Return the sec-listing-watch-v1 payload: each followed listing, its status and retained filings.
+
+        Adds a statement preview, management context and the latest earnings
+        release where available. Private bookkeeping fields are stripped.
+        """
         results = []
         if self.path.exists():
             with closing(self._connect()) as database:

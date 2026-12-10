@@ -1,0 +1,1252 @@
+{
+ "ticker": "GOOGL",
+ "company": "Alphabet Inc.",
+ "cik": "0001652044",
+ "written_on": "2026-11-26",
+ "share_price": 273.1,
+ "price_date": "2026-11-25",
+ "label": "Hold",
+ "rank": 22,
+ "ranked_among": 61,
+ "conviction": "medium",
+ "conviction_failed_checks": [
+  "the view is the same under every market calibration"
+ ],
+ "implied_annual_return": 0.0707,
+ "required_return": 0.0678,
+ "buy_below": 201.55,
+ "priced_about_right_at": 289.42,
+ "avoid_above": 457.95,
+ "target_prices": [
+  {
+   "target": 0.06,
+   "price": 341.05
+  },
+  {
+   "target": 0.08,
+   "price": 230.13
+  },
+  {
+   "target": 0.1,
+   "price": 166.63
+  },
+  {
+   "target": 0.12,
+   "price": 126.4
+  },
+  {
+   "target": 0.15,
+   "price": 88.75
+  }
+ ],
+ "holding_periods": [
+  {
+   "years": 1,
+   "expected_annual_return": 0.1316
+  },
+  {
+   "years": 3,
+   "expected_annual_return": 0.0702
+  },
+  {
+   "years": 5,
+   "expected_annual_return": 0.0664
+  },
+  {
+   "years": 10,
+   "expected_annual_return": 0.063
+  }
+ ],
+ "earnings_basis": "normal_margin",
+ "earnings_per_share_used": 10.37955,
+ "what_the_price_assumes": "The price assumes Google Cloud's huge backlog turns into profitable revenue, Search keeps growing, and very large capex earns well above its cost of capital. With the investment gains stripped out, the stock costs about 26x normal earnings, close to the market multiple.",
+ "reasons": [
+  {
+   "text": "The headline 14x P/E is misleading. On normal earnings the stock is about 26x, close to the market multiple, so the price already pays for the Cloud and AI build working.",
+   "citations": [
+    "QR-16",
+    "RR-7",
+    "AR-15"
+   ]
+  },
+  {
+   "text": "Cloud demand is real and contracted (backlog of $560.8B, with Microsoft and Amazon confirming industry demand), which supports a nine-year advantage and keeps me from rating the stock lower.",
+   "citations": [
+    "QR-8",
+    "RR-3",
+    "C1-4",
+    "C2-2"
+   ]
+  },
+  {
+   "text": "Capex now exceeds operating cash flow and buybacks have stopped, so growth is funded by debt and dilution and the value I calculate is only modestly above the current price.",
+   "citations": [
+    "RR-10",
+    "QR-25",
+    "QR-19",
+    "QR-22"
+   ]
+  }
+ ],
+ "risks": [
+  {
+   "text": "A funding stall or renegotiation at Anthropic or OpenAI would strand capacity and break the case. Alphabet's own investment in Anthropic makes part of the backlog circular, and the tail could be worse than the bear case.",
+   "citations": [
+    "B-1",
+    "B-2",
+    "B-3",
+    "B-4",
+    "QR-9"
+   ]
+  },
+  {
+   "text": "Depreciation from $145.3B of assets not yet in service, plus a six-year server life, could cut operating margin faster than revenue grows.",
+   "citations": [
+    "QR-45",
+    "AR-39",
+    "D4-9"
+   ]
+  },
+  {
+   "text": "AI answers may monetize less than classic Search, and the Search remedies appeal (ruling likely in 2027) could change distribution and data sharing.",
+   "citations": [
+    "AR-37",
+    "QR-36",
+    "D5-6",
+    "B-6"
+   ]
+  },
+  {
+   "text": "Commitments off the balance sheet are very large: $924.4B of purchase commitments, $130.5B of leases not commenced and $75.7B of data-center backstops.",
+   "citations": [
+    "QR-28",
+    "QR-29",
+    "QR-30"
+   ]
+  }
+ ],
+ "change_conditions": [
+  {
+   "condition": "Cloud growth and backlog keep accelerating. Upgrade if Cloud revenue exceeds about $36B and backlog exceeds $620B. Downgrade if Cloud revenue is below $33B or backlog falls below $560.8B.",
+   "measure": "Google Cloud revenue and Cloud remaining performance obligations",
+   "threshold": "Cloud revenue above $36B and backlog above $620B (up); below $33B or under $560.8B (down)",
+   "check_by": "2027-02-10",
+   "reported_in": "Q4 2026 results release and 10-K"
+  },
+  {
+   "condition": "Concentration or related-party exposure in the backlog rises",
+   "measure": "Disclosed top-customer minimum as a share of Cloud backlog, and related-party backlog",
+   "threshold": "Top customer above 30% of Cloud backlog, or related-party backlog above $16.8B",
+   "check_by": "2027-02-10",
+   "reported_in": "10-K for 2026 and Q4 earnings call"
+  },
+  {
+   "condition": "Capex outruns cash flow again. Downgrade if 2027 capex guidance is above about $300B with free cash flow still negative. Upgrade if free cash flow turns positive and buybacks resume.",
+   "measure": "2027 capex guidance, quarterly free cash flow and repurchases",
+   "threshold": "Guidance above $300B with TTM free cash flow below $19.7B (down); positive quarterly free cash flow plus repurchases above zero (up)",
+   "check_by": "2027-02-10",
+   "reported_in": "Q4 2026 earnings call and release"
+  },
+  {
+   "condition": "Search slowdown deepens",
+   "measure": "Search & other revenue growth and paid-click growth",
+   "threshold": "Search growth below 8% or paid clicks below 5% in Q4 2026 or Q1 2027 (down)",
+   "check_by": "2027-05-05",
+   "reported_in": "Q1 2027 10-Q and release"
+  },
+  {
+   "condition": "Operating margin breaks out of its band",
+   "measure": "Consolidated operating margin and depreciation expense",
+   "threshold": "Margin below 29% (down) or above 33% with backlog stable (up)",
+   "check_by": "2027-02-10",
+   "reported_in": "Q4 2026 release (segment table and income statement)"
+  }
+ ],
+ "cases": [
+  {
+   "name": "bear",
+   "weight": 0.29,
+   "earnings_growth": 0.045,
+   "return_on_new_investment": 0.085,
+   "advantage_years": 4.0,
+   "implied_return": 0.0423,
+   "revenue": "Revenue growth falls from 25% to about 10% by 2028. Cloud backlog converts more slowly, with delays from power and supply. Search grows 5-6% and Network keeps shrinking.",
+   "margin": "Operating margin falls to about 25-27% as depreciation outruns revenue and Cloud margins compress.",
+   "share_count": "Shares rise about 1% a year from ATM sales and preferred conversion, with no buybacks.",
+   "arithmetic": "Revenue up about 8-10% a year, margin down about 5 points from the starting level, and 1% dilution gives about 5% a year in EPS over the four-year period.",
+   "citations": [
+    "B-1",
+    "B-2",
+    "B-3",
+    "B-4",
+    "B-5",
+    "QR-51",
+    "QR-28",
+    "QR-30",
+    "D2-3",
+    "AR-39"
+   ]
+  },
+  {
+   "name": "base",
+   "weight": 0.5,
+   "earnings_growth": 0.125,
+   "return_on_new_investment": 0.165,
+   "advantage_years": 8.5,
+   "implied_return": 0.0688,
+   "revenue": "Revenue grows about 20% in 2027, then 14-16%, fading to about 10% by 2033. Cloud sequential additions run $4-6B a quarter through 2027. Services grows 9-11%.",
+   "margin": "Operating margin 29-31%, below the TTM level of about 33% and the current 31.8%, as depreciation rises.",
+   "share_count": "Net dilution of about 0.5-1% a year from the ATM programme and preferred conversion, with buybacks resuming only late in the period.",
+   "arithmetic": "Revenue averages about 14-15% a year over the period, a margin drag of about 1 point a year takes some off, and about 1% dilution takes a further point. That gives about 13% a year in EPS from a normal base of about $10.5. The lead's 2027 EPS estimate of $13-14 implies faster near-term growth than 13% in one year, which fits a front-loaded path that fades.",
+   "citations": [
+    "QR-2",
+    "QR-8",
+    "QR-11",
+    "QR-14",
+    "RR-10",
+    "RR-6",
+    "QR-4",
+    "N-11",
+    "N-17",
+    "D1-9",
+    "C1-3",
+    "C2-2"
+   ]
+  },
+  {
+   "name": "bull",
+   "weight": 0.21,
+   "earnings_growth": 0.18,
+   "return_on_new_investment": 0.25,
+   "advantage_years": 10.0,
+   "implied_return": 0.0989,
+   "revenue": "Revenue grows about 20% a year for five years, then fades to about 10%. Cloud grows above 50% through 2027 and above 30% through 2029.",
+   "margin": "Operating margin 32-34%, with Cloud scale and Services strength outrunning depreciation.",
+   "share_count": "Dilution stops in 2027 and buybacks resume by 2028-29, so shares fall slightly.",
+   "arithmetic": "Revenue up about 18-20% a year, margin slightly above the starting level, and a flat to falling share count give about 18% a year in EPS.",
+   "citations": [
+    "QR-8",
+    "QR-10",
+    "N-21",
+    "N-24",
+    "RR-26",
+    "RR-25",
+    "C2-1",
+    "RR-4"
+   ]
+  }
+ ],
+ "competitors": {
+  "text": "Microsoft (Azure +48%, RPO $677B) and Amazon (AWS +39%, guided above 40% in 2027-28) are growing fast from larger bases. Google Cloud's 103% growth comes from a smaller base and includes TPU hardware sales, so it is a rising tide as well as share gain. All three are spending enormous sums. Amazon plans about $220B of capex with trailing free cash flow of negative $42.4B, and Microsoft's additions to property and equipment were $39.4B in a quarter. In ads, Microsoft's search and advertising ex-TAC grew 12% and Amazon is pushing an AI ads platform. Anthropic is both a customer and a rival, and OpenAI leads chatbot traffic.",
+  "citations": [
+   "C1-3",
+   "C1-4",
+   "C1-9",
+   "C1-12",
+   "C2-1",
+   "C2-2",
+   "C2-9",
+   "C2-10",
+   "C2-18",
+   "N-comp-3",
+   "N-comp-4"
+  ]
+ },
+ "consensus": {
+  "view": "Analysts rate the stock Buy or Strong Buy with an average price target of about $401 and 2027 EPS of about $15.19.",
+  "differs": true,
+  "how": "I see value near the current price, not 47% upside. Price targets follow the price and carry little weight. My 2027 EPS is on an operating basis, and I cannot tell whether the consensus figure includes investment gains. I also put 30% on a bear case that the targets appear to ignore. The stakes and net cash are real upside I do not model, and I say so.",
+  "citations": [
+   "N-8",
+   "N-9",
+   "N-10",
+   "N-consensus"
+  ]
+ },
+ "single_source_claims": [
+  "N-20",
+  "N-36",
+  "D1-2",
+  "D2-1",
+  "D2-3",
+  "D3-5",
+  "D3-8",
+  "D4-3",
+  "D4-9",
+  "B-1",
+  "B-3",
+  "B-4",
+  "B-5"
+ ],
+ "sources": [
+  {
+   "id": "QR-2",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "Google Cloud 15,157 30,709 41,041 75,505"
+  },
+  {
+   "id": "QR-8",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "As of September 30, 2026, we had $567.7 billion of remaining performance obligations (“revenue backlog”), of which $560.8 billion related to Google Cloud."
+  },
+  {
+   "id": "RR-3",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-28",
+   "filed": "2026-10-28",
+   "quote": "Google Cloud 3,594 11,121"
+  },
+  {
+   "id": "D1-1",
+   "kind": "news",
+   "claim": "Google Cloud Q3 2026 revenue was $30.7B, up about 103%, with operating income of $11.1B, a 36.2% margin against 23.7% a year earlier.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://sec-api.io/insights/alphabet-googl-q3-2026-earnings-sec-filing-analysis",
+    "https://sqmagazine.co.uk/google-cloud-platform-statistics/"
+   ]
+  },
+  {
+   "id": "D1-3",
+   "kind": "news",
+   "claim": "Cloud backlog was $560.8B at 2026-09-30, and total backlog was $567.7B. It includes $16.8B with Crux AI, a related-party joint venture with Blackstone formed in May 2026. Just over 55% is expected to be recognised within 24 months.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://sec-api.io/insights/alphabet-googl-q3-2026-earnings-sec-filing-analysis",
+    "https://www.gurufocus.com/news/9149651/alphabet-inc-goog-q3-2026-earnings-call-highlights-cloud-revenue-doubles-gemini-hits-1-billion-users-and-capex-surges-toward-205-billion"
+   ]
+  },
+  {
+   "id": "C1-3",
+   "kind": "document",
+   "document": "Microsoft Corp results release (competitor)",
+   "period": "2026-10-28",
+   "filed": "2026-10-28",
+   "quote": "Azure revenue increased 48%"
+  },
+  {
+   "id": "C2-1",
+   "kind": "document",
+   "document": "Amazon Com Inc results release (competitor)",
+   "period": "2026-10-29",
+   "filed": "2026-10-29",
+   "quote": "AWS net sales increased 39.3%—its fastest growth in nearly five years—to a $184 billion annualized revenue run rate"
+  },
+  {
+   "id": "QR-9",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "Our revenue backlog as of September 30, 2026 included $16.8 billion associated with a multi-year commercial agreement with Crux AI"
+  },
+  {
+   "id": "B-1",
+   "kind": "news",
+   "claim": "Anthropic disclosed a minimum commitment of at least about $121.3B to Google between April 2026 and July 2033, which equals roughly 22% of the $560.8B Cloud backlog at 2026-09-30.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.fool.com/investing/2026/11/03/should-you-buy-alphabet-stock-after-anthropic-raised-its-google-commitment-to-usd121-billion/"
+   ]
+  },
+  {
+   "id": "B-2",
+   "kind": "news",
+   "claim": "Reports in May 2026 put Anthropic's Google Cloud commitment at about $200B over five years, starting in 2027, which would be more than 40% of the backlog disclosed then. This is analyst inference from a press report, not an Alphabet disclosure, and it conflicts with the 22% figure above.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://parameter.io/alphabet-googl-surges-on-anthropics-massive-200b-cloud-agreement/",
+    "https://techjacksolutions.com/ai-brief/what-does-a-single-ai-lab-at-40-of-one-hyperscalers-backlog/"
+   ]
+  },
+  {
+   "id": "B-3",
+   "kind": "news",
+   "claim": "Alphabet agreed in April 2026 to invest up to $40B in Anthropic, which is also a large Cloud customer and a rival to Gemini.",
+   "corroboration": "single source",
+   "urls": [
+    "https://finance.yahoo.com/sectors/technology/articles/alphabet-googl-ai-cloud-surge-165904806.html"
+   ]
+  },
+  {
+   "id": "B-4",
+   "kind": "news",
+   "claim": "Anthropic and OpenAI contracts were reported to make up more than half of the roughly $2 trillion combined backlog at AWS, Azure and Google Cloud.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.resultsense.com/news/2026-05-06-anthropic-200bn-google-cloud-tpu/"
+   ]
+  },
+  {
+   "id": "QR-14",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "During the nine months ended September 30, 2025 and 2026, we spent $63.6 billion and $132.0 billion on capital expenditures, respectively."
+  },
+  {
+   "id": "RR-9",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-28",
+   "filed": "2026-10-28",
+   "quote": "Purchases of property and equipment (23,953) (51,355) (63,596) (131,953)"
+  },
+  {
+   "id": "RR-10",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-28",
+   "filed": "2026-10-28",
+   "quote": "Free cash flow $ 24,551 $ 10,116 $ (5,855) $ (9,065) $ 19,747"
+  },
+  {
+   "id": "QR-19",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "During 2026, we issued $45.0 billion of US dollar-denominated senior unsecured notes and $35.8 billion of foreign currency-denominated senior unsecured notes for general corporate purposes."
+  },
+  {
+   "id": "QR-25",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "In the three and nine months ended September 30, 2026, there were no repurchases of the company's Class A or Class C shares."
+  },
+  {
+   "id": "N-11",
+   "kind": "news",
+   "claim": "On the Q3 call, management left 2026 capex guidance at $195–205 billion, according to CoinDCX. This guidance had been raised on 2026-07-22 from $180–190 billion.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://coindcx.com/blog/us-stock/alphabet-q3-2026-earnings-results",
+    "https://www.cnbc.com/2026/07/22/google-earnings-q2-goog-live-updates.html"
+   ]
+  },
+  {
+   "id": "N-12",
+   "kind": "news",
+   "claim": "Management has said 2027 capex will increase significantly from 2026 levels; this was stated again on the Q2 call, and the Q3 guidance for 2027 was not found in these searches.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.benzinga.com/analyst-stock-ratings/price-target/26/07/60647646/alphabet-ai-q2-spend-capex-350b-2027-analysts",
+    "https://blog.google/alphabet/investor-presentation-june-2026/"
+   ]
+  },
+  {
+   "id": "C2-9",
+   "kind": "document",
+   "document": "Amazon Com Inc results release (competitor)",
+   "period": "2026-10-29",
+   "filed": "2026-10-29",
+   "quote": "We continue to expect 2026 cash capital expenditures to be approximately $220 billion."
+  },
+  {
+   "id": "C2-10",
+   "kind": "document",
+   "document": "Amazon Com Inc results release (competitor)",
+   "period": "2026-10-29",
+   "filed": "2026-10-29",
+   "quote": "Free cash flow decreased to an outflow of $42.4 billion for the trailing twelve months, driven primarily by a year-over-year increase of $94.8 billion in purchases of property and equipment"
+  },
+  {
+   "id": "QR-3",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "Google Search & other revenues increased $6.8 billion and $25.6 billion from the three and nine months ended September 30, 2025"
+  },
+  {
+   "id": "QR-4",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "Paid clicks change 8 % 11 %"
+  },
+  {
+   "id": "RR-4",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-28",
+   "filed": "2026-10-28",
+   "quote": "led by 12% growth in Google Search & other with the year-over-year Search query growth rate the highest it has been in the last five years."
+  },
+  {
+   "id": "D3-4",
+   "kind": "news",
+   "claim": "Search & other revenue growth slowed to 12% in Q3 2026 from about 17% in Q2. Revenue was nearly flat sequentially, rising about 0.1% from $63.27B to $63.35B.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://sec-api.io/insights/alphabet-googl-q3-2026-earnings-sec-filing-analysis",
+    "https://guptadeepak.com/alphabet-q3-2026-earnings/"
+   ]
+  },
+  {
+   "id": "D3-5",
+   "kind": "news",
+   "claim": "Alphabet's chief business officer named foreign exchange as the largest driver of the Q3 Search slowdown. The other drivers were Asia-Pacific retail advertisers hit by the EU ending its de minimis exemption, media spend normalizing after a World Cup-boosted quarter, and lower monetization of fast-growing AI Mode queries.",
+   "corroboration": "single source",
+   "urls": [
+    "https://daily.dev/posts/alphabet-q3-2026-search-ad-growth-slowed-queries-did-not-l9sfbjl4j"
+   ]
+  },
+  {
+   "id": "N-20",
+   "kind": "news",
+   "claim": "Search revenue grew 12% in Q3 2026, down from 17% in Q2, and the stock fell after results.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.fool.com/investing/2026/11/14/sundar-pichai-alphabet-cloud-revenue-gemini-search/"
+   ]
+  },
+  {
+   "id": "RR-6",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-28",
+   "filed": "2026-10-28",
+   "quote": "Consolidated Alphabet operating income increased 30% and operating margin was 31.8%."
+  },
+  {
+   "id": "QR-45",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "Add: assets not yet in service 78,592 145,270"
+  },
+  {
+   "id": "QR-50",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "For the nine months ended September 30, 2025 and 2026, our depreciation on property and equipment was $15.1 billion and $22.0 billion, respectively."
+  },
+  {
+   "id": "RR-23",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-28",
+   "filed": "2026-10-28",
+   "quote": "Alphabet-level activities(1) (4,467) (7,655)"
+  },
+  {
+   "id": "D4-2",
+   "kind": "news",
+   "claim": "The consolidated operating margin was 36.1% in Q1 2026, and Q2 2026 was 34%, so the Q3 figure of 31.8% was 2.2 points below Q2.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.sec.gov/Archives/edgar/data/0001652044/000165204426000043/googexhibit991q12026.htm",
+    "https://www.sec.gov/Archives/edgar/data/0001652044/000165204426000066/googexhibit991q22026.htm",
+    "https://sweetvaluelab.com/blog/alphabet-q3-2026-earnings"
+   ]
+  },
+  {
+   "id": "D4-3",
+   "kind": "news",
+   "claim": "Q3 2026 depreciation expense was $8.369B, up about 49% from $5.611B a year earlier.",
+   "corroboration": "single source",
+   "urls": [
+    "https://456xresearch.substack.com/p/big-tech-q3-capex-deep-dive-2027",
+    "https://captainharris.substack.com/p/alphabet-the-cash-machine-behind"
+   ]
+  },
+  {
+   "id": "D4-4",
+   "kind": "news",
+   "claim": "Google Cloud Q3 2026 revenue was $30.7B, up 103%. Its operating income was $11.1B, a 36.2% margin against 23.7% a year earlier. TPU system sales were a meaningful contributor to revenue growth.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.carbonfinance.io/p/alphabet-earnings-review-q3-fy2026",
+    "https://www.sec.gov/Archives/edgar/data/0001652044/000165204426000080/googexhibit991q32026.htm"
+   ]
+  },
+  {
+   "id": "QR-16",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "OI&E, net increased $100.9 billion from the nine months ended September 30, 2025 to the nine months ended September 30, 2026"
+  },
+  {
+   "id": "RR-7",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-28",
+   "filed": "2026-10-28",
+   "quote": "For Q3 2026, the net effect of the loss on equity securities of $8.7 billion decreased the provision for income tax, net income, and diluted net income per common share by $1.9 billion, $6.7 billion, and $0.55, respectively."
+  },
+  {
+   "id": "AR-15",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2025-12-31",
+   "filed": "2026-02-05",
+   "quote": "OI&E of $29.8 billion for the year ended December 31, 2025 included net gains on equity securities of $24.1 billion, primarily related to unrealized gains on our non-marketable equity securities."
+  },
+  {
+   "id": "C1-4",
+   "kind": "document",
+   "document": "Microsoft Corp results release (competitor)",
+   "period": "2026-10-28",
+   "filed": "2026-10-28",
+   "quote": "Commercial remaining performance obligation increased 73% to $677 billion"
+  },
+  {
+   "id": "C2-2",
+   "kind": "document",
+   "document": "Amazon Com Inc results release (competitor)",
+   "period": "2026-10-29",
+   "filed": "2026-10-29",
+   "quote": "projected revenue growth rates of over 40% both in 2027 and in 2028"
+  },
+  {
+   "id": "QR-22",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "The net proceeds received by the company were $20.5 billion from the public offering and $10.0 billion from the private placement"
+  },
+  {
+   "id": "AR-39",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2025-12-31",
+   "filed": "2026-02-05",
+   "quote": "We depreciate servers and network equipment generally over a period of six years."
+  },
+  {
+   "id": "D4-9",
+   "kind": "news",
+   "claim": "Management says about 65% of technical infrastructure spend is servers and networking with six-year lives and 35% is data centers with lives of seven to forty years. One analyst estimates a year of capex at $300B would carry about $40B of annual depreciation, against a $33.5B current run rate.",
+   "corroboration": "single source",
+   "urls": [
+    "https://mayhem.substack.com/p/alphabet-is-fine-the-question-is"
+   ]
+  },
+  {
+   "id": "AR-37",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2025-12-31",
+   "filed": "2026-02-05",
+   "quote": "we may monetize differently than our historical consumer and enterprise offerings which could affect revenue growth rates and margin trends."
+  },
+  {
+   "id": "QR-36",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "imposes restrictions on how Google distributes its services and requires Google to share certain search data with and offer syndication services to certain competitors."
+  },
+  {
+   "id": "D5-6",
+   "kind": "news",
+   "claim": "The Search remedies order bars exclusive distribution contracts for Search, Chrome, Assistant and the Gemini app. It requires sharing of certain search index and user-interaction data with qualified competitors. It also requires search and search text ads syndication to certain competitors. It does not ban payments for default placement, and the plaintiffs are seeking such a ban on appeal.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://claimandresponse.com/subjects/google/us-search-monopolisation/",
+    "https://publicknowledge.org/public-knowledge-urges-d-c-circuit-to-strengthen-google-search-remedies/"
+   ]
+  },
+  {
+   "id": "B-6",
+   "kind": "news",
+   "claim": "The D.C. Circuit had set no oral argument date in the Search case as of early November 2026, although both sides asked for argument as early as December 9. A ruling is likely in 2027.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.thankyourobot.com/2026/11/googles-search-antitrust-case-what.html",
+    "https://topdisputes.com/disputes/us-v-google-search"
+   ]
+  },
+  {
+   "id": "QR-28",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "$924.4 billion material purchase commitments, of which $802.1 billion relates to multi-year commitments"
+  },
+  {
+   "id": "QR-29",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "$130.5 billion future payments for leases not yet commenced, primarily related to data centers and energy infrastructure."
+  },
+  {
+   "id": "QR-30",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "$75.7 billion of financial support in the form of backstop obligations relating to data centers"
+  },
+  {
+   "id": "C1-9",
+   "kind": "document",
+   "document": "Microsoft Corp results release (competitor)",
+   "period": "2026-10-28",
+   "filed": "2026-10-28",
+   "quote": "Search and advertising revenue excluding traffic acquisition costs increased 12%"
+  },
+  {
+   "id": "C1-12",
+   "kind": "document",
+   "document": "Microsoft Corp results release (competitor)",
+   "period": "2026-10-28",
+   "filed": "2026-10-28",
+   "quote": "Additions to property and equipment\n(39,367)\n(19,394)"
+  },
+  {
+   "id": "C2-18",
+   "kind": "document",
+   "document": "Amazon Com Inc results release (competitor)",
+   "period": "2026-10-29",
+   "filed": "2026-10-29",
+   "quote": "Launched Full-Funnel Campaigns in Amazon Ads Agent for all U.S. advertisers, bringing sponsored ads, display, video, and streaming TV into a single campaign."
+  },
+  {
+   "id": "N-comp-3",
+   "kind": "news",
+   "claim": "OpenAI released GPT-6.2 Astra and Sol on 2026-11-17, competing with Gemini 4 models, and ChatGPT led AI chatbot web traffic share in Similarweb data.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://tecadmin.net/november-2026-ai-model-releases/",
+    "https://www.geekwire.com/2026/microsoft-launches-copilot-checkout-joining-the-ai-shopping-race-against-amazon-google-and-openai/"
+   ]
+  },
+  {
+   "id": "N-comp-4",
+   "kind": "news",
+   "claim": "Anthropic released Claude Fable 5.2 on 2026-11-09 and is also a Google Cloud TPU customer, so it is both a rival and a customer.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://tecadmin.net/november-2026-ai-model-releases/",
+    "https://finance.yahoo.com/markets/stocks/articles/alphabet-q3-earnings-call-highlights-050416594.html"
+   ]
+  },
+  {
+   "id": "N-8",
+   "kind": "news",
+   "claim": "Citizens downgraded Alphabet to market perform from market outperform after the Q3 report, while Morgan Stanley (Overweight, $375 target), Baird (Outperform) and Deutsche Bank (Buy) kept positive ratings.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.cnbc.com/2026/10/29/alphabet-q3-earnings-analyst-reaction.html"
+   ]
+  },
+  {
+   "id": "N-9",
+   "kind": "news",
+   "claim": "JPMorgan cut its price target to $375 from $425 and kept an Overweight rating after Q3.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.tipranks.com/news/article/alphabet-stock-googl-is-a-buy-after-its-recent-sell-off"
+   ]
+  },
+  {
+   "id": "N-10",
+   "kind": "news",
+   "claim": "Pivotal Research reiterated a Buy rating and $475 price target after Q3.",
+   "corroboration": "single source",
+   "urls": [
+    "https://finance.yahoo.com/markets/stocks/articles/could-alphabet-actually-climb-67-132032204.html"
+   ]
+  },
+  {
+   "id": "N-consensus",
+   "kind": "news",
+   "claim": "Analysts rate the stock Strong Buy or Buy. Average price targets fall in the roughly $389–418 range depending on the source, after trimming following the Q3 miss. Consensus 2027 EPS is about $14.81–15.19, and sources differ.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.tipranks.com/news/article/alphabet-stock-googl-is-a-buy-after-its-recent-sell-off",
+    "https://finance.yahoo.com/markets/stocks/articles/could-alphabet-actually-climb-67-132032204.html",
+    "https://www.tradingview.com/symbols/NASDAQ-GOOGL/forecast-price-target/"
+   ]
+  },
+  {
+   "id": "B-5",
+   "kind": "news",
+   "claim": "A September 29, 2026 report said 30-50% of planned 2026 US AI data center capacity would slip to 2028 or later because of grid interconnection and transformer delays. This is a secondary source and the estimate is unverified.",
+   "corroboration": "single source",
+   "urls": [
+    "https://techfastforward.com/articles/ai-data-center-crunch-breaks-780-billion-build-plans"
+   ]
+  },
+  {
+   "id": "QR-51",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "In the event of nonperformance by us, our counterparties, or vendors, the exercise of repurchase rights, or industry challenges, we may incur additional liabilities"
+  },
+  {
+   "id": "D2-3",
+   "kind": "news",
+   "claim": "CNBC's headline summary says annual capex is expected to exceed $300B in 2027. This figure is CNBC's, and I did not find it in management's own statements.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.cnbc.com/2026/10/28/alphabet-googl-earnings-q3-2026.html"
+   ]
+  },
+  {
+   "id": "QR-11",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "Google Cloud operating income increased $7.5 billion from the three months ended September 30, 2025 to the three months ended September 30, 2026."
+  },
+  {
+   "id": "N-17",
+   "kind": "news",
+   "claim": "Cloud backlog rose from $462.3 billion at 2026-03-31 to $513.9 billion at 2026-06-30 and $560.8 billion at 2026-09-30.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.sec.gov/Archives/edgar/data/0001652044/000165204426000048/goog-20260331.htm",
+    "https://www.sec.gov/Archives/edgar/data/0001652044/000165204426000071/goog-20260630.htm",
+    "https://www.sec.gov/Archives/edgar/data/0001652044/000165204426000084/goog-20260930.htm"
+   ]
+  },
+  {
+   "id": "D1-9",
+   "kind": "news",
+   "claim": "Microsoft and Amazon both said demand for cloud capacity still exceeds supply. Microsoft guided Azure growth of 49-50% for the next quarter.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://247wallst.com/investing/2026/10/30/microsoft-and-amazon-won-with-cloud-but-other-hyperscalers-should-celebrate/",
+    "https://opennash.com/blog/google-cloud-vs-aws-vs-azure-revenue-run-rate-ai/"
+   ]
+  },
+  {
+   "id": "QR-10",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "quote": "In the second quarter of 2026, we began recognizing revenues from these agreements, with the significant majority to be recognized in 2027."
+  },
+  {
+   "id": "N-21",
+   "kind": "news",
+   "claim": "On the Q3 call, Alphabet said nearly 100 customers use its TPU systems, citing agreements with Anthropic, Apple, Oracle and Crux AI, and said more TPU system revenue is expected in 2027.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://finance.yahoo.com/markets/stocks/articles/alphabet-q3-earnings-call-highlights-050416594.html",
+    "https://www.nextgcomm.com/financials-google-q3-earnings-results-2026-analysis/"
+   ]
+  },
+  {
+   "id": "N-24",
+   "kind": "news",
+   "claim": "Oracle and Google said in October 2026 that TPUs will be available through Oracle Cloud Infrastructure in calendar 2027, the first time they are offered on another hyperscale platform.",
+   "corroboration": "single source",
+   "urls": [
+    "https://qz.com/google-specialized-ai-chips-tpu-nvidia-110926"
+   ]
+  },
+  {
+   "id": "RR-26",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-28",
+   "filed": "2026-10-28",
+   "quote": "Google Cloud revenues grew 103%, powered by huge demand for our AI infrastructure and AI solutions. We’re also seeing strong demand for our TPU systems across a wide range of customers."
+  },
+  {
+   "id": "RR-25",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-10-28",
+   "filed": "2026-10-28",
+   "quote": "our first-party model APIs are now processing nearly 32 billion tokens per minute, more than four times what we processed a year ago."
+  }
+ ],
+ "documents_read": [
+  {
+   "kind": "Annual report",
+   "period": "2025-12-31",
+   "filed": "2026-02-05",
+   "notes": 100
+  },
+  {
+   "kind": "Quarterly report",
+   "period": "2026-09-30",
+   "filed": "2026-10-29",
+   "notes": 54
+  },
+  {
+   "kind": "Results release",
+   "period": "2026-10-28",
+   "filed": "2026-10-28",
+   "notes": 28
+  },
+  {
+   "kind": "Last year's annual report",
+   "period": "2024-12-31",
+   "filed": "2025-02-05",
+   "notes": 61
+  },
+  {
+   "kind": "Proxy statement",
+   "period": "2026-06-05",
+   "filed": "2026-04-24",
+   "notes": 41
+  },
+  {
+   "kind": "8-K reports since the last periodic report",
+   "period": "since 2026-10-29",
+   "filed": "2026-11-24",
+   "notes": 6
+  },
+  {
+   "kind": "Microsoft Corp results release (competitor)",
+   "period": "2026-10-28",
+   "filed": "2026-10-28",
+   "notes": 21
+  },
+  {
+   "kind": "Amazon Com Inc results release (competitor)",
+   "period": "2026-10-29",
+   "filed": "2026-10-29",
+   "notes": 19
+  }
+ ],
+ "checks": {
+  "quotes_checked": 3,
+  "figures_checked": 32,
+  "citations": 105
+ },
+ "summary": "Kea rates Alphabet Inc. Hold with medium conviction: at today's price the business offers about 7.1% a year, more than the 6.8% it should earn for its risk.",
+ "thesis": "Alphabet's reported trailing EPS of $19.16 (14.3x) is inflated by unrealized gains on equity stakes. On a normal basis, built from trailing operating income of $157.0B on $471.1B of revenue, the stock trades at about 26x, close to the market multiple. Cloud revenue doubled and its $560.8B backlog is large, but capex of $51.4B in Q3 turned free cash flow negative, buybacks stopped, and debt and equity are being raised. After weighing the challenges I changed one number: base-case return on new investment goes from 16% to 15%. The expected three-year return stays modestly above the required return, which is a Hold. The 30% bear weight stays because backlog quality (a few AI labs, one of them partly funded by Alphabet) is unverified and could end the thesis.",
+ "business": "Alphabet earns most of its profit from Google Search and YouTube advertising (more than 70% of 2025 revenue), and is now spending at a record rate (nine-month capex $132.0B) to build AI cloud and chip capacity that is growing very fast.",
+ "drivers": [
+  {
+   "name": "Google Cloud growth and backlog",
+   "why": "Cloud is the main new source of growth and the evidence that the capex has buyers.",
+   "measure": "Google Cloud revenues",
+   "unit": "USD",
+   "latest": "Cloud revenue was $30.7B in Q3 2026, up 103%, with $11.1B of operating income. Backlog was $560.8B and just over 55% falls due within 24 months. Azure and AWS are accelerating too.",
+   "direction": "improving",
+   "what_the_price_assumes": "That Cloud profit dollars keep rising fast enough to carry most of the growth needed for free cash flow to recover.",
+   "what_history_shows": "Cloud revenue rose every quarter from $8.4B in Q3 2023 to $30.7B in Q3 2026 and moved with total revenue growth in level, though a shared trend could explain that.",
+   "unknowable": false,
+   "citations": [
+    "QR-2",
+    "QR-8",
+    "RR-3",
+    "D1-1",
+    "D1-3",
+    "C1-3",
+    "C2-1"
+   ],
+   "history": [
+    {
+     "quarter_end": "2023-12-31",
+     "value": 9192000000.0
+    },
+    {
+     "quarter_end": "2024-03-31",
+     "value": 9574000000.0
+    },
+    {
+     "quarter_end": "2024-06-30",
+     "value": 10347000000.0
+    },
+    {
+     "quarter_end": "2024-09-30",
+     "value": 11353000000.0
+    },
+    {
+     "quarter_end": "2024-12-31",
+     "value": 11955000000.0
+    },
+    {
+     "quarter_end": "2025-03-31",
+     "value": 12260000000.0
+    },
+    {
+     "quarter_end": "2025-06-30",
+     "value": 13624000000.0
+    },
+    {
+     "quarter_end": "2025-09-30",
+     "value": 15157000000.0
+    },
+    {
+     "quarter_end": "2025-12-31",
+     "value": 17664000000.0
+    },
+    {
+     "quarter_end": "2026-03-31",
+     "value": 20028000000.0
+    },
+    {
+     "quarter_end": "2026-06-30",
+     "value": 24768000000.0
+    },
+    {
+     "quarter_end": "2026-09-30",
+     "value": 30709000000.0
+    }
+   ]
+  },
+  {
+   "name": "Backlog quality and AI-lab counterparty funding",
+   "why": "If one or two AI labs are a large share of the backlog, a funding stall would break both the revenue path and the case that the capex earns its cost of capital.",
+   "measure": null,
+   "unit": null,
+   "latest": "Anthropic's disclosed minimum is about $121.3B, around 22% of backlog (single source), while press estimates run above 40%. Crux AI, a related party, is $16.8B. Alphabet is also investing up to $40B in Anthropic, so part of the demand is funded by Alphabet itself. The ability of AI labs to keep funding themselves cannot be measured from the file.",
+   "direction": "unclear",
+   "what_the_price_assumes": "That contracts are honoured, which the price treats as near certain.",
+   "what_history_shows": "No reported history exists for this driver. In the telecom and fibre bust of 2000-02, vendor-financed customers were the failure point (general industry knowledge).",
+   "unknowable": true,
+   "citations": [
+    "QR-9",
+    "B-1",
+    "B-2",
+    "B-3",
+    "B-4"
+   ],
+   "history": []
+  },
+  {
+   "name": "AI capex and funding burden",
+   "why": "Capex now exceeds operating cash flow and is funded by debt and new shares, which limits how much profit growth reaches shareholders.",
+   "measure": "Purchases of property and equipment",
+   "unit": "USD",
+   "latest": "Q3 capex was $51.4B and nine-month capex $132.0B, against $63.6B a year earlier. Free cash flow was negative $9.1B in Q3 and $19.7B over twelve months. Long-term debt is $125.1B and buybacks were zero. 2027 capex is guided to rise significantly.",
+   "direction": "worsening",
+   "what_the_price_assumes": "That capex earns well above its cost of capital and that free cash flow recovers after the build. Today's free cash flow yield is only 2.2%.",
+   "what_history_shows": "Capex rose from $52.5B in 2024 to $91.4B in 2025, and guidance has been raised more than once, so management's capex outlooks have repeatedly come in higher.",
+   "unknowable": false,
+   "citations": [
+    "QR-14",
+    "RR-9",
+    "RR-10",
+    "QR-19",
+    "QR-25",
+    "N-11",
+    "N-12",
+    "C2-9",
+    "C2-10"
+   ],
+   "history": [
+    {
+     "quarter_end": "2023-12-31",
+     "value": -11019000000.0
+    },
+    {
+     "quarter_end": "2024-03-31",
+     "value": -12012000000.0
+    },
+    {
+     "quarter_end": "2024-06-30",
+     "value": -13186000000.0
+    },
+    {
+     "quarter_end": "2024-09-30",
+     "value": -13061000000.0
+    },
+    {
+     "quarter_end": "2024-12-31",
+     "value": -14276000000.0
+    },
+    {
+     "quarter_end": "2025-03-31",
+     "value": -17197000000.0
+    },
+    {
+     "quarter_end": "2025-06-30",
+     "value": 22446000000.0
+    },
+    {
+     "quarter_end": "2025-09-30",
+     "value": -23953000000.0
+    },
+    {
+     "quarter_end": "2025-12-31",
+     "value": 27851000000.0
+    },
+    {
+     "quarter_end": "2026-03-31",
+     "value": -35674000000.0
+    },
+    {
+     "quarter_end": "2026-06-30",
+     "value": -44924000000.0
+    },
+    {
+     "quarter_end": "2026-09-30",
+     "value": -51355000000.0
+    }
+   ]
+  },
+  {
+   "name": "Search ad growth under AI",
+   "why": "Search and the rest of Google Services produce most of the operating profit that funds the build.",
+   "measure": "Google Search & other revenues",
+   "unit": "USD",
+   "latest": "Search & other was $63.35B in Q3, up about 12%, slowing from about 17% in Q2 with revenue flat sequentially. Paid clicks rose 8% and cost per click 4%. Management points to FX, retail and media timing and lower AI Mode monetization, but those explanations are single source.",
+   "direction": "worsening",
+   "what_the_price_assumes": "That Search keeps growing near its current 12% without share or pricing erosion from AI answers.",
+   "what_history_shows": "Search revenue levels moved with total revenue growth in the record, but the quarterly record is short and Q3 broke the upward pattern.",
+   "unknowable": false,
+   "citations": [
+    "QR-3",
+    "QR-4",
+    "RR-4",
+    "D3-4",
+    "D3-5",
+    "N-20"
+   ],
+   "history": [
+    {
+     "quarter_end": "2023-12-31",
+     "value": 48020000000.0
+    },
+    {
+     "quarter_end": "2024-03-31",
+     "value": 46156000000.0
+    },
+    {
+     "quarter_end": "2024-06-30",
+     "value": 48509000000.0
+    },
+    {
+     "quarter_end": "2024-09-30",
+     "value": 49385000000.0
+    },
+    {
+     "quarter_end": "2024-12-31",
+     "value": 54034000000.0
+    },
+    {
+     "quarter_end": "2025-03-31",
+     "value": 50702000000.0
+    },
+    {
+     "quarter_end": "2025-06-30",
+     "value": 54190000000.0
+    },
+    {
+     "quarter_end": "2025-09-30",
+     "value": 56567000000.0
+    },
+    {
+     "quarter_end": "2025-12-31",
+     "value": 63073000000.0
+    },
+    {
+     "quarter_end": "2026-03-31",
+     "value": 60399000000.0
+    },
+    {
+     "quarter_end": "2026-06-30",
+     "value": 63271000000.0
+    },
+    {
+     "quarter_end": "2026-09-30",
+     "value": 63350000000.0
+    }
+   ]
+  },
+  {
+   "name": "Operating margin through mix and depreciation",
+   "why": "Holding a margin near 32% while depreciation climbs and lower-margin Cloud and devices grow decides how much growth reaches profit.",
+   "measure": "Operating margin",
+   "unit": "percent",
+   "latest": "Operating margin was 31.8% in Q3 2026, after 36.1% in Q1 and 34% in Q2. Depreciation was up about 49% year on year, Cloud margin was 36.2%, and Alphabet-level AI costs rose to $7.7B in the quarter.",
+   "direction": "worsening",
+   "what_the_price_assumes": "That the margin stays near 32% while $145.3B of assets not yet in service start to depreciate.",
+   "what_history_shows": "The margin moved with results in the record, rising from 28% in Q3 2023 to 36.1% in Q1 2026, so it is a legitimate driver, but it has now fallen two quarters in a row.",
+   "unknowable": false,
+   "citations": [
+    "RR-6",
+    "QR-45",
+    "QR-50",
+    "RR-23",
+    "D4-2",
+    "D4-3",
+    "D4-4"
+   ],
+   "history": [
+    {
+     "quarter_end": "2023-12-31",
+     "value": 27.0
+    },
+    {
+     "quarter_end": "2024-03-31",
+     "value": 32.0
+    },
+    {
+     "quarter_end": "2024-06-30",
+     "value": 32.0
+    },
+    {
+     "quarter_end": "2024-09-30",
+     "value": 32.3
+    },
+    {
+     "quarter_end": "2024-12-31",
+     "value": 32.0
+    },
+    {
+     "quarter_end": "2025-03-31",
+     "value": 34.0
+    },
+    {
+     "quarter_end": "2025-06-30",
+     "value": 32.4
+    },
+    {
+     "quarter_end": "2025-09-30",
+     "value": 30.5
+    },
+    {
+     "quarter_end": "2025-12-31",
+     "value": 31.6
+    },
+    {
+     "quarter_end": "2026-03-31",
+     "value": 36.1
+    },
+    {
+     "quarter_end": "2026-06-30",
+     "value": 34.0
+    },
+    {
+     "quarter_end": "2026-09-30",
+     "value": 31.8
+    }
+   ]
+  }
+ ],
+ "runs_averaged": 2,
+ "runs_agree": true,
+ "runs_disagreement": null,
+ "single_run_implied_returns": [
+  0.0707,
+  0.0705
+ ],
+ "implied_gap": 0.0029
+}

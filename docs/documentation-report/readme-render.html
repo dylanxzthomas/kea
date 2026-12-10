@@ -1,0 +1,234 @@
+<h1 dir="auto">Kea</h1>
+<p dir="auto"><strong>Kea is a personal AI investment analyst for US stocks, on iPhone.</strong> It publishes a call (Strong Buy to Strong Avoid) with a written memo for each company it covers. You can ask it about any call, have it analyze a new company, link a brokerage read-only to see your portfolio through its eyes, and follow companies for filings, earnings dates and news. The analysis leads; every quote, figure and source sits one tap behind it.</p>
+<p dir="auto">Kea is named after the kea parrot. It is a private project in a launch pilot with friends (December 2026). It is not on the App Store, and nothing in it is investment advice.</p>
+<hr>
+<h2 dir="auto">What's in the product</h2>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>Area</th>
+<th>What it does</th>
+<th>State</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Kea, the analyst</strong> (centre tab)</td>
+<td>Today's calls, memos with drivers, cases, risks and dated "the call changes if" conditions, strategy lenses, a developer trace of how each call was built, and chat</td>
+<td>Live for members via Supabase. 13 calls on Dec 10. Chat is deployed but answers offline until its OpenAI key is set</td>
+</tr>
+<tr>
+<td><strong>Onboarding and accounts</strong></td>
+<td>Value-first funnel: a real call on screen one, the account after the first win. Email code sign-in, referrals, feedback by shaking the phone</td>
+<td>Live</td>
+</tr>
+<tr>
+<td><strong>Companies</strong></td>
+<td>Search, charts, financial history, valuation (DCF), earnings, filings, screener, comparisons, notes</td>
+<td>Members: bundled companies and Kea's calls. Owner: any SEC filer</td>
+</tr>
+<tr>
+<td><strong>Today and Updates</strong></td>
+<td>Kea's take, the watchlist, market moves, filings, earnings calendar, news, price alerts, a spoken watchlist briefing</td>
+<td>Mostly owner-only until member data moves off the Mac</td>
+</tr>
+<tr>
+<td><strong>Portfolio</strong></td>
+<td>Read-only brokerage link through SnapTrade; holdings, value history, activity</td>
+<td>Owner only today</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p dir="auto">How it fits together:</p>
+<ul dir="auto">
+<li><a href="docs/design/system-overview.md">System overview</a></li>
+<li><a href="docs/future/README.md">What's planned</a>, above all <strong><a href="docs/future/analyst-v2.md">Analyst v2</a></strong></li>
+</ul>
+<h2 dir="auto">Architecture at a glance</h2>
+<pre class="notranslate"><code class="notranslate"> iPhone app (SwiftUI, App/) ───────────► Supabase: auth, Postgres (RLS), kea-chat Edge Function
+        │                                         ▲
+        │ owner only, private Tailscale route     │ outbound only, every 2 min
+        ▼                                         │
+ Owner's Mac: backend/ research server ── scripts/kea_supabase_sync.py
+   SEC EDGAR · Anthropic (analyst) · OpenAI (briefs) · SnapTrade · Alpaca / Alpha Vantage
+</code></pre>
+<ul dir="auto">
+<li>The <strong>app</strong> reads Supabase directly. It holds no secrets beyond the public Supabase anon key and PostHog key.</li>
+<li>The <strong>Mac</strong> does the research and pushes finished calls, memos and news <em>out</em> to Supabase. Nobody but the owner connects to it.</li>
+<li>The <strong>analyst</strong> follows one rule: the models argue about the business, and code does every calculation and check.</li>
+</ul>
+<h2 dir="auto">Getting started</h2>
+<h3 dir="auto">Prerequisites</h3>
+<ul dir="auto">
+<li>macOS with Xcode 26 or later (iOS 17+ deployment target)</li>
+<li>Python 3.10+ (CI uses 3.13). The backend needs only the standard library</li>
+<li>Node 22+ (only for the <code class="notranslate">kea-chat</code> tests)</li>
+</ul>
+<h3 dir="auto">1. Clone and run the checks</h3>
+<div class="highlight highlight-source-shell" dir="auto"><pre class="notranslate">git clone https://github.com/dylanxzthomas/kea.git <span class="pl-k">&amp;&amp;</span> <span class="pl-c1">cd</span> kea</pre></div>
+<div class="highlight highlight-source-shell" dir="auto"><pre class="notranslate">python3 scripts/check_contracts.py</pre></div>
+<div class="highlight highlight-source-shell" dir="auto"><pre class="notranslate">python3 -m unittest discover -s tests -p <span class="pl-s"><span class="pl-pds">'</span>test_*.py<span class="pl-pds">'</span></span></pre></div>
+<div class="highlight highlight-source-shell" dir="auto"><pre class="notranslate">python3 scripts/check_owner_native.py</pre></div>
+<p dir="auto">On Dec 10 the Python suite had 6 known failures in <code class="notranslate">test_owner_listings.py</code>.</p>
+<h3 dir="auto">2. Run the app</h3>
+<div class="highlight highlight-source-shell" dir="auto"><pre class="notranslate">python3 scripts/generate_project.py</pre></div>
+<div class="highlight highlight-source-shell" dir="auto"><pre class="notranslate">open Kea.xcodeproj</pre></div>
+<p dir="auto">Choose the <strong>Kea</strong> scheme and an iPhone simulator, then run. <code class="notranslate">App/KeaConfig.plist</code> already points at the Kea Supabase project, so you'll see the onboarding funnel with real calls. Useful debug launch arguments:</p>
+<ul dir="auto">
+<li><code class="notranslate">-kea.forceOnboarding</code>, <code class="notranslate">-kea.onboardingStep &lt;step&gt;</code></li>
+<li><code class="notranslate">-kea.startTab kea</code>, <code class="notranslate">-kea.startMemo NVDA</code></li>
+<li><code class="notranslate">-kea.analystFixture</code> (offline sample desk)</li>
+</ul>
+<p dir="auto">Re-run <code class="notranslate">generate_project.py</code> whenever you add a Swift file. The project file is generated.</p>
+<h3 dir="auto">3. Run a backend locally (optional)</h3>
+<p dir="auto">The simplest server is the fictional/metadata reader:</p>
+<div class="highlight highlight-source-shell" dir="auto"><pre class="notranslate">python3 backend/research_api.py</pre></div>
+<p dir="auto">It listens on <code class="notranslate">http://127.0.0.1:8787</code>. The full private server (owner API, filing watch, analyst) needs a runtime manifest, credentials and an SEC contact address. See <a href="docs/design/backend-services.md">backend services</a> and <a href="docs/design/operations.md">operations</a>.</p>
+<h3 dir="auto">4. Where to make a change</h3>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>You want to…</th>
+<th>Start at</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Change a screen</td>
+<td><a href="docs/ui/README.md">UI specs</a>, then the view file named there</td>
+</tr>
+<tr>
+<td>Add an owner API route</td>
+<td><a href="docs/design/backend-services.md#routes">Backend services</a>. Classify it for members, or <code class="notranslate">test_every_route_is_classified</code> fails</td>
+</tr>
+<tr>
+<td>Change the analyst</td>
+<td><a href="docs/design/analyst.md">Analyst design</a> and <a href="docs/design/analyst.md#the-lab">the lab rules</a>. Paid runs need a written justification</td>
+</tr>
+<tr>
+<td>Add a Supabase table or function</td>
+<td><a href="docs/design/supabase-and-launch-serving.md">Supabase design</a> and a new migration</td>
+</tr>
+<tr>
+<td>Add an analytics event</td>
+<td><a href="docs/design/accounts-analytics-growth.md#event-catalog">Event catalog</a></td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<h2 dir="auto">Documentation</h2>
+<p dir="auto">All docs are in <a href="docs/README.md"><code class="notranslate">docs/</code></a>, which also indexes the older documents and marks which are current, stale or historical.</p>
+<p dir="auto"><strong>Design docs: how each subsystem works</strong></p>
+<ul dir="auto">
+<li><a href="docs/design/system-overview.md">System overview</a></li>
+<li><a href="docs/design/ios-app.md">iOS app architecture</a></li>
+<li><a href="docs/design/backend-services.md">Backend services</a></li>
+<li><a href="docs/design/data-sources.md">Data sources and ingestion</a></li>
+<li><a href="docs/design/analyst.md">The analyst (v1)</a></li>
+<li><a href="docs/design/supabase-and-launch-serving.md">Supabase and the launch serving layer</a></li>
+<li><a href="docs/design/accounts-analytics-growth.md">Accounts, onboarding, analytics and growth</a></li>
+<li><a href="docs/design/portfolio-and-brokerage.md">Portfolio and brokerage</a></li>
+<li><a href="docs/design/monitoring-and-alerts.md">Monitoring and alerts</a></li>
+<li><a href="docs/design/company-research.md">Company research</a></li>
+<li><a href="docs/design/testing-and-ci.md">Testing and CI</a></li>
+<li><a href="docs/design/operations.md">Operations and deployment</a></li>
+</ul>
+<p dir="auto"><strong>UI/UX specifications: how each screen looks and responds</strong></p>
+<ul dir="auto">
+<li><a href="docs/ui/design-system.md">Design system</a></li>
+<li><a href="docs/ui/navigation.md">Navigation</a></li>
+<li><a href="docs/ui/onboarding.md">Onboarding</a></li>
+<li><a href="docs/ui/kea-analyst.md">Kea tab</a></li>
+<li><a href="docs/ui/today-and-updates.md">Today and Updates</a></li>
+<li><a href="docs/ui/company.md">Company</a></li>
+<li><a href="docs/ui/portfolio.md">Portfolio</a></li>
+<li><a href="docs/ui/settings.md">Settings</a></li>
+<li><a href="docs/ui/tools.md">Tools</a></li>
+</ul>
+<p dir="auto"><strong>Designs for features not yet built</strong></p>
+<ul dir="auto">
+<li><strong><a href="docs/future/analyst-v2.md">Analyst v2: a deeper, broader, more personal analyst</a></strong></li>
+<li><a href="docs/future/member-data-and-hosted-worker.md">Data for members and a hosted worker</a></li>
+<li><a href="docs/future/push-notifications.md">Push notifications</a></li>
+</ul>
+<p dir="auto"><strong>Product and process</strong></p>
+<ul dir="auto">
+<li><a href="docs/PRODUCT.md">Product definition</a></li>
+<li><a href="docs/LAUNCH-FTUE-AND-FUNNEL.md">Launch funnel and retention targets</a></li>
+<li><a href="brand/README.md">Brand</a></li>
+<li><a href="AGENTS.md">Collaboration rules</a></li>
+<li><a href="docs/TEAM.md">Team history</a></li>
+<li><a href="tasks/INDEX.md">Task archive</a></li>
+</ul>
+<h2 dir="auto">Repository layout</h2>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>Path</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code class="notranslate">App/</code></td>
+<td>The iOS app: SwiftUI views, stores, clients, bundled data (<code class="notranslate">IncludedFinancials/</code>), fonts, config</td>
+</tr>
+<tr>
+<td><code class="notranslate">backend/</code></td>
+<td>Python research server: SEC ingestion, financial history, market and brokerage adapters, research jobs</td>
+</tr>
+<tr>
+<td><code class="notranslate">backend/analyst/</code></td>
+<td>The analyst: pipeline, value model, checks, publishing, lenses, chat, routes</td>
+</tr>
+<tr>
+<td><code class="notranslate">supabase/</code></td>
+<td>Migrations and the <code class="notranslate">kea-chat</code> Edge Function</td>
+</tr>
+<tr>
+<td><code class="notranslate">scripts/</code></td>
+<td>Project generation, the Supabase sync job, exporters, native check runners, brand rendering</td>
+</tr>
+<tr>
+<td><code class="notranslate">tests/</code></td>
+<td>Python tests; <code class="notranslate">tests/native/</code> Swift check programs</td>
+</tr>
+<tr>
+<td><code class="notranslate">contracts/</code></td>
+<td>Reader API v1 JSON schema and synthetic fixtures</td>
+</tr>
+<tr>
+<td><code class="notranslate">analyst-lab/</code></td>
+<td>Offline harness for testing analyst designs (pre-registered, budgeted runs)</td>
+</tr>
+<tr>
+<td><code class="notranslate">web/</code></td>
+<td>Static support, privacy and terms site (not hosted yet)</td>
+</tr>
+<tr>
+<td><code class="notranslate">brand/</code></td>
+<td>Logo, wordmark, icon and character assets</td>
+</tr>
+<tr>
+<td><code class="notranslate">docs/</code></td>
+<td>Documentation (see above)</td>
+</tr>
+<tr>
+<td><code class="notranslate">research/</code></td>
+<td>Product research: coded app-store reviews and demand notes</td>
+</tr>
+<tr>
+<td><code class="notranslate">tasks/</code></td>
+<td>Archive of task briefs and result reports from each work lane</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<h2 dir="auto">Working rules</h2>
+<ul dir="auto">
+<li><strong>Lanes and branches.</strong> GPT and Claude lanes work in separate worktrees and branches; the integration owner reviews and merges. Don't work directly on <code class="notranslate">main</code>. (<a href="AGENTS.md">AGENTS.md</a>)</li>
+<li><strong>Secrets stay server-side.</strong> Never commit <code class="notranslate">.env</code> files, tokens or private portfolio data.</li>
+<li><strong>Report evidence honestly.</strong> A fixture test isn't a live-provider test, a simulator build isn't a device test, and agreement between models isn't proof of correctness.</li>
+<li><strong>Sources.</strong> No proprietary third-party research, ratings or brand assets are used. New data sources need a documented permitted basis.</li>
+</ul>
+<h2 dir="auto">Status</h2>
+<p dir="auto">The December 9–10 launch work (Supabase serving, value-first onboarding, analytics) was built on branch <code class="notranslate">claude/kea-launch-funnel</code>; check <code class="notranslate">git log main</code> for what has merged. CI runs on pull requests and on pushes to <code class="notranslate">main</code>.</p>
+<p dir="auto">Run evidence by date is in the <a href="docs/BUILD-STATUS.md">build log</a> (historical, through Nov 28), the <a href="docs/launch/">launch reports</a>, and <code class="notranslate">tasks/*-RESULT.md</code>.</p>

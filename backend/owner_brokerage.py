@@ -1,4 +1,7 @@
-"""Read-only, single-owner brokerage snapshots from a SnapTrade Personal account."""
+"""Read-only, single-owner brokerage snapshots from a SnapTrade Personal account.
+
+Design: docs/design/portfolio-and-brokerage.md
+"""
 from base64 import b64encode
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
@@ -71,12 +74,14 @@ _OPTION_ORDERS = ("BUY_TO_OPEN", "BUY_TO_CLOSE", "SELL_TO_OPEN", "SELL_TO_CLOSE"
 
 
 def brokerage_response(status, *, captured_at=None, accounts=()):
+    """Build the `brokerage-portfolio-v1` receipt; `source` is null when brokerage is not configured."""
     return {"schema_version": "brokerage-portfolio-v1", "status": status,
             "source": None if status == "not_configured" else _SOURCE,
             "retrieved_at": captured_at, "accounts": list(accounts)}
 
 
 def brokerage_history_response(account, status, *, captured_at=None, currency=None, points=()):
+    """Build the `brokerage-value-history-v1` receipt for one opaque account id."""
     return {"schema_version": "brokerage-value-history-v1", "account_id": account, "status": status,
             "source": None if status == "not_configured" else _SOURCE, "retrieved_at": captured_at,
             "currency": currency, "points": list(points)}
@@ -84,6 +89,10 @@ def brokerage_history_response(account, status, *, captured_at=None, currency=No
 
 def brokerage_activity_response(account, status, *, captured_at=None, start=None, end=None, more=False, rows=(),
                                 synchronization=None, pagination=None):
+    """Build the `brokerage-activity-v1` receipt for one account's transaction window.
+
+    `synchronization` and `pagination` are only included when supplied.
+    """
     receipt = {"schema_version": "brokerage-activity-v1", "account_id": account, "status": status,
             "source": None if status == "not_configured" else _SOURCE, "retrieved_at": captured_at,
             "start_date": start, "end_date": end, "has_more": more, "transactions": list(rows)}
@@ -95,6 +104,11 @@ def brokerage_activity_response(account, status, *, captured_at=None, start=None
 
 
 def activity_window(through=None, offset=None):
+    """Validate the `through` day and page `offset` query values for the activity route.
+
+    Returns `(end_date_or_None, offset_int)`. The offset must be a multiple of the
+    100-row page size and fit in a signed 32-bit int; raises ValueError otherwise.
+    """
     end = _provider_activity_day(through)
     if through is not None and (end is None or end.toordinal() <= _ACTIVITY_DAYS):
         raise ValueError("Choose a valid transaction period.")
@@ -109,14 +123,20 @@ def activity_window(through=None, offset=None):
 
 
 def brokerage_connect_response(status, *, portal_url=None):
+    """Build the `brokerage-connect-v1` receipt carrying an optional SnapTrade portal URL."""
     return {"schema_version": "brokerage-connect-v1", "status": status, "portal_url": portal_url}
 
 
 def brokerage_options_response(status, allowed=()):
+    """Build the `brokerage-options-v1` receipt mapping Kea broker names to provider slugs."""
     return {"schema_version": "brokerage-options-v1", "status": status, "allowed": list(allowed)}
 
 
 def _priority_broker_slugs(configuration):
+    """Map each priority broker (Robinhood, Schwab, Fidelity) to exactly one healthy read-only slug.
+
+    Brokers with zero or several matching slugs are left out rather than guessed.
+    """
     if configuration.get("can_access_holdings") is not True:
         return {}
     recognized = {name: set() for name in PRIORITY_BROKERS}
@@ -139,6 +159,7 @@ def _priority_broker_slugs(configuration):
 
 
 def valid_history_account(value):
+    """True when `value` is a 64-hex opaque account id as issued by `account_id`."""
     return isinstance(value, str) and _OPAQUE_ACCOUNT.fullmatch(value) is not None
 
 
@@ -243,12 +264,17 @@ class SnapTradePersonalReader:
         self._opener = request.build_opener(request.ProxyHandler({}), NoRedirect())
 
     def account_id(self, raw_id):
+        """Return an HMAC-SHA256 hex id for a provider account, so raw SnapTrade ids never leave the server."""
         return hmac.digest(self._consumer_key.encode(), (self._opaque_scope + "account:" + raw_id).encode(), "sha256").hex()
 
     def _get(self, path, deadline):
         return self._fetch(path, deadline)
 
     def _fetch(self, path, deadline, *, content=None, params=()):
+        """Signed GET (or POST when `content` is given) with a per-request cap of 3 s and a 1 MB reply cap.
+
+        Any HTTP, network or shape failure is collapsed into a generic ValueError.
+        """
         remaining = deadline - self._monotonic()
         if remaining <= 0:
             raise ValueError("Brokerage read deadline passed.")
@@ -300,6 +326,11 @@ class SnapTradePersonalReader:
         return _code(value.get("currency"), _CURRENCY), _rows(value.get("history"))
 
     def transactions(self, account, start, end, *, deadline, offset=0):
+        """Read one 100-row page of transactions between `start` and `end`.
+
+        Returns `(rows, has_more)`. Raises ValueError if the provider's pagination
+        does not match the request or the row count is inconsistent with `total`.
+        """
         if _uuid(account) is None:
             raise ValueError("Invalid brokerage account identity.")
         params = (("startDate", start.isoformat()), ("endDate", end.isoformat()), ("offset", offset), ("limit", _ACTIVITY_LIMIT))
@@ -314,6 +345,7 @@ class SnapTradePersonalReader:
         return rows, total > offset + _ACTIVITY_LIMIT
 
     def activity_id(self, account, raw_id):
+        """Return an HMAC-SHA256 hex id for a transaction, scoped to its account."""
         identity = self._opaque_scope + "activity:" + account + ":" + raw_id
         return hmac.digest(self._consumer_key.encode(), identity.encode(), "sha256").hex()
 
@@ -321,6 +353,12 @@ class SnapTradePersonalReader:
         return _priority_broker_slugs(_object(self._get("/snapTrade/partners", deadline)))
 
     def connection_portal(self, *, deadline, broker=None, reconnect=None):
+        """Request a read-only SnapTrade connection portal URL.
+
+        `broker` preselects a provider slug; `reconnect` (a connection UUID) repairs a
+        disabled connection. The two are mutually exclusive. The returned URL is
+        validated to be an app.snaptrade.com read-only redeem link.
+        """
         content = {"connectionType": "read"}
         if broker is not None:
             if _code(broker, _BROKER_SLUG) is None:
@@ -495,6 +533,12 @@ class OwnerBrokerage:
         self._options_cache = None
 
     def read(self):
+        """Return the portfolio snapshot, cached 10 minutes (15 s when empty, 30 s on any failure).
+
+        Never blocks: if another thread is already reading, returns an `unavailable`
+        receipt. For 5 minutes after a connection portal is issued, snapshots older
+        than 15 s are refreshed so newly linked accounts appear.
+        """
         cache = self._cached
         if self._fresh_snapshot(cache):
             return cache[1]
@@ -552,10 +596,16 @@ class OwnerBrokerage:
             self._options_lock.release()
 
     def connection_options(self):
+        """Return which priority brokers can be preselected in the portal (cached 5 minutes)."""
         options = self._broker_options(self._monotonic() + _READ_DEADLINE_SECONDS)
         return brokerage_options_response("unavailable") if options is None else brokerage_options_response("available", options)
 
     def connection_portal(self, broker=None, *, account=None):
+        """Issue a read-only connection portal URL, optionally for a priority broker or to reconnect `account`.
+
+        Issuing is throttled to once per 15 s (`try_again` otherwise). After a URL is
+        issued, snapshot caching is shortened for 5 minutes so new accounts appear.
+        """
         if broker is not None and (type(broker) is not str or broker not in PRIORITY_BROKERS):
             raise ValueError("Unknown Kea brokerage option.")
         if account is not None and (broker is not None or not valid_history_account(account)):
@@ -658,9 +708,11 @@ class OwnerBrokerage:
         return accounts
 
     def history(self, account):
+        """Return up to one year of daily account value for an opaque account id (cached via `_account_read`)."""
         return self._account_read(account, "history", self._read_history, brokerage_history_response)
 
     def activity(self, account, *, end=None, offset=0):
+        """Return one page of the 90-day transaction window ending `end` (default today) for an opaque account id."""
         def read(exact):
             return self._read_activity(exact, end, offset)
 
@@ -677,6 +729,11 @@ class OwnerBrokerage:
                     self._history_in_progress[key] = False
 
     def _account_read(self, account, feed, read, response):
+        """Shared LRU cache (24 entries) and concurrency guard for per-account history/activity reads.
+
+        At most 6 reads run at once and duplicates are refused as `unavailable`.
+        Results for an account removed mid-read are discarded as `account_unavailable`.
+        """
         if not valid_history_account(account):
             raise ValueError("Select an exact connected account.")
         key = (feed, account)

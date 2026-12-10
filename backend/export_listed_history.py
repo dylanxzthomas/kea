@@ -1,4 +1,7 @@
-"""Export long-term iPhone financial histories from retained, verified SEC originals."""
+"""Export long-term iPhone financial histories from retained, verified SEC originals.
+
+Design: docs/design/company-research.md
+"""
 
 import argparse
 from decimal import Decimal
@@ -41,6 +44,12 @@ def _included_submissions(sec_cache, listing, now):
 
 def export_history(sec_cache, included_screens, symbols, now, *, spotify_sources=None, asml_sources=None,
                    allow_unscreened_listed=False):
+    """Encode long-term financial histories for the given symbols as JSON bytes for the iPhone bundle.
+
+    Each symbol must map to one verified cached listing with a hash-checked
+    Company Facts snapshot. Spotify and ASML quarters can come from their 6-K
+    readers. Raises ValueError if the output exceeds the bundle size limit.
+    """
     if not 1 <= len(symbols) <= _HISTORY_LIMIT or len(set(symbols)) != len(symbols):
         raise ValueError(f"Choose one to {_HISTORY_LIMIT} distinct ticker symbols.")
     database = sec_cache / "market-history.sqlite3"
@@ -103,6 +112,7 @@ def export_history(sec_cache, included_screens, symbols, now, *, spotify_sources
 
 
 def main():
+    """CLI: export histories for the chosen symbols to a file outside the SEC cache."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sec-cache", required=True, type=Path)
     parser.add_argument("--included-screens", required=True, type=Path)

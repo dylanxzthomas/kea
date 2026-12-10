@@ -1,3 +1,14 @@
+//
+//  OnboardingViews.swift
+//  Kea
+//
+//  The older in-app welcome (`OnboardingView`) shown by `ResearchRootView` until
+//  `ResearchStore.onboardingComplete` is set. It offers the private owner desk, the sample example and
+//  the public feed. When the account funnel (OnboardingFlowViews.swift) finishes, KeaAccountRoot sets the
+//  flag, so users who go through that funnel skip this screen. Flags live in UserDefaults.
+//  Design: docs/ui/onboarding.md
+//
+
 import SwiftUI
 
 /// Start with private company research. The fictional example and separate

@@ -3,6 +3,8 @@
 No transport, model, permissions, evidence adaptation or generation integration.
 Caller supplies official index bytes and independently verified parent metadata.
 These checks bind identities/roles to that snapshot; they do not authenticate SEC.
+
+Design: docs/design/data-sources.md
 """
 from __future__ import annotations
 
@@ -22,7 +24,7 @@ MAX_CONTEXT_TEXT = 2_000
 
 
 class SourceDocumentError(ValueError):
-    pass
+    """A filing identity, exhibit selection, window or SEC index failed validation."""
 
 
 def _filename(value, *, html_only=False):
@@ -42,6 +44,11 @@ def _stamp(value, *, allow_date=False):
 
 @dataclass(frozen=True)
 class FilingIdentity:
+    """Validated parent SEC filing: 10-digit CIK, accession, supported form, primary HTML filename and publish time.
+
+    Derives the filing id (`sec:<cik>:<accession>`), EDGAR archive path and index URL.
+    """
+
     cik: str
     accession: str
     form: str
@@ -76,6 +83,8 @@ class FilingIdentity:
 
 @dataclass(frozen=True)
 class ExhibitSelection:
+    """An explicitly chosen HTML exhibit by filename and index sequence (1-999), EX-99.1 or EX-99.3."""
+
     filename: str
     sequence: int
     document_type: str = "EX-99.1"
@@ -90,6 +99,12 @@ class ExhibitSelection:
 
 @dataclass(frozen=True)
 class IndexedDocument:
+    """An exhibit bound to its parent filing through a hashed SEC index snapshot.
+
+    EX-99.3 is accepted only for ASML's quarterly 6-K statement exhibit; 424B4 filings
+    cannot be exhibit parents.
+    """
+
     filing: FilingIdentity
     selection: ExhibitSelection
     source_url: str
@@ -123,6 +138,8 @@ class IndexedDocument:
 
 @dataclass(frozen=True)
 class DocumentWindow:
+    """A normalized-text character range: a start offset and a 200-6000 character length."""
+
     start_character: int
     maximum_characters: int
 
@@ -153,6 +170,7 @@ def validate_current_windows(windows: tuple[DocumentWindow, ...]) -> tuple[Docum
 
 
 def parse_exhibit_selection(value):
+    """Parse a `source_document` request object; only EX-99.1 is accepted here."""
     if not isinstance(value, dict) or set(value) != {"filename", "sequence", "document_type"}:
         raise SourceDocumentError("source_document requires exactly filename, sequence and document_type.")
     if value["document_type"] != "EX-99.1":
@@ -161,6 +179,7 @@ def parse_exhibit_selection(value):
 
 
 def parse_context_window(value):
+    """Parse a `current_context` request object into a window of at most 2000 characters."""
     if not isinstance(value, dict) or set(value) != {"start_character", "maximum_excerpt_characters"}:
         raise SourceDocumentError("current_context requires exactly start_character and maximum_excerpt_characters.")
     window = DocumentWindow(value["start_character"], value["maximum_excerpt_characters"])
@@ -176,6 +195,11 @@ _WINDOW_RECEIPT = re.compile(
 
 
 def window_receipt(document):
+    """Read the selected-range receipt from an extracted document's limitations.
+
+    Returns start/end/total characters and the normalized and raw SHA-256 hashes;
+    raises SourceDocumentError unless exactly one receipt line is present.
+    """
     matches = [m for line in document.limitations if (m := _WINDOW_RECEIPT.fullmatch(line))]
     if len(matches) != 1:
         raise SourceDocumentError("A unique supported selected-window receipt is required.")
@@ -186,6 +210,8 @@ def window_receipt(document):
 
 @dataclass(frozen=True)
 class AcquiredPassage:
+    """One acquired passage (`current`, `current_context` or `supporting_context`) and its adapted evidence."""
+
     role: str
     document: object
     adapted: object

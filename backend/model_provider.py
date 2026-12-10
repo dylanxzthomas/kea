@@ -1,4 +1,7 @@
-"""Explicit, server-only OpenAI Responses adapter. Importing never sends a request."""
+"""Explicit, server-only OpenAI Responses adapter. Importing never sends a request.
+
+Design: docs/design/backend-services.md
+"""
 from dataclasses import dataclass, field
 from decimal import Decimal, localcontext, ROUND_CEILING
 import json
@@ -67,6 +70,12 @@ class RateCard:
             raise ModelProviderError("An explicit flat-rate input-token ceiling is required.")
 
     def usage(self, response, model):
+        """Check a Responses API usage block and price it with this card.
+
+        Raises ModelProviderError on an unconfirmed model or service tier, unknown
+        token dimensions, totals that do not reconcile, or cache writes without a
+        configured rate. Returns provider, model, token counts and cost_usd.
+        """
         if response.get("model") != model or model != self.model or response.get("service_tier") != "default":
             raise ModelProviderError("Provider model or pricing tier was not confirmed.")
         usage = response.get("usage")
@@ -98,6 +107,7 @@ class RateCard:
 
 @dataclass(frozen=True)
 class HTTPResponse:
+    """Raw provider HTTP result returned by a transport."""
     status: int
     body: bytes = field(repr=False)
     final_url: str = ENDPOINT
@@ -229,6 +239,11 @@ def _has_focused_shape(candidate, packet):
 
 @dataclass(frozen=True)
 class OpenAIResearchProvider:
+    """Single-call OpenAI Responses adapter that drafts research from a ResearchPacket.
+
+    The API key is supplied explicitly (never read from the environment).
+    A test transport may be injected; it marks the provider identity as a test.
+    """
     api_key: str = field(repr=False)
     model: str
     rates: RateCard
@@ -248,6 +263,14 @@ class OpenAIResearchProvider:
         object.__setattr__(self, "identity", ProviderIdentity("openai", self.model, is_test=self.transport is not None))
 
     def synthesize(self, packet: ResearchPacket, limits: ExecutionLimits) -> dict:
+        """Make one strict-JSON-schema Responses call and return {'draft', 'usage'}.
+
+        Before sending, refuses (preflight_refused) if the input exceeds the
+        character limit or a conservative worst-case cost exceeds
+        `limits.maximum_cost_usd`. No retries, tools or storage. A refused,
+        incomplete or malformed answer returns an empty draft with measured usage
+        so the caller still settles the cost.
+        """
         payload = packet.model_payload()
         source_data = {key: value for key, value in payload.items() if key != "system_instructions"}
         text = json.dumps(source_data, ensure_ascii=False, allow_nan=False, separators=(",", ":"))

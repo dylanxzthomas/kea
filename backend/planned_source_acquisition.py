@@ -2,6 +2,8 @@
 
 Only explicit server metadata/configuration is accepted. No metadata requests,
 provider, key lookup, storage, review, publication or HTTP body endpoint exists.
+
+Design: docs/design/data-sources.md
 """
 from contextlib import contextmanager
 from dataclasses import replace
@@ -21,7 +23,7 @@ from .source_planner import NormalizedSourceSnapshot, SelectionRule, plan_passag
 
 
 class PlannedAcquisitionError(ValueError):
-    pass
+    """The descriptor, rule, selection or captured replay did not meet its exact binding."""
 
 
 _MESSAGES = {
@@ -31,6 +33,11 @@ _MESSAGES = {
 
 
 def _descriptor(value, symbol, filing_id):
+    """Validate a verified SEC metadata descriptor for `filing_id` and return `(canonical_json, copy, form)`.
+
+    The descriptor must be under 64 KB, point into the filing's own EDGAR folder and
+    carry exactly one SEC submissions form-field source.
+    """
     if not isinstance(symbol, str) or symbol not in COMPANY_BY_SYMBOL:
         raise PlannedAcquisitionError('A supported server-selected company is required.')
     cik = COMPANY_BY_SYMBOL[symbol]['cik']
@@ -88,6 +95,8 @@ def _unique_exhibit(response):
 
 
 class _CapturedTransport:
+    """In-memory store of the exact responses acquired once, replayed only on the creating thread."""
+
     def __init__(self):
         self.owner = threading.get_ident()
         self.closed = False
@@ -105,6 +114,7 @@ class _CapturedTransport:
         self.records[url] = (response, retrieved_at, maximum_bytes)
 
     def fetch(self, request, *, timeout, max_bytes):
+        """Return the captured response for an identical bodiless GET with the original byte cap, else raise."""
         self.guard()
         record = self.records.get(request.full_url)
         if (record is None or request.get_method() != 'GET' or request.data is not None
@@ -187,6 +197,8 @@ class _CapturedDocumentClient(documents.DocumentClient):
 
 
 class _CapturedMetadata:
+    """Metadata service stand-in that only returns the original descriptor for its one company."""
+
     def __init__(self, captured, descriptor, symbol):
         self.captured, self.descriptor, self.symbol = captured, descriptor, symbol
 
@@ -238,6 +250,7 @@ class PlannedSourceAcquisition:
         return self._documents
 
     def earnings_headline(self):
+        """Extract the earnings headline from a captured 8-K exhibit, or None if absent or the hash differs."""
         self._captured.guard()
         if self.selection is None:
             return None
@@ -251,6 +264,11 @@ class PlannedSourceAcquisition:
         return None
 
     def prepared_plan(self, server_config):
+        """Bind a ready selection's passage windows (up to three) into the server generation config.
+
+        Raises PlannedAcquisitionError unless the selection is ready and the config is for
+        the same company and filing with no financial context or baseline source.
+        """
         self._captured.guard()
         if (self.status != 'ready' or not isinstance(server_config, GenerationConfig)
                 or server_config.company_symbol != self._symbol or server_config.filing_id != self._filing_id):

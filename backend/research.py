@@ -3,6 +3,8 @@
 Fact prose is extractive; financial calculations use typed Decimal inputs.
 Validation cannot establish entailment. Every accepted draft still needs a
 separate source-bound substantive review receipt before publication.
+
+Design: docs/design/backend-services.md
 """
 from __future__ import annotations
 
@@ -64,6 +66,7 @@ SOURCE_INSTRUCTIONS = (
 
 
 class ResearchValidationError(ValueError):
+    """Raised when a packet, draft, review or publication fails a core check."""
     pass
 
 
@@ -119,6 +122,10 @@ def _hash(value):
 
 @dataclass(frozen=True)
 class SourcePermissions:
+    """What a source's licence or basis allows: model use, excerpt display and derived display.
+
+    All flags default to False; `expires_at` (ISO timestamp) ends every grant.
+    """
     basis: str
     model_use: bool = False
     excerpt_display: bool = False
@@ -138,12 +145,17 @@ class SourcePermissions:
             self.expires_at is None or _instant(at) < _instant(self.expires_at))
 
     def permits(self, at: str):
+        """Permit publication: model use, excerpt display and derivative display all granted and unexpired."""
         return self.model_use and self.excerpt_display and self.derivative_display and (
             self.expires_at is None or _instant(at) < _instant(self.expires_at))
 
 
 @dataclass(frozen=True)
 class SourceEvidence:
+    """One source excerpt (at most 12,000 characters) with its HTTPS URL, dates and permissions.
+
+    Construction rejects credentialed or non-HTTPS URLs and a publication date after retrieval.
+    """
     id: str
     source_version: str
     url: str
@@ -171,6 +183,7 @@ class SourceEvidence:
 
 @dataclass(frozen=True)
 class Citation:
+    """A verbatim quote from one evidence item at a specific source version."""
     evidence_id: str
     source_version: str
     quote: str
@@ -183,6 +196,11 @@ class Citation:
 
 @dataclass(frozen=True)
 class NormalizedFact:
+    """A typed financial figure (Decimal value, unit, scale, period, basis) with its citations.
+
+    Quarter periods must span 70-105 days and years 350-380 days; the packet also
+    checks that the value appears in a cited quote.
+    """
     id: str
     entity: str
     metric: str
@@ -229,6 +247,7 @@ class NormalizedFact:
 
 @dataclass(frozen=True)
 class ComparableChange:
+    """A calculated change between two facts, with the formula used; built by `comparable_change`."""
     id: str
     previous_fact_id: str
     current_fact_id: str
@@ -240,6 +259,12 @@ class ComparableChange:
 
 
 def comparable_change(previous: NormalizedFact, current: NormalizedFact, *, kind="relative_percent", comparison_basis="period_over_period") -> ComparableChange:
+    """Compute a relative-percent, percentage-point or difference change between like facts.
+
+    Facts must share entity, metric, units, scale and basis, not overlap, and have
+    durations within 7 days of each other. The ID is a hash of both inputs and the formula.
+    Raises ResearchValidationError otherwise.
+    """
     identities = ("entity", "metric", "definition", "unit", "currency", "scale", "period_type", "accounting_basis", "scope", "fact_kind")
     if any(getattr(previous, key) != getattr(current, key) for key in identities):
         raise ResearchValidationError("Comparison requires matching entity, metric, period type, units, scale and accounting basis.")
@@ -272,6 +297,12 @@ def comparable_change(previous: NormalizedFact, current: NormalizedFact, *, kind
 
 @dataclass(frozen=True)
 class ResearchPacket:
+    """The bounded, immutable input to one research generation.
+
+    At most 20 evidence items, 50 facts, 30 calculations and 20 unknowns. Every
+    fact value must appear in its quotes and every calculation must recompute
+    exactly. Demo and live evidence cannot mix.
+    """
     company_id: str
     event_id: str
     evidence: tuple[SourceEvidence, ...]
@@ -323,9 +354,11 @@ class ResearchPacket:
 
     @property
     def fingerprint(self):
+        """SHA-256 of the canonical JSON packet; drafts and versions bind to it."""
         return _hash(self)
 
     def model_payload(self):
+        """Build the model input: instructions plus the packet with excerpts replaced by numbered segments."""
         projected = _primitive(self)
         for source, evidence in zip(projected["evidence"], self.evidence):
             del source["excerpt"]
@@ -347,6 +380,7 @@ def _validate_citations(citations, packet):
 
 @dataclass(frozen=True)
 class ExecutionLimits:
+    """Caps for one provider call: cost, deadline (<= 30 s), input/output size, and exactly one call."""
     maximum_cost_usd: Decimal
     deadline_seconds: float = 10.0
     maximum_input_characters: int = 12_000
@@ -368,6 +402,7 @@ class ExecutionLimits:
 
 @dataclass(frozen=True)
 class ProviderIdentity:
+    """Provider and model names a response's usage must match; `is_test` marks the output as synthetic."""
     provider: str
     model: str
     is_test: bool = False
@@ -380,11 +415,13 @@ class ProviderIdentity:
 
 
 class ResearchProvider(Protocol):
+    """A model backend: `synthesize` returns {"draft": ..., "usage": ...} for a packet."""
     identity: ProviderIdentity
     def synthesize(self, packet: ResearchPacket, limits: ExecutionLimits) -> dict: ...
 
 
 class BudgetLedger(Protocol):
+    """Spend ledger: reserve a ceiling before the call, then settle measured cost or keep it reserved."""
     def reserve(self, call_id: str, maximum_usd: Decimal) -> str: ...
     def settle(self, reservation_id: str, measured_usd: Decimal) -> None: ...
     def retain_unknown(self, reservation_id: str) -> None: ...
@@ -392,6 +429,7 @@ class BudgetLedger(Protocol):
 
 @dataclass(frozen=True)
 class CallbackProvider:
+    """Adapts a plain callable into a `ResearchProvider` (used by the tests)."""
     identity: ProviderIdentity
     callback: Callable[[ResearchPacket, ExecutionLimits], dict]
 
@@ -410,6 +448,7 @@ class ValidatedClaim:
 
 @dataclass(frozen=True)
 class ValidatedDraft:
+    """A draft that passed `validate_draft`: extractive facts, qualified interpretations, questions."""
     title: str
     summary: str
     facts: tuple[ValidatedClaim, ...]
@@ -506,6 +545,12 @@ def resolve_indexed_draft(draft, packet, *, maximum_characters=MAX_RESOLVED_SELE
 
 def validate_draft(draft: dict, packet: ResearchPacket, *, policy_version=POLICY_VERSION,
                    maximum_resolved_characters=MAX_RESOLVED_SELECTION_CHARACTERS) -> ValidatedDraft:
+    """Check a model draft against its packet and return a `ValidatedDraft`.
+
+    v3 indexed and v2 selection drafts are first resolved into v1 form. Facts and
+    the summary must equal cited quotes; interpretations need the fixed qualifier
+    and may not add numbers absent from their citations. Raises ResearchValidationError.
+    """
     if not isinstance(policy_version, str) or policy_version not in _VALIDATION_POLICIES:
         raise ResearchValidationError("Unsupported research validation policy.")
     if isinstance(draft, dict) and draft.get("schema") == INDEXED_SCHEMA_VERSION:
@@ -564,6 +609,7 @@ def validate_draft(draft: dict, packet: ResearchPacket, *, policy_version=POLICY
 
 @dataclass(frozen=True)
 class GenerationProvenance:
+    """Who generated a draft, under which policy, when, at what token usage and cost, plus the raw JSON."""
     provider: str
     model: str
     is_test: bool
@@ -579,6 +625,7 @@ class GenerationProvenance:
 
 @dataclass(frozen=True)
 class ResearchVersion:
+    """An immutable generated research version; starts in "review_required" state."""
     id: str
     packet: ResearchPacket
     draft: ValidatedDraft
@@ -587,6 +634,7 @@ class ResearchVersion:
     state: str = "review_required"
 
     def to_dict(self):
+        """Return the version as JSON-ready primitives (Decimals become strings)."""
         return _primitive(self)
 
 
@@ -604,11 +652,13 @@ class ProviderFailure:
 
     @property
     def message(self):
+        """A fixed, safe user-facing sentence for the category, with the HTTP status if known."""
         status = f" (HTTP {self.http_status})" if self.http_status is not None else ""
         return _PROVIDER_FAILURE_TEXT[self.category] + status + "."
 
     @classmethod
     def from_http(cls, status):
+        """Map an HTTP status to its failure category; unknown statuses become "http_error"."""
         if type(status) is int and status in _HTTP_FAILURE_CATEGORY:
             return cls(_HTTP_FAILURE_CATEGORY[status], status)
         return cls("http_error")
@@ -650,6 +700,7 @@ def _safe_provider_failure(exc):
 
 @dataclass(frozen=True)
 class PipelineResult:
+    """Outcome of `run_research`: state (blocked, failed, rejected, review_required) and reasons."""
     state: str
     reasons: tuple[str, ...] = ()
     version: ResearchVersion | None = None
@@ -672,6 +723,7 @@ def _provider_call(provider, packet, limits):
             pieces, size = [], 0
             for piece in json.JSONEncoder(ensure_ascii=False, allow_nan=False, separators=(",", ":")).iterencode(response):
                 size += len(piece)
+                # Headroom over the draft bound for the {"draft", "usage"} envelope; the draft is size-checked later.
                 if size > limits.maximum_output_characters + 2_000:
                     result.put((False, ProviderFailure("response_limit")))
                     return
@@ -770,6 +822,7 @@ def run_research(packet: ResearchPacket, *, provider: ResearchProvider | None, l
 
 @dataclass(frozen=True)
 class ReviewReceipt:
+    """A human reviewer's sign-off on one version; all three approval flags must be True to publish."""
     reviewer_id: str
     version_id: str
     packet_hash: str
@@ -782,6 +835,7 @@ class ReviewReceipt:
 
 @dataclass(frozen=True)
 class PublishedResearch:
+    """A research version together with the review that approved it and its publication time."""
     version: ResearchVersion
     review: ReviewReceipt
     published_at: str

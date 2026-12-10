@@ -1,3 +1,12 @@
+//
+//  SupportHelpView.swift
+//  Kea
+//
+//  The Help & support screen: a card that opens the private desk, shortcuts to the public feed screens,
+//  and offline answers to common questions. No network or support server is involved.
+//  Design: docs/ui/settings.md
+//
+
 import SwiftUI
 
 /// Offline-first help: recovery paths work without a support server or account.
@@ -118,6 +127,8 @@ struct SupportHelpView: View {
         }
     }
 
+    /// Clears the target tab's stack and switches to it. `.saved` lands on Today (see `AppRouter.show`),
+    /// so the "Saved public research" button no longer opens a Saved screen as its hint says.
     private func open(_ tab: AppTab) {
         router.showSettings = false
         switch tab {
@@ -126,6 +137,8 @@ struct SupportHelpView: View {
         case .companies: router.companies = []
         case .updates: router.updates = []
         case .saved: router.saved = []
+        case .analyst: router.analyst = []
+        case .settings: break
         }
         router.show(tab)
     }

@@ -1,0 +1,246 @@
+<title>Kea Character Packet</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;600&family=Geist+Mono:wght@500&display=swap">
+<style>
+/* Layout: one dark brand field; hero card, then a mood grid, then voice and rules in two columns. */
+:root {
+  --bg:#0B0C0F; --surface:#151821; --raised:#222634; --ink:#F1F3F8; --muted:#A5ACBC; --rule:#333640;
+  --ice:#24C5FA; --ultra:#121F9B; --midnight:#040525; --green:#3DDC97; --amber:#F0B357; --red:#FF6B6B;
+  --display:"Geist", ui-sans-serif, system-ui, sans-serif; --mono:"Geist Mono", ui-monospace, Menlo, monospace;
+  color-scheme: dark;
+}
+body { background:var(--bg); color:var(--ink); font:16px/1.55 var(--display); }
+.wrap { max-width:1040px; margin:0 auto; padding-block:40px 72px; padding-left:max(16px, env(safe-area-inset-left,0px)); padding-right:max(16px, env(safe-area-inset-right,0px)); display:grid; gap:56px; }
+.kicker { font:500 12px/1 var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+h1 { font-weight:300; font-size:clamp(40px,7vw,68px); line-height:1.02; margin:10px 0 14px; text-wrap:balance; }
+h2 { font-weight:300; font-size:32px; margin:0 0 6px; }
+h3 { font-weight:600; font-size:17px; margin:12px 0 4px; }
+p { margin:0; max-width:64ch; }
+.lede { color:var(--muted); font-size:18px; }
+.hero { display:grid; grid-template-columns: minmax(0,1.2fr) auto; gap:32px; align-items:center; padding:36px; border-radius:28px;
+  background: radial-gradient(120% 120% at 100% 100%, #5FBFFF 0%, #1C85EE 18%, #121EAF 42%, #10104A 70%, var(--midnight) 100%); border:1px solid #7C9EFF33; }
+.hero .lede { color:#C7D2EF; }
+@media (max-width:720px) { .hero { grid-template-columns:1fr; justify-items:start; padding:24px; } }
+.grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px,1fr)); gap:14px; }
+.mood { background:var(--surface); border-radius:20px; padding:18px; display:flex; flex-direction:column; align-items:flex-start; }
+.mood .use { color:var(--ink); font-size:14px; }
+.mood .motion { color:var(--muted); font-size:13px; margin-top:6px; font-family:var(--mono); }
+.cols { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px,1fr)); gap:28px; }
+.panel { background:var(--surface); border-radius:20px; padding:22px; display:grid; gap:12px; min-width:0; }
+.panel ul { margin:0; padding-left:18px; display:grid; gap:8px; color:var(--ink); }
+.panel li span { color:var(--muted); }
+.say { border-left:2px solid var(--ice); padding-left:14px; color:var(--ink); font-size:15px; }
+.dont { border-left-color:var(--red); color:var(--muted); text-decoration: line-through; text-decoration-color:#FF6B6B88; }
+.swatches { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; }
+.sw { border-radius:14px; padding:14px; min-height:86px; display:flex; flex-direction:column; justify-content:flex-end; font:500 12px/1.4 var(--mono); }
+.refs a { color:var(--ice); }
+.refs li { color:var(--muted); }
+</style>
+<div class="wrap">
+  <section class="hero">
+    <div>
+      <div class="kicker">Kea · Character packet · Dec 3, 2026</div>
+      <h1>Kea, the analyst</h1>
+      <p class="lede">The kea is an alpine parrot known for being clever and curious. Kea the analyst is warm, direct and a little dry. Its manner always follows the evidence: it never looks more confident than the call it is making.</p>
+    </div>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="220" height="220" role="img" aria-label="Kea">
+<defs><radialGradient id="f-hero" cx="0.78" cy="0.86" r="0.85">
+<stop offset="0" stop-color="#24C5FA" stop-opacity="0.95"/><stop offset="0.5" stop-color="#121F9B"/><stop offset="1" stop-color="#040525"/></radialGradient></defs>
+<circle cx="128" cy="128" r="124" fill="url(#f-hero)"/>
+<circle cx="128" cy="128" r="121" fill="none" stroke="#7C9EFF" stroke-width="6" stroke-opacity="0.8"/>
+<g transform="translate(36 54) scale(1.62) rotate(0 40 80)" opacity="1">
+<path fill="#F1F8FF" d="M10 90 C25 72 41 53 57 38 C70 26 82 21 93 24 C103 27 109 34 109 44 C109 50 106 55 100 59 C101 54 98 48 94 46 C89 44 84 47 81 52 C75 66 66 74 51 80 L35 85 L55 69 Q57 67 54 68 C41 72 28 82 22 90 L14 94 C11 95 8 93 10 90 Z"/><circle cx="95.6" cy="35.1" r="3.6" fill="#040525"/></g>
+
+</svg>
+
+  </section>
+
+  <section>
+    <div class="kicker">Reactions</div>
+    <h2>Nine moods, each tied to something real</h2>
+    <p class="lede">Every mood is triggered by app state: a run in progress, a call's rating, a failure, being offline. The bird never reacts to price swings or to how the user feels. All motion stops under Reduce Motion.</p>
+    <div class="grid" style="margin-top:20px"><article class="mood"><div class="art"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="112" height="112" role="img" aria-label="Kea idle">
+<defs><radialGradient id="f-idle" cx="0.78" cy="0.86" r="0.85">
+<stop offset="0" stop-color="#24C5FA" stop-opacity="0.95"/><stop offset="0.5" stop-color="#121F9B"/><stop offset="1" stop-color="#040525"/></radialGradient></defs>
+<circle cx="128" cy="128" r="124" fill="url(#f-idle)"/>
+<circle cx="128" cy="128" r="121" fill="none" stroke="#7C9EFF" stroke-width="6" stroke-opacity="0.8"/>
+<g transform="translate(36 54) scale(1.62) rotate(0 40 80)" opacity="1">
+<path fill="#F1F8FF" d="M10 90 C25 72 41 53 57 38 C70 26 82 21 93 24 C103 27 109 34 109 44 C109 50 106 55 100 59 C101 54 98 48 94 46 C89 44 84 47 81 52 C75 66 66 74 51 80 L35 85 L55 69 Q57 67 54 68 C41 72 28 82 22 90 L14 94 C11 95 8 93 10 90 Z"/><circle cx="95.6" cy="35.1" r="3.6" fill="#040525"/></g>
+
+</svg>
+</div><h3>Idle</h3><p class="use">Tab bar, greetings, resting.</p><p class="motion">Slow bob, 2° sway.</p></article><article class="mood"><div class="art"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="112" height="112" role="img" aria-label="Kea listening">
+<defs><radialGradient id="f-listening" cx="0.78" cy="0.86" r="0.85">
+<stop offset="0" stop-color="#24C5FA" stop-opacity="0.95"/><stop offset="0.5" stop-color="#121F9B"/><stop offset="1" stop-color="#040525"/></radialGradient></defs>
+<circle cx="128" cy="128" r="124" fill="url(#f-listening)"/>
+<circle cx="128" cy="128" r="121" fill="none" stroke="#7C9EFF" stroke-width="6" stroke-opacity="0.8"/>
+<g transform="translate(36 54) scale(1.62) rotate(-8 40 80)" opacity="1">
+<path fill="#F1F8FF" d="M10 90 C25 72 41 53 57 38 C70 26 82 21 93 24 C103 27 109 34 109 44 C109 50 106 55 100 59 C101 54 98 48 94 46 C89 44 84 47 81 52 C75 66 66 74 51 80 L35 85 L55 69 Q57 67 54 68 C41 72 28 82 22 90 L14 94 C11 95 8 93 10 90 Z"/><circle cx="95.6" cy="35.1" r="3.6" fill="#040525"/></g>
+<circle cx="204" cy="52" r="26" fill="#040525"/><circle cx="192" cy="52" r="4" fill="#A5ACBC"/><circle cx="204" cy="52" r="4" fill="#A5ACBC"/><circle cx="216" cy="52" r="4" fill="#A5ACBC"/>
+</svg>
+</div><h3>Listening</h3><p class="use">While you type to Kea.</p><p class="motion">Head cocked 8°, still; ellipsis badge.</p></article><article class="mood"><div class="art"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="112" height="112" role="img" aria-label="Kea thinking">
+<defs><radialGradient id="f-thinking" cx="0.78" cy="0.86" r="0.85">
+<stop offset="0" stop-color="#24C5FA" stop-opacity="0.95"/><stop offset="0.5" stop-color="#121F9B"/><stop offset="1" stop-color="#040525"/></radialGradient></defs>
+<circle cx="128" cy="128" r="124" fill="url(#f-thinking)"/>
+<circle cx="128" cy="128" r="121" fill="none" stroke="#7C9EFF" stroke-width="6" stroke-opacity="0.8"/>
+<g transform="translate(36 54) scale(1.62) rotate(6 40 80)" opacity="1">
+<path fill="#F1F8FF" d="M10 90 C25 72 41 53 57 38 C70 26 82 21 93 24 C103 27 109 34 109 44 C109 50 106 55 100 59 C101 54 98 48 94 46 C89 44 84 47 81 52 C75 66 66 74 51 80 L35 85 L55 69 Q57 67 54 68 C41 72 28 82 22 90 L14 94 C11 95 8 93 10 90 Z"/><circle cx="95.6" cy="35.1" r="3.6" fill="#040525"/></g>
+<circle cx="204" cy="52" r="26" fill="#040525"/><circle cx="192" cy="52" r="4" fill="#A5ACBC"/><circle cx="204" cy="52" r="4" fill="#A5ACBC"/><circle cx="216" cy="52" r="4" fill="#A5ACBC"/>
+</svg>
+</div><h3>Thinking</h3><p class="use">Waiting on a reply.</p><p class="motion">Quick head-bob, ±7° tilt.</p></article><article class="mood"><div class="art"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="112" height="112" role="img" aria-label="Kea working">
+<defs><radialGradient id="f-working" cx="0.78" cy="0.86" r="0.85">
+<stop offset="0" stop-color="#24C5FA" stop-opacity="0.95"/><stop offset="0.5" stop-color="#121F9B"/><stop offset="1" stop-color="#040525"/></radialGradient></defs>
+<circle cx="128" cy="128" r="124" fill="url(#f-working)"/>
+<circle cx="128" cy="128" r="121" fill="none" stroke="#24C5FA" stroke-width="6" stroke-opacity="0.8"/>
+<g transform="translate(36 54) scale(1.62) rotate(3 40 80)" opacity="1">
+<path fill="#F1F8FF" d="M10 90 C25 72 41 53 57 38 C70 26 82 21 93 24 C103 27 109 34 109 44 C109 50 106 55 100 59 C101 54 98 48 94 46 C89 44 84 47 81 52 C75 66 66 74 51 80 L35 85 L55 69 Q57 67 54 68 C41 72 28 82 22 90 L14 94 C11 95 8 93 10 90 Z"/><circle cx="95.6" cy="35.1" r="3.6" fill="#040525"/></g>
+<circle cx="128" cy="128" r="122" fill="none" stroke="#24C5FA" stroke-opacity="0.35" stroke-width="6"/>
+</svg>
+</div><h3>Working</h3><p class="use">An analysis is running.</p><p class="motion">Ring breathes on a 2.6 s cycle.</p></article><article class="mood"><div class="art"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="112" height="112" role="img" aria-label="Kea bullish">
+<defs><radialGradient id="f-bullish" cx="0.78" cy="0.86" r="0.85">
+<stop offset="0" stop-color="#24C5FA" stop-opacity="0.95"/><stop offset="0.5" stop-color="#121F9B"/><stop offset="1" stop-color="#040525"/></radialGradient></defs>
+<circle cx="128" cy="128" r="124" fill="url(#f-bullish)"/>
+<circle cx="128" cy="128" r="121" fill="none" stroke="#3DDC97" stroke-width="6" stroke-opacity="0.8"/>
+<g transform="translate(36 50) scale(1.62) rotate(-4 40 80)" opacity="1">
+<path fill="#F1F8FF" d="M10 90 C25 72 41 53 57 38 C70 26 82 21 93 24 C103 27 109 34 109 44 C109 50 106 55 100 59 C101 54 98 48 94 46 C89 44 84 47 81 52 C75 66 66 74 51 80 L35 85 L55 69 Q57 67 54 68 C41 72 28 82 22 90 L14 94 C11 95 8 93 10 90 Z"/><circle cx="95.6" cy="35.1" r="3.6" fill="#040525"/></g>
+<circle cx="204" cy="52" r="26" fill="#040525"/><path d="M193 63 L215 41 M200 41 H215 V56" stroke="#3DDC97" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+</div><h3>Bullish</h3><p class="use">Talking about a Buy or Strong Buy call.</p><p class="motion">Small hops; green ring; up-arrow badge.</p></article><article class="mood"><div class="art"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="112" height="112" role="img" aria-label="Kea cautious">
+<defs><radialGradient id="f-cautious" cx="0.78" cy="0.86" r="0.85">
+<stop offset="0" stop-color="#24C5FA" stop-opacity="0.95"/><stop offset="0.5" stop-color="#121F9B"/><stop offset="1" stop-color="#040525"/></radialGradient></defs>
+<circle cx="128" cy="128" r="124" fill="url(#f-cautious)"/>
+<circle cx="128" cy="128" r="121" fill="none" stroke="#F0B357" stroke-width="6" stroke-opacity="0.8"/>
+<g transform="translate(36 56) scale(1.62) rotate(9 40 80)" opacity="1">
+<path fill="#F1F8FF" d="M10 90 C25 72 41 53 57 38 C70 26 82 21 93 24 C103 27 109 34 109 44 C109 50 106 55 100 59 C101 54 98 48 94 46 C89 44 84 47 81 52 C75 66 66 74 51 80 L35 85 L55 69 Q57 67 54 68 C41 72 28 82 22 90 L14 94 C11 95 8 93 10 90 Z"/><circle cx="95.6" cy="35.1" r="3.6" fill="#040525"/></g>
+<circle cx="204" cy="52" r="26" fill="#040525"/><path d="M204 38 V56" stroke="#F0B357" stroke-width="7" stroke-linecap="round"/><circle cx="204" cy="67" r="4" fill="#F0B357"/>
+</svg>
+</div><h3>Cautious</h3><p class="use">An Avoid call or low conviction.</p><p class="motion">Leans in 9°, settles low; amber ring; ! badge.</p></article><article class="mood"><div class="art"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="112" height="112" role="img" aria-label="Kea celebrating">
+<defs><radialGradient id="f-celebrating" cx="0.78" cy="0.86" r="0.85">
+<stop offset="0" stop-color="#24C5FA" stop-opacity="0.95"/><stop offset="0.5" stop-color="#121F9B"/><stop offset="1" stop-color="#040525"/></radialGradient></defs>
+<circle cx="128" cy="128" r="124" fill="url(#f-celebrating)"/>
+<circle cx="128" cy="128" r="121" fill="none" stroke="#3DDC97" stroke-width="6" stroke-opacity="0.8"/>
+<g transform="translate(36 47) scale(1.62) rotate(-6 40 80)" opacity="1">
+<path fill="#F1F8FF" d="M10 90 C25 72 41 53 57 38 C70 26 82 21 93 24 C103 27 109 34 109 44 C109 50 106 55 100 59 C101 54 98 48 94 46 C89 44 84 47 81 52 C75 66 66 74 51 80 L35 85 L55 69 Q57 67 54 68 C41 72 28 82 22 90 L14 94 C11 95 8 93 10 90 Z"/><circle cx="95.6" cy="35.1" r="3.6" fill="#040525"/></g>
+<circle cx="204" cy="52" r="26" fill="#040525"/><path d="M204 34 L208 48 L222 52 L208 56 L204 70 L200 56 L186 52 L200 48 Z" fill="#3DDC97"/>
+</svg>
+</div><h3>Celebrating</h3><p class="use">A new analysis just passed its checks.</p><p class="motion">Hop with squash; sparkle badge. Plays once.</p></article><article class="mood"><div class="art"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="112" height="112" role="img" aria-label="Kea puzzled">
+<defs><radialGradient id="f-puzzled" cx="0.78" cy="0.86" r="0.85">
+<stop offset="0" stop-color="#24C5FA" stop-opacity="0.95"/><stop offset="0.5" stop-color="#121F9B"/><stop offset="1" stop-color="#040525"/></radialGradient></defs>
+<circle cx="128" cy="128" r="124" fill="url(#f-puzzled)"/>
+<circle cx="128" cy="128" r="121" fill="none" stroke="#A5ACBC" stroke-width="6" stroke-opacity="0.8"/>
+<g transform="translate(36 54) scale(1.62) rotate(14 40 80)" opacity="1">
+<path fill="#F1F8FF" d="M10 90 C25 72 41 53 57 38 C70 26 82 21 93 24 C103 27 109 34 109 44 C109 50 106 55 100 59 C101 54 98 48 94 46 C89 44 84 47 81 52 C75 66 66 74 51 80 L35 85 L55 69 Q57 67 54 68 C41 72 28 82 22 90 L14 94 C11 95 8 93 10 90 Z"/><circle cx="95.6" cy="35.1" r="3.6" fill="#040525"/></g>
+<circle cx="204" cy="52" r="26" fill="#040525"/><path d="M195 45 Q196 36 205 36 Q214 37 213 46 Q212 52 205 55 V59" stroke="#A5ACBC" stroke-width="6" fill="none" stroke-linecap="round"/><circle cx="205" cy="68" r="3.6" fill="#A5ACBC"/>
+</svg>
+</div><h3>Puzzled</h3><p class="use">A request failed or Kea can&#x27;t answer.</p><p class="motion">Tilt 14°; slate ring; ? badge.</p></article><article class="mood"><div class="art"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="112" height="112" role="img" aria-label="Kea sleeping">
+<defs><radialGradient id="f-sleeping" cx="0.78" cy="0.86" r="0.85">
+<stop offset="0" stop-color="#24C5FA" stop-opacity="0.35"/><stop offset="0.5" stop-color="#121F9B"/><stop offset="1" stop-color="#040525"/></radialGradient></defs>
+<circle cx="128" cy="128" r="124" fill="url(#f-sleeping)"/>
+<circle cx="128" cy="128" r="121" fill="none" stroke="#565C69" stroke-width="6" stroke-opacity="0.8"/>
+<g transform="translate(36 57) scale(1.62) rotate(18 40 80)" opacity="0.7">
+<path fill="#F1F8FF" d="M10 90 C25 72 41 53 57 38 C70 26 82 21 93 24 C103 27 109 34 109 44 C109 50 106 55 100 59 C101 54 98 48 94 46 C89 44 84 47 81 52 C75 66 66 74 51 80 L35 85 L55 69 Q57 67 54 68 C41 72 28 82 22 90 L14 94 C11 95 8 93 10 90 Z"/><path d="M91.5 36 Q95.6 39.5 99.7 36" stroke="#040525" stroke-width="2.2" fill="none" stroke-linecap="round"/></g>
+<circle cx="204" cy="52" r="26" fill="#040525"/><path d="M194 42 H212 L194 62 H212" stroke="#A5ACBC" stroke-width="5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
+</div><h3>Sleeping</h3><p class="use">Offline, no server connected.</p><p class="motion">Eye closed, dimmed, no motion; zzz badge.</p></article></div>
+  </section>
+
+
+  <section>
+    <div class="kicker">Personas</div>
+    <h2>The research team</h2>
+    <p class="lede">Every call is written by four roles, twice, independently. Each role is the same bird with its own ring and badge. The developer trace shows each role's output under its persona.</p>
+    <div class="grid" style="margin-top:20px"><article class="mood"><div class="art"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="112" height="112" role="img" aria-label="Lead analyst">
+<defs><radialGradient id="t-lead" cx="0.78" cy="0.86" r="0.85">
+<stop offset="0" stop-color="#24C5FA" stop-opacity="0.95"/><stop offset="0.5" stop-color="#121F9B"/><stop offset="1" stop-color="#040525"/></radialGradient></defs>
+<circle cx="128" cy="128" r="124" fill="url(#t-lead)"/>
+<circle cx="128" cy="128" r="121" fill="none" stroke="#24C5FA" stroke-width="7" stroke-opacity="0.95"/>
+<g transform="translate(36 54) scale(1.62) rotate(0 40 80)" opacity="1">
+<path fill="#F1F8FF" d="M10 90 C25 72 41 53 57 38 C70 26 82 21 93 24 C103 27 109 34 109 44 C109 50 106 55 100 59 C101 54 98 48 94 46 C89 44 84 47 81 52 C75 66 66 74 51 80 L35 85 L55 69 Q57 67 54 68 C41 72 28 82 22 90 L14 94 C11 95 8 93 10 90 Z"/><circle cx="95.6" cy="35.1" r="3.6" fill="#040525"/></g>
+
+<circle cx="204" cy="52" r="26" fill="#040525"/><path d="M194 64 L212 46 L218 52 L200 70 L192 72 Z" fill="#24C5FA"/>
+</svg>
+</div><h3>Lead analyst</h3><p class="use">Builds the three cases from the filings, calls and news.</p></article><article class="mood"><div class="art"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="112" height="112" role="img" aria-label="Forensic checker">
+<defs><radialGradient id="t-forensic" cx="0.78" cy="0.86" r="0.85">
+<stop offset="0" stop-color="#24C5FA" stop-opacity="0.95"/><stop offset="0.5" stop-color="#121F9B"/><stop offset="1" stop-color="#040525"/></radialGradient></defs>
+<circle cx="128" cy="128" r="124" fill="url(#t-forensic)"/>
+<circle cx="128" cy="128" r="121" fill="none" stroke="#A5BAFF" stroke-width="7" stroke-opacity="0.95"/>
+<g transform="translate(36 54) scale(1.62) rotate(0 40 80)" opacity="1">
+<path fill="#F1F8FF" d="M10 90 C25 72 41 53 57 38 C70 26 82 21 93 24 C103 27 109 34 109 44 C109 50 106 55 100 59 C101 54 98 48 94 46 C89 44 84 47 81 52 C75 66 66 74 51 80 L35 85 L55 69 Q57 67 54 68 C41 72 28 82 22 90 L14 94 C11 95 8 93 10 90 Z"/><circle cx="95.6" cy="35.1" r="3.6" fill="#040525"/></g>
+
+<circle cx="204" cy="52" r="26" fill="#040525"/><circle cx="201" cy="49" r="9" fill="none" stroke="#A5BAFF" stroke-width="5"/><path d="M208 56 L216 64" stroke="#A5BAFF" stroke-width="6" stroke-linecap="round"/>
+</svg>
+</div><h3>Forensic checker</h3><p class="use">Re-checks every figure and quote against the source.</p></article><article class="mood"><div class="art"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="112" height="112" role="img" aria-label="Opposing analyst">
+<defs><radialGradient id="t-opposing" cx="0.78" cy="0.86" r="0.85">
+<stop offset="0" stop-color="#24C5FA" stop-opacity="0.95"/><stop offset="0.5" stop-color="#121F9B"/><stop offset="1" stop-color="#040525"/></radialGradient></defs>
+<circle cx="128" cy="128" r="124" fill="url(#t-opposing)"/>
+<circle cx="128" cy="128" r="121" fill="none" stroke="#F0B357" stroke-width="7" stroke-opacity="0.95"/>
+<g transform="translate(36 54) scale(1.62) rotate(0 40 80)" opacity="1">
+<path fill="#F1F8FF" d="M10 90 C25 72 41 53 57 38 C70 26 82 21 93 24 C103 27 109 34 109 44 C109 50 106 55 100 59 C101 54 98 48 94 46 C89 44 84 47 81 52 C75 66 66 74 51 80 L35 85 L55 69 Q57 67 54 68 C41 72 28 82 22 90 L14 94 C11 95 8 93 10 90 Z"/><circle cx="95.6" cy="35.1" r="3.6" fill="#040525"/></g>
+
+<circle cx="204" cy="52" r="26" fill="#040525"/><path d="M190 46 H216 M209 39 L216 46 L209 53 M218 60 H192 M199 53 L192 60 L199 67" stroke="#F0B357" stroke-width="4.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+</div><h3>Opposing analyst</h3><p class="use">Argues the other side and hunts for what the lead missed.</p></article><article class="mood"><div class="art"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="112" height="112" role="img" aria-label="Chair">
+<defs><radialGradient id="t-chair" cx="0.78" cy="0.86" r="0.85">
+<stop offset="0" stop-color="#24C5FA" stop-opacity="0.95"/><stop offset="0.5" stop-color="#121F9B"/><stop offset="1" stop-color="#040525"/></radialGradient></defs>
+<circle cx="128" cy="128" r="124" fill="url(#t-chair)"/>
+<circle cx="128" cy="128" r="121" fill="none" stroke="#3DDC97" stroke-width="7" stroke-opacity="0.95"/>
+<g transform="translate(36 54) scale(1.62) rotate(0 40 80)" opacity="1">
+<path fill="#F1F8FF" d="M10 90 C25 72 41 53 57 38 C70 26 82 21 93 24 C103 27 109 34 109 44 C109 50 106 55 100 59 C101 54 98 48 94 46 C89 44 84 47 81 52 C75 66 66 74 51 80 L35 85 L55 69 Q57 67 54 68 C41 72 28 82 22 90 L14 94 C11 95 8 93 10 90 Z"/><circle cx="95.6" cy="35.1" r="3.6" fill="#040525"/></g>
+
+<circle cx="204" cy="52" r="26" fill="#040525"/><circle cx="204" cy="52" r="15" fill="#3DDC97"/><path d="M197 52 L202 57 L211 47" stroke="#040525" stroke-width="4.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+</div><h3>Chair</h3><p class="use">Weighs both, settles the cases and signs the call.</p></article></div>
+  </section>
+  <section class="cols">
+    <div class="panel">
+      <div class="kicker">Voice</div>
+      <h2>How Kea talks</h2>
+      <p class="say">“Nvidia is the one I like most: at $149.30 it's priced to return about 9.2% a year against the 7.3% I'd want, so it's my Strong Buy.”</p>
+      <p class="say">“My two runs on Rivian didn't fully agree, so treat the conviction lightly.”</p>
+      <p class="say dont">“Nvidia is going to the moon. Buy now!”</p>
+      <ul>
+        <li>First person; the calls are Kea's own. <span>Never “Kea rates…”.</span></li>
+        <li>Every figure comes from the published memo or the desk. <span>No invented numbers.</span></li>
+        <li>Two to four short paragraphs at most; it explains the why.</li>
+        <li>Says what it doesn't know, and when runs disagree.</li>
+        <li>States its own call. It doesn't tell people what to do with their savings.</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <div class="kicker">Rules</div>
+      <h2>Trust before charm</h2>
+      <ul>
+        <li><strong>Calibrated manner.</strong> <span>Cautious on Avoid or low conviction, bullish only on Buy calls with checked figures.</span></li>
+        <li><strong>One mark.</strong> <span>Always the approved feather-cut silhouette plus one eye. No limbs, mouth or costumes.</span></li>
+        <li><strong>Small motion.</strong> <span>Movement stays within 15° and 8% of size. Celebrating plays once, never in a loop.</span></li>
+        <li><strong>Color carries meaning.</strong> <span>The ring uses the rating hues and always appears beside the word.</span></li>
+        <li><strong>Sources stay close.</strong> <span>Charm never hides the evidence; every memo has its sources one tap away.</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <div class="kicker">Palette</div>
+    <h2>Brand field and signals</h2>
+    <div class="swatches" style="margin-top:16px">
+      <div class="sw" style="background:#040525;color:#C7D2EF">Midnight<br>#040525</div>
+      <div class="sw" style="background:#121F9B;color:#F1F8FF">Ultramarine<br>#121F9B</div>
+      <div class="sw" style="background:#24C5FA;color:#040525">Ice<br>#24C5FA</div>
+      <div class="sw" style="background:#3DDC97;color:#04201A">Gain · Buy<br>#3DDC97</div>
+      <div class="sw" style="background:#F0B357;color:#2A1800">Caution · Avoid<br>#F0B357</div>
+      <div class="sw" style="background:#FF6B6B;color:#2A0505">Loss · Strong Avoid<br>#FF6B6B</div>
+    </div>
+  </section>
+
+  <section class="panel refs">
+    <div class="kicker">Context</div>
+    <h2>Why a character, and why a careful one</h2>
+    <p>In 2026, AI assistants moved toward mascots: Meta's Jolly for Muse, OpenAI's Dots and Microsoft's Mico. Researchers warn that a cute agent can earn more trust than it deserves. For a finance analyst that risk is the design constraint: Kea gets character through timing and voice, while its confidence stays tied to the evidence.</p>
+    <ul>
+      <li><a href="https://fortune.com/2026/10/02/meta-openai-ai-agent-mascots-jolly-dots-trust/">Fortune: AI agent mascots and trust</a></li>
+      <li><a href="https://www.fastcompany.com/91620091/big-tech-is-cutewashing-its-ai-agents">Fast Company: Big tech is cutewashing its AI agents</a></li>
+      <li><a href="https://www.creativebloq.com/design/from-microsoft-mico-to-apples-little-finder-guy-why-a-cute-brand-mascot-isnt-enough">Creative Bloq: why a cute mascot isn't enough</a></li>
+      <li><a href="https://www.channelnews.com.au/tech-giants-turn-to-cartoon-mascots-to-humanise-ai-and-build-consumer-trust/">ChannelNews: tech giants turn to cartoon mascots</a></li>
+    </ul>
+    <p style="color:var(--muted);font-size:14px">Files: brand/assets/kea-character/kea-&lt;mood&gt;.svg (vector, 256 px) from scripts/render_kea_character.py. The app draws the same moods live in App/KeaBird.swift.</p>
+  </section>
+</div>

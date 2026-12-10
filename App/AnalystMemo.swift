@@ -1,3 +1,14 @@
+//
+//  AnalystMemo.swift
+//  Kea
+//
+//  `AnalystMemo`: the decoded research memo for one company (rating, cases, reasons, risks,
+//  conditions, sources, checks and drivers), read from `owner/v1/analyst-memo` or the Supabase
+//  copy. `AnalystMemoFormat` formats its dates, percents and prices for display.
+//  Used by AnalystMemoViews, AnalystLedgerViews and AnalystDeskStore.
+//  Design: docs/design/analyst.md
+//
+
 import Foundation
 
 /// One researched memo for a company, in the shape proposed for the research contract
@@ -117,6 +128,41 @@ struct AnalystMemo: Decodable, Identifiable, Equatable {
     let sources: [Source]
     let documentsRead: [DocumentRead]
     let checks: Checks
+    /// Published-memo extras (analyst-desk-v1). Absent in the earlier test fixtures.
+    var thesis: String? = nil
+    var business: String? = nil
+    var drivers: [Driver]? = nil
+    var runsAveraged: Int? = nil
+    var runsAgree: Bool? = nil
+    var singleRunImpliedReturns: [Double]? = nil
+    var crossChecks: CrossChecks? = nil
+
+    /// Code-only valuation checks beside the multiple model: what growth the price needs, and the cash yield.
+    struct CrossChecks: Decodable, Equatable {
+        let reverseDcfGrowth: Double?
+        let ownerEarningsYield: Double?
+        let requiredReturn: Double?
+        let baseCaseGrowth: Double?
+        let agrees: Bool?
+        let note: String?
+    }
+
+    /// One value driver: what decides the value, what the price assumes about it, and its record.
+    struct Driver: Decodable, Equatable, Identifiable {
+        struct Point: Decodable, Equatable { let quarterEnd: String; let value: Double }
+        let name: String
+        let why: String?
+        let measure: String?
+        let unit: String?
+        let latest: String?
+        let direction: String?
+        let whatThePriceAssumes: String?
+        let whatHistoryShows: String?
+        let unknowable: Bool?
+        let citations: [String]?
+        let history: [Point]?
+        var id: String { name }
+    }
 
     var id: String { ticker }
 
@@ -131,6 +177,7 @@ struct AnalystMemo: Decodable, Identifiable, Equatable {
     }
 }
 
+/// Display formatting for memo values. Memo dates are "yyyy-MM-dd" strings read in UTC.
 enum AnalystMemoFormat {
     private static let day: DateFormatter = {
         let formatter = DateFormatter()

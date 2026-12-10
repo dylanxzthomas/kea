@@ -1,3 +1,15 @@
+//
+//  BriefViews.swift
+//  Kea
+//
+//  The brief reader: one research brief (finding, figures, facts, interpretations, questions,
+//  comparisons and sources) with evidence tokens that open the evidence sheet. `BriefRouteView`
+//  resolves a brief id to the current feed or a saved snapshot; `BriefReader` restores the reading
+//  position from ResearchStore. Also the shared rows (`ClaimRow`, `ComparisonRow`, `ReadingBlock`,
+//  `SourceRow`). `BriefReaderLead` is a FOUNDATION block checked off-device.
+//  Design: docs/ui/today-and-updates.md
+//
+
 import SwiftUI
 
 // BEGIN FOUNDATION READER LEAD
@@ -79,6 +91,7 @@ struct BriefRouteView: View {
     }
 }
 
+/// Where the brief being read came from: the live feed, a saved snapshot, or a contract preview.
 enum BriefContext: Equatable {
     case current
     case saved(SavedSnapshot)
@@ -88,11 +101,14 @@ enum BriefContext: Equatable {
     var isPreview: Bool { if case .preview = self { true } else { false } }
 }
 
+/// The evidence id whose sheet is open.
 struct EvidenceSelection: Identifiable, Equatable {
     var evidenceID: String
     var id: String { evidenceID }
 }
 
+/// Reads one brief top to bottom. Saves and restores the reading anchor per brief, expanding the
+/// facts or sources section first if the anchor is inside it.
 struct BriefReader: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
@@ -205,6 +221,8 @@ struct BriefReader: View {
         AccessibilityNotification.Announcement(saving ? "Saved this version to this device" : "Removed from Saved").post()
     }
 
+    /// On first appearance: marks the brief opened and scrolls back to the saved anchor, showing a
+    /// "resumed" note for 5 seconds. Previews skip both.
     private func appear() {
         guard !restored else { return }
         if context.isPreview { restored = true; return }
@@ -580,6 +598,7 @@ struct BriefReader: View {
     }
 }
 
+/// One claim with its kind (source statement or interpretation) and evidence tokens.
 struct ClaimRow: View {
     let claim: ResearchClaim
     let label: String
@@ -817,6 +836,7 @@ struct ComparisonRow: View {
     }
 }
 
+/// A titled group of claims, with a dashed empty state when there are none.
 struct ReadingBlock: View {
     let title: String
     let symbol: String
@@ -844,6 +864,8 @@ struct ReadingBlock: View {
     }
 }
 
+/// One evidence source: its short label (E1, E2…), title, excerpt, owner and date, and whether
+/// it has been viewed.
 struct SourceRow: View {
     @Environment(\.evidenceLabels) private var labels
     let source: ResearchEvidence

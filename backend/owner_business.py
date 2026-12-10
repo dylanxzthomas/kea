@@ -1,4 +1,7 @@
-"""Keep short, source-exact business passages from verified annual reports."""
+"""Keep short, source-exact business passages from verified annual reports.
+
+Design: docs/design/company-research.md
+"""
 import json
 from pathlib import Path
 import re
@@ -52,6 +55,11 @@ def _excerpt(line):
 
 
 def business_passages(text, form):
+    """Extract a short business description and, if present, a revenue sentence with a dollar amount.
+
+    Returns {'business': ..., 'revenue': ...} (revenue optional) or {} when the
+    report's business section is not found.
+    """
     lines = _lines(text, form)
     if not lines:
         return {}
@@ -76,6 +84,7 @@ def business_passages(text, form):
 
 
 class ListedBusinessSources:
+    """Disk cache of business passages from original annual reports, one JSON file per filing."""
     def __init__(self, directory):
         self._directory = Path(directory) / "business-reports"
 
@@ -88,6 +97,7 @@ class ListedBusinessSources:
         return self._directory / f"{cik}-{accession}.json"
 
     def read(self, cik, report, *, now):
+        """Return the cached passages for a report, or None if absent or it fails any check."""
         try:
             path = self._path(cik, report)
             with path.open("rb") as stream:
@@ -113,6 +123,7 @@ class ListedBusinessSources:
             return None
 
     def acquire(self, cik, report, documents):
+        """Fetch an annual report, extract business passages and cache them atomically; None if none found."""
         path = self._path(cik, report)
         reply, retrieved_at = documents._acquire(report["document_url"], published_at=report["filed_at"])
         text, digest = _normalize_snapshot(reply.body, reply.content_type)

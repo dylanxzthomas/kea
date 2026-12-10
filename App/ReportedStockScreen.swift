@@ -1,3 +1,17 @@
+//
+//  ReportedStockScreen.swift
+//  Kea
+//
+//  The stock screener: ranks SEC-reported companies by a reported figure (growth, margins, leverage,
+//  cash-flow margins) with optional growth/margin minimums and an industry scope. Results come from the
+//  owner route `owner/v1/stock-screen` when connected, otherwise from the bundled screen archive in
+//  IncludedFinancials (`IncludedReportedScreens`). Choices persist in UserDefaults (`reportedStockScreen.*`).
+//  Includes presets, a two-company comparison and the industry picker. The FOUNDATION block is
+//  extracted by test scripts.
+//  Design: docs/design/company-research.md
+//  Design: docs/ui/tools.md
+//
+
 import SwiftUI
 
 // BEGIN FOUNDATION SCREEN RESULT PRESENTATION
@@ -162,6 +176,7 @@ enum ReportedScreenPreset: String, CaseIterable, Identifiable {
 }
 // END FOUNDATION SCREEN RESULT PRESENTATION
 
+// MARK: - Screen view
 extension ReportedScreenPreset {
     /// The ranked figure is a change only for metrics that compare two reporting periods.
     static func figureTint(_ rate: Decimal, metric: ReportedScreenMetric) -> Color {
@@ -172,6 +187,9 @@ extension ReportedScreenPreset {
     }
 }
 
+/// The screener page. Shows bundled results immediately, then the connected result for the current
+/// request (session, selection, industry readiness, retry). A connected result is kept only if it matches
+/// the selection and is not older than the last one recorded for it (`ScreenResultHistory.record`).
 struct ReportedStockScreenView: View {
     let originTab: AppTab
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -643,6 +661,8 @@ struct ReportedStockScreenView: View {
         includedIndustries = result.1
     }
 
+    /// Reads the connected screen for `key`. Drops the result if the request changed meanwhile; a nil
+    /// receipt means the server does not support this screen (`unsupported`).
     @MainActor private func fetch(_ key: Request) async {
         guard key.connected, key.industryReady, key == request else { return }
         let id = UUID()
@@ -811,6 +831,9 @@ private struct ScreenComparisonSnapshot {
     }
 }
 
+// MARK: - Comparison, figures and industry picker
+
+/// Side-by-side view of two chosen screen results.
 private struct ScreenComparisonSheet: View {
     let snapshot: ScreenComparisonSnapshot
     let close: () -> Void
@@ -863,6 +886,7 @@ private struct ScreenComparisonSheet: View {
     }
 }
 
+/// The filed figures behind one result row.
 private struct ScreenResultFigures: View {
     let row: ReportedStockScreenReceipt.Result
     let metric: ReportedScreenMetric
@@ -920,6 +944,7 @@ private struct ScreenResultFigures: View {
     }
 }
 
+/// Searchable list of industries; selecting nil clears the scope.
 private struct StockScreenIndustryPicker: View {
     let options: [ReportedScreenIndustries.Option]
     let selectedCode: String?

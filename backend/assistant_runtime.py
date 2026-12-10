@@ -1,4 +1,14 @@
-"""Explicit private assistant assembly. Import and default dry-run perform no work."""
+"""Explicit private assistant assembly. Import and default dry-run perform no work.
+
+`main --serve` loads the JSON manifest, checks the budget ledger, reads the
+provider key and OWNER_RESEARCH_TOKEN, and `build_runtime` wires every owner
+capability (SEC, prices, brokerage, listings, watches, analyst desk and chat,
+Supabase members) into one `PrivateAssistantService` on 127.0.0.1. With the
+filing watch on, a background thread re-warms SEC financials every
+FINANCIAL_REFRESH_SECONDS (4 h).
+
+Design: docs/design/backend-services.md
+"""
 from __future__ import annotations
 
 import argparse
@@ -45,7 +55,7 @@ from .owner_generation import (PreparedResearchPlan, PreparedMetadataService,
                                GenerationDependencies, OwnerGenerationService)
 from .owner_quarter_report import OwnerQuarterReport, QuarterReportBusy, QuarterReportUnavailable
 from .owner_jobs import JobStore
-from .owner_market import AlpacaIEXClient, OwnerMarketData
+from .owner_market import AlpacaIEXClient, AlphaVantageMarketData, OwnerMarketData
 from .owner_auto_generation import AutoIssuerPolicy, OwnerAutoGenerationService
 from .source_planner import PassageRule, SelectionRule
 from .question_provider import OpenAIEvidenceQuestionProvider
@@ -66,6 +76,7 @@ FINANCIAL_REFRESH_SYMBOLS = (*WATCH_SYMBOLS, *_OTHER_FINANCIAL_ISSUERS.values())
 
 
 class RuntimeConfigurationError(ValueError):
+    """The runtime manifest, paths, credentials or ledger state are not acceptable to serve."""
     pass
 
 
@@ -102,6 +113,10 @@ def _private(path, *, directory=False):
 
 @dataclass(frozen=True)
 class QuestionSettings:
+    """Model, rate card and per-attempt limits for evidence questions.
+
+    The rate card must be for the same model and one attempt may cost at most $0.20.
+    """
     model: str
     rates: RateCard
     execution: ExecutionLimits
@@ -118,6 +133,10 @@ class QuestionSettings:
 
 @dataclass(frozen=True)
 class MarketSettings:
+    """Names of the two environment variables holding Alpaca IEX credentials.
+
+    Only the variable names live in the manifest; values are read at serve time.
+    """
     key_id_env: str
     secret_key_env: str
 
@@ -129,6 +148,11 @@ class MarketSettings:
             raise RuntimeConfigurationError("Market data needs two dedicated server credential variables.")
 
     def owner_data(self, environment, *, other_credentials):
+        """Return an Alpaca-backed OwnerMarketData, or None if the keys are missing or reused.
+
+        Keys equal to each other or to any credential in `other_credentials` are
+        refused (None) rather than raising, so the server still starts without prices.
+        """
         key_id = environment.get(self.key_id_env, "")
         secret = environment.get(self.secret_key_env, "")
         if key_id == secret or any(value in other_credentials for value in (key_id, secret)):
@@ -148,6 +172,11 @@ def _market_settings(value):
 
 @dataclass(frozen=True)
 class BrokerageSettings:
+    """Names of the environment variables holding SnapTrade credentials.
+
+    Two names select the personal reader; adding the user id/secret pair selects the
+    commercial reader. All names must be distinct and never OWNER_RESEARCH_TOKEN.
+    """
     client_id_env: str
     consumer_key_env: str
     user_id_env: str | None = None
@@ -166,6 +195,7 @@ class BrokerageSettings:
             raise RuntimeConfigurationError("Brokerage reads require dedicated credential names.")
 
     def owner_brokerage(self, environment, *, other_credentials):
+        """Return a read-only OwnerBrokerage, or None if any credential is reused or invalid."""
         credentials = tuple(environment.get(name, "") for name in self.credential_names)
         if any(credential in other_credentials for credential in credentials):
             return None
@@ -192,6 +222,13 @@ def _brokerage_settings(value):
 
 @dataclass(frozen=True)
 class RuntimeConfig:
+    """Validated private runtime manifest (schema `private-assistant-runtime-v1`).
+
+    Construction checks the budget period and cap (at most $20, within the authorized
+    remainder), the single provider credential source, that every market, brokerage
+    and analyst credential name is distinct, that every prepared plan and auto policy
+    uses the same period and cap, and (via `check_paths`) that databases are private.
+    """
     research_db: Path
     cost_db: Path
     job_db: Path
@@ -291,6 +328,12 @@ class RuntimeConfig:
         self.check_paths()
 
     def check_paths(self):
+        """Check the three databases and SEC cache are canonical, separate and operator-private.
+
+        Parents must be operator-owned with no group/other access, existing files must be
+        owner read/write with no group/other access and not hardlinks of each other, and
+        the research and cost databases must already exist.
+        """
         paths = (self.research_db, self.cost_db, self.job_db)
         if any(not isinstance(p, Path) or not p.is_absolute() or p != p.resolve() for p in (*paths, self.sec_cache_dir)):
             raise RuntimeConfigurationError("Use canonical explicit database/cache paths.")
@@ -460,6 +503,11 @@ class AssistantRuntime:
         self._financial_thread = None
 
     def start(self):
+        """Bind the loopback server, start the assistant worker, then serve in a thread.
+
+        If the worker cannot take its lock the server is closed again. With the filing
+        watch enabled, also starts the background financial refresh thread.
+        """
         if self.server is not None:
             raise RuntimeConfigurationError("This runtime is already started.")
         policy = PrivateHTTPSOriginPolicy(self.config.https_origins) if self.config.https_origins else None
@@ -525,6 +573,12 @@ class AssistantRuntime:
             delay = FINANCIAL_REFRESH_SECONDS
 
     def close(self):
+        """Stop the refresh thread, admission and HTTP server, then the worker.
+
+        Must not run on the serving thread. If a bounded job is still running, waits for
+        it to finish rather than releasing the worker lock early, then closes the news
+        and calendar providers.
+        """
         if self._server_thread is threading.current_thread():
             raise RuntimeConfigurationError("Shutdown must run outside the HTTP serving thread.")
         self._financial_stop.set()
@@ -634,6 +688,13 @@ def build_runtime(config, *, api_key, token, market_environment=None):
     market_credentials = tuple(market_environment.get(name) for name in market_names)
     if config.market_settings is not None:
         market_data = config.market_settings.owner_data(market_environment, other_credentials=(api_key, token))
+    # Without Alpaca keys, charts and quotes come from the analyst's Alpha Vantage client (one shared
+    # cache, daily closes only, personal use). The analyst still prefers Alpaca when it is configured.
+    from .analyst.runtime import shared_alpha_closes
+    alpha_closes = shared_alpha_closes(config, market_environment)
+    alpaca_data = market_data
+    if market_data is None and alpha_closes is not None:
+        market_data = AlphaVantageMarketData(alpha_closes)
     if config.brokerage_settings is not None:
         brokerage = config.brokerage_settings.owner_brokerage(market_environment,
                                                               other_credentials=(api_key, token, *market_credentials))
@@ -671,6 +732,13 @@ def build_runtime(config, *, api_key, token, market_environment=None):
                                       question_policy=policy, generation=generation,
                                       admission_period=(config.period_start, config.period_end), open_ended=config.open_ended,
                                       filing_watch=watch, listing_watch=listing_watch)
+    from .analyst.runtime import build_analyst
+    service.analyst_desk, service.analyst_chat = build_analyst(config, api_key=api_key, budget=budget, sec_client=sec,
+                                                               environ=market_environment, market_data=alpaca_data,
+                                                               alpha_closes=alpha_closes)
+    # Signed-in Kea users (Supabase): on only when SUPABASE_URL and SUPABASE_ANON_KEY are set.
+    from .accounts import from_environ as kea_accounts
+    service.kea_users, service.kea_usage = kea_accounts(market_environment, state_dir=Path(config.job_db).parent / "kea-users")
     return AssistantRuntime(config, service, token, background_documents=background_documents,
                             issuer_news=issuer_news, issuer_calendar=issuer_calendar)
 
@@ -690,6 +758,11 @@ def _credentials(config, environment):
 
 
 def main(argv=None, *, out=None, err=None, environment=None):
+    """CLI entry point: dry-run validates `--config`; `--serve` runs until SIGINT/SIGTERM.
+
+    Returns 0 on clean exit and 1 on any failure. Error output never includes
+    credentials, contact details or provider responses.
+    """
     out, err = out or sys.stdout, err or sys.stderr
     parser = argparse.ArgumentParser(description=__doc__, epilog="Shutdown stops admission and lets an active bounded job finish and record its state before process exit.")
     parser.add_argument("--config", type=Path, required=True)

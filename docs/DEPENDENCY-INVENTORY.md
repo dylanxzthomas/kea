@@ -1,5 +1,7 @@
 # Release dependency inventory
 
+> **Stale (December 10, 2026).** Missing the services added since November 28 (Supabase, PostHog, Anthropic, OpenAI). See [operations](design/operations.md). Status of every doc: [docs index](README.md).
+
 November 18, 2026. This is a source inventory, not a completed vulnerability audit or Xcode signed-archive privacy report.
 
 | Surface | Current dependency | Data/access and review scope |

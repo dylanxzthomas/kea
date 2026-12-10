@@ -1,4 +1,7 @@
-"""Read-only company discovery and issuer records from the SEC's public stock listing data."""
+"""Read-only company discovery and issuer records from the SEC's public stock listing data.
+
+Design: docs/design/data-sources.md
+"""
 from collections import Counter, OrderedDict
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, DecimalException
@@ -83,12 +86,18 @@ def _issuer_cik(value):
 
 
 def listing_search_response(listings=(), captured_at=None):
+    """Build the `sec-listing-search-v1` receipt; status is `unavailable` when no catalog time is given."""
     return {"schema_version": "sec-listing-search-v1",
             "status": "available" if captured_at is not None else "unavailable",
             "retrieved_at": captured_at, "listings": list(listings)}
 
 
 def holding_queries(values):
+    """Parse 1-10 `TICKER@Exchange` strings into `(symbol, exchange)` pairs.
+
+    Raises ValueError for bad syntax, unknown exchanges or duplicates (`.` and `-` in
+    tickers are treated as the same).
+    """
     if not 1 <= len(values) <= _HOLDINGS_LIMIT:
         raise ValueError("Select up to ten exact held listings.")
     identities = []
@@ -103,6 +112,7 @@ def holding_queries(values):
 
 
 def holdings_response(identities):
+    """Build a `sec-holdings-filings-v1` receipt with every holding initially `unavailable`."""
     return {"schema_version": "sec-holdings-filings-v1", "results": [
         {"requested_symbol": symbol, "exchange": exchange, "status": "unavailable", "listing": None,
          "filings_retrieved_at": None, "filings": []}
@@ -111,6 +121,7 @@ def holdings_response(identities):
 
 
 def _catalog(payload):
+    """Parse SEC company_tickers_exchange.json into `{(symbol, cik, exchange): listing}` for NYSE/Nasdaq/NYSE American."""
     fields = payload.get("fields")
     rows = payload.get("data")
     if (type(fields) is not list or len(fields) != len(_FIELDS) or any(field not in fields for field in _FIELDS)
@@ -136,6 +147,7 @@ def _catalog(payload):
 
 
 def _search(listings, query):
+    """Rank listings: exact ticker, ticker prefix, name prefix, then all name tokens; top 12."""
     text = " ".join(query.casefold().split())
     ticker = text.replace(".", "-")
     ranked = []
@@ -157,6 +169,11 @@ def _search(listings, query):
 
 
 def _filed_records(listing, snapshot):
+    """Return the issuer's recent periodic/current-report filings, newest first.
+
+    Raises ListingNotFound if the submissions no longer list this ticker. Filings dated
+    after the snapshot and accessions reported with conflicting details are dropped.
+    """
     payload = snapshot.payload
     tickers = payload.get("tickers")
     if (_issuer_cik(payload.get("cik")) != listing["cik"] or type(tickers) is not list
@@ -259,6 +276,12 @@ def _collect_changes(groups, projection, facts, cik, as_of):
 
 
 def _issuer_financials(listing, payload, captured_at, *, compared_accession=None, extended=False, as_reported=False):
+    """Project SEC company facts into annual/quarterly metric points, statements and reported changes.
+
+    `extended` raises the history depth; `as_reported` keeps the filing's own currency
+    (otherwise only USD metrics are kept); `compared_accession` restricts the output
+    to the period-over-period comparison filed in that one accession.
+    """
     if _issuer_cik(payload.get("cik")) != listing["cik"] or not isinstance(payload.get("facts"), dict):
         raise ValueError("SEC facts do not match the selected issuer.")
     facts = payload["facts"]
@@ -297,6 +320,12 @@ def _empty_financial_fields(retrieved_at=None):
 
 
 class OwnerSECListings:
+    """Owner routes over the SEC listing catalog: search, issuer detail, reports, screens and holdings.
+
+    The catalog is cached in memory and on disk for one day; company facts are read
+    from the history archive when under a day old, otherwise re-downloaded and indexed.
+    """
+
     def __init__(self, sec_client, *, now=utc_now, history_archive=None, earnings_archive=None, report_documents=None):
         self._sec = sec_client
         self._now = now
@@ -353,6 +382,10 @@ class OwnerSECListings:
                     pass
 
     def _current(self, deadline):
+        """Return `(captured_at, listings)` from memory, disk or the SEC, refreshing after one day.
+
+        On a failed refresh the stale catalog (or None) is returned rather than raising.
+        """
         now = _clock(self._now())
         cached = self._cached
         if cached is not None and now - _clock(cached[0]) <= _CATALOG_TTL:
@@ -377,6 +410,7 @@ class OwnerSECListings:
             self._lock.release()
 
     def search(self, query):
+        """Search the catalog by ticker or company name (query up to 96 printable chars)."""
         if (not isinstance(query, str) or not 0 < len(query) <= _QUERY_LENGTH or not query.strip()
                 or not query.isprintable() or not any(ch.isalnum() for ch in query)):
             raise ValueError("Choose a ticker or company name.")
@@ -387,6 +421,7 @@ class OwnerSECListings:
         return listing_search_response(_search(listings, query), captured_at=captured_at)
 
     def stock_screen(self, metric, period, *, expanded=False, criteria=None, industry_code=None):
+        """Run a reported-figures screen over archived history; raises ResearchError without catalog or archive."""
         catalog = self._current(self._sec.monotonic() + _SEARCH_SECONDS)
         if catalog is None or self._history_archive is None:
             raise ResearchError("The reported screen cannot verify SEC listings and history.")
@@ -403,6 +438,7 @@ class OwnerSECListings:
         return valuation_reference(self._history_archive, company, now=self._now())
 
     def industry_peers(self, symbol, cik, exchange):
+        """Return same-industry peers for a confirmed listing from the SEC industry index."""
         deadline = self._sec.monotonic() + _SEARCH_SECONDS
         current = self._current(deadline)
         if current is None or self._industry_index is None:
@@ -415,6 +451,11 @@ class OwnerSECListings:
         return trailing_financials(self._history_archive, company, now=self._now())
 
     def analyst_evidence(self, symbol, cik, exchange, *, retained_snapshot=None):
+        """Bundle filed financials, archived earnings releases and insider history for the analyst.
+
+        Status is `newer_archived_earnings` when an archived release covers a later period
+        than the latest filed report, `available` when filings exist, else `unavailable`.
+        """
         listing = self.confirmed_listing(symbol, cik, exchange)
         now = self._now()
         financials = filing_evidence(self._history_archive, cik, now=now, retained_snapshot=retained_snapshot)
@@ -439,6 +480,12 @@ class OwnerSECListings:
 
     def _reported_financial_fields(self, listing, deadline, *, compared_accession=None, extended=False, as_reported=False,
                                    refresh_missing_comparison=False):
+        """Return financial fields from the archived company-facts snapshot or a fresh SEC download.
+
+        Uses the archive when its hash checks out and it is under one day old (and, if
+        `refresh_missing_comparison`, already has a comparison). Failures fall back to the
+        archived result or empty fields; never raises for source errors.
+        """
         cik = listing["cik"]
         now = self._now()
         url = f"{SEC_FACTS_BASE}{cik}.json"
@@ -473,6 +520,11 @@ class OwnerSECListings:
         return reported
 
     def _confirmed(self, symbol, cik, exchange, deadline, *, market=False):
+        """Return the catalog listing for an exact (symbol, CIK, exchange) or raise ListingNotFound.
+
+        With `market=True` the catalog must be under a day old and the symbol unique
+        across exchanges, so a quote cannot be attached to the wrong issuer.
+        """
         if (not isinstance(symbol, str) or not _SYMBOL.fullmatch(symbol)
                 or not isinstance(cik, str) or not _CIK.fullmatch(cik) or int(cik) == 0
                 or not isinstance(exchange, str) or exchange not in _EXCHANGES):
@@ -491,6 +543,7 @@ class OwnerSECListings:
         return self._confirmed(symbol, cik, exchange, self._sec.monotonic() + _SEARCH_SECONDS)
 
     def archived_earnings(self):
+        """Return archived earnings releases for every issuer in LISTED_EARNINGS_ISSUERS, keyed `cik:symbol:exchange`."""
         releases = {}
         if self._earnings_archive is not None:
             for symbol, (cik, exchange) in LISTED_EARNINGS_ISSUERS.items():
@@ -510,6 +563,7 @@ class OwnerSECListings:
         return refresh_recent_insider(self._insider, self._sec, listing, now=self._now, limit=1)
 
     def watched_filings(self, symbol, cik, exchange):
+        """Return `(retrieved_at, filings)` from a fresh (uncached) submissions read, newest 12 filings."""
         deadline = self._sec.monotonic() + _DETAIL_SECONDS
         listing = self._confirmed(symbol, cik, exchange, deadline)
         snapshot = self._sec.submissions_snapshot(listing, deadline=deadline, maximum_bytes=MAX_LISTING_SUBMISSIONS_BYTES,
@@ -517,6 +571,11 @@ class OwnerSECListings:
         return snapshot.retrieved_at, _filed_records(listing, snapshot)[:_LISTING_LIMIT]
 
     def report_changes(self, symbol, cik, exchange, accession, *, as_reported=False):
+        """Return the `sec-listing-report-v1` comparison for one 10-K/10-Q/20-F/40-F accession.
+
+        Adds management context when retained or acquirable; acquisition is retried at
+        most every 120 s per filing and only when at least 2 s of the deadline remain.
+        """
         if not isinstance(accession, str) or _ACCESSION.fullmatch(accession) is None:
             raise ValueError("Choose an exact SEC report.")
         deadline = self._sec.monotonic() + _DETAIL_SECONDS
@@ -586,6 +645,11 @@ class OwnerSECListings:
         return {"financials_retrieved_at": checked, "comparison": report}
 
     def detail(self, symbol, cik, exchange, *, extended=False, as_reported=False):
+        """Return the `sec-listing-detail-v1` record: filings, company profile, business passages and financials.
+
+        Re-raises ListingNotFound; any other filing-read failure returns the partial
+        record without financials rather than raising.
+        """
         deadline = self._sec.monotonic() + _DETAIL_SECONDS
         listing = self._confirmed(symbol, cik, exchange, deadline)
         record = {"schema_version": "sec-listing-detail-v1", "listing": listing, "filings_retrieved_at": None,
@@ -635,6 +699,7 @@ class OwnerSECListings:
         return self._management.read(cik, filing, now=self._now())
 
     def holdings_filings(self, identities):
+        """Return the three newest filings for each held listing; unmatched holdings are `unconfirmed`."""
         result = holdings_response(identities)
         deadline = self._sec.monotonic() + _DETAIL_SECONDS
         matches = self._held_listings(identities, deadline)
@@ -659,6 +724,10 @@ class OwnerSECListings:
         return self._held_listings(identities, self._sec.monotonic() + _SEARCH_SECONDS, market=True)
 
     def _held_listings(self, identities, deadline, *, market=False):
+        """Match `(ticker, exchange)` pairs to unique catalog listings, or None per pair if ambiguous.
+
+        Returns None overall when the catalog is unavailable (or over a day old with `market`).
+        """
         catalog = self._current(deadline)
         if catalog is None or (market and _clock(self._now()) - _clock(catalog[0]) > _CATALOG_TTL):
             return None

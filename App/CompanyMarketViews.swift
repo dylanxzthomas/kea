@@ -1,3 +1,15 @@
+//
+//  CompanyMarketViews.swift
+//  Kea
+//
+//  Company price views: `CompanyMarketSection` (price, change, range chart with scrub, filing
+//  markers, benchmark comparison), the range picker and a Debug gallery of synthetic states.
+//  Reads through a `CompanyMarketSource` injected in the environment per server session.
+//  Refreshes every 15 seconds while visible; the benchmark every 25 s (1D) or 120 s.
+//  Design: docs/ui/company.md
+//  Design: docs/design/company-research.md
+//
+
 import Charts
 import SwiftUI
 
@@ -69,6 +81,7 @@ struct MarketNextAction {
     let action: () -> Void
 }
 
+/// The price block on a company page.
 struct CompanyMarketSection: View {
     /// The ticker this section prices: a directory company's symbol, or a wider listing's exact SEC ticker.
     private let symbol: String
@@ -117,6 +130,8 @@ struct CompanyMarketSection: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     /// Kept across companies, so switching compares like with like.
     @AppStorage("company.market.range") private var rangeRaw = MarketRange.month.rawValue
+    /// Set when the server prices from daily closes (no intraday), so 1D is not offered.
+    @AppStorage("company.market.dailyOnly") private var dailyOnly = false
     @State private var result: (key: String, phase: Phase)?
     @State private var attempt = 0
     @State private var selectedBenchmark: MarketBenchmark.Fund?
@@ -143,7 +158,10 @@ struct CompanyMarketSection: View {
         }
     }
 
-    private var range: MarketRange { MarketRange(rawValue: rangeRaw) ?? .month }
+    private var range: MarketRange {
+        let chosen = MarketRange(rawValue: rangeRaw) ?? .month
+        return dailyOnly && chosen == .day ? .month : chosen
+    }
     private var key: String { "\(isSample ? "sample" : source?.id ?? "none")|\(symbol)|\(range.rawValue)" }
     private var refreshID: String { key + "|\(attempt)" }
     private var phase: Phase? {
@@ -292,6 +310,8 @@ struct CompanyMarketSection: View {
         .accessibilityIdentifier("company.market.filings")
     }
 
+    /// Loads the benchmark fund's series and re-reads it every 25 seconds (1D) or 120 seconds while
+    /// the key is unchanged and the feed has data.
     private func loadBenchmark(key: String, range: MarketRange, fund: MarketBenchmark.Fund) async {
         if isSample {
             benchmarkResult = (key, SampleMarketSeries.snapshot(symbol: fund.rawValue, range: range))
@@ -354,7 +374,8 @@ struct CompanyMarketSection: View {
     private var rangePicker: some View {
         MarketRangePicker(selection: Binding(
             get: { range },
-            set: { new in withMotion(reduceMotion: reduceMotion) { rangeRaw = new.rawValue } }))
+            set: { new in withMotion(reduceMotion: reduceMotion) { rangeRaw = new.rawValue } }),
+                          ranges: dailyOnly ? MarketRange.allCases.filter { $0 != .day } : MarketRange.allCases)
     }
 
     private func unavailableMessage(_ snapshot: MarketSnapshot) -> String {
@@ -362,6 +383,7 @@ struct CompanyMarketSection: View {
         return "The feed returned no price for this range."
     }
 
+    /// Reloads the price every 15 seconds while the section is visible and the last read succeeded.
     private func refreshWhileVisible() async {
         while !Task.isCancelled {
             await load()
@@ -385,6 +407,8 @@ struct CompanyMarketSection: View {
                 result = (requested, .failed(MarketDataError.mismatchedTicker.errorDescription ?? ""))
                 return
             }
+            // A daily-close source (feed names a "close") can't draw intraday; drop 1D from the picker.
+            if let feed = snapshot.feed { dailyOnly = feed.localizedCaseInsensitiveContains("close") }
             switch snapshot.availability {
             case .notConfigured:
                 result = (requested, .notConfigured)
@@ -431,6 +455,7 @@ struct CompanyMarketSection: View {
 
 // MARK: - Price, change and chart
 
+/// The price line with touch scrubbing, the selected point's readout and filing markers.
 private struct MarketPriceChart: View {
     static let chartHeight: CGFloat = 190
 
@@ -767,6 +792,7 @@ private struct MarketPriceChart: View {
     }
 }
 
+/// The stock's percent change against SPY or QQQ over the selected range.
 private struct MarketBenchmarkChart: View {
     let comparison: MarketBenchmark
     let ticker: String
@@ -878,8 +904,11 @@ private struct MarketSourceLine: View {
 
 // MARK: - Range control
 
+/// Segmented 1D/1W/1M/3M/1Y control.
 struct MarketRangePicker: View {
     @Binding var selection: MarketRange
+    /// Ranges the current price source can draw; daily-close sources have no intraday 1D.
+    var ranges: [MarketRange] = MarketRange.allCases
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -890,7 +919,7 @@ struct MarketRangePicker: View {
     }
 
     private var buttons: some View {
-        ForEach(MarketRange.allCases) { range in
+        ForEach(ranges) { range in
             let selected = range == selection
             Button { selection = range } label: {
                 Text(range.rawValue)
@@ -978,6 +1007,8 @@ enum MarketSyntheticScenario: String, CaseIterable, Identifiable {
     }
 }
 
+/// Debug gallery of `MarketSyntheticScenario` states (priced, partial, unavailable, failing,
+/// wrong ticker, slow).
 struct MarketPreviewGallery: View {
     var body: some View {
         List {

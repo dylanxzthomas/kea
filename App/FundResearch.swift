@@ -1,6 +1,21 @@
+//
+//  FundResearch.swift
+//  Kea
+//
+//  Fund research for QQQ: `FundResearch` (sec-fund-profile-v1, from the fund's SEC filings) and
+//  `FundIssuerHoldings` (issuer-fund-holdings-v1, from Invesco's page), both bundled JSON in
+//  `IncludedFinancials/` and checked on load. `FundPortfolioOverlap` finds which top-10 holdings the
+//  user also holds in linked accounts. Views: `FundResearchView` and the overlap card.
+//  Design: docs/design/company-research.md
+//  Design: docs/ui/company.md
+//
+
 import Foundation
 
+/// A fund's profile: expense ratio, net assets, top 10 holdings with weights and the source
+/// filings with SHA-256 hashes. Only QQQ is supported.
 struct FundResearch: Decodable {
+    /// A decimal decoded from a string exactly as published (no float parsing).
     struct PublishedDecimal: Decodable {
         let value: Decimal
 
@@ -15,6 +30,7 @@ struct FundResearch: Decodable {
         }
     }
 
+    /// One holding, identified by CUSIP (9 characters) or ISIN (12).
     struct Holding: Decodable, Identifiable {
         let name: String
         let securityId: String
@@ -50,6 +66,7 @@ struct FundResearch: Decodable {
 
     var topWeight: Decimal { holdings.reduce(0) { $0 + $1.weightPercent.value } }
 
+    /// The bundled QQQ profile, or nil if it fails verification.
     static let included: Self? = {
         guard let url = Bundle.main.url(forResource: "Fund-QQQ", withExtension: "json", subdirectory: "IncludedFinancials"),
               let data = try? Data(contentsOf: url) else { return nil }
@@ -63,6 +80,7 @@ struct FundResearch: Decodable {
         return included
     }
 
+    /// QQQ, if a brokerage position is the USD Nasdaq ETF.
     static func heldListing(for position: BrokeragePortfolioReceipt.Position) -> SECListing? {
         guard position.kind == .etf, position.ticker == qqq.symbol, position.currency == "USD",
               HeldSECListing.secExchange(mic: position.exchange) == qqq.exchange else { return nil }
@@ -74,6 +92,9 @@ struct FundResearch: Decodable {
         return listings.filter { $0.symbol.hasPrefix(query.uppercased()) || $0.name.localizedCaseInsensitiveContains(query) }
     }
 
+    /// Decodes and checks a profile: QQQ against the Nasdaq-100, exactly 10 distinct holdings in
+    /// descending weight, each value matching its weight of net assets, dates in order, known source
+    /// URLs and hashes.
     static func verified(_ data: Data, now: Date) -> Self? {
         guard data.count <= 20_000, let report = try? ResearchJSON.decoder.decode(Self.self, from: data),
               report.schemaVersion == "sec-fund-profile-v1", report.listing == qqq, report.benchmark == "Nasdaq-100",
@@ -110,6 +131,7 @@ struct FundResearch: Decodable {
     ]
 }
 
+/// The fund issuer's own (Invesco) top-10 list, used when it is at least as recent as the SEC one.
 struct FundIssuerHoldings: Decodable {
     static let page = "https://www.invesco.com/qqq-etf/en/about.html#top-10-holdings"
     let schemaVersion: String
@@ -146,6 +168,7 @@ struct FundIssuerHoldings: Decodable {
     }
 }
 
+/// Which of a fund's top holdings the user holds directly, and their combined fund weight.
 struct FundPortfolioOverlap {
     struct Security: Hashable {
         let symbol: String
@@ -158,6 +181,7 @@ struct FundPortfolioOverlap {
     let holdingsAsOf: String
     let sourceName: String
 
+    /// Nil unless the user holds the fund and at least one of its top holdings.
     static func make(fund: FundResearch, issuer: FundIssuerHoldings?, securities: Set<Security>) -> Self? {
         guard securities.contains(.init(symbol: fund.listing.symbol, cik: fund.listing.cik)) else { return nil }
         let newer = issuer.flatMap { $0.holdingsAsOf >= fund.holdingsAsOf ? $0 : nil }
@@ -171,6 +195,7 @@ struct FundPortfolioOverlap {
                      holdingsAsOf: newer?.holdingsAsOf ?? fund.holdingsAsOf, sourceName: newer == nil ? "SEC" : "Invesco")
     }
 
+    /// USD Nasdaq positions with positive quantity in linked accounts, as (ticker, CIK).
     static func linked(_ accounts: [BrokeragePortfolioReceipt.Account]) -> Set<Security> {
         Set(accounts.flatMap { $0.positions ?? [] }.compactMap { position in
             guard position.currency == "USD",
@@ -190,6 +215,7 @@ struct FundPortfolioOverlap {
 #if os(iOS)
 import SwiftUI
 
+/// The QQQ overlap card on the fund page.
 struct FundPortfolioOverlapCard: View {
     let overlap: FundPortfolioOverlap
     @Environment(\.locale) private var locale
@@ -214,6 +240,8 @@ struct FundPortfolioOverlapCard: View {
     }
 }
 
+/// The fund page: price (when the server can read listing markets), profile figures, top
+/// holdings (SEC or issuer list) and source filings.
 struct FundResearchView: View {
     let fund: FundResearch
     @EnvironmentObject private var owner: OwnerResearchStore

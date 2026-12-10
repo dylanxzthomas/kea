@@ -1,3 +1,16 @@
+//
+//  OwnerDraftReader.swift
+//  Kea
+//
+//  The reader for one private research brief (`OwnerDraft`) from the owner server or a copy saved on
+//  this device. `OwnerDraftRouteView` resolves the route to a version, `OwnerDraftReader` lays out the
+//  brief (lead figure or interpretation, quotes, open questions, sources, technical record) and the
+//  status and evidence sheets show the exact source excerpts behind each claim. The FOUNDATION blocks
+//  (`OwnerBriefPresentation`, `OwnerDraftRouteIdentity`) are extracted by test scripts.
+//  Design: docs/design/company-research.md
+//  Design: docs/ui/company.md
+//
+
 import SwiftUI
 
 // Private draft reader and its evidence sheet.
@@ -321,6 +334,7 @@ struct OwnerDraftRouteView: View {
     }
 }
 
+/// What the evidence sheet opens on: one source and the quotes the tapped claim drew from it.
 struct OwnerEvidenceSelection: Identifiable, Equatable {
     let evidenceID: String
     /// The exact quotes the tapped claim or figure takes from this source.
@@ -449,6 +463,8 @@ private extension View {
 
 // MARK: - Reader
 
+/// The brief itself. Remembers the reading position (`OwnerReaderLayout`), which sources were opened,
+/// and which quote/comparison disclosures are expanded; offers the status, ask, provenance and limits sheets.
 struct OwnerDraftReader: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var figures: OwnerDeskFigures
@@ -1404,6 +1420,7 @@ struct OwnerDetailRow: View {
     }
 }
 
+/// One source line in the brief's source list, dimmed once the reader has opened it.
 struct OwnerSourceRow: View {
     let label: String
     let source: OwnerDraftSource

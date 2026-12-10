@@ -116,7 +116,7 @@ import Foundation
 
         // Core companies (CLAUDE-97): who pays and a dated current focus, a few short lines each.
         let figure97 = #"[$€£¥]|\d[\d,]*\.\d|\d{1,3}(,\d{3})+|\b\d+\s*(%|percent|billion|million|thousand|trillion)\b|\b(19|20)\d{2}\b"#
-        precondition(CompanyAboutProfile.storyOrder == ["What it does", "How it makes money", "Who pays", "Brief history", "Current focus"])
+        precondition(CompanyAboutProfile.storyOrder == ["Business overview", "Revenue model", "Customer base", "Corporate history", "Strategic priorities"])
         for symbol in ["NVDA", "AAPL", "GOOG", "GOOGL", "TSM", "ANT"] {
             let profile = CompanyAboutProfile.lookup(directory.first { $0.symbol == symbol }!)!
             precondition((1...3).contains(profile.whoPays.count) && profile.howItMakesMoney.count <= 3, "\(symbol) keeps a few short lines")

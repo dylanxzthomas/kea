@@ -1,4 +1,7 @@
-"""A dated U.S. Treasury reference for USD valuation assumptions."""
+"""A dated U.S. Treasury reference for USD valuation assumptions.
+
+Design: docs/design/data-sources.md
+"""
 import csv
 from datetime import date, timedelta
 from decimal import Decimal
@@ -30,6 +33,11 @@ _RATE = re.compile(r"(?:0|[1-9][0-9]?)(?:\.[0-9]{1,4})?\Z", re.ASCII)
 
 
 def treasury_observations(raw, start, end):
+    """Parse FRED's DGS10 CSV into the latest 22 dated ten-year yield observations.
+
+    Blank or '.' rows (non-trading days) are skipped; out-of-order dates,
+    weekend values or yields outside 0-50% raise ValueError.
+    """
     if type(raw) is not bytes or not 0 < len(raw) <= _MAX_BYTES:
         raise ValueError("Expected a bounded DGS10 source.")
     reader = csv.reader(StringIO(raw.decode("utf-8-sig")), strict=True)
@@ -71,6 +79,7 @@ def _fetch(url):
 
 
 class OwnerTreasury:
+    """Cached ten-year US Treasury yield (FRED DGS10) for valuation assumptions; refreshed at most hourly."""
     def __init__(self, *, now=utc_now, clock=time.monotonic, fetch=_fetch):
         self._now, self._clock, self._fetch = now, clock, fetch
         self._lock = threading.Lock()
@@ -78,6 +87,12 @@ class OwnerTreasury:
         self._capture = None
 
     def reference(self):
+        """Return the fred-treasury-reference-v1 payload, refreshing first if due.
+
+        Only one caller refreshes at a time; others read the last capture. Status is
+        'stale' when the last observation is over 4 days old or the capture over an
+        hour old, and 'unavailable' when the last observation is over 10 days old.
+        """
         clock = self._clock()
         if clock >= self._refresh_at and self._lock.acquire(blocking=False):
             try:

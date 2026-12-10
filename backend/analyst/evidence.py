@@ -12,6 +12,8 @@ depreciation_and_amortization, stock_based_compensation, buybacks,
 dividends_paid, total_assets, total_liabilities, equity, long_term_debt,
 current_debt, receivables, inventory, plus fiscal_year_end. Missing values
 are None.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 

@@ -1,4 +1,7 @@
-"""Manual bounded SEC metadata checks; dry-run by default, never research AI."""
+"""Manual bounded SEC metadata checks; dry-run by default, never research AI.
+
+Design: docs/design/data-sources.md
+"""
 from __future__ import annotations
 
 import argparse
@@ -21,6 +24,7 @@ CHECK_SECONDS = 12.0
 
 
 class DisclosureCheckError(ValueError):
+    """Raised when a disclosure-check plan, baseline or clock is invalid."""
     pass
 
 
@@ -30,6 +34,10 @@ def _instant(value):
 
 
 def parse_baseline(value, selected_ciks):
+    """Validate a sec-disclosure-baseline-v1 object into {cik: filing IDs}; None means no baseline.
+
+    At most 5 issuers (all selected) and 100 distinct canonical IDs each.
+    """
     if value is None:
         return {}
     if not isinstance(value, dict) or set(value) != {"schema", "issuers"} or value["schema"] != BASELINE_SCHEMA:
@@ -51,6 +59,7 @@ def parse_baseline(value, selected_ciks):
 
 @dataclass(frozen=True)
 class DisclosureCheckConfig:
+    """Plan for a manual check of one to five supported symbols, with an optional prior ID baseline."""
     symbols: tuple[str, ...]
     source_basis: str
     baseline: object = None
@@ -110,6 +119,12 @@ def _filing_descriptor(item):
 
 def check_disclosures(config, *, sec_client, now=utc_now, monotonic=time.monotonic,
                       observe_network_window=None, observe_network_overflow=None):
+    """Check recent SEC filing metadata for each issuer against the baseline.
+
+    All issuers share one 12-second deadline. Per issuer the status is
+    'unseen' (no baseline), 'new_to_baseline', 'no_new_within_window' or
+    'failed'. Returns results plus a proposed next baseline; nothing is saved.
+    """
     if not isinstance(config, DisclosureCheckConfig):
         raise DisclosureCheckError("A validated disclosure-check plan is required.")
     deadline = monotonic() + CHECK_SECONDS
@@ -173,6 +188,7 @@ def check_disclosures(config, *, sec_client, now=utc_now, monotonic=time.monoton
 
 
 def main(argv=None, *, out=None, err=None, environment=None):
+    """CLI: validate a check plan (dry run by default); with --fetch, run the check and print JSON."""
     out, err = out or sys.stdout, err or sys.stderr
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--symbols", required=True, help="One through five distinct curated symbols, comma separated")

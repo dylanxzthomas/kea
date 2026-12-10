@@ -1,5 +1,7 @@
 # Launch compliance and implementation gates
 
+> **Stale (December 10, 2026).** Written for an account-free reader. Accounts, analytics and AI chat (see [accounts, analytics and growth](design/accounts-analytics-growth.md)) are not yet covered here. Status of every doc: [docs index](README.md).
+
 Research date: November 18, 2026. Code baseline: `cc1af81`, the separate first-app repository. This supplements APP-STORE-READINESS.md and PRIVACY-DATA-MAP.md. It translates the launch notes into scoped work; it is not a legal opinion, completed audit or promise of approval. Final obligations depend on the actual operator, processing, audience, storefronts and purchase flow.
 
 ## Current scope

@@ -1,5 +1,20 @@
+//
+//  AutomatedFilingUpdates.swift
+//  Kea
+//
+//  The automatic filing updates surface on Updates and company pages. `AutomatedFilingUpdates`
+//  polls the private server's filing monitor (`owner/v1/filing-watch`), features one filing with
+//  its focal figure (monthly revenue, brief comparison, reported revenue or release revenue),
+//  lists recent filings and coverage, and folds in followed-stock reports. `FilingUpdatePage` is the
+//  route opened from a filing alert. `FilingHero` (a FOUNDATION block) is the pure selection logic.
+//  Design: docs/design/monitoring-and-alerts.md
+//  Design: docs/ui/today-and-updates.md
+//
+
 import SwiftUI
 
+/// The page a filing notification or row opens. With a server connected it shows the focused
+/// update; otherwise it shows the retained original filing link and a connect prompt.
 struct FilingUpdatePage: View {
     let symbol: String
     let eventID: String
@@ -34,6 +49,7 @@ struct FilingUpdatePage: View {
     }
 }
 
+/// The original SEC filing kept from a notification, shown when no server is connected.
 private struct OriginalFilingSource: View {
     let report: FilingAlert.ListedReport
 
@@ -50,7 +66,12 @@ private struct OriginalFilingSource: View {
     }
 }
 
+/// Monitor-backed filing updates. `focus` pins one filing (from a notification); `issuerScope`
+/// limits the list to some CIKs (a company page); the archive inputs add followed companies and
+/// listings the monitor doesn't cover.
 struct AutomatedFilingUpdates: View {
+    /// One filing to feature, by ticker and event id. `item(in:now:)` returns nil if the receipt
+    /// no longer holds it or it doesn't match the retained original.
     struct Focus {
         let symbol: String
         let eventID: String
@@ -194,6 +215,8 @@ struct AutomatedFilingUpdates: View {
         return results.isEmpty ? nil : .init(schemaVersion: watch.schemaVersion, results: results)
     }
 
+    /// The archive and listing-watch read for followed companies the monitor doesn't cover,
+    /// excluding events the monitor already shows.
     private func followedQuery(directory: OwnerFilingWatch?, now: Date) -> FollowedRead? {
         let monitored = Set(directory?.issuers.map(\.cik) ?? [])
         let listings = archiveListings.filter { !monitored.contains($0.cik) }
@@ -220,6 +243,7 @@ struct AutomatedFilingUpdates: View {
         }
     }
 
+    /// The focused filing if there is one, otherwise the receipt's lead item within scope.
     private func featured(in receipt: OwnerFilingWatch) -> OwnerFilingWatch.Item? {
         if let focus { return focus.item(in: receipt, now: receiptReadAt) }
         return receipt.lead(now: receiptReadAt, matching: includes, allowingNotice: true)
@@ -724,6 +748,8 @@ struct AutomatedFilingUpdates: View {
         }
     }
 
+    /// Reads the filing monitor while the view is visible and the session is unchanged: every
+    /// 30 seconds while an in-scope brief is queued or running, otherwise every 120 seconds.
     @MainActor private func watchWhileVisible(session: UUID) async {
         while !Task.isCancelled && owner.sessionID == session && owner.isConnected {
             showEarlierReceiptIfAvailable()
@@ -750,6 +776,7 @@ struct AutomatedFilingUpdates: View {
         }
     }
 
+    /// Shows the store's last receipt immediately instead of a spinner, if it still holds the focus.
     @MainActor private func showEarlierReceiptIfAvailable() {
         guard receipt == nil, let earlier = owner.currentFilingWatch else { return }
         let at = Date.now
@@ -758,6 +785,7 @@ struct AutomatedFilingUpdates: View {
         receiptReadAt = at
     }
 
+    /// Loads the brief for a ready featured filing: the cached or saved draft first, then the server.
     @MainActor private func readLead(_ value: OwnerFilingWatch, session: UUID) async {
         // Only a ready card has a brief title to read.
         guard let item = featured(in: value), item.status == .ready, let version = item.versionId else { lead = nil; return }
@@ -777,6 +805,7 @@ struct AutomatedFilingUpdates: View {
 enum FilingHero {
     enum Kind: Equatable { case monthlyRevenue, briefComparison, reportedFigure, releaseRevenue, none }
 
+    /// Whether an event id ("sec:<cik>:<accession>") belongs to one of `issuers`; nil means all.
     static func includes(eventID: String, issuers: Set<String>?) -> Bool {
         guard let issuers else { return true }
         let fields = eventID.split(separator: ":", omittingEmptySubsequences: false)
@@ -796,6 +825,7 @@ enum FilingHero {
 
     enum MonitorState: Equatable { case quiet, noCompanies, building, noFilings, other }
 
+    /// The monitor's one-line status, joined with the last SEC check time when known.
     static func statusLine(_ state: MonitorState, lastChecked: String?) -> String? {
         let message: String? = switch state {
         case .quiet: "No new filings in the last SEC check"

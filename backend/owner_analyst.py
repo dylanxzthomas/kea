@@ -1,4 +1,7 @@
-"""Read attributed analyst estimates and rating changes for the private company reader."""
+"""Read attributed analyst estimates and rating changes for the private company reader.
+
+Design: docs/design/data-sources.md
+"""
 from decimal import Decimal, DecimalException
 from http.client import HTTPException
 import json
@@ -22,6 +25,12 @@ _READ_SECONDS = 4
 
 
 def analyst_snapshot(symbol, cik, *, provider=None, estimates_at=None, ratings_at=None, estimates=(), ratings=(), verified_listing=False):
+    """Build an analyst-snapshot-v1 reply.
+
+    Status: 'unsupported' for symbols without coverage (unless the listing is
+    verified), 'available' with data, 'unavailable' when a provider returned
+    nothing, 'not_configured' when there is no provider.
+    """
     if not verified_listing and symbol not in ANALYST_SYMBOLS:
         status = "unsupported"
     else:
@@ -118,6 +127,7 @@ class OwnerAnalystCoverage:
         return None
 
     def read(self, symbol, cik):
+        """Return the analyst snapshot for a symbol; unsupported symbols get an empty 'unsupported' reply."""
         if symbol not in ANALYST_SYMBOLS:
             return analyst_snapshot(symbol, cik)
         return self._read(symbol, cik)

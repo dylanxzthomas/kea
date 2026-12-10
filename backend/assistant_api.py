@@ -3,6 +3,13 @@
 One process owns the worker lock. Job admission is durable, inference is one
 bounded attempt, and all responses require the existing private bearer session.
 Importing this module never reads keys, starts work or exposes a listener.
+
+The handler extends `owner_api`'s read-only handler with the POST routes
+(evidence questions, research jobs, brokerage connect, listing watch), the
+analyst desk and chat routes, and, when configured, Supabase member sign-in with
+per-member daily limits (see `accounts`). `assistant_runtime` wires it up.
+
+Design: docs/design/backend-services.md
 """
 from __future__ import annotations
 
@@ -10,6 +17,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 import fcntl
 import hashlib
+import hmac
 import json
 import logging
 from pathlib import Path
@@ -23,6 +31,8 @@ from .http_limits import BoundedHTTPServer
 from .owner_api import make_handler as owner_handler
 from .owner_brokerage import BROKERAGE_CONNECT_ROUTE, PRIORITY_BROKERS, valid_history_account
 from .owner_listing_watch import LISTING_WATCH_BATCH_ROUTE, LISTING_WATCH_ROUTE, ListingWatchFull
+from .analyst import routes as analyst_routes
+from . import accounts as user_accounts
 from .owner_listings import ListingNotFound
 from .owner_jobs import JobStore, JobCapacity, JobConflict, filing_watch_request_id, filing_watch_retry_request_id
 from .research import ExecutionLimits, _instant
@@ -34,6 +44,7 @@ _VERSION = re.compile(r"research:[0-9a-f]{64}\Z", re.ASCII)
 
 
 class AssistantError(ValueError):
+    """Invalid or refused assistant request; the handler maps it to a 400 without detail."""
     pass
 
 
@@ -43,12 +54,19 @@ class AdmissionClosed(AssistantError):
 
 @dataclass(frozen=True)
 class QuestionDependencies:
+    """Model provider and budget ledger opened for one question attempt."""
     provider: object
     budget: object
 
 
 @dataclass(frozen=True)
 class QuestionPolicy:
+    """Authorized spending window for evidence questions.
+
+    Validated on construction: the period must be non-empty, the cap must be a finite
+    Decimal in (0, 20] USD, and one attempt's `limits.maximum_cost_usd` may not exceed
+    the cap or $0.20.
+    """
     cost_db_path: Path
     period_start: str
     period_end: str
@@ -67,6 +85,11 @@ class QuestionPolicy:
         object.__setattr__(self, "cost_db_path", Path(self.cost_db_path).resolve())
 
     def check_budget(self, budget):
+        """Raise AssistantError unless `budget` is the canonical ledger for this policy.
+
+        Compares the ledger's SQLite file path, period, cap and open-ended flag; any
+        mismatch or read error refuses the question.
+        """
         try:
             files = budget.connection.execute("PRAGMA database_list").fetchall()
             main = next(row[2] for row in files if row[1] == "main")
@@ -94,6 +117,13 @@ def _request(body, fields):
 
 
 class PrivateAssistantService:
+    """Durable job admission plus one background worker for questions and research drafts.
+
+    Owns the worker lock file beside the job store (one worker per store), runs the
+    filing watch and listing watch on 60-second clocks between jobs, and stops
+    admitting new requests outside `admission_period` (unless `open_ended`) or after
+    `stop_admission`. Existing jobs and receipts stay readable either way.
+    """
     def __init__(self, owner, jobs, *, question_dependencies=None, question_policy=None,
                  generation=None, now=utc_now, admission_period=None, open_ended=False, filing_watch=None,
                  listing_watch=None):
@@ -127,6 +157,11 @@ class PrivateAssistantService:
         self._thread, self._lock_file = None, None
 
     def admission_active(self):
+        """Return True if new requests may be admitted now.
+
+        False after `stop_admission`, before the period starts, after it ends (unless
+        open-ended), or if the clock cannot be read.
+        """
         with self._admission_lock:
             if self._closing:
                 return False
@@ -149,12 +184,19 @@ class PrivateAssistantService:
             self._closing = True
 
     def capabilities(self):
+        """Return which assistant features are enabled right now (`assistant-capabilities-v1`)."""
         active = self.admission_active()
         return {"schema_version": "assistant-capabilities-v1", "questions_enabled": self.question_dependencies is not None and active,
                 "research_enabled": self.generation is not None and active, "maximum_question_characters": 500,
                 "maximum_active_jobs": 1}
 
     def submit_question(self, body):
+        """Validate and durably enqueue an evidence question about one draft version.
+
+        Idempotent on `request_id`: a repeat returns the existing job even after admission
+        closes. The fingerprint ties the job to the exact symbol, version and question
+        text. Raises AdmissionClosed after shutdown and AssistantError when disabled.
+        """
         _request(body, {"request_id", "symbol", "version_id", "question"})
         _identity(body["version_id"], _VERSION)
         validate_question(body["question"])
@@ -175,6 +217,11 @@ class PrivateAssistantService:
             return job
 
     def submit_research(self, body, *, watch_filing=None):
+        """Validate and enqueue a research-draft job for one filing.
+
+        Request ids reserved for the filing watch are refused unless `watch_filing` (the
+        watch's own proof) is passed. Same idempotency and admission rules as questions.
+        """
         _request(body, {"request_id", "symbol", "filing_id", "previous_version_id"})
         event_id = body["filing_id"]
         if isinstance(event_id, str) and (body["request_id"] == filing_watch_retry_request_id(event_id)
@@ -216,6 +263,12 @@ class PrivateAssistantService:
         return question
 
     def receipt(self, job_id):
+        """Return the public receipt for a job, or None if unknown.
+
+        For succeeded jobs the stored result is revalidated first (question answers
+        against their evidence; research results against the referenced draft); a
+        mismatch raises instead of returning a stale or altered result.
+        """
         job = self.jobs.get(job_id)
         if job is None:
             return None
@@ -267,6 +320,7 @@ class PrivateAssistantService:
             return self.jobs.finish(job.job_id, state="failed", error_code="generation_failed" if job.kind == "research" else "provider_failed")
 
     def start(self):
+        """Start the single background worker; refused once the service is closing."""
         with self._admission_lock:
             if self._closing:
                 raise AssistantError("This service is closing. Explicit restart requires a fresh service instance.")
@@ -328,6 +382,11 @@ class PrivateAssistantService:
         self._thread.start()
 
     def close(self):
+        """Stop admission and the worker, waiting up to 35 s for an in-flight attempt.
+
+        Raises AssistantError if the worker is still running after the wait, leaving the
+        lock held so no second worker can start on the same jobs.
+        """
         self.stop_admission()
         self._stop.set(); self._wake.set()
         if self._thread is not None:
@@ -347,15 +406,69 @@ def _pairs(pairs):
 
 
 def make_handler(service, *, token, limiter=None, request_policy=None):
+    """Build the private assistant HTTP handler on top of the owner handler.
+
+    Adds POST bodies (at most MAX_BODY_BYTES, JSON only, duplicate keys refused) for
+    questions, research jobs, brokerage connect, the listing watch and analyst
+    routes, plus GET for the filing/listing watches, assistant job receipts and
+    analyst reads. When the service carries `kea_users`, Supabase JWTs are also
+    accepted, but only for `accounts.user_route_allowed` routes and subject to the
+    member's daily usage limits; the owner token keeps every route without limits.
+    """
     # Body admission remains opt-in and only for these exact assistant POST
     # paths. The inherited parse authenticates before this handler reads bytes.
     listing_paths = {LISTING_WATCH_ROUTE, LISTING_WATCH_BATCH_ROUTE}
     post_paths = {BROKERAGE_CONNECT_ROUTE} if service.listing_watch is None else {BROKERAGE_CONNECT_ROUTE, *listing_paths}
+    analyst_desk, analyst_chat = getattr(service, "analyst_desk", None), getattr(service, "analyst_chat", None)
+    analyst_paths = set(analyst_routes.POST_ROUTES) if analyst_desk is not None else set()
+    post_paths = {*post_paths, *analyst_paths}
     Base = owner_handler(service.owner, token=token, limiter=limiter,
                          request_policy=request_policy, maximum_request_body_bytes=MAX_BODY_BYTES,
                          extra_post_paths=post_paths)
+    # Signed-in Kea users (Supabase): only when the server is configured for them.
+    users, usage = getattr(service, "kea_users", None), getattr(service, "kea_usage", None)
+    Reader = Base.__mro__[1]
+
     class Handler(Base):
+        kea_user = None
+        kea_profile = None
+        _last_status = None
+
+        def parse_request(self):
+            self.kea_user, self.kea_profile, self._last_status = None, None, None
+            if users is None:
+                return super().parse_request()
+            # The reader's checks (rate limit, origin, framing) run first, as for the owner.
+            if not Reader.parse_request(self):
+                return False
+            values = self.headers.get_all("Authorization", [])
+            candidate = values[0][7:] if len(values) == 1 and values[0].startswith("Bearer ") else ""
+            if self.headers.get_all("Cookie", []):
+                self.send_json(401, {"error": "Private owner authentication is required."})
+                return False
+            if candidate and len(candidate) == len(token) and hmac.compare_digest(candidate, token):
+                return True  # the owner: every route, no daily limits
+            if user_accounts.looks_like_jwt(candidate):
+                user = users.verify(candidate)
+                if user is not None:
+                    if user_accounts.user_route_allowed(self.command, self.path):
+                        self.kea_user = user
+                        return True
+                    # A signed-in member asking for an owner-only route: "not available", not "signed out",
+                    # so the app hides that feature instead of dropping the member's connection.
+                    self.send_json(404, {"error": "This isn't available on your Kea account."})
+                    return False
+            self.send_json(401, {"error": "Sign in to Kea to continue."})
+            return False
+
+        def send_json(self, status, payload, *, retry_after=None):
+            self._last_status = status
+            super().send_json(status, payload, retry_after=retry_after)
+
         def do_GET(self):
+            if analyst_routes.handles_get(self.path):
+                analyst_routes.handle_get(self, analyst_desk)
+                return
             if self.path == LISTING_WATCH_ROUTE:
                 if service.listing_watch is None:
                     self.send_json(404, {"error": "Listing monitoring is not enabled."})
@@ -411,7 +524,7 @@ def make_handler(service, *, token, limiter=None, request_policy=None):
                 self.send_json(404, {"error": "This private assistant result or its evidence is unavailable. Open the original sources."})
 
         def do_POST(self):
-            if self.path not in {"/assistant/v1/questions", "/assistant/v1/research", BROKERAGE_CONNECT_ROUTE, *listing_paths}:
+            if self.path not in {"/assistant/v1/questions", "/assistant/v1/research", BROKERAGE_CONNECT_ROUTE, *listing_paths, *analyst_paths}:
                 self.send_json(404, {"error": "Endpoint not found."})
                 return
             if self.path in listing_paths and service.listing_watch is None:
@@ -442,6 +555,23 @@ def make_handler(service, *, token, limiter=None, request_policy=None):
                         raise AssistantError("Choose a supported read-only brokerage option.")
                     self.send_json(200, portal)
                     return
+                if self.path in analyst_paths:
+                    kind = user_accounts.USAGE_KIND.get(self.path) if self.kea_user is not None else None
+                    if kind is not None and usage is not None:
+                        if kind == "chat":
+                            if not usage.take(self.kea_user.id, kind):
+                                self.send_json(429, {"error": user_accounts.USAGE_MESSAGE[kind]})
+                                return
+                        elif usage.remaining(self.kea_user.id).get(kind, 1) <= 0:
+                            self.send_json(429, {"error": user_accounts.USAGE_MESSAGE[kind]})
+                            return
+                    if self.kea_user is not None and self.path == analyst_routes.CHAT_ROUTE:
+                        self.kea_profile = users.profile(self.kea_user)
+                    analyst_routes.handle_post(self, self.path, body, analyst_desk, analyst_chat)
+                    # A new analysis or news scan counts only when it actually started.
+                    if kind in ("analysis", "news") and usage is not None and self._last_status == 202:
+                        usage.take(self.kea_user.id, kind)
+                    return
                 if self.path == LISTING_WATCH_ROUTE:
                     self.send_listing_filings(service.listing_watch.set_followed(body))
                     return
@@ -449,7 +579,7 @@ def make_handler(service, *, token, limiter=None, request_policy=None):
                     self.send_listing_filings(service.listing_watch.follow_batch(body))
                     return
                 job = service.submit_question(body) if self.path.endswith("/questions") else service.submit_research(body)
-                # A duplicate pending request remains202; completed existing
+                # A duplicate pending request remains 202; completed existing
                 # work is returned200, never submitted a second time.
                 self.send_json(200 if job.state in {"succeeded", "failed", "blocked"} else 202, service.receipt(job.job_id))
             except ListingWatchFull:
@@ -470,4 +600,5 @@ def make_handler(service, *, token, limiter=None, request_policy=None):
 
 
 def make_server(server_address, service, *, token, limiter=None, request_policy=None):
+    """Bind the assistant handler in a BoundedHTTPServer at `server_address`."""
     return BoundedHTTPServer(server_address, make_handler(service, token=token, limiter=limiter, request_policy=request_policy))

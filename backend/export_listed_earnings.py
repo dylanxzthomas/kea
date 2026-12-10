@@ -1,4 +1,7 @@
-"""Export verified SEC earnings releases for supported exchange listings."""
+"""Export verified SEC earnings releases for supported exchange listings.
+
+Design: docs/design/company-research.md
+"""
 
 import argparse
 import json
@@ -20,6 +23,11 @@ EARNINGS_EXPORT_LISTINGS = {
 
 
 def refresh_listed_earnings(archive, sec, documents, symbol, *, history_depth=RECENT_RELEASE_LIMIT):
+    """Fetch up to `history_depth` recent earnings exhibits for one listing into the archive.
+
+    Filings already retained are skipped. An exhibit that cannot be read or
+    recognized is skipped and earlier verified releases are kept.
+    """
     cik, exchange = EARNINGS_EXPORT_LISTINGS[symbol]
     if not 1 <= history_depth <= RESEARCH_RELEASE_LIMIT:
         raise ValueError("Choose a bounded number of earnings exhibits.")
@@ -46,6 +54,7 @@ def refresh_listed_earnings(archive, sec, documents, symbol, *, history_depth=RE
 
 
 def main():
+    """CLI: optionally refresh earnings exhibits from SEC, then export verified releases as JSON."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sec-cache", required=True, type=Path)
     parser.add_argument("--archive", required=True, type=Path)

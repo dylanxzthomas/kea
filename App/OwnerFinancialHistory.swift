@@ -1,3 +1,16 @@
+//
+//  OwnerFinancialHistory.swift
+//  Kea
+//
+//  Reported financial history models for company pages. `OwnerFinancialHistory` (`financial-history-v1`)
+//  holds SEC XBRL company-facts series (revenue, operating and net income, cash flow, plus supplemental
+//  metrics), balance sheets, cash-flow statements and revenue mix; it comes from the owner route
+//  `owner/v1/financials` or from bundled JSON in IncludedFinancials (IncludedFinancialHistory.swift).
+//  Also defines chart selection (`FinancialHistorySelection`, `FinancialHistoryDepth`), derived series
+//  (margins, growth) and issuer-specific receipts (TSM, ANT, Treasury yields, dividends).
+//  Design: docs/design/company-research.md
+//
+
 import Foundation
 
 /// Reported sales and cost of sales from the same Apple 10-K or earnings exhibit.
@@ -58,6 +71,9 @@ struct AppleProfitability: Decodable {
     }
 }
 
+// MARK: - Chart selection
+
+/// How many periods a chart shows: Recent (5 years / 8 quarters) or Long term (10 years / 40 quarters).
 enum FinancialHistoryDepth: String, CaseIterable, Identifiable {
     case recent, extended
     var id: Self { self }
@@ -73,6 +89,8 @@ enum FinancialHistoryDepth: String, CaseIterable, Identifiable {
     }
 }
 
+/// What the financials view shows: annual or quarterly, which metric, and optionally a full statement.
+/// Codable because it is carried in `Route.companyFinancials` and restored with navigation.
 struct FinancialHistorySelection: Codable, Hashable {
     enum Period: String, Codable, CaseIterable, Identifiable {
         case annual = "Annual", quarterly = "Quarterly"
@@ -84,6 +102,8 @@ struct FinancialHistorySelection: Codable, Hashable {
         case income = "Income statement", balance = "Balance sheet", cashFlow = "Cash flow"
         var id: Self { self }
 
+        /// Parses searches like "nvidia cash flow" into a company query and a statement. A bare trailing
+        /// "income" counts only when `allowBareIncome` is true.
         static func parseSearch(_ value: String, allowBareIncome: Bool = true) -> (company: String, statement: Self)? {
             let query = value.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             let lower = query.lowercased()
@@ -115,6 +135,10 @@ struct FinancialHistorySelection: Codable, Hashable {
     var statement: Statement? = nil
 }
 
+// MARK: - Derived series
+
+/// Gross, operating or net margin per period. A period is kept only when exactly one income point comes
+/// from the same filing and interval as the revenue point (same accession, form, dates, URL and hash).
 struct ReportedMarginSeries: Identifiable {
     enum Kind: String, CaseIterable, Identifiable {
         case gross = "Gross margin", operating = "Operating margin", net = "Net margin"
@@ -171,6 +195,8 @@ struct ReportedMarginSeries: Identifiable {
     }
 }
 
+/// Compound annual revenue growth over 3 and 5 years. Uses only fiscal years of 350 to 380 days, and a
+/// baseline year whose end is within 14 days of exactly N years before the newest year.
 struct ReportedRevenueGrowth: Identifiable {
     let years: Int
     let current: OwnerFinancialHistory.Point
@@ -201,9 +227,14 @@ struct ReportedRevenueGrowth: Identifiable {
     }
 }
 
+// MARK: - Financial history receipt
+
+/// The full history for one issuer. Validate with `validate(for:now:depth:)` before display; it binds the
+/// receipt to the company's symbol and CIK and to that CIK's SEC company-facts URL.
 struct OwnerFinancialHistory: Decodable {
     enum Availability: String, Decodable { case available, unavailable }
 
+    /// One reported value with the filing it came from. `value` is a decimal string parsed with a POSIX locale.
     struct Point: Decodable, Identifiable {
         let value: String
         let periodStart: String
@@ -218,6 +249,7 @@ struct OwnerFinancialHistory: Decodable {
         var decimal: Decimal? { Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")) }
     }
 
+    /// One metric's annual and quarterly series (newest first), with its unit, accounting basis and XBRL concept.
     struct Metric: Decodable, Identifiable {
         enum ID: String, Codable, CaseIterable {
             case revenue, operatingIncome = "operating_income", netIncome = "net_income", cashFlow = "operating_cash_flow"
@@ -300,6 +332,8 @@ struct OwnerFinancialHistory: Decodable {
     var annualRevenueMix: RevenueMix? = nil
     var quarterlyRevenueMix: RevenueMix? = nil
 
+    /// Reported revenue split by segment, product or geography. `Component` enumerates every split the
+    /// backend publishes across supported issuers.
     struct RevenueMix: Decodable {
         enum Component: String, CaseIterable, Identifiable {
             case dataCenter = "data_center", gaming, visualization = "professional_visualization", automotive, oem = "oem_and_other"
@@ -803,6 +837,7 @@ struct OwnerFinancialHistory: Decodable {
         }
     }
 
+    /// Issuer-defined free cash flow lines (operating cash flow less purchases and financed principal).
     struct IssuerCashFlow: Decodable, Identifiable {
         enum Line: String, CaseIterable {
             case revenue, operating = "operating_cash_flow"
@@ -850,6 +885,7 @@ struct OwnerFinancialHistory: Decodable {
         }
     }
 
+    /// Full cash-flow statements by period.
     struct CashFlowStatements: Decodable {
         let annual: [Report]
         let quarterly: [Report]
@@ -940,6 +976,7 @@ struct OwnerFinancialHistory: Decodable {
         }
     }
 
+    /// Balance sheets by period end.
     struct BalanceSheets: Decodable {
         let annual: [Balance]
         let quarterly: [Balance]
@@ -1011,6 +1048,7 @@ struct OwnerFinancialHistory: Decodable {
     var allMetrics: [Metric] { metrics + (supplementalMetrics ?? []) }
     static let auditedRevenueConcept = "RevenueFromContractsWithCustomers"
 
+    /// The revenue metric trimmed to the chosen depth and period.
     func reportedRevenue(period: FinancialHistorySelection.Period, depth: FinancialHistoryDepth = .recent) -> Metric? {
         metrics.first(where: { $0.id == .revenue }).map { chartMetric($0, depth: depth, period: period) }
     }
@@ -1153,6 +1191,8 @@ struct OwnerFinancialHistory: Decodable {
         let rows: [(metric: Metric.ID, amount: Decimal)]
     }
 
+    /// Income-statement rows that share revenue's currency, basis, accession and dates; periods with only
+    /// revenue are dropped.
     func statements(for period: FinancialHistorySelection.Period) -> [Statement] {
         guard let sales = metrics.first(where: { $0.id == .revenue && $0.status == .available }),
               let currency = sales.unit, let basis = sales.accountingBasis else { return [] }
@@ -1171,6 +1211,7 @@ struct OwnerFinancialHistory: Decodable {
         }
     }
 
+    /// Returns `archive` (same symbol and CIK) when this history lacks `statement` for `period` but the archive has it.
     func archiveForMissingStatement(_ statement: FinancialHistorySelection.Statement, period: FinancialHistorySelection.Period,
                                     archive: Self?) -> Self? {
         guard let archive, archive.symbol == symbol, archive.cik == cik,
@@ -1295,12 +1336,17 @@ struct OwnerFinancialHistory: Decodable {
         }
     }
 
+    /// Parses a YYYY-MM-DD day (UTC); anything else is nil.
     static func calendarDay(_ value: String) -> Date? {
         guard value.count == 10 else { return nil }
         return OwnerFilingCheckValidator.timestamp(value, dateAllowed: true)
     }
 }
 
+// MARK: - Issuer-specific receipts
+
+/// TSMC quarterly earnings releases (actuals, outlook ranges and the TWD/USD rate) attached to TSM's
+/// history. Decodes leniently: more than four entries or a bad payload yields an empty archive.
 struct TSMEarningsArchive: Decodable {
     private let releases: [Wire]
 
@@ -1418,6 +1464,7 @@ struct TSMEarningsArchive: Decodable {
     }
 }
 
+/// One reported revenue period with a helper for the fractional change from a prior period.
 struct OwnerReportedRevenuePeriod: Decodable {
     let periodStart: String
     let periodEnd: String

@@ -1,4 +1,7 @@
-"""Retain short issuer commentary from an exact annual or quarterly SEC report."""
+"""Retain short issuer commentary from an exact annual or quarterly SEC report.
+
+Design: docs/design/company-research.md
+"""
 
 import json
 from pathlib import Path
@@ -110,12 +113,14 @@ def management_passages(text, form):
 
 
 class ListedReportContext:
+    """Disk cache of short MD&A notes from 10-K and 10-Q reports, one JSON receipt per filing."""
     def __init__(self, cache_dir):
         # Rebuild legacy excerpts with the narrower revenue topic filter. The wire format is unchanged.
         self.directory = Path(cache_dir) / "report-management-v2"
 
     @staticmethod
     def supports(filing):
+        """True if this filing's form has a known management-discussion heading."""
         return filing["form"] in _HEADING
 
     def _path(self, cik, filing):
@@ -126,6 +131,11 @@ class ListedReportContext:
         return self.directory / f"{cik}-{accession}.json"
 
     def read(self, cik, filing, *, now):
+        """Return the cached notes receipt for a filing, or None if absent or it fails any check.
+
+        Receipts over 4 KB, from another parser version, for a different filing, or
+        retrieved before filing or after `now` are ignored rather than raised.
+        """
         try:
             with self._path(cik, filing).open("rb") as stream:
                 raw = stream.read(4097)
@@ -152,6 +162,10 @@ class ListedReportContext:
             return None
 
     def acquire(self, cik, filing, documents, *, deadline=None):
+        """Fetch the report, extract management notes and cache the receipt atomically.
+
+        Returns None (and caches nothing) when no supported notes are found.
+        """
         path = self._path(cik, filing)
         bounds = {} if deadline is None else {"deadline": deadline}
         response, retrieved = documents._acquire(filing["document_url"], published_at=filing["filed_at"], **bounds)

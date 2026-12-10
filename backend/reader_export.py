@@ -4,6 +4,8 @@ This adapter performs no I/O. Caller authenticates the substantive reviewer and
 resolves the curated company identity before supplying the published record.
 It is not an approval route and never creates bull/bear stances from an
 unclassified interpretation. The immutable research record remains authoritative.
+
+Design: docs/design/backend-services.md
 """
 from __future__ import annotations
 

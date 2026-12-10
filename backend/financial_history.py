@@ -1,4 +1,7 @@
-"""Bounded, source-linked whole-issuer financial history from SEC Company Facts."""
+"""Bounded, source-linked whole-issuer financial history from SEC Company Facts.
+
+Design: docs/design/company-research.md
+"""
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
@@ -79,6 +82,7 @@ _UTC = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z", r
 
 @dataclass(frozen=True)
 class Metric:
+    """A displayed line item and the US GAAP / IFRS concepts tried for it, in priority order."""
     identifier: str
     label: str
     us_gaap: tuple[str, ...]
@@ -113,12 +117,14 @@ _KLA_SPLIT = ("0000319201", "2026-06-11")
 
 
 def metric_concepts(metric, taxonomy, cik):
+    """Return the concepts to read for a metric, honouring per-issuer revenue overrides (US GAAP only)."""
     if metric.identifier == "revenue" and cik in US_GAAP_ISSUER_REVENUE:
         return (US_GAAP_ISSUER_REVENUE[cik],) if taxonomy == "us-gaap" else ()
     return metric.us_gaap if taxonomy == "us-gaap" else metric.ifrs
 
 
 def issuer_revenue_evidence(cik, metric):
+    """Describe a per-issuer revenue override for the reader, or {} when the standard tags apply."""
     if metric != "revenue" or not (concept := US_GAAP_ISSUER_REVENUE.get(cik)):
         return {}
     evidence = {"revenue_concept": concept}
@@ -182,6 +188,12 @@ def _point(raw, cik, as_of):
 
 
 def statement_currency(facts, cik, as_of, *, accession=None, metrics=METRICS):
+    """Return the issuer's reporting currency code, or None when the newest period is ambiguous.
+
+    Fixed for issuers in `_PRESENTATION_CURRENCY`; otherwise taken from the newest
+    valid fact (optionally limited to one accession). Defaults to "USD" when no
+    fact qualifies.
+    """
     if cik in _PRESENTATION_CURRENCY:
         return _PRESENTATION_CURRENCY[cik]
     # Use currencies attached to verified financial statements for the newest period and filing.
@@ -644,6 +656,7 @@ class _FinancialReceipts:
             return None
 
     def read(self, cik, now):
+        """Return the verified retained record for a CIK or slot, or None if absent or invalid."""
         try:
             with self._open_directory() as directory:
                 return self._read(directory, cik, now)
@@ -661,6 +674,11 @@ class _FinancialReceipts:
             return None
 
     def retain(self, cik, raw, header, record, now):
+        """Atomically write a read-only receipt (header line + raw bytes) and return the kept record.
+
+        Keeps the existing receipt when it is at least as new. Raises OSError
+        (BlockingIOError) if another writer holds the directory lock.
+        """
         with self._open_directory() as directory:
             # Serialize installs across the service and an explicit operator
             # prewarm without delaying a request on someone else's write.
@@ -776,6 +794,12 @@ class OwnerFinancialHistory:
         return result
 
     def history(self, symbol, *, extended=False, deep=False):
+        """Return the reader record for a symbol, fetching Company Facts only on a cold miss.
+
+        Order: in-memory cache (CACHE_TTL_SECONDS), retained receipt, archive lookup,
+        then a live SEC fetch bounded by SOURCE_DEADLINE_SECONDS. Raises
+        FinancialHistoryBusy/Unavailable only when no earlier good record exists.
+        """
         cik = COMPANY_BY_SYMBOL[symbol]["cik"]
         fresh = self._fresh(cik)
         if fresh is not None:
@@ -843,9 +867,11 @@ class OwnerFinancialHistory:
         return self._import_filed_statement(_TSM_CASH_FLOW_SLOT, raw, source_url, retrieved_at, raw_sha256)["reports"]
 
     def retained_company_facts(self, cik, now):
+        """Return the retained (header, raw bytes) Company Facts snapshot, or None."""
         return None if self._receipts is None else self._receipts.company_facts_snapshot(cik, now)
 
     def retained_tsm_annual(self):
+        """Return the retained TSMC 20-F cash-flow reports and ADS valuation inputs, or None."""
         receipt = None if self._receipts is None else self._receipts.read(_TSM_CASH_FLOW_SLOT, self.now())
         if receipt is None:
             return None
@@ -853,6 +879,7 @@ class OwnerFinancialHistory:
                 "ads_reference": deepcopy(receipt.get("valuation_inputs"))}
 
     def tsm_valuation_reference(self):
+        """Return TSMC's valuation reference payload; "unavailable" once the report is over 550 days old."""
         now = self.now()
         receipt = self._receipts.read(_TSM_CASH_FLOW_SLOT, now) if self._receipts is not None else None
         report = receipt.get("valuation_inputs") if receipt else None

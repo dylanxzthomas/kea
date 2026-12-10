@@ -1,7 +1,18 @@
-"""Opt-in authenticated loopback inspection of unpublished private owner drafts.
+"""Opt-in authenticated loopback owner API: drafts, SEC research, markets and brokerage reads.
 
-Reads existing SQLite snapshots and can inspect public SEC filing metadata and
-financial facts on request. Model, budget and write capabilities are absent.
+Reads existing SQLite snapshots of unpublished private owner drafts and, when the
+matching capability is injected, public SEC filing metadata and financial facts,
+listing search/detail, stock screens, market prices, issuer news and calendars,
+analyst coverage and a read-only brokerage portfolio. Every request needs the
+64-hex owner bearer token. Run standalone (`main`), this server has no model,
+budget or write capability: `do_POST` always answers 405.
+
+`assistant_api.make_handler` subclasses the handler built here and adds the POST
+routes (questions, research jobs, brokerage connect, listing watch), the analyst
+routes and Supabase member sign-in; `assistant_runtime` is what the private host
+actually runs.
+
+Design: docs/design/backend-services.md
 """
 from __future__ import annotations
 
@@ -73,6 +84,12 @@ class DatabaseOwnerReader:
         self.path = Path(path)
 
     def list_versions(self, company_id, *, limit=3):
+        """Return up to `limit` (1-3) newest unpublished drafts for a catalog company, newest first.
+
+        Returns `(versions, has_more)`. Published versions are excluded; raises ValueError
+        for an unknown company or out-of-range limit and StorageError if a stored row's
+        identity disagrees with its packet.
+        """
         if type(limit) is not int or not 1 <= limit <= 3 or company_id not in {company["cik"] for company in COMPANY_BY_SYMBOL.values()}:
             raise ValueError("Invalid bounded owner lookup.")
         with PilotStore(self.path, read_only=True) as store:
@@ -93,6 +110,11 @@ class DatabaseOwnerReader:
             return tuple(versions), len(rows) > limit
 
     def get_version(self, company_id, version_id):
+        """Return one unpublished draft by version id for a catalog company.
+
+        Raises OwnerUnavailable if the version is missing, belongs to another company or
+        has been published, and StorageError if the stored packet's company disagrees.
+        """
         _version_id(version_id)
         if company_id not in {company["cik"] for company in COMPANY_BY_SYMBOL.values()}:
             raise ValueError("Invalid company lookup.")
@@ -111,6 +133,12 @@ class DatabaseOwnerReader:
 
 
 class OwnerResearchService:
+    """Owner-route facade over injected read capabilities.
+
+    Every capability argument is optional and type-checked; a missing one makes its
+    routes answer "not configured"/fallback payloads instead of failing.
+    `owner_inspection=True` is required as an explicit opt-in.
+    """
     def __init__(self, reader, *, owner_inspection=False, now=utc_now, filing_checker=None, financial_history=None,
                  quarter_report=None, annual_report=None, market_data=None, issuer_news=None, issuer_calendar=None,
                  brokerage=None, listings=None, analyst=None, issuer_dividends=None, treasury=None):
@@ -155,9 +183,11 @@ class OwnerResearchService:
         self.annual_report_reader = annual_report
 
     def companies(self):
+        """Return the fixed research catalog (`owner-companies-v1`)."""
         return {"schema_version": "owner-companies-v1", "companies": [dict(company) for company in COMPANIES]}
 
     def drafts(self, symbol):
+        """List up to three unpublished draft summaries for `symbol` (`owner-drafts-v1`)."""
         company = COMPANY_BY_SYMBOL[symbol]
         at = self.now()
         versions, has_more = self.reader.list_versions(company["cik"], limit=3)
@@ -166,17 +196,25 @@ class OwnerResearchService:
                 "has_more": has_more, "warnings": list(OWNER_WARNINGS)}
 
     def draft(self, symbol, version_id):
+        """Return the projected owner view of one unpublished draft."""
         company = COMPANY_BY_SYMBOL[symbol]
         version = self.reader.get_version(company["cik"], version_id)
         return project_owner_draft(version, company=company, now=self.now())
 
     def filings(self, symbols):
+        """Run a bounded SEC filing-metadata check for `symbols`; raises FilingCheckUnavailable if not configured."""
         if self.filing_checker is None:
             raise FilingCheckUnavailable()
         return self.filing_checker.check(symbols)
 
     def financials(self, symbol, *, extended=False, peer_earnings=False, microsoft_earnings=False,
                    revenue_mix=False, expanded_revenue_mix=False, deep=False):
+        """Return SEC financial history for a catalog symbol, hiding fields older app builds reject.
+
+        The keyword flags come from request headers the app sends once it can decode the
+        newer fields: peer/Microsoft earnings archives, TSM's quarterly revenue mix and
+        the expanded revenue mix. Without the flag those fields are dropped.
+        """
         if self.financial_history is None:
             raise FinancialHistoryUnavailable()
         result = self.financial_history.history(symbol, extended=extended, deep=deep)
@@ -191,21 +229,29 @@ class OwnerResearchService:
         return {field: value for field, value in result.items() if field not in hidden} if hidden else result
 
     def market(self, symbol, period):
+        """Return price history for a catalog symbol, or a `not_configured` market response if no feed is set."""
         if self.market_data is None:
             return market_response(symbol, period)
         return self.market_data.read(symbol, period)
 
     def market_quotes(self, tickers):
+        """Return 1D quotes for catalog tickers (`not_configured` responses if no feed is set)."""
         if self.market_data is None:
             return quote_batch_response(market_response(ticker, "1D") for ticker in tickers)
         return self.market_data.read_quotes(tickers)
 
     def market_benchmark(self, period, symbol=MARKET_BENCHMARK_TICKER):
+        """Return price history for a benchmark ticker (default MARKET_BENCHMARK_TICKER)."""
         if self.market_data is None:
             return market_response(symbol, period)
         return self.market_data.read_listing(symbol, period)
 
     def listing_market(self, symbol, cik, exchange, period):
+        """Confirm an SEC listing (symbol, CIK, exchange) and return its price history.
+
+        Raises ResearchError if listings are not configured; ListingNotFound propagates
+        from the listing check.
+        """
         if self.listings is None:
             raise ResearchError("SEC listing market identity is unavailable.")
         listing = self.listings.confirmed_market_listing(symbol, cik, exchange)
@@ -213,6 +259,11 @@ class OwnerResearchService:
         return {"schema_version": "sec-listing-market-v1", "listing": listing, "market": result}
 
     def listing_quotes(self, identities):
+        """Return 1D quotes for brokerage holdings matched to SEC listings.
+
+        Each row is `confirmed` (with a market quote), `unconfirmed` (the SEC did not
+        match it) or `unavailable` (listings not configured).
+        """
         matches = self.listings.match_market_holdings(identities) if self.listings is not None else None
         quotes = {}
         if matches is not None:
@@ -229,26 +280,31 @@ class OwnerResearchService:
         return {"schema_version": "sec-listing-quotes-v1", "results": rows}
 
     def brokerage_portfolio(self):
+        """Return the read-only brokerage snapshot, or a `not_configured` response."""
         if self.brokerage is None:
             return brokerage_response("not_configured")
         return self.brokerage.read()
 
     def brokerage_history(self, account):
+        """Return up to a year of daily value for one brokerage account, or a `not_configured` response."""
         if self.brokerage is None:
             return brokerage_history_response(account, "not_configured")
         return self.brokerage.history(account)
 
     def brokerage_activity(self, account, *, end=None, offset=0):
+        """Return one page of the 90-day activity window ending `end`, or a `not_configured` response."""
         if self.brokerage is None:
             return brokerage_activity_response(account, "not_configured")
         return self.brokerage.activity(account, end=end, offset=offset)
 
     def brokerage_connection_options(self):
+        """Return the priority brokers the connection portal can preselect, or a `not_configured` response."""
         if self.brokerage is None:
             return brokerage_options_response("not_configured")
         return self.brokerage.connection_options()
 
     def brokerage_connection_portal(self, broker=None, *, account=None):
+        """Return a read-only SnapTrade portal URL: generic, for one broker, or to reconnect `account`."""
         if self.brokerage is None:
             return brokerage_connect_response("not_configured")
         if account is not None:
@@ -256,6 +312,7 @@ class OwnerResearchService:
         return self.brokerage.connection_portal() if broker is None else self.brokerage.connection_portal(broker)
 
     def listing_analyst(self, symbol, cik, exchange):
+        """Confirm an SEC listing and return its analyst-coverage snapshot."""
         if self.listings is None:
             raise ResearchError("SEC analyst listing identity is unavailable.")
         listing = self.listings.confirmed_market_listing(symbol, cik, exchange)
@@ -264,6 +321,14 @@ class OwnerResearchService:
         return {"schema_version": "sec-listing-analyst-v1", "listing": listing, "analyst": snapshot}
 
     def listing_analyst_evidence(self, symbol, cik, exchange):
+        """Build the analyst evidence packet for a confirmed listing.
+
+        Starts from SEC Company Facts (reusing retained facts when present) and, for TSM
+        and ANT only, adds retained issuer filings (TSM audited annual and interim
+        reports; ANT prospectus annual and quarterly figures). `status` becomes
+        `issuer_filings_only` or `newer_issuer_filing` when those cover a later period
+        than Company Facts.
+        """
         retained = self.financial_history.retained_company_facts if self.financial_history is not None else None
         packet = self.listings.analyst_evidence(symbol, cik, exchange, retained_snapshot=retained)
         issuer_filings = {}
@@ -299,16 +364,19 @@ class OwnerResearchService:
         return packet
 
     def quarter_report(self):
+        """Return the TSM interim quarter report; raises QuarterReportUnavailable if not configured."""
         if self.quarter_report_reader is None:
             raise QuarterReportUnavailable()
         return self.quarter_report_reader.report()
 
     def annual_report(self):
+        """Return the ANT audited annual prospectus report; raises AnnualReportError if not configured."""
         if self.annual_report_reader is None:
             raise AnnualReportError()
         return self.annual_report_reader.report()
 
     def quarterly_prospectus(self):
+        """Return ANT's unaudited quarterly prospectus figures; raises AnnualReportError if not configured."""
         if self.annual_report_reader is None:
             raise AnnualReportError()
         return self.annual_report_reader.quarterly_prospectus()
@@ -327,6 +395,15 @@ def _legacy_revenue_fields(payload, issuer=None):
 
 
 def make_handler(service, *, token, limiter=None, request_policy=None, maximum_request_body_bytes=0, extra_post_paths=()):
+    """Build the owner HTTP handler class on top of the public reader handler.
+
+    Requires the 64-hex owner bearer token on every request (constant-time compare;
+    any Cookie header is refused). GET routes are validated strictly: unknown or
+    duplicate query fields answer 400. Responses over MAX_OWNER_RESPONSE_BYTES become
+    503. Several `Kea-*` request headers opt an app build into newer response shapes;
+    without them the legacy shape is served. POST is 405 here; `extra_post_paths`
+    only admits bodies for a subclass (assistant_api) that implements do_POST.
+    """
     if not isinstance(token, str) or not _TOKEN.fullmatch(token):
         raise ValueError("Configure a dedicated bounded owner session token.")
     Base = reader_handler(service, limiter=RequestLimiter(OWNER_RATE_LIMITS) if limiter is None else limiter,
@@ -350,11 +427,13 @@ def make_handler(service, *, token, limiter=None, request_policy=None, maximum_r
             super().send_json(status, payload, retry_after=retry_after)
 
         def send_financial_json(self, payload):
+            """Send a 200, stripping revenue-concept fields unless the client sent `Kea-Revenue-Concepts: 2`."""
             if self.headers.get_all("Kea-Revenue-Concepts", []) != ["2"]:
                 payload = _legacy_revenue_fields(payload)
             self.send_json(200, payload)
 
         def send_listing_filings(self, payload):
+            """Send filing lists, dropping `material_agreement` notice kinds unless the client sent `Kea-Listing-Notice-Kinds: 2`."""
             # The existing iPhone build decodes this optional enum strictly. Give it the
             # original document without the new category so the whole filing list stays readable.
             if self.headers.get_all("Kea-Listing-Notice-Kinds", []) != ["2"]:
@@ -784,6 +863,13 @@ def make_server(server_address, service, *, token, limiter=None, request_policy=
 
 
 def main(argv=None):
+    """Run the standalone read-only owner server on loopback.
+
+    Needs `--owner-inspection`, OWNER_RESEARCH_TOKEN (64 hex) and an existing
+    database (never created or migrated). SEC-backed capabilities are enabled only
+    by their flags and need a descriptive SEC_USER_AGENT. Market, brokerage,
+    listing and analyst capabilities are only wired by assistant_runtime.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", type=Path, required=True)
     parser.add_argument("--owner-inspection", action="store_true", help="Explicitly enable privileged private owner inspection; grants no public display permission")

@@ -1,4 +1,7 @@
-"""Check every figure a write-up cites against the evidence it was given."""
+"""Check every figure a write-up cites against the evidence it was given.
+
+Design: docs/design/analyst.md
+"""
 from __future__ import annotations
 
 TOLERANCE = 0.005

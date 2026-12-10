@@ -2,6 +2,8 @@
 
 No archive requests, arbitrary URLs, document acquisition, model or publication.
 The public reader's latest-three feed is unchanged.
+
+Design: docs/design/data-sources.md
 """
 from __future__ import annotations
 
@@ -16,6 +18,7 @@ from .research_api import COMPANY_BY_SYMBOL, FORMS, SECClient, normalize_submiss
 
 
 class SelectionError(ValueError):
+    """Raised when a filing selection request or SEC metadata fails validation."""
     pass
 
 
@@ -107,6 +110,7 @@ class RecentFilingService:
         self.sec_client, self.filing_ids = sec_client, filing_ids
 
     def feed(self, symbols, mode):
+        """Return live metadata for only the configured filing IDs of one company."""
         if type(symbols) is not list or len(symbols) != 1 or mode != "live":
             raise SelectionError("Operator selection resolves one explicit live company.")
         symbol = symbols[0]
@@ -119,6 +123,7 @@ class RecentFilingService:
 
 @dataclass(frozen=True)
 class ListingConfig:
+    """Operator plan to list one company's recent filings (default up to 50) under a stated source-use basis."""
     company_symbol: str
     source_basis: str
     maximum_items: int = 50
@@ -130,6 +135,7 @@ class ListingConfig:
 
 
 def list_filings(config: ListingConfig, *, sec_client) -> dict:
+    """Fetch SEC submissions and return a recent-filing-list-v1 summary (metadata only)."""
     if not isinstance(config, ListingConfig):
         raise SelectionError("Supply a validated filing-list plan.")
     payload, retrieved_at = sec_client.submissions(COMPANY_BY_SYMBOL[config.company_symbol])
@@ -141,6 +147,7 @@ def list_filings(config: ListingConfig, *, sec_client) -> dict:
 
 
 def main(argv=None, *, out=None, err=None, environment=None):
+    """CLI: validate a listing plan (dry run by default); with --fetch, read SEC metadata and print JSON."""
     out, err = out or sys.stdout, err or sys.stderr
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--symbol", required=True)

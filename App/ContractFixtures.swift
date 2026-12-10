@@ -1,3 +1,13 @@
+//
+//  ContractFixtures.swift
+//  Kea
+//
+//  Debug-only synthetic wire-contract fixtures, embedded as JSON strings for the "Contract state
+//  previews" gallery. Generated from contracts/fixtures/*.json by
+//  tests/native/embed_contract_fixtures.py; do not edit by hand.
+//  Design: docs/design/ios-app.md
+//
+
 #if DEBUG
 import Foundation
 
@@ -8,6 +18,7 @@ import Foundation
 // shown only inside the Debug "Contract state previews" gallery, always labeled, never saved,
 // cached or mixed into Today.
 
+/// One named fixture. `decode()` parses it as a `ResearchFixtureEnvelope`.
 struct ContractFixture: Identifiable {
     let name: String
     let json: String

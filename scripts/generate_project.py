@@ -1,4 +1,7 @@
-"""Recreate the package-free native iOS project; run from the repository root."""
+"""Recreate the package-free native iOS project; run from the repository root.
+
+Design: docs/design/operations.md
+"""
 from pathlib import Path
 from hashlib import sha256
 import json
@@ -49,12 +52,14 @@ fonts_ref = obj("fonts", 'isa = PBXFileReference; lastKnownFileType = folder; pa
 fonts_build = obj("fonts-build", f"isa = PBXBuildFile; fileRef = {fonts_ref};")
 financials_ref = obj("included-financials", 'isa = PBXFileReference; lastKnownFileType = folder; path = IncludedFinancials; sourceTree = "<group>";')
 financials_build = obj("included-financials-build", f"isa = PBXBuildFile; fileRef = {financials_ref};")
-app_group = obj("app-group", f"isa = PBXGroup; children = {array(references + [assets_ref, info_ref, privacy_ref, launch_ref, fonts_ref, financials_ref])}; path = App; sourceTree = \"<group>\";")
+config_ref = obj("kea-config", 'isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = KeaConfig.plist; sourceTree = "<group>";')
+config_build = obj("kea-config-build", f"isa = PBXBuildFile; fileRef = {config_ref};")
+app_group = obj("app-group", f"isa = PBXGroup; children = {array(references + [assets_ref, info_ref, privacy_ref, launch_ref, fonts_ref, financials_ref, config_ref])}; path = App; sourceTree = \"<group>\";")
 product = obj("product", "isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Kea.app; sourceTree = BUILT_PRODUCTS_DIR;")
 products = obj("products", f"isa = PBXGroup; children = ({product},); name = Products; sourceTree = \"<group>\";")
 main = obj("main", f"isa = PBXGroup; children = ({app_group}, {products},); sourceTree = \"<group>\";")
 sources = obj("sources", f"isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = {array(build_files)}; runOnlyForDeploymentPostprocessing = 0;")
-resources = obj("resources", f"isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = {array([assets_build, privacy_build, launch_build, fonts_build, financials_build])}; runOnlyForDeploymentPostprocessing = 0;")
+resources = obj("resources", f"isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = {array([assets_build, privacy_build, launch_build, fonts_build, financials_build, config_build])}; runOnlyForDeploymentPostprocessing = 0;")
 frameworks = obj("frameworks", "isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;")
 
 project_configs = []
@@ -114,6 +119,8 @@ info = {
     "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
     "NSLocalNetworkUsageDescription": "Connect to the private research server you choose on your local network.",
     "ITSAppUsesNonExemptEncryption": False,
+    # Invite links: kea://invite/CODE opens the referral onboarding.
+    "CFBundleURLTypes": [{"CFBundleURLName": "com.dylanszeto.kea.invite", "CFBundleURLSchemes": ["kea"]}],
 }
 (ROOT / "App" / "Info.plist").write_bytes(plistlib.dumps(info, sort_keys=False))
 (ROOT / "App" / "Assets.xcassets" / "Contents.json").write_text(json.dumps({"info": {"author": "xcode", "version": 1}}, indent=2) + "\n")
@@ -128,12 +135,14 @@ for filename, appearance in [("AppIcon.png", None), ("AppIconDark.png", "dark"),
     "info": {"author": "xcode", "version": 1},
 }, indent=2) + "\n")
 
-# The system launch storyboard uses PNGs from the same approved artwork as the vector Welcome field.
+# The launch screen is the near-black field with the bird centred; the living field swirls in from it.
 for asset_name, filename in (("KeaLaunchMark", "LaunchMark.png"), ("KeaLaunchField", "LaunchField.png"), ("KeaWelcomeField", "WelcomeField.svg")):
     image_set = ROOT / "App" / "Assets.xcassets" / f"{asset_name}.imageset"
     image_set.mkdir(exist_ok=True)
     contents = {
-        "images": [{"filename": filename, "idiom": "universal"}],
+        # Scales matter: a launch image with no scale is read as 1x points and rendered at 3x,
+        # which overran the launch-screen limits and got Kea's launch screen denylisted (black).
+        "images": [{"filename": filename, "idiom": "universal", **({"scale": "3x"} if asset_name == "KeaLaunchMark" else {})}],
         "info": {"author": "xcode", "version": 1},
     }
     if filename.endswith(".svg"):
@@ -144,7 +153,7 @@ launch_color = ROOT / "App" / "Assets.xcassets" / "LaunchBackground.colorset"
 launch_color.mkdir(exist_ok=True)
 (launch_color / "Contents.json").write_text(json.dumps({
     "colors": [{"idiom": "universal", "color": {"color-space": "srgb",
-        "components": {"red": "0.012", "green": "0.020", "blue": "0.090", "alpha": "1.000"}}}],
+        "components": {"red": "0.008", "green": "0.012", "blue": "0.075", "alpha": "1.000"}}}],
     "info": {"author": "xcode", "version": 1}
 }, indent=2) + "\n")
 

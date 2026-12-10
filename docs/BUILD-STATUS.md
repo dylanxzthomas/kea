@@ -1,5 +1,7 @@
 # Kea build status
 
+> **Historical (December 10, 2026).** A dated log that ends on November 28. Current build and check instructions are in [testing and CI](design/testing-and-ci.md). Status of every doc: [docs index](README.md).
+
 ## November 28 development
 
 At 1:28 AM Pacific the private route returned the linked Robinhood account, cash and 183 dated balances, with positions temporarily unavailable. The server had reused partial account replies for up to ten minutes. The tested `d3c787a` update lets a partial reply expire after 30 seconds and keeps the ten-minute cache for complete replies. The restarted private service verified the same link, holdings, cash and dated history at 1:30 AM. All 24 brokerage tests passed, and the full backend suite ran 1,179 tests with four skips. The filing monitor recorded its 1:31:51 AM check after the restart and the remaining AI allowance was $18.852268.

@@ -1,4 +1,7 @@
-"""Process-local admission limits for the loopback-only pilot HTTP readers."""
+"""Process-local admission limits for the loopback-only pilot HTTP readers.
+
+Design: docs/design/backend-services.md
+"""
 from collections import OrderedDict
 from dataclasses import dataclass
 from http.server import ThreadingHTTPServer
@@ -92,6 +95,10 @@ class PrivateHTTPSOriginPolicy:
             raise ValueError("Configured HTTPS origins must be distinct.")
 
     def allows(self, headers, *, server_port=None):
+        """True when the request's single Host (and Origin, if sent) matches a configured origin.
+
+        Requests marked Sec-Fetch-Site: cross-site are refused.
+        """
         # server_port is the loopback hop, not the public/private TLS authority.
         hosts, origins = headers.get_all("Host", []), headers.get_all("Origin", [])
         if len(hosts) != 1 or len(origins) > 1 or not isinstance(hosts[0], str):
@@ -104,6 +111,11 @@ class PrivateHTTPSOriginPolicy:
 
 @dataclass(frozen=True)
 class RateLimits:
+    """Token-bucket settings for RequestLimiter.
+
+    Defaults: 12-request burst refilling at 1/s per peer, 48 burst at 8/s
+    globally, at most 256 tracked peers, idle peers forgotten after 300 s.
+    """
     peer_burst: int = 12
     peer_per_second: float = 1.0
     global_burst: int = 48
@@ -124,6 +136,7 @@ class RateLimits:
 
 @dataclass(frozen=True)
 class Admission:
+    """Result of a rate-limit check; `retry_after` is whole seconds when refused."""
     allowed: bool
     retry_after: int = 0
 
@@ -147,6 +160,12 @@ class RequestLimiter:
             return len(self._peers)
 
     def check(self, actual_peer_ip):
+        """Charge one request to the global and per-peer buckets and return an Admission.
+
+        The peer is the socket address only (IPv4-mapped IPv6 normalized). Denied
+        per-peer attempts still consume global capacity. A non-finite clock
+        reading refuses the request.
+        """
         try:
             if not isinstance(actual_peer_ip, str) or len(actual_peer_ip) > 64:
                 raise ValueError()
@@ -211,6 +230,7 @@ class BoundedHTTPServer(ThreadingHTTPServer):
             return self._active
 
     def process_request(self, request, client_address):
+        """Hand the connection to a worker thread, or reply 503 with Retry-After: 1 when all workers are busy."""
         if not self._slots.acquire(blocking=False):
             body = b'{"error":"The local research reader is busy; retry later."}'
             reply = (b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json; charset=utf-8\r\n"

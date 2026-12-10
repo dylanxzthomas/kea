@@ -1,3 +1,15 @@
+//
+//  DesignSystem.swift
+//  Kea
+//
+//  Kea's design system: colors (`Palette`, `ChangeTint`, `KeaSignal` rating hues, `KeaBrand`), type
+//  (Geist via `Font.kea`, `.display`, `.mono`, and UIKit chrome), surfaces and backgrounds, labels,
+//  buttons, the follow control, evidence tokens, motion rules, the exact financial-number
+//  transition, skeletons, the wordmark and layout helpers. Used by every screen. Two FOUNDATION
+//  blocks (change magnitude, Kea type) are checked off-device.
+//  Design: docs/ui/design-system.md
+//
+
 import SwiftUI
 import UIKit
 
@@ -5,6 +17,7 @@ import UIKit
 // Quiet reading surfaces, light tabular figures and the blue spectral field
 // carry the Cosmos direction across Welcome and featured financial screens.
 
+/// Hex colors, optionally with separate light and dark values resolved per trait collection.
 extension Color {
     init(hex: UInt32) {
         self.init(Self.platformColor(hex))
@@ -22,6 +35,7 @@ extension Color {
     }
 }
 
+/// The app's neutral surface and text colors, each with light and dark values.
 enum Palette {
     static let canvas = Color(light: 0xF6F8FC, dark: 0x0B0C0F)
     static let surface = Color(light: 0xEDF1F8, dark: 0x151821)
@@ -43,6 +57,8 @@ enum Palette {
     static let sampleWash = surface
 }
 
+/// Colors and tinted text for gains and losses. One green and one red app-wide; a zero or NaN
+/// change is muted.
 enum ChangeTint {
     enum Measure: Equatable { case amount, percent }
 
@@ -73,15 +89,14 @@ enum ChangeTint {
         return shades[band.rawValue]
     }
 
-    // Ordered from subtle to strong. Currency uses emerald and cool red. Rates use leaf and warm red.
-    private static let amountGain: [Color] = [Color(light: 0x3A6459, dark: 0x83B9AA),
-        Color(light: 0x09614B, dark: 0x59D69A), Color(light: 0x00523D, dark: 0x43EE9E)]
-    private static let amountLoss: [Color] = [Color(light: 0x874856, dark: 0xD49AA8),
-        Color(light: 0x9D2544, dark: 0xF3798F), Color(light: 0x941031, dark: 0xFF6D81)]
-    private static let percentGain: [Color] = [Color(light: 0x4A633A, dark: 0xA5BC92),
-        Color(light: 0x3A6122, dark: 0x9DDA76), Color(light: 0x2C5312, dark: 0xACF274)]
-    private static let percentLoss: [Color] = [Color(light: 0x874C42, dark: 0xD7A497),
-        Color(light: 0xA1362B, dark: 0xFD9B87), Color(light: 0x962218, dark: 0xFF8A78)]
+    // One green and one red across the whole app, the same hues as the analyst's Strong Buy and
+    // Strong Avoid. Magnitude no longer changes the hue: readers saw the shades as different colors.
+    private static let gain = Color(light: 0x0A7A4E, dark: 0x3DDC97)
+    private static let loss = Color(light: 0xB3261E, dark: 0xFF6B6B)
+    private static let amountGain: [Color] = [gain, gain, gain]
+    private static let amountLoss: [Color] = [loss, loss, loss]
+    private static let percentGain: [Color] = [gain, gain, gain]
+    private static let percentLoss: [Color] = [loss, loss, loss]
 
     static func paired(amount: String?, percent: String?, amountChange: Decimal?, percentChange: Decimal?) -> Text {
         let amountTint = amountChange.map { forAmount($0, relativePercent: percentChange) } ?? Palette.muted
@@ -156,6 +171,7 @@ enum KeaSignal {
     static func figure(_ value: Double) -> Color { value > 0 ? favorable : value < 0 ? unfavorable : Palette.ink }
 }
 
+/// Fixed brand colors for the welcome screens and brand field; they don't change with dark mode.
 enum KeaBrand {
     static let ink = Color(hex: 0x0B0C0F)
     static let ice = Color(hex: 0xF1F8FF)
@@ -252,7 +268,7 @@ enum KeaType {
     }
 
     /// UIKit chrome (navigation titles, tab labels) in the same faces.
-    static let navigationLargeTitle = "Geist-Bold"
+    static let navigationLargeTitle = "Geist-Light"
     static let navigationTitle = "Geist-SemiBold"
     static let tabLabel = "Geist-SemiBold"
 }
@@ -295,14 +311,11 @@ enum KeaChrome {
 }
 
 extension View {
+    /// Tab roots share one title: a large light Geist title that settles into the bar on scroll,
+    /// matching the in-page titles on Today, Kea and Settings.
     func keaTabTitle(_ title: String) -> some View {
         navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Text(title).font(.display(.title3, weight: .semibold)).accessibilityAddTraits(.isHeader)
-                }
-            }
+            .navigationBarTitleDisplayMode(.large)
     }
 }
 
@@ -317,6 +330,7 @@ struct Kicker: View {
     }
 }
 
+/// A section title with optional kicker, detail line and trailing button.
 struct SectionHeader: View {
     var kicker: String?
     let title: String
@@ -345,6 +359,7 @@ struct SectionHeader: View {
 
 // MARK: - Surfaces
 
+/// Padded rounded card background. Use `.surface()`.
 struct Surface: ViewModifier {
     var padding: CGFloat = 16
     var fill: Color = Palette.surface
@@ -358,6 +373,7 @@ struct Surface: ViewModifier {
 
 extension View {
     func surface(padding: CGFloat = 16, fill: Color = Palette.surface) -> some View { modifier(Surface(padding: padding, fill: fill)) }
+    /// Caps content width (700 pt by default) and centers it, for iPad and landscape.
     func readableWidth(_ max: CGFloat = 700) -> some View { frame(maxWidth: max).frame(maxWidth: .infinity) }
     func canvasBackground() -> some View { background(Palette.canvas.ignoresSafeArea()) }
 
@@ -477,6 +493,7 @@ struct Hairline: View {
 
 // MARK: - Identity
 
+/// A ticker in a small rounded chip, read letter by letter by VoiceOver.
 struct TickerChip: View {
     let symbol: String
     var prominent = false
@@ -506,6 +523,7 @@ func metaLine(_ parts: [String], emphasizeFirst: Bool = false) -> Text {
 }
 
 
+/// A small icon-and-text label.
 struct Badge: View {
     let text: String
     let symbol: String
@@ -543,6 +561,7 @@ struct SampleTag: View {
     }
 }
 
+/// The coverage label for a brief, or the sample tag for demo briefs.
 struct CoverageBadge: View {
     let brief: ResearchBrief
     var body: some View {
@@ -652,6 +671,7 @@ struct SectionStatusView: View {
 
 // MARK: - Controls
 
+/// Filled main action button; becomes a rounded rectangle at accessibility text sizes.
 struct PrimaryButtonStyle: ButtonStyle {
     var ink = Palette.onAccent
     var fill = Palette.accent
@@ -673,6 +693,7 @@ struct PrimaryButtonStyle: ButtonStyle {
     }
 }
 
+/// Outlined secondary action button.
 struct SecondaryButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -694,6 +715,7 @@ struct SecondaryButtonStyle: ButtonStyle {
     }
 }
 
+/// Follow / unfollow control for a company, in full or compact form.
 struct FollowButton: View {
     let isFollowing: Bool
     let name: String
@@ -818,6 +840,7 @@ extension EnvironmentValues {
     }
 }
 
+/// A tappable source label under a claim; shows a check once that source has been viewed.
 struct EvidenceToken: View {
     @Environment(\.evidenceLabels) private var labels
     let id: String
@@ -869,6 +892,7 @@ enum Motion {
 
 // MARK: - Exact financial-number replacement
 
+/// The displayed string, its numeric identity and the context it belongs to.
 struct FinancialNumberSnapshot: Equatable {
     let text: String
     let value: Decimal?
@@ -886,6 +910,7 @@ struct FinancialNumberSnapshot: Equatable {
     }
 }
 
+/// How a number change should render: replaced at once, or as a numeric glyph transition.
 enum FinancialNumberChange: Equatable {
     case replace
     case numeric(countsDown: Bool)
@@ -921,6 +946,7 @@ struct FinancialNumberText: View {
     }
 }
 
+/// Holds the last shown snapshot and applies the motion policy when the target changes.
 private struct FinancialNumberRenderer: View {
     let target: FinancialNumberSnapshot
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
@@ -1072,6 +1098,7 @@ struct RowPressStyle: ButtonStyle {
 
 // MARK: - Loading
 
+/// A static loading placeholder row.
 struct SkeletonCard: View {
     // Static on purpose: no looping motion. The "Checking…" line beside it carries the status.
     var body: some View {
@@ -1091,6 +1118,7 @@ struct SkeletonCard: View {
 
 // MARK: - Brand
 
+/// The Kea wordmark image, scaled with Dynamic Type up to 34 pt high.
 struct Wordmark: View {
     var onBrandField = false
     @ScaledMetric(relativeTo: .headline) private var scaledHeight: CGFloat = 28
@@ -1140,5 +1168,36 @@ struct FlowLayout: Layout {
             x += size.width + spacing
             rowHeight = max(rowHeight, size.height)
         }
+    }
+}
+
+
+/// Kea's own search field: a rounded surface with the same hairline as cards, instead of the
+/// system search bar (which also fought the large title for the scroll position).
+struct KeaSearchField: View {
+    @Binding var text: String
+    var prompt: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.muted)
+            TextField(prompt, text: $text)
+                .font(.kea(.body))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($focused)
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.faint)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 14).frame(minHeight: 46)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(focused ? Palette.focus.opacity(0.6) : Palette.hairline.opacity(0.6), lineWidth: 1))
     }
 }

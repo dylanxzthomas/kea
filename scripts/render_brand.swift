@@ -172,9 +172,12 @@ try png("\(brand)/kea-wordmark-on-dark.png", darkSurfaceLogo, width: 960, height
 try svg("\(catalog)/KeaWordmark.imageset/MarkOnLight.svg", lightSurfaceLogo)
 try svg("\(catalog)/KeaWordmark.imageset/MarkOnDark.svg", darkSurfaceLogo)
 try svg("\(catalog)/KeaWelcomeField.imageset/WelcomeField.svg", welcome)
-// The system launch storyboard needs raster asset-catalog images. Match Welcome's source artwork.
+// The system launch storyboard needs raster asset-catalog images: the bird (@3x) on a small solid
+// near-black field. The living field in the app swirls in from this exact frame. A full-size
+// artwork field here was read at 1x and overran the launch-screen limits (black launch screen).
 try png("\(catalog)/KeaLaunchMark.imageset/LaunchMark.png", darkSurfaceMark, width: 336, height: 336)
-try png("\(catalog)/KeaLaunchField.imageset/LaunchField.png", welcome, width: 1440, height: 2560, opaque: true)
+let launchField = "<svg xmlns='http://www.w3.org/2000/svg' width='144' height='256' viewBox='0 0 144 256'><rect width='144' height='256' fill='#020313'/></svg>"
+try png("\(catalog)/KeaLaunchField.imageset/LaunchField.png", launchField, width: 144, height: 256, opaque: true)
 try png("\(catalog)/AppIcon.appiconset/AppIcon.png", defaultIcon, width: 1024, height: 1024, opaque: true)
 try png("\(catalog)/AppIcon.appiconset/AppIconDark.png", darkIcon, width: 1024, height: 1024, opaque: true)
 try png("\(catalog)/AppIcon.appiconset/AppIconTinted.png", tintedIcon, width: 1024, height: 1024, grayscale: true)

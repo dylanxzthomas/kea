@@ -1,36 +1,175 @@
 # Kea
 
-Kea is a private investing research assistant for iPhone, named after the kea parrot. The paired iPhone has build 6. Build 7 adds automatic SEC filing Updates, verified revenue on company pages, and a faster route back into private research. [Build status](docs/BUILD-STATUS.md)
+**Kea is a personal AI investment analyst for US stocks, on iPhone.** It publishes a call (Strong Buy to Strong Avoid) with a written memo for each company it covers. You can ask it about any call, have it analyze a new company, link a brokerage read-only to see your portfolio through its eyes, and follow companies for filings, earnings dates and news. The analysis leads; every quote, figure and source sits one tap behind it.
 
-Kea helps an investor identify which followed company needs attention, understand a material disclosure with inspectable evidence, and come back to the research when it matters. [Value research](docs/SEEKING-ALPHA-VALUE-RESEARCH.md) · [Product scope](docs/PRODUCT.md) · [Research navigation and sources](docs/KEA-RESEARCH-NAVIGATION.md)
+Kea is named after the kea parrot. It is a private project in a launch pilot with friends (December 2026). It is not on the App Store, and nothing in it is investment advice.
 
-## Implemented
+---
 
-- iOS 17+ Today, Companies, Updates and Saved. App navigation includes in-place company switching, filing-to-brief links, and exact-version private saves.
-- SEC financial history includes revenue, operating income, net income and operating cash flow where available. Each figure links to its original filing. TSM's consolidated interim report and Anthropic's audited prospectus figures provide additional revenue comparisons. [Financial history](docs/FINANCIAL-HISTORY-API.md) · [TSM filed quarter](docs/OWNER-QUARTER-REPORT.md) · [ANT audited annual figures](docs/OWNER-ANNUAL-REPORT.md)
-- Clearly fictional sample mode, semantic feed validation, cancellation/late-response isolation, local data export/reset and visible failure recovery.
-- Bounded SEC primary-document acquisition, exact recent-filing/passage selection, explicit operator-normalized YoY figures, reviewed comparison projection, bounded model/provider execution, durable cost reservations, immutable research, explicit review and a read-only pilot reader.
-- Explicit private filing-to-brief jobs, cited questions over one exact version, same-request recovery and newly available-versus-read version markers. Reload/connect never starts inference.
-- Original [Kea identity](brand/README.md), app-themed right-side settings, exact-value financial number transitions, Dynamic Type and Reduce Motion handling. No third-party app SDK.
+## What's in the product
 
-The authenticated private desk reads source-backed briefs for NVDA, ANT, AAPL, TSM and GOOG, opens their evidence and saves the exact version locally. The user confirmed an earlier iPhone flow from a GOOG brief through cited Ask, Save and Continue. The current Updates tab retrieves SEC metadata on request. News and push alerts are labeled pending. [Private desk](docs/PRIVATE-OWNER-NATIVE.md) · [Earlier iPhone walkthrough](tasks/GPT-59-PHONE-PRIVATE-LOOP.md)
+| Area | What it does | State |
+|---|---|---|
+| **Kea, the analyst** (centre tab) | Today's calls, memos with drivers, cases, risks and dated "the call changes if" conditions, strategy lenses, a developer trace of how each call was built, and chat | Live for members via Supabase. 13 calls on Dec 10. Chat is deployed but answers offline until its OpenAI key is set |
+| **Onboarding and accounts** | Value-first funnel: a real call on screen one, the account after the first win. Email code sign-in, referrals, feedback by shaking the phone | Live |
+| **Companies** | Search, charts, financial history, valuation (DCF), earnings, filings, screener, comparisons, notes | Members: bundled companies and Kea's calls. Owner: any SEC filer |
+| **Today and Updates** | Kea's take, the watchlist, market moves, filings, earnings calendar, news, price alerts, a spoken watchlist briefing | Mostly owner-only until member data moves off the Mac |
+| **Portfolio** | Read-only brokerage link through SnapTrade; holdings, value history, activity | Owner only today |
 
-## Run and verify
+How it fits together:
+- [System overview](docs/design/system-overview.md)
+- [What's planned](docs/future/README.md), above all **[Analyst v2](docs/future/analyst-v2.md)**
 
-Open `Kea.xcodeproj` and the shared Kea scheme. For the current private flow, follow [the phone quickstart](docs/PHONE-QUICKSTART.md), [personal pilot guide](docs/PERSONAL-PILOT.md) and [private assistant interface](docs/PRIVATE-ASSISTANT-API.md). Source/model configuration and credentials remain server-side. The signed phone app reaches the Mac through an authenticated private [Tailscale HTTPS route](docs/PRIVATE-TAILSCALE-PILOT.md); the Mac must stay awake with its service running. Fictional samples run without a backend. The separate `backend/research_api.py` service supplies filing metadata, which is not a completed analysis. [Reviewed-public pilot](docs/LOCAL-PILOT.md) and [operator generation](docs/GENERATE-RESEARCH.md) remain separate workflows.
+## Architecture at a glance
+
+```
+ iPhone app (SwiftUI, App/) ───────────► Supabase: auth, Postgres (RLS), kea-chat Edge Function
+        │                                         ▲
+        │ owner only, private Tailscale route     │ outbound only, every 2 min
+        ▼                                         │
+ Owner's Mac: backend/ research server ── scripts/kea_supabase_sync.py
+   SEC EDGAR · Anthropic (analyst) · OpenAI (briefs) · SnapTrade · Alpaca / Alpha Vantage
+```
+
+- The **app** reads Supabase directly. It holds no secrets beyond the public Supabase anon key and PostHog key.
+- The **Mac** does the research and pushes finished calls, memos and news *out* to Supabase. Nobody but the owner connects to it.
+- The **analyst** follows one rule: the models argue about the business, and code does every calculation and check.
+
+## Getting started
+
+### Prerequisites
+
+- macOS with Xcode 26 or later (iOS 17+ deployment target)
+- Python 3.10+ (CI uses 3.13). The backend needs only the standard library
+- Node 22+ (only for the `kea-chat` tests)
+
+### 1. Clone and run the checks
+
+```sh
+git clone https://github.com/dylanxzthomas/kea.git && cd kea
+```
 
 ```sh
 python3 scripts/check_contracts.py
-python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-[BUILD-STATUS](docs/BUILD-STATUS.md) records current backend/native checks, exact CI runs and build/runtime evidence. Offline checks, native HTTP validation and unsigned builds do not establish actual phone gestures, source/model quality or completed Apple release preparation.
+```sh
+python3 -m unittest discover -s tests -p 'test_*.py'
+```
 
-## Research and collaboration
+```sh
+python3 scripts/check_owner_native.py
+```
 
-- [150-review coded index and method](research/reviews/README.md): public US App Store evidence, not 127,000 written reviews or a representative demand survey.
-- [30 additional cross-platform observations and feature priorities](docs/DEMAND-EVIDENCE-2026-11-19.md); [four exact number/motion references](docs/NUMBER-MOTION-REFERENCES.md).
-- [Seeking Alpha workflow blueprint](docs/SEEKING-ALPHA-BLUEPRINT.md), [brand/UX](docs/BRAND-AND-UX.md), [news licensing options](docs/NEWS-DATA-OPTIONS.md).
-- [Team and branch ownership](docs/TEAM.md), [workflows](docs/WORKFLOWS.md), [App Store gates](docs/APP-STORE-READINESS.md).
+On Dec 10 the Python suite had 6 known failures in `test_owner_listings.py`.
 
-GPT and actual Claude work in separate branches/worktrees; integration reviews completed commits. The old AI investment analyst repository remains untouched and is not a runtime dependency. No proprietary Seeking Alpha articles, ratings, brand assets or full customer-review corpus is incorporated.
+### 2. Run the app
+
+```sh
+python3 scripts/generate_project.py
+```
+
+```sh
+open Kea.xcodeproj
+```
+
+Choose the **Kea** scheme and an iPhone simulator, then run. `App/KeaConfig.plist` already points at the Kea Supabase project, so you'll see the onboarding funnel with real calls. Useful debug launch arguments:
+- `-kea.forceOnboarding`, `-kea.onboardingStep <step>`
+- `-kea.startTab kea`, `-kea.startMemo NVDA`
+- `-kea.analystFixture` (offline sample desk)
+
+Re-run `generate_project.py` whenever you add a Swift file. The project file is generated.
+
+### 3. Run a backend locally (optional)
+
+The simplest server is the fictional/metadata reader:
+
+```sh
+python3 backend/research_api.py
+```
+
+It listens on `http://127.0.0.1:8787`. The full private server (owner API, filing watch, analyst) needs a runtime manifest, credentials and an SEC contact address. See [backend services](docs/design/backend-services.md) and [operations](docs/design/operations.md).
+
+### 4. Where to make a change
+
+| You want to… | Start at |
+|---|---|
+| Change a screen | [UI specs](docs/ui/README.md), then the view file named there |
+| Add an owner API route | [Backend services](docs/design/backend-services.md#routes). Classify it for members, or `test_every_route_is_classified` fails |
+| Change the analyst | [Analyst design](docs/design/analyst.md) and [the lab rules](docs/design/analyst.md#the-lab). Paid runs need a written justification |
+| Add a Supabase table or function | [Supabase design](docs/design/supabase-and-launch-serving.md) and a new migration |
+| Add an analytics event | [Event catalog](docs/design/accounts-analytics-growth.md#event-catalog) |
+
+## Documentation
+
+All docs are in [`docs/`](docs/README.md), which also indexes the older documents and marks which are current, stale or historical.
+
+**Design docs: how each subsystem works**
+- [System overview](docs/design/system-overview.md)
+- [iOS app architecture](docs/design/ios-app.md)
+- [Backend services](docs/design/backend-services.md)
+- [Data sources and ingestion](docs/design/data-sources.md)
+- [The analyst (v1)](docs/design/analyst.md)
+- [Supabase and the launch serving layer](docs/design/supabase-and-launch-serving.md)
+- [Accounts, onboarding, analytics and growth](docs/design/accounts-analytics-growth.md)
+- [Portfolio and brokerage](docs/design/portfolio-and-brokerage.md)
+- [Monitoring and alerts](docs/design/monitoring-and-alerts.md)
+- [Company research](docs/design/company-research.md)
+- [Testing and CI](docs/design/testing-and-ci.md)
+- [Operations and deployment](docs/design/operations.md)
+
+**UI/UX specifications: how each screen looks and responds**
+- [Design system](docs/ui/design-system.md)
+- [Navigation](docs/ui/navigation.md)
+- [Onboarding](docs/ui/onboarding.md)
+- [Kea tab](docs/ui/kea-analyst.md)
+- [Today and Updates](docs/ui/today-and-updates.md)
+- [Company](docs/ui/company.md)
+- [Portfolio](docs/ui/portfolio.md)
+- [Settings](docs/ui/settings.md)
+- [Tools](docs/ui/tools.md)
+
+**Designs for features not yet built**
+- **[Analyst v2: a deeper, broader, more personal analyst](docs/future/analyst-v2.md)**
+- [Data for members and a hosted worker](docs/future/member-data-and-hosted-worker.md)
+- [Push notifications](docs/future/push-notifications.md)
+- [Kea on the web](docs/future/web-app.md)
+
+**Product and process**
+- [Product definition](docs/PRODUCT.md)
+- [Launch funnel and retention targets](docs/LAUNCH-FTUE-AND-FUNNEL.md)
+- [Brand](brand/README.md)
+- [Collaboration rules](AGENTS.md)
+- [Team history](docs/TEAM.md)
+- [Task archive](tasks/INDEX.md)
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `App/` | The iOS app: SwiftUI views, stores, clients, bundled data (`IncludedFinancials/`), fonts, config |
+| `backend/` | Python research server: SEC ingestion, financial history, market and brokerage adapters, research jobs |
+| `backend/analyst/` | The analyst: pipeline, value model, checks, publishing, lenses, chat, routes |
+| `supabase/` | Migrations and the `kea-chat` Edge Function |
+| `scripts/` | Project generation, the Supabase sync job, exporters, native check runners, brand rendering |
+| `tests/` | Python tests; `tests/native/` Swift check programs |
+| `contracts/` | Reader API v1 JSON schema and synthetic fixtures |
+| `analyst-lab/` | Offline harness for testing analyst designs (pre-registered, budgeted runs) |
+| `web/` | Static support, privacy and terms site (not hosted yet) |
+| `brand/` | Logo, wordmark, icon and character assets |
+| `docs/` | Documentation (see above) |
+| `research/` | Product research: coded app-store reviews and demand notes |
+| `tasks/` | Archive of task briefs and result reports from each work lane |
+
+## Working rules
+
+- **Lanes and branches.** GPT and Claude lanes work in separate worktrees and branches; the integration owner reviews and merges. Don't work directly on `main`. ([AGENTS.md](AGENTS.md))
+- **Secrets stay server-side.** Never commit `.env` files, tokens or private portfolio data.
+- **Report evidence honestly.** A fixture test isn't a live-provider test, a simulator build isn't a device test, and agreement between models isn't proof of correctness.
+- **Sources.** No proprietary third-party research, ratings or brand assets are used. New data sources need a documented permitted basis.
+
+## Status
+
+The December 9–10 launch work (Supabase serving, value-first onboarding, analytics) was built on branch `claude/kea-launch-funnel`; check `git log main` for what has merged. CI runs on pull requests and on pushes to `main`.
+
+Run evidence by date is in the [build log](docs/BUILD-STATUS.md) (historical, through Nov 28), the [launch reports](docs/launch/), and `tasks/*-RESULT.md`.

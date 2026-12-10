@@ -1,9 +1,25 @@
+//
+//  CompanyViews.swift
+//  Kea
+//
+//  Company screens. Sections: the Companies directory with SEC listing search and bundled peer
+//  suggestions; SEC listing pages (live through `owner/v1/listing*` when connected, otherwise the
+//  bundled snapshot); listed statements and peer comparison; the company hub (`CompanyView`,
+//  `CompanyHub`: Overview, Research, Financials, Sources); shared figure and metric rows; the
+//  screener and comparison desk (with saved comparisons and CSV export); insider transactions.
+//  Several `// BEGIN FOUNDATION` blocks hold pure logic checked by off-device scripts.
+//  Design: docs/ui/company.md
+//  Design: docs/design/company-research.md
+//
+
 import SwiftUI
 import Charts
 import UniformTypeIdentifiers
 
 // MARK: - Directory
 
+/// The Companies directory: search across covered companies and SEC listings, the user's
+/// follows and portfolio, and entry to the screener.
 struct CompaniesView: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
@@ -60,6 +76,8 @@ struct CompaniesView: View {
         let movesBySymbol = moves(for: quote)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                KeaSearchField(text: $search, prompt: "Search ticker or company name")
+                    .padding(.top, 4).padding(.bottom, 12)
                 if !privateAccess { directoryStatus.padding(.bottom, 6) }
                 if search.isEmpty {
                     // Explore: the screener, comparison and portfolio as compact cards, not stacked buttons.
@@ -71,8 +89,11 @@ struct CompaniesView: View {
                         KeaGlanceCard(title: "Compare stocks", detail: "Reported figures side by side", symbol: "square.split.2x1",
                                       action: presentComparison)
                         .accessibilityIdentifier("companies.compare")
-                        KeaGlanceCard(title: "Portfolio", detail: "Holdings and value", symbol: "chart.pie") { showsPortfolio = true }
-                            .accessibilityIdentifier("companies.portfolio")
+                        KeaGlanceCard(title: "Kea's calls", detail: "Every rating, price and date", symbol: "kea.bird") {
+                            router.analyst = [.analystCalls]
+                            router.show(.analyst)
+                        }
+                        .accessibilityIdentifier("companies.analystCalls")
                     }
                     .padding(.top, 8)
                     // Named screens with their criteria and top included results (Robinhood B1, A5).
@@ -96,18 +117,15 @@ struct CompaniesView: View {
                     sectionShortcuts(for: exactMatch)
                 }
                 // Keep one row identity while a company moves across the two headings.
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(following + others) { company in
-                        VStack(alignment: .leading, spacing: 0) {
-                            if company.id == following.first?.id {
-                                listHeader("Following", count: following.count)
-                            } else if company.id == others.first?.id {
-                                listHeader(following.isEmpty ? "Supported companies" : "More to research", count: others.count)
-                            }
-                            CompanyRow(company: company, move: movesBySymbol[company.symbol])
-                            if company.id != following.last?.id && company.id != others.last?.id { Hairline() }
-                        }
-                    }
+                // Two cards, Following and the rest, styled like Settings' sections. Rows keep one
+                // identity inside each card while a company moves between them.
+                if !following.isEmpty {
+                    listHeader("Following", count: following.count)
+                    companyCard(following, moves: movesBySymbol)
+                }
+                if !others.isEmpty {
+                    listHeader(following.isEmpty ? "Supported companies" : "More to research", count: others.count)
+                    companyCard(others, moves: movesBySymbol)
                 }
                 if searchesSEC {
                     SECListingSearchSection(query: wantedStatement?.company ?? query, curated: directory,
@@ -120,7 +138,6 @@ struct CompaniesView: View {
             .readableWidth()
         }
         .canvasBackground()
-        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search ticker or company name")
         .sheet(isPresented: $showsPortfolio, onDismiss: {
             if let selectedHolding { router.push(.company(selectedHolding), in: .companies) }
             selectedHolding = nil
@@ -136,6 +153,7 @@ struct CompaniesView: View {
             await IncludedListingSearch.prepareDirectory()
         }
         .keaTabTitle("Companies")
+        .trackScreen("companies")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsToolbarButton() } }
     }
 
@@ -188,13 +206,26 @@ struct CompaniesView: View {
         .accessibilityIdentifier(identifier)
     }
 
+    private func companyCard(_ companies: [ResearchCompany], moves: [String: WatchlistHeatmap.Tile]) -> some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(companies) { company in
+                CompanyRow(company: company, move: moves[company.symbol])
+                if company.id != companies.last?.id { Hairline() }
+            }
+        }
+        .padding(.horizontal, 16)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.hairline.opacity(0.6), lineWidth: 1))
+    }
+
     private func listHeader(_ title: String, count: Int) -> some View {
         HStack {
-            Text(title).font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+            Text(title.uppercased()).font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
             Spacer()
-            Text("\(count)").font(.kea(.subheadline)).foregroundStyle(Palette.muted).monospacedDigit()
+            Text("\(count)").font(.mono(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
         }
-        .padding(.top, 18).padding(.bottom, 4)
+        .padding(.horizontal, 4)
+        .padding(.top, 22).padding(.bottom, 8)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
@@ -312,6 +343,10 @@ enum IncludedPeerSuggestions {
 }
 // END FOUNDATION INCLUDED PEER SUGGESTIONS
 
+// MARK: - SEC listing search
+
+/// Search results from the server's SEC listing directory for the typed query, bound to the
+/// session and query that asked for them.
 private struct SECListingSearchSection: View {
     struct Key: Hashable { let session: UUID; let query: String }
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -439,6 +474,7 @@ private struct SECListingSearchSection: View {
     }
 }
 
+/// One SEC listing result row (name, ticker, venue).
 private struct ListingNavigationRow: View {
     let listing: SECListing
     var venue: String? = nil
@@ -1303,6 +1339,10 @@ enum SECListingStatementText {
 }
 // END FOUNDATION SEC LISTING SERIES
 
+// MARK: - SEC listing pages
+
+/// The page for any SEC-listed ticker. Funds go to fund research; with a server connected it
+/// reads live (`SECListingReader`), otherwise it shows the bundled snapshot when one exists.
 struct SECListingView: View {
     @Environment(\.localCompanyNavigation) private var localNavigation
     let listing: SECListing
@@ -1334,6 +1374,7 @@ struct SECListingView: View {
                 }
             }
         }
+        .trackScreen("listing", ["ticker": .string(current.symbol)])
         .sheet(isPresented: $switcherShown, onDismiss: switchCompany) {
             ListingSwitchPicker(current: current) { next in
                 selected = next
@@ -1421,6 +1462,7 @@ struct IncludedListingSnapshot {
 }
 // END FOUNDATION INCLUDED LISTING SNAPSHOT
 
+/// Prepares the bundled snapshot for a listing, then shows `IncludedSECListingReader`.
 private struct IncludedSECListingRoute: View {
     let listing: SECListing
     @State private var prepared: IncludedListingSnapshot?
@@ -1456,6 +1498,7 @@ private struct IncludedSECListingRoute: View {
     }
 }
 
+/// Sheet for switching between listings the user follows.
 private struct ListingSwitchPicker: View {
     let current: SECListing
     let choose: (SECListing) -> Void
@@ -1515,6 +1558,7 @@ private struct ListingSwitchPicker: View {
     }
 }
 
+/// A listing page built only from bundled SEC data, with quarterly/annual selection.
 private struct IncludedSECListingReader: View {
     let listing: SECListing
     let prepared: IncludedListingSnapshot
@@ -1563,13 +1607,6 @@ private struct IncludedSECListingReader: View {
                 IncludedListingSourcesLink(listing: listing)
                 IncludedListingWatchButton(listing: listing)
                 ListingPriceAlertsLink(listing: listing)
-                NavigationLink {
-                    PortfolioPositionsView(addingListing: listing, embedded: true)
-                } label: {
-                    Label("Add to portfolio", systemImage: "plus")
-                }
-                .buttonStyle(SecondaryButtonStyle())
-                .accessibilityIdentifier("company.included.addPosition")
                 if prepared.hasComparableFigures {
                     NavigationLink(value: Route.includedSECComparison(listing)) {
                         Label("Compare financials", systemImage: "square.split.2x1")
@@ -1794,6 +1831,7 @@ private struct ScreenPresetsRail: View {
     }
 }
 
+/// Link to the bundled financial history, shown only when the listing has one.
 private struct IncludedListingHistoryLink: View {
     let listing: SECListing
 
@@ -1810,6 +1848,7 @@ private struct IncludedListingHistoryLink: View {
     }
 }
 
+/// The bundled financial history for one listing.
 private struct IncludedListingHistoryScreen: View {
     let listing: SECListing
     @State private var receipt: SECListingDetailReceipt?
@@ -1857,6 +1896,7 @@ private struct IncludedListingHistoryScreen: View {
     }
 }
 
+/// Link to the bundled filings behind a listing's figures.
 private struct IncludedListingSourcesLink: View {
     let listing: SECListing
 
@@ -1873,6 +1913,7 @@ private struct IncludedListingSourcesLink: View {
     }
 }
 
+/// The bundled filings for one listing, with their reported changes.
 private struct IncludedListingSourcesScreen: View {
     let listing: SECListing
     @State private var receipt: SECListingDetailReceipt?
@@ -1905,6 +1946,8 @@ private struct IncludedListingSourcesScreen: View {
         }
     }
 }
+
+// MARK: - Listed statements and financials
 
 /// Direct financial-statement entry from a confirmed SEC search result.
 struct ListedCompanyStatementPage: View {
@@ -2019,6 +2062,7 @@ struct ListedCompanyStatementPage: View {
     }
 }
 
+/// A listing's income statement for a chosen quarter or year.
 private struct ListedIncomeStatementView: View {
     let receipt: SECListingDetailReceipt
     let included: Bool
@@ -2551,6 +2595,9 @@ private struct SECListingDCFLink: View {
     }
 }
 
+// MARK: - Peer comparison pages
+
+/// Peer comparison for a listing using bundled data, with an optional suggested peer.
 struct IncludedSECComparisonPage: View {
     let listing: SECListing
     var suggestedPeer: SECListing? = nil
@@ -3846,6 +3893,9 @@ private struct SECPeerComparisonSection: View {
     }
 }
 
+// MARK: - SEC listing reader (connected)
+
+/// The latest reported changes for a listing, quarterly or annual.
 private struct SECReportedChangesSection: View {
     let receipt: SECListingDetailReceipt
     @State private var preferred = SECListingDetailReceipt.ReportedChanges.Period.quarterly
@@ -3882,6 +3932,7 @@ private struct SECReportedChangesSection: View {
     }
 }
 
+/// The figures of one reported-change comparison, with its source filing.
 private struct SECReportedChangeFigures: View {
     let listing: SECListing
     let comparison: SECListingDetailReceipt.ReportedChanges.Report
@@ -3943,6 +3994,7 @@ private struct SECReportedChangeFigures: View {
     }
 }
 
+/// One filing's statement for a listing.
 struct SECListingStatementView: View {
     let listing: SECListing
     let filing: SECListingDetailReceipt.Filing
@@ -4062,6 +4114,7 @@ struct SECListingStatementView: View {
     }
 }
 
+/// The live listing page: reads the listing detail from the private server for this session.
 private struct SECListingReader: View {
     let listing: SECListing
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -4078,7 +4131,10 @@ private struct SECListingReader: View {
 
     private enum Anchor: Hashable { case financials, compare, analysts, filings }
 
-    private var canAddToPortfolio: Bool {
+    /// Manual portfolios are gone (Dec 3): Kea is a linked portfolio or the analyst alone.
+    private var canAddToPortfolio: Bool { false }
+
+    private var legacyCanAddToPortfolio: Bool {
         switch state {
         case .loaded: true
         case .missing: false
@@ -4161,6 +4217,8 @@ private struct SECListingReader: View {
                     .font(.kea(.subheadline)).foregroundStyle(Palette.muted)
                 // Price first, as on directory company pages, through this listing's own exact-identity route.
                 CompanyMarketSection(listing: listing, source: marketSource)
+                AnalystCompanyEntry(ticker: listing.symbol, name: listing.name, cik: listing.cik, originTab: router.tab)
+                AnalystNewsSection(ticker: listing.symbol, cik: listing.cik)
                 listedEarningsSummary
                 if case .loaded = state { sectionLinks(reader) }
                 CorporateTransactionEntry(issuers: [listing.cik], recentOnly: false)
@@ -4319,6 +4377,7 @@ private struct SECListingReader: View {
     }
 }
 
+/// The About block for a listing, with links to the original sources.
 private struct SECListingAboutContent: View {
     let listing: SECListing
     let receipt: SECListingDetailReceipt
@@ -4438,6 +4497,7 @@ private struct SECListingAboutContent: View {
 
 }
 
+/// A listing's recent filings.
 private struct SECListingFilingList: View {
     let listing: SECListing
     let receipt: SECListingDetailReceipt
@@ -4478,8 +4538,12 @@ private struct SECListingFilingList: View {
     }
 }
 
+// MARK: - Company rows
+
+/// One company in a list: name, ticker and, when the analyst has a call, its rating.
 struct CompanyRow: View {
     @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var analystDesk: AnalystDeskStore
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.locale) private var locale
     let company: ResearchCompany
@@ -4508,6 +4572,14 @@ struct CompanyRow: View {
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
+                    if let call = analystDesk.desk?.company(company.symbol) {
+                        Text(call.label)
+                            .font(.kea(.caption, weight: .semibold))
+                            .foregroundStyle(KeaSignal.rating(call.label))
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                            .background(KeaSignal.rating(call.label).opacity(0.12), in: Capsule())
+                            .accessibilityLabel("Kea rates it \(call.label)")
+                    }
                     if let move {
                         KeaChangePill(change: move.changePercent, text: WatchlistHeatmap.percentText(move.changePercent, locale: locale))
                             .accessibilityIdentifier("companies.move.\(company.symbol)")
@@ -4523,7 +4595,10 @@ struct CompanyRow: View {
                                 + (move.map { ", " + WatchlistHeatmap.spoken($0, locale: locale).components(separatedBy: ", ").dropFirst(2).joined(separator: ", ") } ?? ""))
             .accessibilityHint("Opens company research")
 
-            FollowButton(isFollowing: isFollowing, name: company.name, compact: true) { watchlist.toggle(company) }
+            FollowButton(isFollowing: isFollowing, name: company.name, compact: true) {
+                (isFollowing ? KeaTap.unfollow : KeaTap.follow).log(["ticker": .string(company.symbol)])
+                watchlist.toggle(company)
+            }
         }
         .padding(.vertical, 12)
     }
@@ -4531,6 +4606,8 @@ struct CompanyRow: View {
 
 // MARK: - Company hub
 
+/// Route target for a company symbol. Resolves the company and opens `CompanyHub`, keeping any
+/// local section or financials selection.
 struct CompanyView: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -4545,6 +4622,7 @@ struct CompanyView: View {
         let connected = PrivateWatchlistSelection.isActive(connected: owner.isConnected, mode: store.mode)
         let activeSymbol = localCompany?.symbol ?? symbol
         let company = connected ? owner.companies.first { $0.symbol == activeSymbol } : store.company(activeSymbol)
+        Group {
         if let company {
             CompanyHub(company: company, originTab: originTab, startingSection: localCompany?.section ?? startingSection,
                        startingFinancials: localCompany?.financials ?? startingFinancials,
@@ -4555,12 +4633,18 @@ struct CompanyView: View {
         } else {
             RouteUnavailableView(title: "\(activeSymbol) isn't supported yet", message: "This build covers a small set of companies. Pick one from Companies.")
         }
+        }
+        .trackScreen("company", ["ticker": .string(symbol)])
     }
 }
 
+/// The company hub's sections.
 enum HubTab: String, Codable, Hashable { case overview, research, financials, sources }
 
+/// The company page: header, analyst entry and the Overview / Research / Financials / Sources
+/// sections.
 struct CompanyHub: View {
+    @EnvironmentObject private var analystDesk: AnalystDeskStore
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -4673,7 +4757,7 @@ struct CompanyHub: View {
     /// Short recognizable name with Follow beside it when it fits. The ticker is the navigation
     /// title; the full legal name is spoken here and written in About.
     private var identity: some View {
-        let name = Text(company.displayName).font(.display(.largeTitle, weight: .bold)).foregroundStyle(Palette.ink)
+        let name = Text(company.displayName).font(.display(size: 34, weight: .light)).foregroundStyle(Palette.ink)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel("\(company.name), ticker \(company.symbol)")
             .accessibilityAddTraits(.isHeader)
@@ -4700,13 +4784,14 @@ struct CompanyHub: View {
             // What this company is, before any number: the profile's one sentence, with its business model a tap away.
             if tab == .overview, !isDemo, let profile = CompanyAboutProfile.lookup(company) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(profile.whatItDoes)
+                    // Kea's own current description, with this quarter's figures, when it has analyzed the company.
+                    Text(analystDesk.desk?.company(company.symbol)?.business ?? profile.whatItDoes)
                         .font(.kea(.subheadline)).foregroundStyle(Palette.ink.opacity(0.86))
                         .fixedSize(horizontal: false, vertical: true)
                     Button {
                         withMotion(reduceMotion: reduceMotion) { aboutRequest &+= 1 }
                     } label: {
-                        Label("How it makes money", systemImage: "arrow.down")
+                        Label("Revenue model", systemImage: "arrow.down")
                             .font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.focus)
                             .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
                     }
@@ -4902,9 +4987,12 @@ struct CompanyHub: View {
         // card beneath it; without a price the verified report leads on the brand field.
         // The market section keeps one position, so a price that arrives never rebuilds it; only the report moves.
         let priceLeads = marketPriced?.symbol == company.symbol && marketPriced?.priced == true
-        if !priceLeads { latestReport(lead: true) }
         market
-        if priceLeads { latestReport(lead: false) }
+        if !isDemo {
+            AnalystCompanyEntry(ticker: company.symbol, name: company.displayName, cik: company.cik, originTab: originTab)
+            AnalystNewsSection(ticker: company.symbol, cik: company.cik)
+        }
+        latestReport(lead: false)
         if !isDemo {
             CorporateTransactionEntry(issuers: [company.cik], recentOnly: false)
             CompanyPositionsEntry(context: .init(company: company))
@@ -4975,10 +5063,6 @@ struct CompanyHub: View {
                 pushCompanyRoute(.priceAlerts(symbol: company.symbol))
             }
             .accessibilityIdentifier("company.priceAlerts")
-            if !isDemo && watchlist.directory.contains(where: { $0.symbol == company.symbol && $0.cik == company.cik }) {
-                KeaGlanceCard(title: "Add to portfolio", detail: "Track shares you own", symbol: "plus.circle") { portfolioShown = true }
-                    .accessibilityIdentifier("company.addToPortfolio")
-            }
             KeaGlanceCard(title: "Compare", detail: "Reported figures side by side", symbol: "square.split.2x1", action: presentComparison)
                 .accessibilityIdentifier("company.overview.compare")
         }
@@ -5449,6 +5533,8 @@ private struct CompanyRecentFilings<Fallback: View>: View {
 
 private struct MetricBox: Identifiable { var metric: SampleCompanyProfile.Metric; var id: String { metric.id } }
 
+// MARK: - Figures and metric rows
+
 /// Editorial share figure (board: large light numerals with a small label).
 struct SegmentFigure: View {
     let segment: SampleCompanyProfile.Segment
@@ -5542,6 +5628,7 @@ struct MetricTableHeader: View {
     }
 }
 
+/// One sample metric with its change, in a fixed-width value column.
 struct MetricRow: View {
     static let column: CGFloat = 72
     let metric: SampleCompanyProfile.Metric
@@ -5600,6 +5687,7 @@ struct MetricRow: View {
     }
 }
 
+/// Detail sheet for one sample metric and its comparison.
 struct MetricSheet: View {
     let metric: SampleCompanyProfile.Metric
     let comparison: SampleCompanyProfile.Comparison
@@ -5655,6 +5743,7 @@ struct MetricSheet: View {
     }
 }
 
+/// Claims of one kind collected across a company's briefs, each linking back to its brief.
 struct AggregatedReadings: View {
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var store: ResearchStore
@@ -5724,6 +5813,8 @@ struct CompactBriefRow: View {
 
 // MARK: - Fundamental screening and comparison
 
+/// One company's screener figures for one period: revenue, growth, operating margin, free cash
+/// flow margin and EPS, with currency, basis and source.
 private struct ComparisonFigures: ScreenableFigures {
     let period: String
     let currency: String
@@ -6005,6 +6096,7 @@ struct QuarterlyRevenueGrowth: Equatable {
     }
 }
 
+/// Quick filters on the comparison desk.
 private enum ComparisonFilter: String, CaseIterable {
     case all = "All companies", growth = "Revenue growth ≥ 10%", profitable = "Operating margin > 0%"
     case cashPositive = "Free cash flow margin > 0%"
@@ -6020,6 +6112,7 @@ private enum ComparisonFilter: String, CaseIterable {
 
 // Saved screen criteria live in CompanyCashGeneration.swift so their decoding can be checked.
 
+/// Builds the comparison CSV (one row per ticker, with sources and data mode).
 private enum CompanyComparisonExport {
     static func csv(period: FinancialHistorySelection.Period, sample: Bool, rows: [(ticker: String, figures: ComparisonFigures?)]) -> String {
         let header = (["Ticker", "Period", "Period end", "Currency or unit", "Accounting basis", "Revenue", "Revenue growth percent",
@@ -6088,6 +6181,7 @@ struct ScreenerPortfolio: Equatable, Identifiable {
     let symbols: [String]
 }
 
+/// The companies a scope resolves to, and which state to describe when it is empty.
 struct ScreenerScopeResolution: Equatable {
     enum State: Equatable {
         case all
@@ -6305,6 +6399,8 @@ extension SavedComparisonLibrary.Issue {
 }
 // END FOUNDATION SAVED COMPARISONS
 
+/// The screener and comparison desk: pick companies, a period and filters, compare figures
+/// side by side, save comparisons and export CSV.
 struct CompanyComparisonDesk: View {
     typealias Period = FinancialHistorySelection.Period
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -7084,6 +7180,7 @@ struct CompanyComparisonDesk: View {
     }
 }
 
+/// Side-by-side figures for a company and a listed peer, annual or quarterly.
 struct ListedPeerComparison: View {
     let company: ResearchCompany
     let startingPeriod: ReportedScreenPeriod
@@ -7350,6 +7447,7 @@ private struct QuarterlyGrowthComparison: View {
     }
 }
 
+/// The CSV file handed to the system exporter.
 private struct ComparisonCSVDocument: FileDocument {
     static let readableContentTypes: [UTType] = [.commaSeparatedText]
     private let data: Data

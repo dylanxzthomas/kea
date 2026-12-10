@@ -1,4 +1,7 @@
-"""Read direct inline XBRL monetary facts from exact duration and optional segment contexts."""
+"""Read direct inline XBRL monetary facts from exact duration and optional segment contexts.
+
+Design: docs/design/data-sources.md
+"""
 
 from decimal import Decimal
 from html.parser import HTMLParser
@@ -58,12 +61,18 @@ def _dimension_member(entity, axis, required_dimension):
 
 def monetary_facts(html, *, issuer, currency, periods, fields, outlays, scales, plain_fields=(), dimension_axis=None,
                    required_dimension=None):
+    """Read direct inline XBRL currency facts for an issuer, by period and field.
+
+    Only ix:nonFraction values in `currency` with an allowed scale and an
+    issuer/period context (and dimension member, when scoped) are kept.
+    """
     return _facts(html, issuer=issuer, measure=f"iso4217:{currency}", periods=periods, fields=fields,
                   outlays=outlays, scales=scales, plain_fields=plain_fields, dimension_axis=dimension_axis,
                   required_dimension=required_dimension)
 
 
 def instant_facts(html, *, issuer, measure, day, fields, scales):
+    """Read direct inline XBRL point-in-time facts (e.g. balance sheet) for one day; {} if none."""
     return _facts(html, issuer=issuer, measure=measure, periods={(day, day)}, fields=fields,
                   outlays=(), scales=scales, plain_fields=(), instant=True).get((day, day), {})
 

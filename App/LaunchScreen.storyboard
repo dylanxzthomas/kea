@@ -41,9 +41,9 @@
     </scenes>
     <resources>
         <image name="KeaLaunchMark" width="112" height="112"/>
-        <image name="KeaLaunchField" width="720" height="1280"/>
+        <image name="KeaLaunchField" width="144" height="256"/>
         <namedColor name="LaunchBackground">
-            <color red="0.012" green="0.020" blue="0.090" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+            <color red="0.008" green="0.012" blue="0.075" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
         </namedColor>
     </resources>
 </document>

@@ -1,4 +1,7 @@
-"""Source-linked trailing financials from one annual filing and like interim periods."""
+"""Source-linked trailing financials from one annual filing and like interim periods.
+
+Design: docs/design/company-research.md
+"""
 
 from datetime import date, timedelta
 from decimal import Decimal, localcontext
@@ -110,6 +113,12 @@ def _metrics(concepts, taxonomy, unit, annual, interim, cik):
 
 
 def trailing_financials(archive, company, *, now):
+    """Build sec-trailing-financials-v1 from the newest retained Company Facts snapshot.
+
+    Anchors on the latest annual report and, when newer, the latest 10-Q with
+    its prior-year comparable period. Returns status 'unavailable' when the
+    snapshot is missing, fails its hash check, or has no annual revenue.
+    """
     cik, symbol = company["cik"], company["symbol"]
     unavailable = {"schema_version": "sec-trailing-financials-v1", "symbol": symbol, "cik": cik,
                    "status": "unavailable", "report": None}

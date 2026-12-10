@@ -1,6 +1,24 @@
+//
+//  BrokerageValueHistory.swift
+//  Kea
+//
+//  Linked-account value history. `BrokerageValueHistory` is one account's validated daily estimated
+//  values (brokerage-value-history-v1 from `owner/v1/brokerage-history`, sourced from SnapTrade);
+//  `CombinedBrokerageHistory` merges accounts per currency on shared dates. `RecordedBrokerageBalances`
+//  keeps opt-in balance snapshots and user-entered statement balances as files on this iPhone. The
+//  iOS section holds the chart (`ValueHistoryChart`), `CombinedBrokerageHistoryView` and the
+//  recorded/statement balance screens.
+//  Design: docs/design/portfolio-and-brokerage.md
+//  Design: docs/ui/portfolio.md
+//
+
 import CryptoKit
 import Foundation
 
+// MARK: - Provider history (wire model)
+
+/// One account's estimated daily values as the server returned them. Values are decimal strings;
+/// `validate(account:now:)` checks them before anything is charted.
 struct BrokerageValueHistory: Decodable {
     enum Status: String, Decodable {
         case available, empty, accountUnavailable = "account_unavailable", unavailable, notConfigured = "not_configured"
@@ -30,6 +48,7 @@ struct BrokerageValueHistory: Decodable {
     let currency: String?
     let points: [Point]
 
+    /// Account ids are opaque 64-character lowercase hex strings from the server.
     static func validAccount(_ id: String) -> Bool {
         id.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil
     }
@@ -38,6 +57,9 @@ struct BrokerageValueHistory: Decodable {
         _ = try checkedPoints(account: account, now: now)
     }
 
+    /// Validates the receipt and returns its points. Available histories must come from SnapTrade,
+    /// carry one ISO currency, at most 366 strictly increasing dates, all within the year before
+    /// retrieval. Non-available statuses must carry no data.
     fileprivate func checkedPoints(account: String, now: Date) throws -> [CombinedBrokerageHistory.Point] {
         guard schemaVersion == "brokerage-value-history-v1", Self.validAccount(account), account == accountId else {
             throw OwnerResearchError.invalidResponse
@@ -69,6 +91,8 @@ struct BrokerageValueHistory: Decodable {
         }
     }
 }
+
+// MARK: - Combining accounts
 
 /// Several linked accounts' estimated value histories, combined only within one reported currency and only
 /// on dates every account in that currency group reported. Nothing is converted, filled in or turned into a
@@ -325,6 +349,8 @@ struct CombinedBrokerageHistory: Equatable {
     }
 }
 
+/// The change from an earlier value to a later one, with a percent only when the baseline is
+/// positive. Init fails if the baseline date isn't earlier.
 struct PortfolioValueDifference {
     let baselineDate: String
     let amount: Decimal
@@ -363,6 +389,8 @@ struct PortfolioValueDifference {
     }
 }
 
+// MARK: - Balances recorded on this iPhone
+
 /// Opt-in history of exact brokerage balance snapshots. It uses one point per reported UTC day.
 struct RecordedBrokerageBalances {
     private static let utc: Calendar = {
@@ -371,6 +399,8 @@ struct RecordedBrokerageBalances {
         return calendar
     }()
 
+    /// One account at one server origin. Files are named by a SHA-256 of origin and account, so
+    /// neither is stored in plain text.
     struct Scope: Hashable {
         fileprivate let fileName: String
         fileprivate let originFingerprint: String
@@ -386,6 +416,7 @@ struct RecordedBrokerageBalances {
         }
     }
 
+    /// One balance at a moment, in one currency, kept as the reported decimal string.
     struct Snapshot: Codable, Equatable {
         let asOf: Date
         let currency: String
@@ -405,6 +436,7 @@ struct RecordedBrokerageBalances {
         fileprivate(set) var snapshots: [Snapshot] = []
         fileprivate var originFingerprint: String?
 
+        /// Snapshots inside the one-year retention window and not in the future.
         func visible(now: Date) -> [Snapshot] {
             let window = RecordedBrokerageBalances.retentionWindow(now: now)
             let latest = now.addingTimeInterval(60)
@@ -454,16 +486,20 @@ struct RecordedBrokerageBalances {
         }
     }
 
+    /// Balances recorded automatically from portfolio reads, after the user turns recording on.
     static var onDevice: Self { recordings(in: .privateOwner) }
 
     static func recordings(in files: ResearchFileStore) -> Self {
         .init(directory: files.directory.appendingPathComponent("LinkedBalanceHistory", isDirectory: true))
     }
 
+    /// Closing balances the user typed in or imported from statement CSVs.
     static var statementsOnDevice: Self {
         .init(directory: ResearchFileStore.privateOwner.directory.appendingPathComponent("LinkedStatementBalances", isDirectory: true))
     }
 
+    /// Builds a statement snapshot from user input, throwing a `StatementIssue` with a readable
+    /// message when the date, currency or amount is invalid.
     static func statementBalance(day: String, currency: String, amount: String, now: Date) throws -> Snapshot {
         let date = day.trimmingCharacters(in: .whitespacesAndNewlines)
         let unit = currency.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -514,6 +550,7 @@ struct RecordedBrokerageBalances {
         return remaining
     }
 
+    /// Reads one account's file. Throws if it belongs to another origin or fails validation.
     func read(_ scope: Scope) throws -> History? {
         let url = directory.appendingPathComponent(scope.fileName)
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
@@ -526,6 +563,8 @@ struct RecordedBrokerageBalances {
         return history
     }
 
+    /// The recorded (or statement) balances for several accounts, combined like provider history.
+    /// Accounts with no file, no visible balance or an unknown currency are listed as omitted.
     func combined(_ requested: [CombinedBrokerageHistory.Account], origin: String?, now: Date,
                   usesStatements: Bool = false) -> CombinedBrokerageHistory? {
         guard let origin else { return nil }
@@ -567,6 +606,7 @@ struct RecordedBrokerageBalances {
         return .init(accounts: accounts, groups: CombinedBrokerageHistory.groups(members), omitted: omitted)
     }
 
+    /// Turns recording on for one account by creating its file, seeded with the current balance.
     func enable(_ scope: Scope, value: BrokeragePortfolioReceipt.ReportedNetValue?, now: Date) throws -> History {
         if let history = try record(scope, value: value, now: now) { return history }
         let history = adding(value, to: History(originFingerprint: scope.originFingerprint), now: now)
@@ -579,6 +619,8 @@ struct RecordedBrokerageBalances {
         try recordChange(scope, value: value, now: now)?.history
     }
 
+    /// Adds today's balance for every connected account that already has recording on. Returns
+    /// whether any file changed.
     func record(_ accounts: [BrokeragePortfolioReceipt.Account], origin: String, now: Date) -> Bool {
         var changed = false
         for account in accounts {
@@ -604,6 +646,7 @@ struct RecordedBrokerageBalances {
         if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
     }
 
+    /// Keeps one snapshot per UTC day: a later reading the same day replaces the earlier one.
     private func adding(_ value: BrokeragePortfolioReceipt.ReportedNetValue?, to history: History, now: Date) -> History {
         var rows = history.visible(now: now)
         if let candidate = Self.reportedSnapshot(value, now: now) {
@@ -634,6 +677,7 @@ struct RecordedBrokerageBalances {
         return today.addingTimeInterval(-365 * 86_400)..<today.addingTimeInterval(86_400)
     }
 
+    /// Writes atomically with complete file protection, in a folder excluded from backup.
     private func save(_ history: History, scope: Scope) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var folder = directory
@@ -653,6 +697,8 @@ struct RecordedBrokerageBalances {
 import Charts
 import SwiftUI
 import UniformTypeIdentifiers
+
+// MARK: - Chart and screens (iOS)
 
 /// One dated estimated value on the chart. A gap of more than four days starts a new line segment.
 struct ValueHistorySample: Identifiable {
@@ -700,6 +746,7 @@ struct ValueHistorySample: Identifiable {
     }
 }
 
+/// The selected value in large type with its change since the range's first value.
 struct PortfolioValueReadout: View {
     let value: ValueHistorySample
     let change: PortfolioValueDifference?
@@ -747,6 +794,7 @@ struct PortfolioValueReadout: View {
     }
 }
 
+/// Chart ranges, measured back from the latest reported date in UTC.
 enum ValueHistoryRange: String, CaseIterable {
     case week = "1W", month = "1M", threeMonths = "3M", yearToDate = "YTD", year = "1Y"
 
@@ -993,6 +1041,7 @@ struct CombinedBrokerageHistoryView: View {
     @State private var refreshingBalances = false
     @State private var balanceRefreshFailed = false
 
+    /// The chosen range, touched date, currency group and source.
     private struct Selection {
         var range = ValueHistoryRange.threeMonths
         var picked: Date?
@@ -1093,6 +1142,8 @@ struct CombinedBrokerageHistoryView: View {
         .accessibilityIdentifier(liveBalanceIdentifier(balance.currency))
     }
 
+    /// Where a chart's values come from: the provider's estimates, balances recorded on this iPhone,
+    /// or statement balances the user entered.
     private enum Source: String, CaseIterable, Identifiable {
         case snapTrade = "SnapTrade"
         case recorded = "On this iPhone"
@@ -1290,6 +1341,9 @@ struct CombinedBrokerageHistoryView: View {
         return view
     }
 
+    /// Reads provider history for every account. Shows the store's recent outcomes first when
+    /// nothing is charted yet, then the fresh read; groups that became unavailable keep their
+    /// earlier values.
     @MainActor private func readProviderHistory() async {
         let key = request
         let requested = accounts
@@ -1478,7 +1532,9 @@ struct CombinedBrokerageHistoryView: View {
                     ForEach(combined.groups) { Text($0.currency).tag($0.currency) }
                 }.pickerStyle(.segmented)
             }
-            if let current, !group.points.isEmpty, !matchesEndpoint { balanceHeadline(current) }
+            // Inline on Portfolio the chart's own readout is the one headline value; a second
+            // balance above it repeated nearly the same number.
+            if !inline, let current, !group.points.isEmpty, !matchesEndpoint { balanceHeadline(current) }
             if let reason = group.retention, let last = group.points.last {
                 VStack(alignment: .leading, spacing: 0) {
                     let date = ResearchDate.display(last.date)
@@ -1566,7 +1622,7 @@ struct CombinedBrokerageHistoryView: View {
                     PortfolioValueReadout(value: selected, change: change, currency: group.currency,
                                           formattedValue: displayValue,
                                           context: "combined-history|\(source.rawValue)|\(group.currency)|\(selection.range.rawValue)|\(selected.date)",
-                                          integrated: inline, compact: inlineBalance != nil && !matchesEndpoint)
+                                          integrated: inline, compact: !inline && inlineBalance != nil && !matchesEndpoint)
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(showsCurrent ? liveBalanceIdentifier(group.currency) : "brokerage.history.reading")
@@ -1602,7 +1658,7 @@ struct CombinedBrokerageHistoryView: View {
                 if inline {
                     historyRanges
                     portfolioCash
-                    if matchesEndpoint, let current = inlineBalance {
+                    if let current = inlineBalance {
                         Text(showsCurrent ? "\(current.syncText(locale: locale)) · Chart dates UTC"
                              : "Latest \(current.text(locale: locale)) · \(current.syncText(locale: locale))")
                             .font(.kea(.caption)).foregroundStyle(Palette.muted)
@@ -1759,6 +1815,7 @@ struct CombinedBrokerageHistoryView: View {
     }
 }
 
+/// The deposit and withdrawal review for the interval between two chart points.
 private struct ChartFundingReview: View {
     struct Scope: Hashable {
         let session: UUID
@@ -1849,6 +1906,7 @@ private struct ChartFundingReview: View {
     }
 }
 
+/// Link from a chart interval to the account's activity for that interval.
 private struct BalanceActivityLink: View {
     let account: BrokeragePortfolioReceipt.Account
     let baseline: ValueHistorySample?
@@ -1877,6 +1935,7 @@ private struct BalanceActivityLink: View {
     }
 }
 
+/// Turns balance recording on or off for one account and lists what has been recorded.
 private struct RecordedBrokerageBalancesView: View {
     let scope: RecordedBrokerageBalances.Scope
     let balance: BrokeragePortfolioReceipt.ReportedNetValue?
@@ -1971,6 +2030,7 @@ private struct RecordedBrokerageBalancesView: View {
     }
 }
 
+/// Link to the statement balances screen for one account.
 private struct StatementBalancesLink: View {
     let account: BrokeragePortfolioReceipt.Account
     let scope: RecordedBrokerageBalances.Scope
@@ -1988,6 +2048,7 @@ private struct StatementBalancesLink: View {
     }
 }
 
+/// Enter or import (CSV: date, currency, balance) statement closing balances for one account.
 private struct StatementBalancesView: View {
     typealias Snapshot = RecordedBrokerageBalances.Snapshot
 

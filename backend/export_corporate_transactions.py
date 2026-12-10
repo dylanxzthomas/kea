@@ -1,4 +1,7 @@
-"""Export verified transaction terms from the two issuers' original SEC filings."""
+"""Export verified transaction terms from the two issuers' original SEC filings.
+
+Design: docs/design/company-research.md
+"""
 
 import argparse
 from dataclasses import dataclass
@@ -15,6 +18,7 @@ from .source_documents import ExhibitSelection, FilingIdentity, _stamp
 
 @dataclass(frozen=True)
 class Party:
+    """One side of a transaction: listing symbol, company name and the SEC filing exhibit with its terms."""
     symbol: str
     company: str
     filing: FilingIdentity
@@ -139,6 +143,7 @@ def _read_original(documents, party, *, terms_parser=_terms, agreement_parser=_a
 
 
 def export(documents):
+    """Read CrowdStrike-Zscaler terms from both issuers' filings; raise ValueError if they disagree."""
     buyer_terms, buyer = _read_original(documents, BUYER)
     target_terms, target = _read_original(documents, TARGET)
     if buyer_terms != target_terms:
@@ -151,6 +156,7 @@ def export(documents):
 
 
 def export_land(documents):
+    """Read Texas Pacific Land-EagleRock terms from both issuers' filings; raise ValueError if they disagree."""
     buyer_terms, buyer = _read_original(documents, TPL, terms_parser=_land_terms, agreement_parser=_land_agreement_ratio)
     target_terms, target = _read_original(documents, EROCK, terms_parser=_land_terms, agreement_parser=_land_agreement_ratio)
     if buyer_terms != target_terms:
@@ -167,6 +173,7 @@ def export_land(documents):
 
 
 def export_insmed(documents):
+    """Read Sanofi-Insmed cash terms from both issuers' filings; raise ValueError if they disagree."""
     buyer_terms, buyer = _read_original(documents, SANOFI, terms_parser=_insmed_terms,
                                         agreement_parser=_sanofi_cover)
     target_terms, target = _read_original(documents, INSMED, terms_parser=_insmed_terms,
@@ -184,6 +191,7 @@ def export_insmed(documents):
 
 
 def main():
+    """CLI: export one transaction's verified terms (default crowdstrike-zscaler) to a JSON file."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
     exports = {"crowdstrike-zscaler": export, "tpl-eaglerock": export_land, "sanofi-insmed": export_insmed}

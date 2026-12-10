@@ -1,3 +1,13 @@
+//
+//  AnalystMemoViews.swift
+//  Kea
+//
+//  The memo screen (`AnalystMemoView`): the call and price ladder first, then reasons, risks,
+//  conditions with dates, cases and sources in a sheet. Also the Debug memo preview gallery.
+//  Every figure comes from `AnalystMemo`; the view only formats and counts days.
+//  Design: docs/ui/kea-analyst.md
+//
+
 import SwiftUI
 
 /// A researched memo: the call first, then the reasons, what could make it wrong and what would
@@ -29,12 +39,27 @@ struct AnalystMemoView: View {
                 }
                 hero
                 assumption
+                AnalystReasoningSection(memo: memo)
                 reasons
                 risks
                 conditions
                 cases
                 context
                 checked
+                NavigationLink(value: Route.analystTrace(memo.ticker)) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "point.3.filled.connected.trianglepath.dotted").foregroundStyle(AnalystStyle.ice)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("How this call was built").font(.kea(.subheadline, weight: .semibold)).foregroundStyle(Palette.ink)
+                            Text("Every step, role, calculation and check").font(.kea(.caption)).foregroundStyle(Palette.muted)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.faint)
+                    }
+                    .surface(padding: 14)
+                }
+                .buttonStyle(RowPressStyle())
+                .simultaneousGesture(TapGesture().onEnded { KeaTap.openTrace.log(["ticker": .string(memo.ticker)]) })
                 disclosure
             }
             .padding(18)
@@ -348,14 +373,15 @@ struct AnalystMemoView: View {
             let documents = found.filter { !$0.isNews }.count
             let news = found.count - documents
             let weak = found.contains { $0.isSingleSource }
-            Button { shownSources = SourceList(title: title, sources: found) } label: {
+            Button { KeaTap.openSources.log(["ticker": .string(memo.ticker)]); shownSources = SourceList(title: title, sources: found) } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "quote.opening").imageScale(.small).accessibilityHidden(true)
                     Text(sourceSummary(documents: documents, news: news))
                     if weak { Text("·  includes single-source news").foregroundStyle(Palette.caution) }
                     Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(Palette.faint).accessibilityHidden(true)
                 }
-                .font(.kea(.caption, weight: .medium)).foregroundStyle(Palette.focus)
+                // Quiet by design: the analysis leads; the evidence is one tap away, not competing with it.
+                .font(.kea(.caption, weight: .medium)).foregroundStyle(Palette.muted)
                 .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -371,6 +397,7 @@ struct AnalystMemoView: View {
     }
 }
 
+/// A titled group of sources, presented together in the source sheet.
 struct SourceList: Identifiable {
     let title: String
     let sources: [AnalystMemo.Source]

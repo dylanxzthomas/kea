@@ -1,4 +1,7 @@
-"""Rank recent comparable SEC figures from Kea's retained US stock coverage."""
+"""Rank recent comparable SEC figures from Kea's retained US stock coverage.
+
+Design: docs/design/company-research.md
+"""
 
 from collections import defaultdict
 from dataclasses import dataclass
@@ -49,6 +52,7 @@ _PERCENT_FLOOR = re.compile(r"-?(?:0|[1-9][0-9]{0,3})\Z", re.ASCII)
 
 @dataclass(frozen=True)
 class GrowthAndMargin:
+    """Optional screen filter: minimum revenue growth and margin, in whole percent."""
     minimum_growth: int
     minimum_margin: int
 
@@ -59,6 +63,7 @@ class GrowthAndMargin:
 
     @classmethod
     def parse(cls, growth, margin):
+        """Build criteria from two whole-number percentage strings; raise ValueError otherwise."""
         if not all(_PERCENT_FLOOR.fullmatch(value) for value in (growth, margin)):
             raise ValueError("Choose whole percentage thresholds.")
         return cls(int(growth), int(margin))
@@ -220,6 +225,7 @@ def _reported_signal(groups, listing, *, metric, period, as_of, cutoff):
 
 
 def supported_screen(metric, period, *, expanded=False):
+    """True if `metric` can be screened for `period`; expanded screens allow more metrics."""
     return period in SCREEN_PERIODS and (metric in SCREEN_FIELDS or (expanded and (
         metric in EXTENDED_SCREEN_FIELDS or (period == "annual" and metric in CASH_SCREEN_FIELDS)
     )))
@@ -251,6 +257,13 @@ def _filtered_signal(groups, listing, *, metric, period, as_of, cutoff, criteria
 
 def read_reported_screen(archive, catalog, *, metric, period, now, expanded=False, criteria=None, industry_code=None,
                          include_all_results=False):
+    """Rank retained issuers by one reported SEC metric for the latest period.
+
+    Looks back 185 days (quarterly) or 540 days (annual) from `now` and
+    considers up to 150 issuers (350 when expanded). Results are sorted
+    highest first (lowest first for liabilities) and capped at 50 unless
+    `include_all_results`. The schema version records which options were used.
+    """
     if not supported_screen(metric, period, expanded=expanded):
         raise ValueError("Choose a supported reported metric and fiscal period.")
     if criteria is not None and (not expanded or metric not in SCREEN_FIELDS or not isinstance(criteria, GrowthAndMargin)):

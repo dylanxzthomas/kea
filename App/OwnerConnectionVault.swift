@@ -1,8 +1,20 @@
+//
+//  OwnerConnectionVault.swift
+//  Kea
+//
+//  Optional "remember this connection" storage for the owner server. `OwnerConnectionVault.device` is
+//  a single app-private Keychain item (this device only, requires a passcode, not synced, at most 4 KB)
+//  on physical iOS devices; the simulator and other targets get `.unavailable` unless a fake is injected.
+//  Used by OwnerResearchStore to restore a remembered connection at launch.
+//  Design: docs/design/ios-app.md
+//
+
 import Foundation
 #if os(iOS) && !targetEnvironment(simulator)
 import Security
 #endif
 
+/// User-facing vault failures; `.locked` means the Keychain item is unreadable until the device is unlocked.
 enum OwnerConnectionVaultError: LocalizedError {
     case unavailable, locked, invalidItem, operationFailed
     var errorDescription: String? {
@@ -75,6 +87,8 @@ final class OwnerConnectionRememberingIntent: CustomStringConvertible, CustomDeb
 }
 
 #if os(iOS) && !targetEnvironment(simulator)
+/// The Keychain-backed implementation behind `OwnerConnectionVault.device`. Reads reject items whose
+/// accessibility class is not `WhenPasscodeSetThisDeviceOnly`, so a downgraded item is treated as invalid.
 private enum OwnerDeviceConnectionVault {
     private static var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,

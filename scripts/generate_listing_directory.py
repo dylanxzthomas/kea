@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Regenerate the bundled SEC listing index with the app's receipt validators."""
+"""Regenerate the bundled SEC listing index with the app's receipt validators.
+
+Design: docs/design/data-sources.md
+"""
 import hashlib
 import json
 from pathlib import Path

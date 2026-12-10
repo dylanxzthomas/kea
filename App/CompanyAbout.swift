@@ -1,3 +1,15 @@
+//
+//  CompanyAbout.swift
+//  Kea
+//
+//  The company "About" section: business profile, operating facts, history, customer concentration
+//  and revenue mix. `CompanyAboutProfile` is bundled per issuer (matched by ticker and SEC CIK);
+//  `TSMCRevenueShares` and the listed revenue mix come from bundled filing data. Views:
+//  `CompanyAboutSection` and the revenue-mix readers.
+//  Design: docs/design/company-research.md
+//  Design: docs/ui/company.md
+//
+
 import Foundation
 
 /// A company's business profile, with separate sources for operating disclosures and its history.
@@ -58,7 +70,7 @@ struct CompanyAboutProfile {
     var customerConcentration: CustomerConcentration? = nil
 
     /// The shared reading order for every profile.
-    static let storyOrder = ["What it does", "How it makes money", "Who pays", "Brief history", "Current focus"]
+    static let storyOrder = ["Business overview", "Revenue model", "Customer base", "Corporate history", "Strategic priorities"]
 
     static func lookup(_ company: ResearchCompany) -> Self? {
         guard let profile = profiles[company.symbol], profile.cik == company.cik else { return nil }
@@ -1045,6 +1057,8 @@ struct CompanyRevenueBreakdown {
 #if canImport(UIKit)
 import SwiftUI
 
+/// The About block on a company page. Uses `listedProfile` when the caller supplies one,
+/// otherwise the bundled profile for the company; shows nothing when neither exists.
 struct CompanyAboutSection: View {
     let company: ResearchCompany
     var showsIntro = true
@@ -1058,12 +1072,12 @@ struct CompanyAboutSection: View {
             VStack(alignment: .leading, spacing: 14) {
                 if showsHeading { SectionHeader(title: "About") }
                 if showsIntro {
-                    block("What it does") {
+                    block("Business overview") {
                         Text(profile.whatItDoes).font(.kea(.body)).foregroundStyle(Palette.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                block("How it makes money") {
+                block("Revenue model") {
                     ForEach(profile.howItMakesMoney, id: \.self) { line in
                         Text(line).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1077,7 +1091,7 @@ struct CompanyAboutSection: View {
                     }
                 }
                 if !profile.whoPays.isEmpty {
-                    block("Who pays") {
+                    block("Customer base") {
                         ForEach(profile.whoPays, id: \.self) { line in
                             Text(line).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -1097,7 +1111,7 @@ struct CompanyAboutSection: View {
                     block("Operations") { ForEach(profile.operations, id: \.label) { fact($0) } }
                 }
                 if let background = profile.background, let source = URL(string: background.sourceURL) {
-                    block("Brief history") {
+                    block("Corporate history") {
                         Text(background.text).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                             .fixedSize(horizontal: false, vertical: true)
                         CompactSECFilingLink(title: background.sourceTitle, url: source)
@@ -1106,7 +1120,7 @@ struct CompanyAboutSection: View {
                 }
                 // Qualitative and dated, with its own source inline.
                 if let focus = profile.currentFocus, let source = URL(string: focus.sourceURL) {
-                    block("Current focus") {
+                    block("Strategic priorities") {
                         Text(focus.text).font(.kea(.subheadline)).foregroundStyle(Palette.ink)
                             .fixedSize(horizontal: false, vertical: true)
                         Text(CompanyAboutProfile.focusDate(focus)).font(.kea(.caption)).foregroundStyle(Palette.muted)
@@ -1197,6 +1211,8 @@ private extension View {
     }
 }
 
+/// Sheet showing TSMC's revenue shares by platform, technology or geography, with a comparison
+/// to an earlier period.
 private struct TSMCRevenueShareReader: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
@@ -1320,6 +1336,9 @@ private struct TSMCRevenueShareReader: View {
     }
 }
 
+/// Sheet showing a company's reported revenue mix (products, segments, markets, sources or
+/// geography), annual or quarterly. Prefers the connected server's financial history and falls
+/// back to the bundled copy.
 private struct CompanyRevenueMixReader: View {
     let company: ResearchCompany
     let profile: CompanyAboutProfile

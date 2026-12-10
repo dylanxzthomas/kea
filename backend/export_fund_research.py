@@ -1,4 +1,7 @@
-"""Project original SEC fund holdings and prospectus terms into Kea's offline ETF reader."""
+"""Project original SEC fund holdings and prospectus terms into Kea's offline ETF reader.
+
+Design: docs/design/company-research.md
+"""
 
 import argparse
 from datetime import date
@@ -26,6 +29,11 @@ def _find(node, name):
 
 
 def export(receipts):
+    """Build the offline ETF reader payload from retained SEC submissions and N-PORT holdings receipts.
+
+    The newest NPORT-P must be the retained one, and the holdings XML must
+    match its filing index, fund CIK and report date, or ValueError is raised.
+    """
     submissions = json.loads((receipts / f"{CIK}.json").read_bytes())
     received = submissions["retrieved_at"]
     observed_day = date.fromisoformat(received[:10])
@@ -95,6 +103,7 @@ def export(receipts):
 
 
 def main():
+    """CLI: write the fund export JSON from a receipts directory."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--receipts", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)

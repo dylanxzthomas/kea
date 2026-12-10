@@ -1,0 +1,1229 @@
+{
+ "ticker": "AAPL",
+ "company": "Apple",
+ "cik": "0000320193",
+ "written_on": "2026-11-26",
+ "share_price": 355.58,
+ "price_date": "2026-11-25",
+ "label": "Hold",
+ "rank": 36,
+ "ranked_among": 61,
+ "conviction": "medium",
+ "conviction_failed_checks": [
+  "the view is the same under every market calibration"
+ ],
+ "implied_annual_return": 0.0555,
+ "required_return": 0.0628,
+ "buy_below": 205.07,
+ "priced_about_right_at": 300.92,
+ "avoid_above": 499.74,
+ "target_prices": [
+  {
+   "target": 0.06,
+   "price": 320.13
+  },
+  {
+   "target": 0.08,
+   "price": 215.24
+  },
+  {
+   "target": 0.1,
+   "price": 156.74
+  },
+  {
+   "target": 0.12,
+   "price": 120.5
+  },
+  {
+   "target": 0.15,
+   "price": 87.24
+  }
+ ],
+ "holding_periods": [
+  {
+   "years": 1,
+   "expected_annual_return": -0.1006
+  },
+  {
+   "years": 3,
+   "expected_annual_return": -0.009
+  },
+  {
+   "years": 5,
+   "expected_annual_return": 0.0161
+  },
+  {
+   "years": 10,
+   "expected_annual_return": 0.0363
+  }
+ ],
+ "earnings_basis": "normal_margin",
+ "earnings_per_share_used": 8.67225,
+ "what_the_price_assumes": "At 39.6 times earnings, the price assumes Apple keeps growing profits near 8% a year for roughly 18 to 22 years at high returns. FY2026's 15% revenue growth, which flattered margins, does not look like a normal year.",
+ "reasons": [
+  {
+   "text": "The price pays for about 18 to 22 years of 8% growth, but the record shows 5-7% growth and FY2026's 15% looks like a spike.",
+   "citations": [
+    "AR-1",
+    "PA-3",
+    "N-consensus"
+   ]
+  },
+  {
+   "text": "Margins are guided down from the FY2026 level (gross margin 45-46% for December against 48.8% for the year), and tariff refunds will not recur.",
+   "citations": [
+    "N-12",
+    "RR-2",
+    "AR-6",
+    "AR-7"
+   ]
+  },
+  {
+   "text": "The highest-margin Services profits face rulings on the Google payment and App Store commissions from January 2027, and none of the 39 insider open-market trades was a purchase (low weight, as many are plan sales).",
+   "citations": [
+    "AR-28",
+    "AR-26",
+    "D3-11",
+    "N-45",
+    "QR-39"
+   ]
+  }
+ ],
+ "risks": [
+  {
+   "text": "The iPhone Duo and Siri AI start a real upgrade wave and growth stays near 15%, as in the bull case.",
+   "citations": [
+    "RR-25",
+    "D1-14",
+    "D1-10"
+   ]
+  },
+  {
+   "text": "Apple keeps gaining share while memory-hit rivals lose volume and pricing power, so margins hold better than guided.",
+   "citations": [
+    "N-21",
+    "D1-12",
+    "N-28"
+   ]
+  },
+  {
+   "text": "Memory prices fall faster than expected (NAND is already forecast down in Q1 2027), lifting gross margin above the 46-47% base.",
+   "citations": [
+    "D2-10",
+    "D2-11"
+   ]
+  },
+  {
+   "text": "The multiple does not compress as the model assumes: in this test set, companies starting above 30 times had a median change of only +2%, and Apple's cash discipline and low capex may keep investors paying up.",
+   "citations": [
+    "N-consensus",
+    "C1-8",
+    "AR-14"
+   ]
+  }
+ ],
+ "change_conditions": [
+  {
+   "condition": "December-quarter revenue growth beats the guide with a sustained iPhone rise, which would support the bull case.",
+   "measure": "Total net sales growth and iPhone net sales in the fiscal Q1 2027 release",
+   "threshold": "Revenue growth above 12% (guide 7-10%) and total gross margin above 46.5% (guide 45-46%)",
+   "check_by": "2027-02-05",
+   "reported_in": "Apple fiscal Q1 2027 results release and call"
+  },
+  {
+   "condition": "Gross margin falls below the guide, moving weight to the bear case.",
+   "measure": "Total gross margin percentage excluding tariff refunds",
+   "threshold": "Below 45% in the December quarter or guided below 45% for March",
+   "check_by": "2027-02-05",
+   "reported_in": "Apple fiscal Q1 2027 release and call"
+  },
+  {
+   "condition": "A court ruling removes or restricts the Google payment or all App Store commissions.",
+   "measure": "DC Circuit ruling on the Google search remedies and Supreme Court decision in docket 25-1311 (argument 2027-01-11)",
+   "threshold": "A ruling that bans default-search payments, or Services growth below 8% in the March quarter",
+   "check_by": "2027-06-30",
+   "reported_in": "Court dockets and Apple's fiscal Q2 2027 release"
+  },
+  {
+   "condition": "AI spending keeps outrunning sales.",
+   "measure": "R&D expense growth and total opex growth in the March 2027 quarter",
+   "threshold": "R&D growth above 30% while revenue growth is below 10%, or capex above $13B a year",
+   "check_by": "2027-05-08",
+   "reported_in": "Apple fiscal Q2 2027 results release"
+  },
+  {
+   "condition": "Buybacks slow or are funded by debt.",
+   "measure": "Repurchases of common stock and shares outstanding",
+   "threshold": "Quarterly repurchases below $20B or diluted count falling less than 1.5% year over year",
+   "check_by": "2027-05-08",
+   "reported_in": "Apple 10-Q and cash-flow statement"
+  },
+  {
+   "condition": "Supply-chain or tariff costs take more margin.",
+   "measure": "Tariff cost or refunds quantified on the call and China's share of iPhone assembly",
+   "threshold": "New tariffs adding more than 1 point to gross margin, or China's share not falling below 70%",
+   "check_by": "2027-11-05",
+   "reported_in": "Apple fiscal 2027 10-K and earnings calls"
+  }
+ ],
+ "cases": [
+  {
+   "name": "bear",
+   "weight": 0.2,
+   "earnings_growth": 0.0325,
+   "return_on_new_investment": 0.2,
+   "advantage_years": 9.5,
+   "implied_return": 0.0309,
+   "revenue": "About 3% a year: iPhone units fall after the cycle, China gives back part of its 28% gain, Services grows 5-6%.",
+   "margin": "Net margin drifts from 26.5% to about 24% as gross margin falls to 44-45% and R&D stays near 10% of sales.",
+   "share_count": "Buybacks of about $80B a year at a high price retire about 1.5% of shares a year.",
+   "arithmetic": "Revenue +3%, margin about -1.5% a year, share count -1.5%, giving roughly +3% a year in EPS.",
+   "citations": [
+    "D1-8",
+    "D1-11",
+    "D1-12",
+    "D3-10",
+    "D3-8",
+    "D2-4",
+    "AR-28",
+    "AR-6",
+    "B-3",
+    "B-5"
+   ]
+  },
+  {
+   "name": "base",
+   "weight": 0.55,
+   "earnings_growth": 0.0725,
+   "return_on_new_investment": 0.425,
+   "advantage_years": 15.5,
+   "implied_return": 0.0523,
+   "revenue": "About 5% a year: FY2027 about 7-9% (price-led, flat units, per guide and Morningstar), then iPhone 3-4% and Services 8%.",
+   "margin": "Net margin held near 26-26.5%: gross margin 46-47% offset by Services mix and slower R&D growth.",
+   "share_count": "About $85-90B of buybacks a year retire about 1.8% of diluted shares annually net of stock pay.",
+   "arithmetic": "Revenue +5%, margin roughly flat, share count -1.8%, giving roughly +7.5% a year in EPS.",
+   "citations": [
+    "N-11",
+    "N-12",
+    "N-14",
+    "D1-15",
+    "D1-5",
+    "D4-4",
+    "D3-4",
+    "D3-9",
+    "AR-14",
+    "AR-19",
+    "B-5",
+    "N-consensus"
+   ]
+  },
+  {
+   "name": "bull",
+   "weight": 0.25,
+   "earnings_growth": 0.1,
+   "return_on_new_investment": 0.45,
+   "advantage_years": 19.0,
+   "implied_return": 0.0735,
+   "revenue": "About 6.5% a year: iPhone +10% in FY2027 and +5-6% after, Services +10%, China holding most of its FY2026 gain.",
+   "margin": "Net margin rises from 26.5% to about 27.5-28%, with gross margin of 48% and R&D growth under revenue growth.",
+   "share_count": "Buybacks of about $90B a year retire about 2% of shares annually.",
+   "arithmetic": "Revenue +6.5%, margin about +0.8% a year, share count -2%, giving roughly +10% a year in EPS.",
+   "citations": [
+    "RR-25",
+    "D1-14",
+    "D1-10",
+    "D2-10",
+    "D2-11",
+    "D3-9",
+    "D4-7",
+    "D4-10",
+    "B-5"
+   ]
+  }
+ ],
+ "competitors": {
+  "text": "Apple is now level with Samsung in global shipments (22.4% against 22.6% in IDC's Q3 data) and holds 57% of US shipments, while Huawei leads China with 21.1% against Apple's 17.8% and was the only major brand to grow at Double 11. Samsung's mobile unit lost KRW 0.6 trillion on memory costs, and Google's Pixel is small in the US. Alphabet is also Apple's AI supplier (Gemini) and its search-payment partner, and is spending at a pace Apple is not matching.",
+  "citations": [
+   "N-19",
+   "N-21",
+   "N-22",
+   "N-23",
+   "N-28",
+   "N-comp-1",
+   "N-comp-2",
+   "N-comp-3",
+   "C1-2",
+   "C1-8",
+   "D4-7"
+  ]
+ },
+ "consensus": {
+  "view": "Moderate Buy: 15 Buy, 8 Hold and 6 Sell. The average target of about $346 sits near the price and FY2027 EPS is about $9.43, roughly 5% growth.",
+  "differs": true,
+  "how": "Near-term earnings are close to consensus, and a normalised 26.5% margin puts mine slightly lower. The difference is in value. Consensus supports holding at about 38 times FY2027 earnings, while this memo finds the price pays for more years of growth than the record supports, so returns should trail the market over three years. Price targets near the price are not independent evidence.",
+  "citations": [
+   "N-consensus",
+   "D1-16",
+   "D1-15"
+  ]
+ },
+ "single_source_claims": [
+  "D1-10",
+  "D1-13",
+  "D1-15",
+  "D2-1",
+  "D3-3",
+  "D3-12",
+  "D4-9"
+ ],
+ "sources": [
+  {
+   "id": "AR-2",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-09-26",
+   "filed": "2026-11-03",
+   "quote": "iPhone net sales increased during 2026 compared to 2025 due to higher net sales of Pro models."
+  },
+  {
+   "id": "RR-5",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-11-02",
+   "filed": "2026-11-02",
+   "quote": "iPhone $ 57,583 $ 49,025 $ 254,098 $ 209,586"
+  },
+  {
+   "id": "N-11",
+   "kind": "news",
+   "claim": "Apple guided December-quarter revenue growth of 7% to 10%, against a 6.1% LSEG analyst average, and said supply is constrained.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.cnbc.com/2026/11/02/apple-aapl-q4-2026-earnings-live-updates.html",
+    "https://www.fool.com/earnings/call-transcripts/2026/11/02/apple-aapl-q4-2026-earnings-call-transcript/"
+   ]
+  },
+  {
+   "id": "D1-8",
+   "kind": "news",
+   "claim": "Counterpoint reported that China smartphone sell-out fell 17% year on year during Double 11 (12 Oct to 13 Nov 2026), while iPhone sales fell 8% and Apple ranked No. 1.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.communicationstoday.co.in/china-smartphone-sales-fall-17-during-double-11-shopping-festival/",
+    "https://mlq.ai/news/chinas-singles-day-phone-sales-fall-17-as-apple-holds-the-no-1-spot/"
+   ]
+  },
+  {
+   "id": "D1-15",
+   "kind": "news",
+   "claim": "Morningstar expects FY2027 iPhone revenue to grow at a high-single-digit rate, driven almost entirely by higher prices, with flat unit sales. It cut its FY2027 EPS estimate to $9.32 from $10.47.",
+   "corroboration": "single source",
+   "urls": [
+    "https://finance.yahoo.com/markets/stocks/articles/apple-2027-iphone-growth-come-105349037.html"
+   ]
+  },
+  {
+   "id": "N-19",
+   "kind": "news",
+   "claim": "IDC data show Samsung shipped 57.8 million phones (22.6% share) and Apple 57.3 million (22.4%) in Q3 2026. Apple's shipments fell 4% year over year, and its share rose.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.androidheadlines.com/2026/10/samsung-and-apple-are-the-only-brands-gaining-market-share-as-smartphone-shipments-crash.html",
+    "https://axis-intelligence.com/smartphone-statistics/"
+   ]
+  },
+  {
+   "id": "N-22",
+   "kind": "news",
+   "claim": "IDC said China's smartphone market shrank 15.4% in Q3 2026. Huawei led with a 21.1% share and shipments up 17.3%. Apple was second with 17.8%, and its shipments fell 4.3% year over year.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.androidheadlines.com/2026/10/apple-flies-high-in-the-worlds-largest-smartphone-market-unlike-samsung.html",
+    "https://axis-intelligence.com/smartphone-statistics/"
+   ]
+  },
+  {
+   "id": "D1-5",
+   "kind": "news",
+   "claim": "Apple guided December-quarter revenue growth of 7% to 10%, a record quarter, with Services up 8% to 9% and gross margin of 45% to 46% (against 47.9% in the September quarter) on memory costs and Siri AI costs.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://mlq.ai/news/apple-posts-record-iphone-quarter-then-warns-memory-costs-will-cut-holiday-margins/",
+    "https://finance.yahoo.com/markets/stocks/articles/apple-2027-iphone-growth-come-105349037.html"
+   ]
+  },
+  {
+   "id": "RR-2",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-11-02",
+   "filed": "2026-11-02",
+   "quote": "Company gross margin was 47.9 percent, including a favorable impact of approximately 1 percentage point from tariff refunds."
+  },
+  {
+   "id": "N-12",
+   "kind": "news",
+   "claim": "Apple guided December-quarter gross margin to 45%-46%, citing higher memory costs and Siri AI ramp expenses, down from 47.9% in the September quarter.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.fool.com/earnings/call-transcripts/2026/11/02/apple-aapl-q4-2026-earnings-call-transcript/",
+    "https://www.tradingkey.com/news/transcripts/262266231-"
+   ]
+  },
+  {
+   "id": "D1-7",
+   "kind": "news",
+   "claim": "CEO John Ternus called memory pricing 'unprecedented' and said Apple expects memory component costs to keep rising beyond the December quarter. Apple's levers are carry-in inventory, selective hardware price increases and supplier negotiations.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://9to5mac.com/2026/11/02/apple-says-memory-costs-and-siri-ai-will-weigh-on-holiday-quarter-profit-margins/",
+    "https://macdailynews.substack.com/p/apple-focuses-holiday-inventory-planning-to-mitigate-component-cost-increases-into-early-2027"
+   ]
+  },
+  {
+   "id": "D2-4",
+   "kind": "news",
+   "claim": "Apple guided December-quarter 2026 gross margin to 45%-46%, against a 46.3% analyst average, and attributed it to higher memory costs and Siri AI ramp costs.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://qz.com/apple-stock-memory-costs-holiday-margin-forecast-110326",
+    "https://ceoeconomy.com/article/apple-q4-memory-costs-margins"
+   ]
+  },
+  {
+   "id": "D2-10",
+   "kind": "news",
+   "claim": "TrendForce forecast on Nov 19, 2026 that NAND contract prices will fall 0-5% quarter on quarter in Q1 2027. It also forecast declines across all categories from Q2 2027 and cut its Q4 2026 NAND contract rise forecast to 8-13% from 15-20%.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://xenospectrum.com/en/nand-contract-price-forecast-cut/",
+    "https://www.digitaltoday.co.kr/en/view/130658/nand-spot-prices-plunge-20-percent-dram-holds-up-memory-market-polarisation-seen-in-2027"
+   ]
+  },
+  {
+   "id": "D2-12",
+   "kind": "news",
+   "claim": "DRAM contract prices are still rising. BofA forecasts +8% in Q4 2026 and +5% in Q1 2027, and mobile DRAM negotiations have stalled as brands wait.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.techradar.com/pro/nand-prices-could-finally-be-set-to-fall-in-the-first-bit-of-good-news-for-component-fans-for-some-time-but-dram-is-refusing-to-budge-so-far"
+   ]
+  },
+  {
+   "id": "AR-6",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-09-26",
+   "filed": "2026-11-03",
+   "quote": "the Company believes, in general, gross margins will be subject to volatility and downward pressure."
+  },
+  {
+   "id": "AR-3",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-09-26",
+   "filed": "2026-11-03",
+   "quote": "Services net sales increased during 2026 compared to 2025 primarily due to higher net sales from advertising and cloud services."
+  },
+  {
+   "id": "D3-3",
+   "kind": "news",
+   "claim": "Services grew 16% in the March 2026 quarter ($30.976B) and about 10% in the September 2026 quarter, so quarterly growth slowed through the second half of the year.",
+   "corroboration": "single source",
+   "urls": [
+    "https://ppc.land/apples-ad-business-sets-all-time-record-as-services-gains-10-to-31-6bn/"
+   ]
+  },
+  {
+   "id": "D3-4",
+   "kind": "news",
+   "claim": "Apple guided December-quarter 2026 Services growth to 8%-9% year on year, citing sequential headwinds from third-party licensing and foreign exchange.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.fool.com/earnings/call-transcripts/2026/11/02/apple-aapl-q4-2026-earnings-call-transcript/",
+    "https://www.alpha-sense.com/earnings/aapl/"
+   ]
+  },
+  {
+   "id": "D3-8",
+   "kind": "news",
+   "claim": "Court documents showed Google paid Apple about $20B in 2022 for default search on Safari, which was about 36% of Safari search-ad revenue.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://underlines.news/2026/05/24/google-files-dc-circuit-appeal-against-2024-search-monopoly-verdict",
+    "https://newzino.com/story/google-search-monopoly-remedies-2026"
+   ]
+  },
+  {
+   "id": "D3-10",
+   "kind": "news",
+   "claim": "The DOJ and states cross-appealed to the DC Circuit seeking a ban on Google's payments to distributors such as Apple.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.courthousenews.com/doj-urges-dc-circuit-to-beef-up-remedies-in-google-monopoly-ruling/",
+    "https://topdisputes.com/disputes/us-v-google-search"
+   ]
+  },
+  {
+   "id": "D3-12",
+   "kind": "news",
+   "claim": "Justice Kagan denied Apple's stay request in August 2026, letting Judge Gonzalez Rogers proceed with setting a permissible link-out commission. Apple has charged zero commission on US link-out purchases since the contempt ruling.",
+   "corroboration": "single source",
+   "urls": [
+    "https://macdailynews.com/2026/08/14/u-s-supreme-court-clears-path-for-app-store-commission-showdown-as-apple-must-defend-its-rates-in-lower-court/"
+   ]
+  },
+  {
+   "id": "N-45",
+   "kind": "news",
+   "claim": "As of 2026-11-18, the DOJ smartphone monopoly case was in pretrial proceedings and the Supreme Court was due to hear Apple's Epic Games appeal on 2027-01-11.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://thelawsuitwatch.org/data-privacy-tech/apple-antitrust-lawsuit",
+    "https://www.supremecourt.gov/DocketPDF/25/25-1311/433336/20261119162943459_Brief%20of%20Little%20Tech%20Association%20as%20Amicus%20Curiae%20in%20Support%20of%20Respondent.pdf"
+   ]
+  },
+  {
+   "id": "AR-28",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-09-26",
+   "filed": "2026-11-03",
+   "quote": "A reversal of the order on appeal could result in the imposition of certain remedies initially proposed by the DOJ, such as those prohibiting Google from offering the Company commercial terms for search distribution."
+  },
+  {
+   "id": "RR-10",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-11-02",
+   "filed": "2026-11-02",
+   "quote": "Research and development\n11,730 8,866 45,765 34,550"
+  },
+  {
+   "id": "AR-8",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-09-26",
+   "filed": "2026-11-03",
+   "quote": "R&D expense increased during 2026 compared to 2025 primarily due to higher infrastructure-related costs, including investments in artificial intelligence, and headcount-related expenses."
+  },
+  {
+   "id": "D4-4",
+   "kind": "news",
+   "claim": "Apple's CFO guided fiscal Q1 2027 operating expenses to grow 11% to 13% year over year, driven by R&D investment, particularly AI. The company's range is $20.4B to $20.8B.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.cfodive.com/news/apples-ai-investment-bucks-big-tech-spending-trend/873541/",
+    "https://finance.yahoo.com/markets/stocks/articles/apple-q4-earnings-beat-estimates-150000550.html"
+   ]
+  },
+  {
+   "id": "AR-19",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-09-26",
+   "filed": "2026-11-03",
+   "quote": "Payments for acquisition of property, plant and equipment (9,041) (12,715) (9,447)"
+  },
+  {
+   "id": "C1-8",
+   "kind": "document",
+   "document": "Alphabet Inc. results release (competitor)",
+   "period": "2026-10-28",
+   "filed": "2026-10-28",
+   "quote": "Purchases of property and equipment (23,953) (51,355)"
+  },
+  {
+   "id": "D4-7",
+   "kind": "news",
+   "claim": "Apple's Siri AI, built on Apple Foundation Models developed with Google's Gemini, launched in beta with iOS 27 on 2026-09-14. It is free, needs an iPhone 15 Pro or newer, and shipped in English first.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://pondero.ai/news/2026-09-16-siri-ai-ios-27-gemini/",
+    "https://tech-insider.org/apple-google-gemini-siri-deal-1-billion-2026/"
+   ]
+  },
+  {
+   "id": "RR-16",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-11-02",
+   "filed": "2026-11-02",
+   "quote": "Repurchases of common stock (86,390) (90,711)"
+  },
+  {
+   "id": "AR-36",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-09-26",
+   "filed": "2026-11-03",
+   "quote": "During 2026, the Company repurchased 297 million shares of its common stock for $85.8 billion."
+  },
+  {
+   "id": "AR-14",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-09-26",
+   "filed": "2026-11-03",
+   "quote": "During 2026, the Company repurchased $85.8 billion of its common stock and paid dividends and dividend equivalents of $15.7 billion."
+  },
+  {
+   "id": "D5-9",
+   "kind": "news",
+   "claim": "On 2026-11-05 Apple priced a $7.5B seven-tranche bond sale, not $8.5B, with net proceeds of about $7.47B. The tranches mature from 2028 to 2036, and orders were about $31B.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://finance.yahoo.com/markets/stocks/articles/apple-pulls-31-billion-orders-191707911.html",
+    "https://appleinsider.com/articles/26/11/06/apples-bond-sale-is-now-confirmed-at-75-billion"
+   ]
+  },
+  {
+   "id": "D5-10",
+   "kind": "news",
+   "claim": "The prospectus supplement states use of proceeds as general corporate purposes. These include buybacks, dividends, working capital, capital expenditures, acquisitions and debt repayment, and no specific use is earmarked.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://appleinsider.com/articles/26/11/06/apples-bond-sale-is-now-confirmed-at-75-billion",
+    "https://finance.yahoo.com/markets/stocks/articles/apple-pulls-31-billion-orders-191707911.html"
+   ]
+  },
+  {
+   "id": "CU-1",
+   "kind": "document",
+   "document": "8-K reports since the last periodic report",
+   "period": "since 2026-11-03",
+   "filed": "2026-11-09",
+   "quote": "On November 9, 2026, Apple Inc. (“Apple”) consummated the issuance and sale of $500,000,000 aggregate principal amount of its Floating Rate Notes due 2028"
+  },
+  {
+   "id": "AR-34",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-09-26",
+   "filed": "2026-11-03",
+   "quote": "Substantially all of the Company’s hardware products are manufactured by outsourcing partners that are located primarily in China mainland, India, Japan, South Korea, Taiwan and Vietnam."
+  },
+  {
+   "id": "QR-17",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-06-27",
+   "filed": "2026-07-31",
+   "quote": "Various modifications to U.S. tariffs have been announced, including the recent imposition of tariffs under Section 301 of the Trade Act of 1974"
+  },
+  {
+   "id": "AR-20",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-09-26",
+   "filed": "2026-11-03",
+   "quote": "the Company had manufacturing purchase obligations of $89.7 billion, with $82.7 billion payable within 12 months."
+  },
+  {
+   "id": "B-5",
+   "kind": "news",
+   "claim": "Counterpoint-cited estimates put India's share of global iPhone assembly at about 26% in 2026, up from 14% in 2024. China's share fell from 83% in 2024 to 74% in 2025, so most iPhones are still made in China. Another source says China still builds the Pro line.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.nationalheraldindia.com/business/indias-share-in-global-iphone-assembly-projected-to-reach-28-in-2026",
+    "https://deluair.com/consultancy/insights/apple-china-supply-chain-2026"
+   ]
+  },
+  {
+   "id": "B-6",
+   "kind": "news",
+   "claim": "India assembly still costs more than China or Vietnam. China reportedly recalled Chinese engineers from Foxconn's India plants and restricted equipment exports in 2025, so the diversification can be disrupted.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.macrumors.com/2026/03/10/apple-makes-one-four-iphones-india/",
+    "https://www.sec.gov/Archives/edgar/data/320193/000109690626000136/nlpc_px14a6g.htm"
+   ]
+  },
+  {
+   "id": "AR-11",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-09-26",
+   "filed": "2026-11-03",
+   "quote": "The Company has applied for a refund of tariffs paid, following the processes established by U.S. Customs and Border Protection, and has recognized any refunds received as a reduction of products cost of sales."
+  },
+  {
+   "id": "AR-1",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-09-26",
+   "filed": "2026-11-03",
+   "quote": "Total net sales $ 478,834 15 % $ 416,161 6 % $ 391,035"
+  },
+  {
+   "id": "PA-3",
+   "kind": "document",
+   "document": "Last year's annual report",
+   "period": "2025-09-27",
+   "filed": "2025-10-31",
+   "quote": "Total net sales $ 416,161 6 % $ 391,035 2 % $ 383,285"
+  },
+  {
+   "id": "N-consensus",
+   "kind": "news",
+   "claim": "Analysts rate Apple a Moderate Buy: TipRanks counted 15 Buy, 8 Hold and 6 Sell ratings. Average price targets of about $338 to $346 sit near or slightly below the share price, and fiscal 2027 EPS consensus is about $9.43, which implies roughly 5% growth and has slipped from $9.54 90 days ago.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://247wallst.com/investing/2026/11/24/apple-stock-has-3-things-going-for-it-in-2027-heres-my-price-target/",
+    "https://www.gngresearch.com/stock/AAPL/forecast/",
+    "https://www.tipranks.com/news/article/apple-shares-aapl-look-expensive-heading-into-2027"
+   ]
+  },
+  {
+   "id": "AR-7",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-09-26",
+   "filed": "2026-11-03",
+   "quote": "The Company expects these trends to intensify for memory and storage components."
+  },
+  {
+   "id": "AR-26",
+   "kind": "document",
+   "document": "Annual report",
+   "period": "2026-09-26",
+   "filed": "2026-11-03",
+   "quote": "On June 30, 2026, the Supreme Court granted the Company’s petition to review the applicable legal standard for civil contempt."
+  },
+  {
+   "id": "D3-11",
+   "kind": "news",
+   "claim": "Google filed its final brief on 2026-10-19, and DC Circuit oral argument is reported for January 2027. In an amicus brief, Apple said a payment ban would either hand Google free distribution or force Apple to drop the search engine its users prefer.",
+   "corroboration": "single source",
+   "urls": [
+    "https://newzino.com/story/google-search-monopoly-remedies-2026"
+   ]
+  },
+  {
+   "id": "QR-39",
+   "kind": "document",
+   "document": "Quarterly report",
+   "period": "2026-06-27",
+   "filed": "2026-07-31",
+   "quote": "The plan provides for the sale, subject to certain price limits, of up to 16,250 shares of common stock"
+  },
+  {
+   "id": "RR-25",
+   "kind": "document",
+   "document": "Results release",
+   "period": "2026-11-02",
+   "filed": "2026-11-02",
+   "quote": "That includes the iPhone Duo, the most transformational iPhone since the original, alongside iPhone 18 Pro and iPhone 18 Pro Max"
+  },
+  {
+   "id": "D1-14",
+   "kind": "news",
+   "claim": "Apple's operating chief said the iPhone Duo is constrained, and Ternus called the foldable the most transformational iPhone since the original. Apple's supply chain for the foldable screen is still ramping.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://finance.yahoo.com/markets/stocks/articles/apple-stock-3-things-going-170357557.html",
+    "https://www.chaincatcher.com/en/article/2301291"
+   ]
+  },
+  {
+   "id": "D1-10",
+   "kind": "news",
+   "claim": "The iPhone 18 Pro series' first three weeks of sales in China were 29% higher than the iPhone 17 Pro's, and Apple moved from sixth to second place in China in Q3, per Counterpoint.",
+   "corroboration": "single source",
+   "urls": [
+    "https://www.apfelpatient.com/news/iphone-china-singles-day-2026-number-one"
+   ]
+  },
+  {
+   "id": "N-21",
+   "kind": "news",
+   "claim": "Counterpoint reported that Apple's US smartphone shipment share rose to 57% in Q3 2026 from 50% a year earlier. Apple was the only major brand without a US shipment decline, and the US market fell 9%.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.techjuice.pk/apple-controls-57-of-the-us-smartphone-market-as-rivals-struggle/",
+    "https://www.newsy-today.com/us-smartphone-shipments-fall-9-in-q3-2026-apple-reaches-57-share/"
+   ]
+  },
+  {
+   "id": "D1-12",
+   "kind": "news",
+   "claim": "Memory chips were 54% of a budget phone's parts cost, up from 20% a year earlier. Counterpoint does not expect cost and profitability pressure to ease before 2028, and every other Chinese Android brand fell by double digits at Double 11.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://chipdispatch.com/articles/china-singles-day-phone-sales-fall-17-as-memory-costs-bite",
+    "https://iphonewired.com/industry/1200477/"
+   ]
+  },
+  {
+   "id": "N-28",
+   "kind": "news",
+   "claim": "Samsung's mobile (MX) and networks businesses lost KRW 0.6 trillion in Q3 2026, a second straight quarterly loss, on higher memory costs. MX revenue was KRW 37.3 trillion, and Samsung expects Q4 MX revenue to fall quarter on quarter.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://stockanalysis.com/quote/krx/005930/transcripts/718820-q3-2026/",
+    "https://www.androidpure.com/samsung-q3-2026-mobile-networks-loss/"
+   ]
+  },
+  {
+   "id": "D2-11",
+   "kind": "news",
+   "claim": "Bank of America expects smartphone and PC NAND contract prices to fall 5-10% in Q1 2027, after NAND spot prices fell about 20% from mid-October 2026.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.trendforce.com/news/2026/11/17/news-nand-spot-prices-reverse-course-sliding-20-in-2-weeks-amid-weak-consumer-demand-ymtc-competition/",
+    "https://www.techradar.com/pro/nand-prices-could-finally-be-set-to-fall-in-the-first-bit-of-good-news-for-component-fans-for-some-time-but-dram-is-refusing-to-budge-so-far"
+   ]
+  },
+  {
+   "id": "N-23",
+   "kind": "news",
+   "claim": "Counterpoint reported that China smartphone sales fell 17% during the Double 11 period (Oct 12 to Nov 13). Apple ranked first despite an 8% decline, and six of the top 10 bestsellers were iPhones. Huawei was the only major brand to grow, up 29%.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.macrumors.com/2026/11/26/iphones-dominate-china-singles-day-sales/",
+    "https://www.communicationstoday.co.in/china-smartphone-sales-fall-17-during-double-11-shopping-festival/",
+    "https://www.ithinkdiff.com/iphone-sales-china-double-11-2026/"
+   ]
+  },
+  {
+   "id": "N-comp-1",
+   "kind": "news",
+   "claim": "Samsung is the global No. 1 by shipments in Q3 2026 (IDC 22.6% vs Apple 22.4%). Its mobile unit lost KRW 0.6T on memory costs, while its memory unit posted record profit. It expects lower Q4 mobile revenue and stronger flagship competition. Z Fold8 sales are strong, and it holds about 25% of the US market.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://stockanalysis.com/quote/krx/005930/transcripts/718820-q3-2026/",
+    "https://www.androidheadlines.com/2026/10/samsung-and-apple-are-the-only-brands-gaining-market-share-as-smartphone-shipments-crash.html",
+    "https://www.techjuice.pk/apple-controls-57-of-the-us-smartphone-market-as-rivals-struggle/"
+   ]
+  },
+  {
+   "id": "N-comp-2",
+   "kind": "news",
+   "claim": "Huawei leads China with 21.1% share in Q3 2026 (IDC), ahead of Apple at 17.8%. It was the only major brand to grow during Double 11, up 29% (Counterpoint). It sells wide-fold and tri-fold phones.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.androidheadlines.com/2026/10/apple-flies-high-in-the-worlds-largest-smartphone-market-unlike-samsung.html",
+    "https://www.macrumors.com/2026/11/26/iphones-dominate-china-singles-day-sales/"
+   ]
+  },
+  {
+   "id": "N-comp-3",
+   "kind": "news",
+   "claim": "Pixel 11 launched in August 2026, and the Pixel 11 Pro Fold went on sale on Aug 20, 2026. Google's US share was 6% in Q3 (Counterpoint), up from 3% in Q2 and down from 7% a year earlier.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.techjuice.pk/apple-controls-57-of-the-us-smartphone-market-as-rivals-struggle/",
+    "https://tech-insider.org/best-foldable-phones-2026/"
+   ]
+  },
+  {
+   "id": "C1-2",
+   "kind": "document",
+   "document": "Alphabet Inc. results release (competitor)",
+   "period": "2026-10-28",
+   "filed": "2026-10-28",
+   "quote": "Google Cloud delivered record growth as revenues increased 103% to $30.7 billion, led by strong growth in Google Cloud Platform (GCP) across enterprise AI infrastructure and enterprise AI solutions"
+  },
+  {
+   "id": "D1-16",
+   "kind": "news",
+   "claim": "FY2027 consensus EPS is $9.4294, about 5% growth, down from $9.5395 90 days earlier.",
+   "corroboration": "single source",
+   "urls": [
+    "https://finance.yahoo.com/markets/stocks/articles/apple-stock-3-things-going-170357557.html"
+   ]
+  },
+  {
+   "id": "D1-11",
+   "kind": "news",
+   "claim": "Counterpoint said 81% of Chinese consumers planning a purchase had noticed price rises, and that many appear to be postponing upgrades. Last year's Double 11 sales rose 3%, and the mid-year 618 festival fell 13% this year.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.ithinkdiff.com/iphone-sales-china-double-11-2026/",
+    "https://mlq.ai/news/chinas-singles-day-phone-sales-fall-17-as-apple-holds-the-no-1-spot/"
+   ]
+  },
+  {
+   "id": "B-3",
+   "kind": "news",
+   "claim": "Google's payments to Apple for Safari default search are reported at about $20B a year. The judge allowed them to continue but ordered annual rebidding of default search and AI app contracts. The DOJ and states cross-appealed in 2026 seeking a ban on the payments.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://searchengineland.com/doj-states-appeal-google-search-antitrust-remedies-ruling-468230",
+    "https://tech-insider.org/google-antitrust-appeal-doj-search-monopoly-2026/"
+   ]
+  },
+  {
+   "id": "N-14",
+   "kind": "news",
+   "claim": "Apple guided December-quarter Services growth of 8% to 9%, slowing from the fiscal 2026 pace, and said it expects the best revenue quarter in company history.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://www.fool.com/earnings/call-transcripts/2026/11/02/apple-aapl-q4-2026-earnings-call-transcript/",
+    "https://www.cnbc.com/2026/11/02/apple-aapl-q4-2026-earnings-live-updates.html"
+   ]
+  },
+  {
+   "id": "D3-9",
+   "kind": "news",
+   "claim": "Judge Mehta's remedies let Google keep paying Apple for default placement but bar exclusive contracts and limit them to 12-month terms. Those remedies stay in place while the appeal runs.",
+   "corroboration": "corroborated",
+   "urls": [
+    "https://underlines.news/2026/05/24/google-files-dc-circuit-appeal-against-2024-search-monopoly-verdict",
+    "https://www.breitbart.com/tech/2026/05/25/google-appeals-antitrust-ruling-claims-billions-in-payments-to-apple-didnt-influence-search-decision/"
+   ]
+  },
+  {
+   "id": "D4-10",
+   "kind": "news",
+   "claim": "Siri AI queries that exceed on-device capacity route to Apple Silicon servers (Private Cloud Compute), not Google's servers, per Apple's described design.",
+   "corroboration": "single source",
+   "urls": [
+    "https://aiweekly.co/alerts/apple-rebuilds-siri-on-google-gemini-for-ios-27"
+   ]
+  }
+ ],
+ "documents_read": [
+  {
+   "kind": "Annual report",
+   "period": "2026-09-26",
+   "filed": "2026-11-03",
+   "notes": 41
+  },
+  {
+   "kind": "Quarterly report",
+   "period": "2026-06-27",
+   "filed": "2026-07-31",
+   "notes": 43
+  },
+  {
+   "kind": "Results release",
+   "period": "2026-11-02",
+   "filed": "2026-11-02",
+   "notes": 28
+  },
+  {
+   "kind": "Last year's annual report",
+   "period": "2025-09-27",
+   "filed": "2025-10-31",
+   "notes": 33
+  },
+  {
+   "kind": "Proxy statement",
+   "period": "2026-02-24",
+   "filed": "2026-01-08",
+   "notes": 33
+  },
+  {
+   "kind": "8-K reports since the last periodic report",
+   "period": "since 2026-11-03",
+   "filed": "2026-11-09",
+   "notes": 9
+  },
+  {
+   "kind": "Alphabet Inc. results release (competitor)",
+   "period": "2026-10-28",
+   "filed": "2026-10-28",
+   "notes": 21
+  }
+ ],
+ "checks": {
+  "quotes_checked": 2,
+  "figures_checked": 35,
+  "citations": 109
+ },
+ "summary": "Kea rates Apple Hold with medium conviction: at today's price the business offers about 5.5% a year, less than the 6.3% it should earn for its risk.",
+ "thesis": "Apple is an excellent business, but at $355.58 (39.6 times trailing earnings) the price pays for roughly 18 to 22 years of 8% earnings growth, and the record and the latest guidance support less than that. Fiscal 2026 was lifted by a China rebound, an iPhone Pro-mix surge and tariff refunds, and management now guides the December quarter to 7-10% revenue growth with gross margin of 45-46%, against 48.8% for the year. I start from a normalised 26.5% net margin and assume 7.5% earnings growth for 16 years in the base case. Weighted across the cases, I estimate a three-year return of roughly 0% to 1% a year, about 5 to 6 points below the 6.28% required return, which is an Avoid rather than a Strong Avoid. The lead's cases were slightly too harsh, so I softened them. The price still demands more durability than the record shows, and insiders have bought nothing in 180 days.",
+ "business": "Apple sells premium hardware (iPhone is 53% of sales) to a large installed base and monetises that base with high-margin Services, at a price of about 39.6 times earnings.",
+ "drivers": [
+  {
+   "name": "iPhone upgrade cycle and China",
+   "why": "iPhone is 53% of sales and its 21% jump in FY2026 drove most of the earnings growth.",
+   "measure": "iPhone net sales",
+   "unit": "USD",
+   "latest": "iPhone sales were $254.1B in FY2026 (+21%) and $57.6B in September (+17%). The December guide is total growth of 7-10%. China Double 11 sell-out for iPhone fell 8% (market -17%), and Morningstar sees flat units with price-led growth.",
+   "direction": "worsening",
+   "what_the_price_assumes": "That growth stays high enough for net income to rise about 12.6% a year for ten years (if worth 20 times earnings at the end), against 6.9% delivered over five years.",
+   "what_history_shows": "iPhone sales moved with revenue growth in level and in change over the quarters tested, yet FY2024 revenue growth was 2.0% and FY2025 6.4%, so FY2026 looks like a spike.",
+   "unknowable": false,
+   "citations": [
+    "AR-2",
+    "RR-5",
+    "N-11",
+    "D1-8",
+    "D1-15",
+    "N-19",
+    "N-22",
+    "D1-5"
+   ],
+   "history": [
+    {
+     "quarter_end": "2023-04-01",
+     "value": 51334000000.0
+    },
+    {
+     "quarter_end": "2023-07-01",
+     "value": 39669000000.0
+    },
+    {
+     "quarter_end": "2023-09-30",
+     "value": 43805000000.0
+    },
+    {
+     "quarter_end": "2024-03-30",
+     "value": 45963000000.0
+    },
+    {
+     "quarter_end": "2024-06-29",
+     "value": 39296000000.0
+    },
+    {
+     "quarter_end": "2024-09-28",
+     "value": 46222000000.0
+    },
+    {
+     "quarter_end": "2025-03-29",
+     "value": 46841000000.0
+    },
+    {
+     "quarter_end": "2025-06-28",
+     "value": 44582000000.0
+    },
+    {
+     "quarter_end": "2025-09-27",
+     "value": 49025000000.0
+    },
+    {
+     "quarter_end": "2026-03-28",
+     "value": 56994000000.0
+    },
+    {
+     "quarter_end": "2026-06-27",
+     "value": 54252000000.0
+    },
+    {
+     "quarter_end": "2026-09-26",
+     "value": 57583000000.0
+    }
+   ]
+  },
+  {
+   "name": "Gross margin and memory costs",
+   "why": "Each point of gross margin on about $479B of revenue is worth roughly $4.8B of pretax profit.",
+   "measure": "Total gross margin percentage",
+   "unit": "percent",
+   "latest": "The September gross margin of 47.9% included about 1 point of tariff refunds. The December guide is 45-46% on memory and Siri AI costs, and management expects memory costs to keep rising. NAND prices may fall in 2027 but DRAM stays firm.",
+   "direction": "worsening",
+   "what_the_price_assumes": "That a net margin near 27.6% holds or rises.",
+   "what_history_shows": "Only two quarters of gross margin history were verified, too few to test. The annual figure rose from 46.9% in FY2025 to 48.8% in FY2026, and management has warned of downward pressure each year (PA-5).",
+   "unknowable": false,
+   "citations": [
+    "RR-2",
+    "N-12",
+    "D1-7",
+    "D2-4",
+    "D2-10",
+    "D2-12",
+    "AR-6"
+   ],
+   "history": [
+    {
+     "quarter_end": "2026-06-27",
+     "value": 50.1
+    },
+    {
+     "quarter_end": "2026-09-26",
+     "value": 47.9
+    }
+   ]
+  },
+  {
+   "name": "Services growth and regulation",
+   "why": "Services is $123.3B of sales at about 75.6% gross margin and supplies a large share of gross profit.",
+   "measure": "Services net sales",
+   "unit": "USD",
+   "latest": "Services grew 13% in FY2026 but about 10% in September, and the December guide is 8-9%. The Google payment (about $20B in 2022) faces a DOJ cross-appeal, and rulings on the Epic commission and the Google appeal are due from January 2027.",
+   "direction": "worsening",
+   "what_the_price_assumes": "Double-digit Services growth at a margin near 75%.",
+   "what_history_shows": "Services revenue rose in almost every quarter of the record (from $20.8B to $31.6B a quarter over four years), but its pace is now slowing.",
+   "unknowable": false,
+   "citations": [
+    "AR-3",
+    "D3-3",
+    "D3-4",
+    "D3-8",
+    "D3-10",
+    "D3-12",
+    "N-45",
+    "AR-28"
+   ],
+   "history": [
+    {
+     "quarter_end": "2023-12-30",
+     "value": 23117000000.0
+    },
+    {
+     "quarter_end": "2024-03-30",
+     "value": 23867000000.0
+    },
+    {
+     "quarter_end": "2024-06-29",
+     "value": 24213000000.0
+    },
+    {
+     "quarter_end": "2024-09-28",
+     "value": 24972000000.0
+    },
+    {
+     "quarter_end": "2024-12-28",
+     "value": 26340000000.0
+    },
+    {
+     "quarter_end": "2025-03-29",
+     "value": 26645000000.0
+    },
+    {
+     "quarter_end": "2025-06-28",
+     "value": 27423000000.0
+    },
+    {
+     "quarter_end": "2025-09-27",
+     "value": 28750000000.0
+    },
+    {
+     "quarter_end": "2025-12-27",
+     "value": 30013000000.0
+    },
+    {
+     "quarter_end": "2026-03-28",
+     "value": 30976000000.0
+    },
+    {
+     "quarter_end": "2026-06-27",
+     "value": 30739000000.0
+    },
+    {
+     "quarter_end": "2026-09-26",
+     "value": 31573000000.0
+    }
+   ]
+  },
+  {
+   "name": "Operating spending and AI investment",
+   "why": "R&D jumped 32% to $45.8B, so operating costs are growing faster than sales.",
+   "measure": "Research and development",
+   "unit": "USD",
+   "latest": "R&D was $11.73B in September (+32%) and has grown 32-34% for three quarters. Opex is guided up 11-13% for December. Capex fell to $9.0B because Apple licenses Gemini, while Alphabet spends $51.4B a quarter.",
+   "direction": "steady",
+   "what_the_price_assumes": "That a 33% operating margin holds while AI costs are absorbed.",
+   "what_history_shows": "R&D rose with results in level, but its change was only weakly linked to operating margin, so AI cost could erode margin without showing up in revenue.",
+   "unknowable": false,
+   "citations": [
+    "RR-10",
+    "AR-8",
+    "D4-4",
+    "AR-19",
+    "C1-8",
+    "D4-7"
+   ],
+   "history": [
+    {
+     "quarter_end": "2023-04-01",
+     "value": 7457000000.0
+    },
+    {
+     "quarter_end": "2023-07-01",
+     "value": 7442000000.0
+    },
+    {
+     "quarter_end": "2023-09-30",
+     "value": 7307000000.0
+    },
+    {
+     "quarter_end": "2024-03-30",
+     "value": 7903000000.0
+    },
+    {
+     "quarter_end": "2024-06-29",
+     "value": 8006000000.0
+    },
+    {
+     "quarter_end": "2024-09-28",
+     "value": 7765000000.0
+    },
+    {
+     "quarter_end": "2025-03-29",
+     "value": 8550000000.0
+    },
+    {
+     "quarter_end": "2025-06-28",
+     "value": 8866000000.0
+    },
+    {
+     "quarter_end": "2025-09-27",
+     "value": 8866000000.0
+    },
+    {
+     "quarter_end": "2026-03-28",
+     "value": 11419000000.0
+    },
+    {
+     "quarter_end": "2026-06-27",
+     "value": 11729000000.0
+    },
+    {
+     "quarter_end": "2026-09-26",
+     "value": 11730000000.0
+    }
+   ]
+  },
+  {
+   "name": "Buyback pace and share count",
+   "why": "Buybacks lift EPS growth above net income growth by about 1.5-2% a year.",
+   "measure": "Repurchases of common stock",
+   "unit": "USD",
+   "latest": "Buybacks were $86.4B in FY2026 (about 5% below FY2025) and shares outstanding fell to 14.53 billion from 14.77 billion. Apple raised $7.5B of bonds in November while holding $136.9B of cash, and a $100B program was added in April.",
+   "direction": "steady",
+   "what_the_price_assumes": "Per-share growth of about 8.7% a year for three years just to match the market, with buybacks and dividends yielding 1.95%.",
+   "what_history_shows": "The diluted count has fallen 2-3% a year across the record, but the higher share price means each dollar now retires fewer shares.",
+   "unknowable": false,
+   "citations": [
+    "RR-16",
+    "AR-36",
+    "AR-14",
+    "D5-9",
+    "D5-10",
+    "CU-1"
+   ],
+   "history": []
+  },
+  {
+   "name": "Manufacturing and tariff exposure",
+   "why": "Nearly all hardware is built in Asia, so tariffs or a geopolitical shock would hit cost and volume.",
+   "measure": null,
+   "unit": null,
+   "latest": "China still assembles about three-quarters of iPhones, India about a quarter, and India costs more. Tariff refunds helped FY2026 and new Section 301 tariffs have been imposed. Purchase obligations rose to $89.7B.",
+   "direction": "unclear",
+   "what_the_price_assumes": "That tariffs stay manageable and supply continues smoothly.",
+   "what_history_shows": "No driver history exists. Apple's margins held through the 2025 tariffs (gross margin 46.9% in FY2025), but a 2022 lockdown showed supply risk.",
+   "unknowable": true,
+   "citations": [
+    "AR-34",
+    "QR-17",
+    "AR-20",
+    "B-5",
+    "B-6",
+    "AR-11"
+   ],
+   "history": []
+  }
+ ],
+ "runs_averaged": 2,
+ "runs_agree": true,
+ "runs_disagreement": null,
+ "single_run_implied_returns": [
+  0.0534,
+  0.0575
+ ],
+ "implied_gap": -0.0073
+}

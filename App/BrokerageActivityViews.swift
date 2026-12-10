@@ -1,5 +1,21 @@
+//
+//  BrokerageActivityViews.swift
+//  Kea
+//
+//  Screens for linked-account activity. `BrokerageActivityView` pages through one account's
+//  transactions (filter, 90-day windows, 100-row pages, cash totals) and, when opened from a chart
+//  interval, reviews deposits and withdrawals across that interval. `CombinedBrokerageFundingView`
+//  does the same review across several accounts. Data comes from `OwnerResearchStore`
+//  (`owner/v1/brokerage-activity`); logic lives in BrokerageActivity.swift.
+//  Design: docs/ui/portfolio.md
+//  Design: docs/design/portfolio-and-brokerage.md
+//
+
 import SwiftUI
 
+/// One account's activity. `holdingTicker` scopes rows to one stock; `balance` and
+/// `accountInterval` scope it to a chart interval and enable the funding review. Every read is
+/// tied to the server session it started in.
 struct BrokerageActivityView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.locale) private var locale
@@ -22,6 +38,7 @@ struct BrokerageActivityView: View {
         self.isSample = isSample
     }
 
+    /// The chart interval and its opening and closing balances that the funding review explains.
     struct BalanceContext {
         let session: UUID
         let interval: BrokerageActivity.BalanceInterval
@@ -38,11 +55,14 @@ struct BrokerageActivityView: View {
         let window: BrokerageActivity.Window
     }
 
+    /// One press of "Check deposits and withdrawals". `reusesVisiblePage` lets the review start from
+    /// the page already on screen instead of reading it again.
     private struct FundingAttempt: Equatable {
         let id = UUID()
         let reusesVisiblePage: Bool
     }
 
+    /// The result of reading one page: a receipt, a server without the activity route, or an error.
     private enum Phase {
         case loaded(BrokerageActivity), unsupported, failed
 
@@ -170,6 +190,9 @@ struct BrokerageActivityView: View {
         }
     }
 
+    /// Reads one page. On a retry or refresh it first refreshes the brokerage portfolio. With
+    /// `keepEarlier`, a recoverable failure keeps the page already shown and flags the refresh as
+    /// failed. Starts the funding review automatically when the interval's first page loads.
     @MainActor private func load(_ requested: Request, keepEarlier: Bool = false) async {
         let read = UUID()
         loadID = read
@@ -202,6 +225,8 @@ struct BrokerageActivityView: View {
         }
     }
 
+    /// Runs `BalanceFundingReview.read` for this account and records the outcome in the store so
+    /// the chart can reuse it.
     @MainActor private func loadFunding(_ context: BalanceContext, attempt: FundingAttempt) async {
         let first: BrokerageActivity?
         if attempt.reusesVisiblePage, let result, result.0.window == context.interval.window, case .loaded(let receipt) = result.1,
@@ -425,12 +450,14 @@ struct BrokerageActivityView: View {
         SectionStatusView(status: .unavailable, title: title, message: message)
     }
 
+    /// Rows within the chart interval, or for the scoped stock (options excluded), or all rows.
     private func rowsInScope(_ rows: [BrokerageActivity.Transaction]) -> [BrokerageActivity.Transaction] {
         if let interval { return rows.filter { interval.contains($0.date) } }
         guard let scopedTicker else { return rows }
         return rows.filter { !$0.isOption && $0.ticker == scopedTicker }
     }
 
+    /// Net deposits and withdrawals on the visible page only, before the full-interval review.
     @ViewBuilder private func reportedFunding(_ rows: [BrokerageActivity.Transaction], interval: BrokerageActivity.BalanceInterval) -> some View {
         let funding = interval.reportedFunding(in: rows)
         let net = funding.netByCurrency
@@ -502,6 +529,7 @@ struct BrokerageActivityView: View {
         }
     }
 
+    /// Filter rules. A transfer counts as cash only when it has an amount and no ticker or units.
     private func matches(_ row: BrokerageActivity.Transaction) -> Bool {
         switch (filter, row.kind) {
         case (.all, _), (.trades, .buy), (.trades, .sell),
@@ -574,6 +602,7 @@ struct BrokerageActivityView: View {
     ]
 }
 
+/// The interval's dates, opening and closing balances and the change between them.
 private struct BrokerageBalanceActivitySummary: View {
     @Environment(\.locale) private var locale
     let context: BrokerageActivityView.BalanceContext
@@ -614,6 +643,7 @@ private struct BrokerageBalanceActivitySummary: View {
     }
 }
 
+/// Deposits, withdrawals, net funding and, when it can be isolated, the change less funding.
 private struct BrokerageFundingAmounts: View {
     let funding: BrokerageActivity.BalanceFundingReview
     let context: BrokerageActivityView.BalanceContext
@@ -637,6 +667,7 @@ private struct BrokerageFundingAmounts: View {
     }
 }
 
+/// One signed currency amount row, tinted by direction.
 struct BrokerageFundingLine: View {
     @Environment(\.locale) private var locale
     let label: String
@@ -666,6 +697,8 @@ extension BrokerageActivity.BalanceFundingReview.Unavailable {
     }
 }
 
+/// The funding review across several linked accounts in one currency. Only accounts not yet
+/// reported are re-read on retry; results are recorded in the store.
 struct CombinedBrokerageFundingView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
 

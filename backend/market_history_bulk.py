@@ -1,4 +1,7 @@
-"""Import selected issuers from a consistent version of SEC's Company Facts ZIP."""
+"""Import selected issuers from a consistent version of SEC's Company Facts ZIP.
+
+Design: docs/design/data-sources.md
+"""
 
 import argparse
 from contextlib import closing
@@ -34,6 +37,7 @@ class SECArchiveUnavailable(ResearchError):
 
 @dataclass(frozen=True)
 class Page:
+    """One fetched byte range of the remote ZIP: start offset, total archive length, strong ETag and bytes."""
     start: int
     length: int
     tag: str
@@ -96,6 +100,7 @@ class SECCompanyFactsArchive:
         return Page(offset, length, tag, body)
 
     def seek(self, offset, whence=SEEK_SET):
+        """File-like seek within the remote archive; no network access."""
         base = {SEEK_SET: 0, SEEK_CUR: self.position, SEEK_END: self.archive_bytes}[whence]
         if base + offset < 0:
             raise OSError("Cannot seek before the archive start.")
@@ -109,11 +114,13 @@ class SECCompanyFactsArchive:
         return self.position
 
     def prepare(self, start, length):
+        """Make sure bytes [start, start+length) are in the current page, fetching that range if not."""
         end = min(start + length, self.archive_bytes)
         if start < self.page.start or end > self.page.start + len(self.page.body):
             self.page = self._fetch(f"bytes={start}-{end - 1}", expected=(start, end - 1))
 
     def read(self, size=-1):
+        """File-like read from the current position, fetching byte ranges as needed."""
         end = self.archive_bytes if size < 0 else min(self.position + size, self.archive_bytes)
         if end <= self.position:
             return b""
@@ -175,6 +182,7 @@ def index_selected_archive(history, package_source, ciks, *, now=utc_now):
 
 
 def main(argv=None):
+    """CLI: index the given CIKs from SEC's Company Facts ZIP into the market-history database and print a JSON report."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", required=True, type=Path)
     parser.add_argument("--cik", action="append", required=True)

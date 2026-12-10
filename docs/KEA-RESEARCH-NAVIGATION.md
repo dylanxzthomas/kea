@@ -1,5 +1,7 @@
 # Kea research navigation and sources
 
+> **Stale (December 10, 2026).** Current navigation is in [ui/navigation.md](ui/navigation.md) and [ui/company.md](ui/company.md). Status of every doc: [docs index](README.md).
+
 Kea helps an investor see what changed in a followed company, put the change in financial context, inspect the evidence, and return to the same research later. The first release test covers NVDA, ANT, AAPL, TSM and GOOG on iPhone. Following requires only a ticker.
 
 Seeking Alpha routes from search or a portfolio into a symbol page, from there into financial and earnings detail, and back to a portfolio-scoped headline stream. Its earnings view puts results, estimates, revisions and original calls near one another. Its iPhone alert controls offer stock- and content-specific delivery. Kea applies those patterns through a company hub, timely company-specific evidence and configurable return prompts once delivery is ready. [Symbol pages](https://help.seekingalpha.com/premium/how-to-assess-any-stock-using-premium-features-on-symbol-summary-pages) · [Earnings](https://help.seekingalpha.com/basic/what-is-the-earnings-tab-and-how-do-i-use-it) · [Portfolio headlines](https://help.seekingalpha.com/how-to-view-portfolio-related-headlines-articles-on-mobile) · [iPhone notifications](https://help.seekingalpha.com/iphone-app/how-do-i-enable-notifications-on-my-iphone-or-ipad)

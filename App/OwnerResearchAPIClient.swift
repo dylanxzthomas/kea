@@ -1,5 +1,18 @@
+//
+//  OwnerResearchAPIClient.swift
+//  Kea
+//
+//  The HTTP client for the owner's private research server. One method per `owner/v1/...`,
+//  `assistant/v1/...` route (companies, drafts, filings, financials, SEC listings, brokerage, calendar,
+//  market data, assistant jobs, analyst desk/memo/chat). Requests carry a bearer session token over an
+//  ephemeral URLSession with no cookies, cache or redirects; responses must be JSON, at most 2 MB, and
+//  decode with `ResearchJSON.decoder`. Owned by OwnerResearchStore for the life of one connection.
+//  Design: docs/design/ios-app.md
+//
+
 import Foundation
 
+/// Errors from owner-server calls, mapped from HTTP status (401 auth, 404 unavailable) and URLError.
 enum OwnerResearchError: LocalizedError, Equatable {
     case invalidConnection, authenticationRequired, draftUnavailable, invalidResponse, offline, timedOut, serverStatus(Int)
     var errorDescription: String? {
@@ -66,6 +79,7 @@ final class OwnerResearchAPIClient {
 
     deinit { session.invalidateAndCancel() }
 
+    // MARK: Companies, drafts and filings
     func companies() async throws -> [ResearchCompany] {
         let response: OwnerCompaniesResponse = try await get(path: "owner/v1/companies")
         try OwnerResearchValidator.validate(response)
@@ -140,6 +154,7 @@ final class OwnerResearchAPIClient {
         }
     }
 
+    // MARK: SEC listings, watch and company references
     func searchSECListings(query: String) async throws -> SECListingSearchReceipt? {
         guard SECListing.validQuery(query) else { throw OwnerResearchError.invalidResponse }
         let receipt: SECListingSearchReceipt? = try await optionalOwnerRead(path: "owner/v1/listings", query: [.init(name: "q", value: query)])
@@ -327,12 +342,14 @@ final class OwnerResearchAPIClient {
         return receipt
     }
 
+    /// For routes an older server may not have: 404, 405 and 501 return nil instead of throwing.
     private func optionalOwnerRead<T: Decodable>(path: String, query: [URLQueryItem], headers: [String: String] = [:]) async throws -> T? {
         do { let receipt: T = try await get(path: path, query: query, headers: headers); return receipt }
         catch OwnerResearchError.draftUnavailable { return nil }
         catch OwnerResearchError.serverStatus(let status) where status == 405 || status == 501 { return nil }
     }
 
+    // MARK: Brokerage
     func brokerageOptions() async throws -> BrokerageConnectionOptions? {
         try await optionalOwnerRead(path: "owner/v1/brokerage-options", query: [])
     }
@@ -397,6 +414,7 @@ final class OwnerResearchAPIClient {
         return receipt
     }
 
+    // MARK: Reporting calendar and market data
     func reportingCalendar(symbols: Set<String>) async throws -> IssuerCalendarReceipt? {
         guard !symbols.isEmpty, symbols.isSubset(of: Set(IssuerCalendarReceipt.sourcesBySymbol.keys)) else {
             throw OwnerResearchError.invalidResponse
@@ -498,6 +516,7 @@ final class OwnerResearchAPIClient {
         return receipt
     }
 
+    // MARK: Issuer-specific reports
     func tsmQuarterReport() async throws -> OwnerTSMQuarterReport {
         let value: OwnerTSMQuarterReport = try await get(path: "owner/v1/quarter-report", query: [.init(name: "symbol", value: "TSM")])
         try value.validate()
@@ -555,6 +574,78 @@ final class OwnerResearchAPIClient {
         return try await get(path: "assistant/v1/jobs", query: [.init(name: "job_id", value: id)])
     }
 
+    // MARK: Analyst (analyst-desk-v1)
+
+    func analystDesk() async throws -> AnalystDesk? {
+        try await optionalOwnerRead(path: "owner/v1/analyst-desk", query: [])
+    }
+
+    func analystMemo(ticker: String) async throws -> AnalystMemo? {
+        guard Self.validTicker(ticker) else { throw OwnerResearchError.invalidResponse }
+        return try await optionalOwnerRead(path: "owner/v1/analyst-memo", query: [.init(name: "ticker", value: ticker)])
+    }
+
+    func startAnalystRun(ticker: String, cik: String?) async throws -> AnalystRun? {
+        guard Self.validTicker(ticker) else { throw OwnerResearchError.invalidResponse }
+        struct Body: Encodable { let ticker: String; let cik: String? }
+        let body = try JSONEncoder().encode(Body(ticker: ticker, cik: cik))
+        let envelope: AnalystRunEnvelope = try await send(method: "POST", path: "owner/v1/analyst-runs", body: body, accepted: [200, 202])
+        return envelope.run
+    }
+
+    func analystRun(ticker: String) async throws -> AnalystRun? {
+        guard Self.validTicker(ticker) else { throw OwnerResearchError.invalidResponse }
+        let envelope: AnalystRunEnvelope? = try await optionalOwnerRead(path: "owner/v1/analyst-runs", query: [.init(name: "ticker", value: ticker)])
+        return envelope?.run
+    }
+
+    func analystChat(messages: [AnalystChatTurn], focus: String?) async throws -> AnalystChatReply? {
+        struct Body: Encodable { let messages: [AnalystChatTurn]; let ticker: String? }
+        // The server accepts request bodies up to 4,096 bytes: keep the latest turns, trim Kea's own.
+        var turns = messages.suffix(6).map { turn in
+            turn.role == "assistant" && turn.text.count > 350 ? AnalystChatTurn(role: turn.role, text: String(turn.text.prefix(350))) : turn
+        }
+        var body = try JSONEncoder().encode(Body(messages: turns, ticker: focus))
+        while body.count > 3_900, turns.count > 1 {
+            turns.removeFirst()
+            body = try JSONEncoder().encode(Body(messages: turns, ticker: focus))
+        }
+        guard body.count <= 4_096 else { throw OwnerResearchError.invalidResponse }
+        let envelope: AnalystChatEnvelope = try await send(method: "POST", path: "owner/v1/analyst-chat", body: body, accepted: [200])
+        let reply = envelope.reply
+        return envelope.status == "offline" && reply.status == nil
+            ? AnalystChatReply(text: reply.text, actions: reply.actions, suggestions: reply.suggestions, status: "offline") : reply
+    }
+
+    func analystTrace(ticker: String) async throws -> AnalystTrace? {
+        guard Self.validTicker(ticker) else { throw OwnerResearchError.invalidResponse }
+        return try await optionalOwnerRead(path: "owner/v1/analyst-trace", query: [.init(name: "ticker", value: ticker)])
+    }
+
+    func analystNews(ticker: String) async throws -> AnalystNewsScan? {
+        guard Self.validTicker(ticker) else { throw OwnerResearchError.invalidResponse }
+        return try await optionalOwnerRead(path: "owner/v1/analyst-news", query: [.init(name: "ticker", value: ticker)])
+    }
+
+    func startAnalystNews(ticker: String, cik: String?) async throws -> AnalystNewsScan? {
+        guard Self.validTicker(ticker) else { throw OwnerResearchError.invalidResponse }
+        struct Body: Encodable { let ticker: String; let cik: String? }
+        let body = try JSONEncoder().encode(Body(ticker: ticker, cik: cik))
+        do {
+            let scan: AnalystNewsScan = try await send(method: "POST", path: "owner/v1/analyst-news", body: body, accepted: [200, 202])
+            return scan
+        } catch OwnerResearchError.serverStatus(let status) where status == 405 || status == 501 { return nil }
+    }
+
+    func analystLenses() async throws -> AnalystLenses? {
+        try await optionalOwnerRead(path: "owner/v1/analyst-lenses", query: [])
+    }
+
+    // MARK: HTTP
+    private static func validTicker(_ ticker: String) -> Bool {
+        (1...10).contains(ticker.count) && ticker.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }
+    }
+
     private func post<Body: Encodable, T: Decodable>(path: String, body: Body) async throws -> T {
         let encoded = try JSONEncoder().encode(body)
         guard encoded.count <= 8_192 else { throw OwnerResearchError.invalidResponse }
@@ -569,12 +660,15 @@ final class OwnerResearchAPIClient {
         try await send(method: "GET", path: path, query: query, headers: headers, accepted: [200])
     }
 
+    /// The single request path. Adds the bearer token, enforces status, JSON MIME type and a 2 MB body cap
+    /// while streaming, rejects a response whose URL differs from the request, and maps URLError to
+    /// `offline`/`timedOut`. A POST 409 becomes `OwnerQuestionError.conflict`. Analyst chat gets 60 s, others 15 s.
     private func send<T: Decodable>(method: String, path: String, query: [URLQueryItem] = [],
                                      headers: [String: String] = [:], body: Data? = nil, accepted: Set<Int>) async throws -> T {
         guard var components = URLComponents(url: baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false) else { throw OwnerResearchError.invalidConnection }
         if !query.isEmpty { components.queryItems = query }
         guard let url = components.url else { throw OwnerResearchError.invalidConnection }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: path.hasSuffix("analyst-chat") ? 60 : 15)
         request.httpMethod = method
         for (field, value) in headers { request.setValue(value, forHTTPHeaderField: field) }
         request.setValue("application/json", forHTTPHeaderField: "Accept")

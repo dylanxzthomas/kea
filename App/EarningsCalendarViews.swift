@@ -1,11 +1,30 @@
+//
+//  EarningsCalendarViews.swift
+//  Kea
+//
+//  The earnings calendar. Foundation part: page state and scopes (all, following, a saved
+//  portfolio, linked brokerage accounts), declared dividends, and `EarningsCalendarEvent`, which
+//  merges issuer schedules (`owner/v1/reporting-calendar` plus a few bundled dates), verified
+//  earnings releases and filed results (`owner/v1/filing-watch`, `owner/v1/financials`, listing
+//  watch and listed-earnings archive) and bundled history. SwiftUI part: `EarningsCalendarView`
+//  (month grid of upcoming and reported events) and `ReportingEventPage` (the page a reporting
+//  reminder opens).
+//  Design: docs/design/monitoring-and-alerts.md
+//  Design: docs/ui/tools.md
+//
+
 import Foundation
 
+/// The calendar's saved page state (scene storage): scope filter ("all", "following", a ticker
+/// or `portfolio:<id>`), month, upcoming vs. reported, and the selected report day.
 struct EarningsCalendarPage: Codable, Equatable {
     var filter: String = "all"
     var month: Date
     var upcoming: Bool
     var reportedDay: Date? = nil
 
+    /// Covered companies for the filter. Portfolio filters return none here; they are resolved by
+    /// `EarningsCalendarPortfolioScope`.
     func companies(covered: [ResearchCompany], following: [ResearchCompany]) -> [ResearchCompany] {
         if filter == "all" { return covered }
         if filter == "following" {
@@ -35,6 +54,8 @@ struct CalendarPortfolio: Equatable, Identifiable {
     var exactListings: [SECListing] = []
 }
 
+/// A calendar opened for one or more saved portfolios (from the portfolio screen). Each book is
+/// resolved separately, then the companies are merged without duplicates.
 struct EarningsCalendarManualScope {
     let name: String
     let portfolios: [CalendarPortfolio]
@@ -308,6 +329,8 @@ struct EarningsCalendarDividend: Identifiable, Equatable {
     }
 }
 
+/// One row on the calendar: a scheduled date (sales release, call, investor event) or a reported
+/// result (release, filed statement, monthly revenue), with its source and any verified figures.
 struct EarningsCalendarEvent: Identifiable {
     enum Kind: String, Codable {
         case scheduled = "Scheduled", monthlySales = "Monthly sales release", earningsCall = "Earnings call", investorEvent = "Investor event"
@@ -346,6 +369,8 @@ struct EarningsCalendarEvent: Identifiable {
     static let micron = SECListing(symbol: "MU", name: "MICRON TECHNOLOGY INC", cik: "0000723125", exchange: "Nasdaq")
     private static let dell = SECListing(symbol: "DELL", name: "Dell Technologies Inc.", cik: "0001571996", exchange: "NYSE")
 
+    /// Bundled upcoming dates for wider SEC listings (Micron, Dell), used when no fresher schedule
+    /// was read.
     static func widerIncludedSchedule(now: Date, for listings: [SECListing]? = nil) -> [Self] {
         let pressReleases = "https://investors.micron.com/news/press-release/2026/"
         var rows: [(listing: SECListing, id: String, date: String, kind: Kind, period: String?, name: String?, url: String)] = [
@@ -383,6 +408,8 @@ struct EarningsCalendarEvent: Identifiable {
         }.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
     }
 
+    /// The calendar's covered companies: `priority` plus AMD, Broadcom and Microsoft when present in
+    /// the directory.
     static func coveredCompanies(priority: [ResearchCompany], directory: [ResearchCompany]) -> [ResearchCompany] {
         let peers = [("AMD", "0000002488"), ("AVGO", broadcomCIK),
                      (IssuerCalendarReceipt.microsoft.symbol, IssuerCalendarReceipt.microsoft.cik)]
@@ -392,6 +419,7 @@ struct EarningsCalendarEvent: Identifiable {
         }
     }
 
+    /// Adds Microsoft when the user follows its exact listing and it isn't already in `companies`.
     static func followedScheduleCompanies(_ companies: [ResearchCompany], exactListings: [SECListing]) -> [ResearchCompany] {
         let microsoft = IssuerCalendarReceipt.microsoft
         guard exactListings.contains(where: { $0.id == microsoft.id }),
@@ -430,6 +458,7 @@ struct EarningsCalendarEvent: Identifiable {
         return events.sorted { $0.date < $1.date }
     }
 
+    /// The bundled issuer schedule, marked as not current and dated to when it was bundled.
     static func includedSchedule(companies: [ResearchCompany], now: Date) -> [Self] {
         issuerSchedule(companies: companies, now: now).map { item in
             var snapshot = item
@@ -439,6 +468,9 @@ struct EarningsCalendarEvent: Identifiable {
         }
     }
 
+    /// Events from a reporting-calendar receipt. Sources checked more than 24 hours ago are ignored;
+    /// an event counts as current only if its source was checked within 31 minutes and the last
+    /// refresh didn't fail. Old monthly-sales ids are kept so scheduled reminders still match.
     static func refreshedSchedule(_ receipt: IssuerCalendarReceipt, companies: [ResearchCompany],
                                   listings: [SECListing] = [], now: Date, refreshFailed: Bool = false) -> [Self] {
         let legacy = issuerSchedule(companies: companies, now: .distantPast)
@@ -464,6 +496,8 @@ struct EarningsCalendarEvent: Identifiable {
         }
     }
 
+    /// Verified wider-listing events from the receipt, plus bundled dates for issuers the receipt has
+    /// no usable source for.
     static func widerSchedule(_ receipt: IssuerCalendarReceipt?, now: Date, for listings: [SECListing]? = nil,
                               refreshFailed: Bool = false) -> [Self] {
         let included = widerIncludedSchedule(now: now, for: listings)
@@ -477,6 +511,7 @@ struct EarningsCalendarEvent: Identifiable {
         return (verified + included.filter { !usable.contains($0.symbol) }).sorted { ($0.date, $0.id) < ($1.date, $1.id) }
     }
 
+    /// The month-end a TSMC monthly-sales reminder id refers to.
     static func monthlyPeriod(reminderID: String, company: ResearchCompany) -> String? {
         guard company.symbol == "TSM", company.cik == IssuerCalendarReceipt.issuersBySymbol["TSM"] else { return nil }
         if let legacy = issuerSchedule(companies: [company], now: .distantPast).first(where: { $0.id == reminderID }) {
@@ -488,6 +523,7 @@ struct EarningsCalendarEvent: Identifiable {
         return period.count == 10 && OwnerFilingCheckValidator.timestamp(period, dateAllowed: true) != nil ? period : nil
     }
 
+    /// TSMC monthly revenue reports from the filing monitor, one per event.
     static func monthlyResults(_ watch: OwnerFilingWatch?, companies: [ResearchCompany], now: Date) -> [Self] {
         guard let watch, companies.contains(where: { $0.symbol == "TSM" && $0.cik == "0001046179" }) else { return [] }
         let retained = watch.retainedMonthlyItem(now: now).map { [$0] } ?? []
@@ -571,6 +607,7 @@ struct EarningsCalendarEvent: Identifiable {
         }
     }
 
+    /// De-duplicates by id and sorts newest first.
     static func merge(releases: [Self], filings: [Self]) -> [Self] {
         var seen = Set<String>()
         return (releases + filings).filter { seen.insert($0.id).inserted }.sorted { lhs, rhs in
@@ -591,6 +628,8 @@ struct EarningsCalendarEvent: Identifiable {
         return latest
     }
 
+    /// Every reported result for `companies`: releases from the monitor, archive and bundled
+    /// history, monthly revenue, and filed statements.
     static func reports(_ watch: OwnerFilingWatch? = nil, archived: [OwnerFilingWatch.Item] = [], filings: [Self] = [],
                         companies: [ResearchCompany], now: Date) -> [Self] {
         let bundled = companies.flatMap { IncludedFinancialHistory.recent(for: $0)?.earningsReleases ?? [] }
@@ -667,6 +706,8 @@ struct EarningsCalendarEvent: Identifiable {
         }
     }
 
+    /// The latest result for each followed listing: its verified earnings exhibit, or a newer filed
+    /// statement when that covers a later period.
     static func watchedListedReports(_ watch: SECListingWatchReceipt?, now: Date) -> [Self] {
         (watch?.results ?? []).compactMap { entry in
             let listing = entry.listing
@@ -700,6 +741,7 @@ struct EarningsCalendarEvent: Identifiable {
                                         dilutedEPS: eps, basis: revenue.accountingBasis))
     }
 
+    /// The latest report per listing across checked and bundled results.
     static func newerListedReports(checked: [Self], included: [Self]) -> [Self] {
         var latest: [String: Self] = [:]
         for candidate in included + checked {
@@ -731,6 +773,7 @@ struct EarningsCalendarEvent: Identifiable {
         return merge(releases: [], filings: Array(reports.values))
     }
 
+    /// The New York calendar day of `date`, as "yyyy-MM-dd".
     static func exchangeDay(_ date: Date) -> String {
         date.formatted(Date.ISO8601FormatStyle(timeZone: TimeZone(identifier: "America/New_York")!)
             .year().month().day().dateSeparator(.dash))
@@ -819,6 +862,7 @@ struct EarningsCalendarEvent: Identifiable {
         }
     }
 
+    /// Events in one month, upcoming ascending or reported descending, optionally for one ticker.
     static func inMonth(_ events: [Self], month: Date, symbol: String?, upcoming: Bool, calendar: Calendar) -> [Self] {
         events.filter {
             $0.kind.isUpcoming == upcoming && (symbol == nil || $0.symbol == symbol)
@@ -833,6 +877,7 @@ struct EarningsCalendarEvent: Identifiable {
         Set(events.lazy.filter { !$0.kind.isUpcoming }.map { calendar.startOfDay(for: $0.date) }).sorted(by: >)
     }
 
+    /// Events on the selected day; all events if nothing is selected or that day is empty.
     static func onReportDay(_ selection: Date?, in events: [Self], calendar: Calendar) -> [Self] {
         guard let selection else { return events }
         let scoped = events.filter { calendar.isDate($0.date, inSameDayAs: selection) }
@@ -861,6 +906,7 @@ struct EarningsCalendarEvent: Identifiable {
         return groups
     }
 
+    /// Fictional sample events for up to 8 companies, one upcoming and one reported each.
     static func examples(companies: [ResearchCompany], today: Date, calendar: Calendar) -> [Self] {
         companies.prefix(8).enumerated().flatMap { index, company in
             [2 + index * 4, -3 - index * 6].compactMap { day in
@@ -933,6 +979,7 @@ extension EarningsCalendarResult {
 #if canImport(UIKit)
 import SwiftUI
 
+/// One choice in the scope panel.
 private struct CalendarScopeOption: Identifiable {
     let id: String
     let title: String
@@ -942,6 +989,7 @@ private struct CalendarScopeOption: Identifiable {
     static let following = Self(id: "following", title: "Following")
 }
 
+/// Sheet for choosing which companies the calendar shows.
 private struct CalendarScopePanel: View {
     let selected: String
     let defaults: [CalendarScopeOption]
@@ -1049,6 +1097,9 @@ extension Array where Element == EarningsSummaryPart {
     }
 }
 
+/// The calendar screen. Reads run as separate `.task`s keyed by request (reported results,
+/// bundled reports, schedule, listed archive, dividends), so changing scope or session cancels
+/// stale reads. Pull to refresh re-reads everything.
 struct EarningsCalendarView: View {
     /// Account scope stays in memory. Its holdings always come from the current private brokerage read.
     var linkedSelection: EarningsCalendarLinkedScope.Selection? = nil
@@ -1464,6 +1515,8 @@ struct EarningsCalendarView: View {
         .refreshable { await refreshCalendar() }
     }
 
+    /// Pull to refresh: refreshes linked holdings first when scoped to accounts, then reads the
+    /// listing watch, results, archive and schedule together.
     @MainActor private func refreshCalendar() async {
         guard owner.isConnected, !sample, !refreshingCalendar else { return }
         refreshingCalendar = true
@@ -1993,6 +2046,7 @@ struct EarningsCalendarView: View {
         if let next = calendar.date(byAdding: .month, value: months, to: month) { showMonth(next) }
     }
 
+    /// Builds bundled report events off the main thread.
     @MainActor private func prepareIncludedReports(_ request: IncludedReportsRequest?) async {
         guard let request, includedReports?.request != request else { return }
         let now = today
@@ -2014,6 +2068,7 @@ struct EarningsCalendarView: View {
         listedArchive = (session, receipt)
     }
 
+    /// Reads the reporting calendar. On failure keeps the last receipt and marks it failed.
     @MainActor private func loadSchedule(_ current: ScheduleRequest?) async {
         guard let current, current == scheduleRequest else { return }
         do {
@@ -2028,6 +2083,8 @@ struct EarningsCalendarView: View {
         }
     }
 
+    /// Reads the filing monitor, TSMC's quarter report and every company's financial history in
+    /// parallel, then builds reported events off the main thread.
     @MainActor private func load(_ current: Request?) async {
         guard let current, current == request else { return }
         async let watch = try? owner.readFilingWatch()
