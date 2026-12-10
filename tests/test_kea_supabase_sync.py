@@ -22,7 +22,7 @@ NOW = datetime(2026, 12, 9, 12, 0, 0, tzinfo=timezone.utc)
 
 
 def company(ticker, written_on="2026-11-20", label="Buy", cik="0000000001"):
-    return {"ticker": ticker, "company": f"{ticker} Corp", "cik": cik, "label": label, "conviction": "Medium",
+    return {"ticker": ticker, "company": f"{ticker} Systems", "cik": cik, "label": label, "conviction": "Medium",
             "implied_annual_return": 0.12, "required_return": 0.08, "share_price": 100.0, "price_date": "2026-11-19",
             "written_on": written_on, "summary": f"Why {ticker}.", "headline": f"{ticker} headline", "rank": 1, "ranked_among": 3}
 
@@ -299,6 +299,20 @@ class SyncTests(unittest.TestCase):
         self.assertIn("would start analysis: 1 (MSFT)", self.output[-1])
 
     # validation and secrets --------------------------------------------------
+    def test_company_names_read_as_people_say_them(self):
+        for raw, shown in (("Amazon Com", "Amazon"), ("Alphabet Inc.", "Alphabet"), ("Eli Lilly & Co", "Eli Lilly"),
+                           ("Costco Wholesale Corp /New", "Costco Wholesale Corp /New"), ("Netflix Inc", "Netflix"),
+                           ("Johnson & Johnson", "Johnson & Johnson"), ("JPMorgan Chase & Co.", "JPMorgan Chase"),
+                           ("Nvidia", "Nvidia"), ("Inc", "Inc"), ("Co", "Co"), ("Meta Platforms, Inc.", "Meta Platforms")):
+            self.assertEqual(sync.display_name(raw), shown, raw)
+        server = FakeServer([{**company("AMZN"), "company": "Amazon Com"}])
+        server.memos["AMZN"]["company"] = "Amazon Com Inc"
+        harness = Harness(server)
+        self.assertEqual(self.run_sync(harness), 0, self.output)
+        row = harness.db.tables["kea_calls"]["AMZN"]
+        self.assertEqual((row["company"], row["call"]["company"]), ("Amazon", "Amazon"))
+        self.assertEqual(harness.db.tables["kea_memos"]["AMZN"]["memo"]["company"], "Amazon")
+
     def test_ticker_validation_refuses_injection(self):
         for bad in ("AAPL);drop", "aapl", "AAPL&x=1", "A" * 11, "", None, "AAPL,MSFT", 'A"B', "AAPL)"):
             self.assertFalse(sync.valid_ticker(bad), bad)

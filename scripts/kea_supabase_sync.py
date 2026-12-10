@@ -113,6 +113,18 @@ def stamp(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+# Legal suffixes that SEC names carry and people don't say ("Amazon Com", "Alphabet Inc.", "Eli Lilly & Co").
+_NAME_SUFFIXES = frozenset({"inc", "incorporated", "com", "corp", "corporation", "co", "ltd", "limited", "plc"})
+
+
+def display_name(name: str) -> str:
+    """The company as people say it: trailing legal suffixes (and a dangling "&") dropped, never to nothing."""
+    words = name.split()
+    while len(words) > 1 and (words[-1].lower().strip(".,") in _NAME_SUFFIXES or words[-1] in ("&", "and")):
+        words.pop()
+    return " ".join(words).rstrip(",") or name
+
+
 def fingerprint(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
 
@@ -419,6 +431,8 @@ class Sync:
                     or label not in LABELS or len(compact(company)) > MAX_CALL_BYTES:
                 self.problems.append(f"{ticker}'s desk row was not valid for kea_calls")
                 continue
+            name = display_name(name)
+            company = {**company, "company": name}
             calls[ticker] = company
             rows.append({"ticker": ticker, "cik": cik, "company": name, "call": company, "label": label,
                          "written_on": iso_date(company.get("written_on")), "price_date": iso_date(company.get("price_date")),
@@ -451,6 +465,8 @@ class Sync:
             if memo.get("ticker") != ticker or len(compact(memo)) > MAX_MEMO_BYTES:
                 self.problems.append(f"{ticker}'s memo was not valid for kea_memos")
                 continue
+            if isinstance(memo.get("company"), str):
+                memo = {**memo, "company": display_name(memo["company"])}
             digest = fingerprint(memo)
             if ticker in stored and stored[ticker] == written_on and seen.get("memo") == digest:
                 self.state["memos"][ticker] = {**seen, "call": fingerprint(company)}
