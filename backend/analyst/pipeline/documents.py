@@ -12,6 +12,8 @@ accession number, so a document is fetched once and never again.
 SEC requests carry SEC_USER_AGENT and go only to sec.gov. The transcript
 comes from Alpha Vantage; its key is never written to disk or printed.
 Document text is private test material and is git-ignored.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -35,6 +37,8 @@ _CELL = re.compile(r"</?(td|th)\b[^>]*>", re.I)
 
 
 class DocumentError(RuntimeError):
+    """A document could not be fetched: SEC_USER_AGENT missing or a non-SEC host for the SEC header."""
+
     pass
 
 
@@ -90,6 +94,7 @@ def _stored(cik: str, doc_id: str) -> dict | None:
 
 
 def text_of(cik: str, doc_id: str) -> str:
+    """The stored plain text of one fetched document."""
     return (DOCS / cik / f"{doc_id}.txt").read_text()
 
 
@@ -102,6 +107,11 @@ def _latest(recent: dict, wanted) -> dict | None:
 
 
 def fetch_filings(cik: str) -> list[dict]:
+    """Fetch (or reuse by accession) the latest 10-K, 10-Q and 8-K item 2.02 results release; returns their metadata.
+
+    For the release, up to three non-index exhibit pages are read and joined; the cover page is used
+    only when there is no exhibit.
+    """
     recent = json.loads(_sec_get(f"https://data.sec.gov/submissions/CIK{cik}.json"))["filings"]["recent"]
     picks = {
         "annual-report": _latest(recent, lambda r: r["form"] == "10-K"),
@@ -166,6 +176,7 @@ def fetch_transcript(cik: str, ticker: str, period_end: str) -> dict | None:
 
 
 def fetch_all(cik: str, ticker: str) -> list[dict]:
+    """The filings plus, when found, the earnings call for the latest non-annual period."""
     docs = fetch_filings(cik)
     latest_period = max((d["period"] for d in docs if d["kind"] != "annual-report" and d.get("period")), default=None)
     if latest_period:

@@ -1,3 +1,14 @@
+//
+//  AnalystSampleDesk.swift
+//  Kea
+//
+//  `AnalystSampleDesk` builds an `OwnerAnalystTransport` from the Debug memo fixtures so the Kea tab
+//  works without a server (sample mode, previews). Also holds `TodayPageSwitch`, the two-page
+//  control at the top of Today.
+//  Design: docs/design/analyst.md
+//  Design: docs/ui/today-and-updates.md
+//
+
 import SwiftUI
 
 /// The analyst without a server: the labeled test memos as a desk. Sample mode uses it so the
@@ -8,6 +19,8 @@ enum AnalystSampleDesk {
         var started: [String: Date] = [:]
     }
 
+    /// The memos the sample desk serves: in Debug, a `-kea.publishedDir` folder if given, else the
+    /// fixtures; none in Release.
     static var memos: [AnalystMemo] {
         #if DEBUG
         // Debug: `-kea.publishedDir <path>` reads the server's published memos straight from disk (simulator only).
@@ -40,6 +53,8 @@ enum AnalystSampleDesk {
                             rank: memo.rank, rankedAmong: memo.rankedAmong, business: memo.business)
     }
 
+    /// A transport over the sample memos. With `live` false, starting a run fails as a conflict;
+    /// with `live` true a fake run advances one stage every 8 seconds.
     static func transport(live: Bool) -> OwnerAnalystTransport {
         OwnerAnalystTransport(
             desk: { desk() },

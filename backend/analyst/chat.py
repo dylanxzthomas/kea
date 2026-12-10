@@ -6,6 +6,8 @@ lab's Anthropic cap, which is kept for memo runs. Every figure in a reply must
 come from the desk or the focused memo given to the model; if the provider is
 not configured, the allowance is out or the call fails, a templated reply built
 from the desk keeps the conversation working and says it is offline.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -36,6 +38,7 @@ USER_PROFILE, when present, is what this person told Kea about themselves. Use i
 
 
 def reply_schema() -> dict:
+    """Strict JSON schema for one reply: text, actions (an ACTION_KINDS kind, ticker and label) and suggestions."""
     return {"type": "object", "additionalProperties": False, "required": ["text", "actions", "suggestions"],
             "properties": {
                 "text": {"type": "string"},
@@ -48,6 +51,8 @@ def reply_schema() -> dict:
 
 @dataclass(frozen=True)
 class ChatLimits:
+    """Per-reply bounds: cost reserved from the ledger, wall-clock deadline, output tokens and input size."""
+
     maximum_cost_usd: Decimal = Decimal("0.20")
     deadline_seconds: float = 45.0
     maximum_output_tokens: int = 2500
@@ -58,6 +63,9 @@ class OpenAIAnalystChatProvider(OpenAIResearchProvider):
     """One Responses API call with a strict JSON reply; returns {"reply": dict, "usage": dict}."""
 
     def prepare(self, payload: str, limits: ChatLimits) -> bytes:
+        """Build the request body, refusing it (ModelProviderError) when the input is too long or a
+        worst-case cost estimate (body bytes + 8192 as an input-token bound, full output budget) could
+        exceed `limits.maximum_cost_usd`."""
         if len(payload) + len(INSTRUCTIONS) > limits.maximum_input_characters:
             raise ModelProviderError("The conversation is too long for one reply.")
         request = {"model": self.model, "instructions": INSTRUCTIONS, "input": payload,
@@ -78,6 +86,8 @@ class OpenAIAnalystChatProvider(OpenAIResearchProvider):
         return body
 
     def reply(self, payload: str, limits: ChatLimits) -> dict:
+        """Send one request and return {"reply", "usage"}. `reply` is the last parseable JSON object in a
+        completed response, or {} when none parses; transport or shape failures raise ModelProviderError."""
         body = self.prepare(payload, limits)
         response = (self.transport or _post)(body, self.api_key, limits.deadline_seconds, MAX_RESPONSE_BYTES)
         if not isinstance(response, HTTPResponse) or response.status != 200 or response.final_url != ENDPOINT:
@@ -185,11 +195,16 @@ def clean_profile(raw, *, strict: bool = True) -> dict | None:
 
 
 def validate_request(body) -> tuple[list, str | None]:
+    """validate_request_with_profile without the profile."""
     messages, ticker, _ = validate_request_with_profile(body)
     return messages, ticker
 
 
 def validate_request_with_profile(body) -> tuple[list, str | None, dict | None]:
+    """Check a chat request body and return (messages, ticker, profile); raises ValueError on any bad field.
+
+    Accepts 1-50 user/assistant messages ending with the user's, but keeps only the last MAX_MESSAGES.
+    """
     if not isinstance(body, dict) or not set(body) <= {"messages", "ticker", "profile"} or "messages" not in body:
         raise ValueError("Send messages, an optional ticker and an optional profile.")
     messages = body["messages"]
@@ -233,6 +248,8 @@ class AnalystChat:
         return None
 
     def payload(self, messages: list, ticker, profile: dict | None = None) -> tuple[str, dict]:
+        """Return (JSON model input, desk): the desk summary, the focus company's memo digest if any,
+        runs in progress, the per-analysis estimate, CAN_RUN, the profile and the conversation."""
         desk = self.desk.desk()
         focus = self._focus(desk, messages, ticker)
         memo = self.desk.memo(focus) if focus else None
@@ -279,6 +296,8 @@ class AnalystChat:
         return {"text": text, "actions": actions[:3], "suggestions": suggestions}
 
     def offline(self, desk: dict, messages: list, ticker) -> dict:
+        """Templated reply built from the desk alone, used whenever the model is unavailable: the focus
+        company's summary, or the first three desk companies, with open_memo actions."""
         companies = desk["companies"]
         focus = self._focus(desk, messages, ticker)
         if focus:

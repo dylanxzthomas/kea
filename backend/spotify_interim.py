@@ -1,4 +1,7 @@
-"""Verified standalone Spotify financial results from its original SEC Forms 6-K."""
+"""Verified standalone Spotify financial results from its original SEC Forms 6-K.
+
+Design: docs/design/data-sources.md
+"""
 
 from datetime import date
 from decimal import Decimal

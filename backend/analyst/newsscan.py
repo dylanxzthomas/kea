@@ -8,6 +8,8 @@ at once, pages read, quotes kept only when found word for word, claims grouped i
 independent publishers counted. It is stored as URLs, dates and short quotes, never page bodies
 (the licensing note in docs/ANALYST-DATA-SOURCES.md). A scan less than 12 hours old is reused
 without spending, and so is a memo run's own news gathering from the same window.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -122,6 +124,7 @@ class NewsScanner:
                 self._write(path.stem, scan)
 
     def read(self, ticker: str):
+        """The stored scan for a ticker in any status, or None; raises ValueError on a bad ticker."""
         if not TICKER.fullmatch(ticker or ""):
             raise ValueError("Invalid ticker.")
         try:

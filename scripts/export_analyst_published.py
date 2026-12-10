@@ -8,6 +8,8 @@ baseline), and writes backend/analyst/published/, plus a run trace per company i
 published/traces/ (backend/analyst/trace.py). The cost ledger, when given, adds each
 step's model, time and cost to the traces; it is read only. Build-time only: the server
 reads the written JSON and never imports the lab.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -25,6 +27,11 @@ TICKERS = ("AAPL", "GOOGL", "LRCX", "NVDA", "RIVN", "WING")
 
 
 def main() -> None:
+    """Write the published memo, ranking baseline and trace for each ticker from the lab's two runs per company.
+
+    Optional `--ledger PATH` points the trace at a cost ledger (default
+    analyst-lab/ledger.jsonl, used only if present).
+    """
     args = sys.argv[1:]
     ledger = Path(args[args.index("--ledger") + 1]) if "--ledger" in args else LAB / "ledger.jsonl"
     OUT.mkdir(parents=True, exist_ok=True)

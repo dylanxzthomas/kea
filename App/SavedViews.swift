@@ -1,5 +1,16 @@
+//
+//  SavedViews.swift
+//  Kea
+//
+//  The Saved screen (`SavedView`: saved public and sample briefs with offline search) and `SavedRow`.
+//  Data comes from ResearchStore and OwnerResearchStore saves. Note: `SavedView` is not instantiated
+//  anywhere in the app now that Saved has no tab (see `AppTab.saved`); it looks like dead code.
+//  Design: docs/ui/today-and-updates.md
+//
+
 import SwiftUI
 
+/// Saved briefs with a search field. Not currently presented by any route or tab.
 struct SavedView: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -230,6 +241,7 @@ struct SavedView: View {
     }
 }
 
+/// One saved brief row, flagged when the feed holds a different version of it.
 struct SavedRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let snapshot: SavedSnapshot

@@ -1,3 +1,13 @@
+//
+//  OwnerWorkspacePreview.swift
+//  Kea
+//
+//  DEBUG-only gallery of synthetic owner-workspace states (`OwnerSyntheticScenario`): the real
+//  OwnerResearchStore runs against hand-written loaders and invented fixtures (`OwnerSyntheticFixtures`)
+//  so every state can be checked in the simulator without a server. Not compiled into Release.
+//  Design: docs/design/ios-app.md
+//
+
 #if DEBUG
 import SwiftUI
 
@@ -8,6 +18,7 @@ import SwiftUI
 // or model output. Everything is invented, labeled on every screen, kept in its own directory
 // and unreachable from Release builds. It never touches the real private workspace's files.
 
+/// One synthetic state: stored briefs, no coverage, not connected, server unavailable, or unverifiable data.
 enum OwnerSyntheticScenario: String, CaseIterable, Identifiable {
     case stored, noCoverage, notConnected, serverUnavailable, unverifiable
 
@@ -75,6 +86,7 @@ enum OwnerSyntheticScenario: String, CaseIterable, Identifiable {
     }
 }
 
+/// A list of scenarios; tapping one presents the workspace with that scenario's store.
 struct OwnerWorkspacePreviewGallery: View {
     @State private var presented: OwnerSyntheticScenario?
 
@@ -154,6 +166,7 @@ actor OwnerSyntheticFilings {
     }
 }
 
+/// Invented NVDA brief versions and filing data used by the synthetic loaders.
 enum OwnerSyntheticFixtures {
     static let description = "Invented figures and text under the NVDA ticker for interface testing. Not company information, a real filing or model output."
 

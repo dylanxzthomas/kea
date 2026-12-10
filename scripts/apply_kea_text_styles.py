@@ -3,7 +3,10 @@
 `.font(.footnote)` becomes `.font(.kea(.footnote))` and `.font(.caption.weight(.semibold))` becomes
 `.font(.kea(.caption, weight: .semibold))`; `.weight(expression)` and `.bold()` carry over. Other font expressions (sizes, display, mono, chained
 modifiers) are left as written and counted, so a reviewer can see what still uses the system face.
-Rerun after merging other branches to pick up new call sites."""
+Rerun after merging other branches to pick up new call sites.
+
+Design: docs/design/operations.md
+"""
 from pathlib import Path
 import re
 import sys
@@ -24,6 +27,7 @@ def convert(match: re.Match) -> str:
 
 
 def main() -> int:
+    """Rewrite system text-style fonts in App/*.swift to Kea's token and list the ones left unchanged."""
     changed, total, remaining = 0, 0, []
     for path in sorted((ROOT / "App").glob("*.swift")):
         text = path.read_text()

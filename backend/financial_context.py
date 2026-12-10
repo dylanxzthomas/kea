@@ -2,6 +2,8 @@
 
 No extraction, model, acquisition, result assertion, permission or publication.
 Quotes are bound only to the actually acquired current/baseline source roles.
+
+Design: docs/design/company-research.md
 """
 from __future__ import annotations
 
@@ -16,6 +18,7 @@ from .research import Citation, NormalizedFact, ResearchPacket, SourceEvidence, 
 
 
 class FinancialContextError(ValueError):
+    """Raised when operator-normalized financial figures or comparisons are invalid."""
     pass
 
 
@@ -61,6 +64,7 @@ def _issuer(value):
 
 @dataclass(frozen=True)
 class RoleCitation:
+    """A quote from the current, baseline or current_context source supporting a figure."""
     source_role: str
     quote: str
 
@@ -72,6 +76,7 @@ class RoleCitation:
 
 @dataclass(frozen=True)
 class OperatorFact:
+    """One financial figure normalized by the operator, with entity, period, unit, scale and citations."""
     id: str
     entity: str
     metric: str
@@ -122,6 +127,7 @@ class OperatorFact:
 
 @dataclass(frozen=True)
 class ComparisonRequest:
+    """Ask for a year-over-year comparison between two distinct figure IDs."""
     previous_fact_id: str
     current_fact_id: str
 
@@ -134,6 +140,7 @@ class ComparisonRequest:
 
 @dataclass(frozen=True)
 class FinancialContext:
+    """One to six normalized figures plus one to three comparisons to compute from them."""
     facts: tuple[OperatorFact, ...]
     comparisons: tuple[ComparisonRequest, ...]
 

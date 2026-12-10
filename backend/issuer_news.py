@@ -1,4 +1,7 @@
-"""On-demand publisher headlines for the private stock reader."""
+"""On-demand publisher headlines for the private stock reader.
+
+Design: docs/design/monitoring-and-alerts.md
+"""
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import timedelta, timezone
@@ -16,6 +19,7 @@ from .research_api import NoRedirect, utc_now
 
 @dataclass(frozen=True)
 class Source:
+    """One publisher RSS/Atom feed for an issuer, with the regex its article URLs must match."""
     publisher: str
     url: str
     article: re.Pattern
@@ -97,6 +101,11 @@ def _article(symbol, entry, now):
 
 
 def parse_headlines(symbol, raw, retrieved_at):
+    """Parse a publisher feed into deduplicated headlines, newest first, at most 12.
+
+    Rejects feeds over 1 MB or 200 entries and any DOCTYPE/ENTITY declaration
+    (XML entity attacks). AAPL uses Atom; the other supported issuers use RSS.
+    """
     now = _instant(retrieved_at)
     if not isinstance(raw, bytes) or not 0 < len(raw) <= _MAX_BYTES:
         raise ValueError("Publisher feed exceeded its size limit.")
@@ -180,6 +189,12 @@ class IssuerNewsProvider:
             cache.failed, cache.retry_at = False, cache.obtained + _TTL
 
     def headlines(self, symbols):
+        """Return issuer-news-v1 headlines for the requested symbols.
+
+        Refreshes due feeds in the background and waits up to 8 seconds for them.
+        Per source: 'available' under 15 minutes old, 'stale' up to 24 hours (or
+        after a failed refresh), then 'unavailable' with no items.
+        """
         if not isinstance(symbols, (tuple, list)) or not 1 <= len(symbols) <= len(SOURCES):
             raise ValueError("Choose at least one supported issuer news feed.")
         if any(not isinstance(s, str) or s not in SOURCES for s in symbols) or len(set(symbols)) != len(symbols):

@@ -1,4 +1,7 @@
-"""As-filed SEC Form 4 non-derivative purchases and sales from quarterly data sets."""
+"""As-filed SEC Form 4 non-derivative purchases and sales from quarterly data sets.
+
+Design: docs/design/data-sources.md
+"""
 
 import argparse
 from collections import defaultdict
@@ -98,6 +101,7 @@ def _quarter_end(quarter):
 
 
 def archive_source(quarter, source):
+    """Return `source` if it is the official SEC Form 3/4/5 data-set ZIP URL for `quarter`; else raise ValueError."""
     if not _QUARTER.fullmatch(quarter) or source not in {
         f"{_SOURCE_BASE}{section}/data/insider-transactions-data-sets/{quarter}_form345.zip"
         for section in ("datastandardsinnovation", "structureddata")
@@ -186,10 +190,17 @@ def _trades(bundle, quarter, retrieved_at):
 
 
 class InsiderHistory:
+    """SQLite store of Form 4 trades from SEC quarterly data sets plus direct recent-filing checks."""
     def __init__(self, database):
         self.database = Path(database).resolve()
 
     def ingest(self, archive, *, quarter, source, retrieved_at):
+        """Index one quarterly SEC ownership ZIP; return True if stored, False if unchanged.
+
+        The archive must be at most 24 MB and retrieved after the quarter ended.
+        A quarter already stored with the same hash or a newer retrieval time is
+        left alone; otherwise its rows are replaced in one transaction.
+        """
         source = archive_source(quarter, source)
         captured = _instant(retrieved_at)
         if captured < _instant(_quarter_end(quarter).isoformat() + "T00:00:00Z") or captured > _instant(utc_now()) + timedelta(seconds=60):
@@ -214,6 +225,7 @@ class InsiderHistory:
                 return True
 
     def archived_through(self):
+        """Date the newest indexed quarter ends (exclusive), or None if nothing is indexed."""
         if not self.database.is_file():
             return None
         with closing(sqlite3.connect(self.database.as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
@@ -226,6 +238,11 @@ class InsiderHistory:
             return {row[0] for row in db.execute("SELECT accession FROM insider_direct_filings WHERE cik = ? AND filed_at >= ?", (cik, since))}
 
     def record_direct_check(self, cik, *, received, since, checked_at, examined_filings, has_unread_reports):
+        """Store Form 4 filings read directly since the newest archive, and the check's receipt.
+
+        Existing filings are kept. The check row is only replaced by a newer or
+        more complete check for the same `since` date, or by a later `since`.
+        """
         with closing(sqlite3.connect(self.database, timeout=5)) as db, db:
             db.executemany("""
                 INSERT INTO insider_direct_filings VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -245,6 +262,13 @@ class InsiderHistory:
             """, (cik, checked_at, since, examined_filings, int(has_unread_reports)))
 
     def read(self, listing):
+        """Return the sec-insider-history-v1 response for one listing.
+
+        Combines up to 12 archived quarters with directly read recent filings
+        (which replace archive rows for the same accession), newest first, at most
+        40 transactions with `has_more`. A missing or unreadable database yields
+        status 'unavailable'.
+        """
         response = {"schema_version": "sec-insider-history-v1", "listing": listing,
                     "status": "unavailable", "archives": [], "transactions": [], "has_more": False}
         if not self.database.is_file():
@@ -304,6 +328,7 @@ class InsiderHistory:
 
 
 def main(argv=None):
+    """CLI: index one downloaded SEC ownership ZIP into the insider database."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", type=Path, required=True)
     parser.add_argument("--archive", type=Path, required=True)

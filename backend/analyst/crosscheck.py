@@ -11,6 +11,8 @@ Pure code, no model calls. From a company's evidence file and its published memo
 * A comparison with the memo: does the cash-flow check point the same way as the call?
 
 The multiple model stays the published basis. A disagreement is reported, not resolved here.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -157,6 +159,7 @@ def note(needed, base, owner, rate, fcf, multiple_view, cash_view, agrees) -> st
 
 
 def evidence_for(cik: str | None, *, directory: Path = EVIDENCE_DIR) -> dict | None:
+    """Load the pipeline's evidence file for a CIK (zero-padded to 10 digits); None if absent or unreadable."""
     if not cik:
         return None
     path = directory / f"{str(cik).zfill(10)}.json"

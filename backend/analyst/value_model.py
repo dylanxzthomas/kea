@@ -10,6 +10,8 @@ Sources: Miller and Modigliani (1961); Mauboussin and Callahan, "What Does a
 Price-Earnings Multiple Mean?" (2014); Koller, Goedhart and Wessels,
 "Valuation"; the justified price-earnings ratio in Damodaran and the CFA
 curriculum.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 

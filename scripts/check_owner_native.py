@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Run the private-owner Foundation regressions offline."""
+"""Run the private-owner Foundation regressions offline.
+
+Design: docs/design/testing-and-ci.md
+"""
 from pathlib import Path
 import subprocess
 import sys
@@ -40,6 +43,7 @@ FEATURE_SOURCES = {
 
 
 def main() -> int:
+    """Compile and run each native Foundation check in turn with freshly written fixtures; any failure raises."""
     with tempfile.TemporaryDirectory(prefix="research-owner-checks-") as directory:
         temporary = Path(directory)
         fixtures = temporary / "fixtures"

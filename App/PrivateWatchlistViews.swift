@@ -1,5 +1,19 @@
+//
+//  PrivateWatchlistViews.swift
+//  Kea
+//
+//  The watchlist on Today when an owner server is connected. `PrivateWatchlistSelection` is the followed
+//  companies (symbol + CIK) saved in UserDefaults (`kea.today.privateWatchlist.v1`); with nothing saved it
+//  falls back to the desk's priority companies. Also: sort and arrangement options, `CompanyFollowing`,
+//  the follow button for bundled listings, the watchlist section and its editor. The same selection
+//  scopes filing alerts (KeaApp.alertScope) and news.
+//  Design: docs/design/monitoring-and-alerts.md
+//  Design: docs/ui/today-and-updates.md
+//
+
 import Foundation
 
+/// The reader's followed companies, in their manual order.
 struct PrivateWatchlistSelection: Codable, Equatable {
     static let storageKey = "kea.today.privateWatchlist.v1"
     struct CompanyID: Codable, Hashable {
@@ -182,6 +196,7 @@ struct CompanyFollowing: DynamicProperty {
     }
 }
 
+/// Follow/unfollow for a bundled (included) SEC listing, stored on this device in `IncludedListingWatchlist`.
 struct IncludedListingWatchButton: View {
     let listing: SECListing
     @AppStorage(IncludedListingWatchlist.storageKey) private var data = Data()
@@ -203,6 +218,7 @@ struct IncludedListingWatchButton: View {
     }
 }
 
+/// The watchlist section on Today: header, sort control, rows supplied by the caller, and the editor.
 struct PrivateWatchlistSection<Rows: View>: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -274,6 +290,7 @@ struct PrivateWatchlistSection<Rows: View>: View {
     }
 }
 
+/// Choose and reorder followed companies from the owner registry.
 private struct WatchlistEditor: View {
     @Environment(\.dismiss) private var dismiss
     let directory: [ResearchCompany]

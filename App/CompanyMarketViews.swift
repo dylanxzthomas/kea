@@ -1,3 +1,15 @@
+//
+//  CompanyMarketViews.swift
+//  Kea
+//
+//  Company price views: `CompanyMarketSection` (price, change, range chart with scrub, filing
+//  markers, benchmark comparison), the range picker and a Debug gallery of synthetic states.
+//  Reads through a `CompanyMarketSource` injected in the environment per server session.
+//  Refreshes every 15 seconds while visible; the benchmark every 25 s (1D) or 120 s.
+//  Design: docs/ui/company.md
+//  Design: docs/design/company-research.md
+//
+
 import Charts
 import SwiftUI
 
@@ -69,6 +81,7 @@ struct MarketNextAction {
     let action: () -> Void
 }
 
+/// The price block on a company page.
 struct CompanyMarketSection: View {
     /// The ticker this section prices: a directory company's symbol, or a wider listing's exact SEC ticker.
     private let symbol: String
@@ -297,6 +310,8 @@ struct CompanyMarketSection: View {
         .accessibilityIdentifier("company.market.filings")
     }
 
+    /// Loads the benchmark fund's series and re-reads it every 25 seconds (1D) or 120 seconds while
+    /// the key is unchanged and the feed has data.
     private func loadBenchmark(key: String, range: MarketRange, fund: MarketBenchmark.Fund) async {
         if isSample {
             benchmarkResult = (key, SampleMarketSeries.snapshot(symbol: fund.rawValue, range: range))
@@ -368,6 +383,7 @@ struct CompanyMarketSection: View {
         return "The feed returned no price for this range."
     }
 
+    /// Reloads the price every 15 seconds while the section is visible and the last read succeeded.
     private func refreshWhileVisible() async {
         while !Task.isCancelled {
             await load()
@@ -439,6 +455,7 @@ struct CompanyMarketSection: View {
 
 // MARK: - Price, change and chart
 
+/// The price line with touch scrubbing, the selected point's readout and filing markers.
 private struct MarketPriceChart: View {
     static let chartHeight: CGFloat = 190
 
@@ -775,6 +792,7 @@ private struct MarketPriceChart: View {
     }
 }
 
+/// The stock's percent change against SPY or QQQ over the selected range.
 private struct MarketBenchmarkChart: View {
     let comparison: MarketBenchmark
     let ticker: String
@@ -886,6 +904,7 @@ private struct MarketSourceLine: View {
 
 // MARK: - Range control
 
+/// Segmented 1D/1W/1M/3M/1Y control.
 struct MarketRangePicker: View {
     @Binding var selection: MarketRange
     /// Ranges the current price source can draw; daily-close sources have no intraday 1D.
@@ -988,6 +1007,8 @@ enum MarketSyntheticScenario: String, CaseIterable, Identifiable {
     }
 }
 
+/// Debug gallery of `MarketSyntheticScenario` states (priced, partial, unavailable, failing,
+/// wrong ticker, slow).
 struct MarketPreviewGallery: View {
     var body: some View {
         List {

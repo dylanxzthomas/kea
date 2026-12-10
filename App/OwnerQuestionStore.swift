@@ -1,3 +1,14 @@
+//
+//  OwnerQuestionStore.swift
+//  Kea
+//
+//  In-memory question threads for private briefs. `OwnerQuestionStore` reads assistant capabilities,
+//  submits one question at a time per brief version, polls the job and validates answers through
+//  `OwnerQuestionValidator`. `OwnerAssistantTransport` is the injected set of owner-server calls.
+//  Nothing is persisted; threads reset when the owner session changes. Used by the ask sheet in the reader.
+//  Design: docs/design/analyst.md
+//
+
 import Foundation
 import Combine
 
@@ -297,6 +308,9 @@ final class OwnerQuestionStore: ObservableObject {
         }
     }
 
+    /// Polls the job on the `pollDelays` schedule inside `pollingWindow`. A receipt that fails validation
+    /// marks the turn rejected; a transport error marks it lost contact; running out of time leaves a
+    /// queued or running turn as `stillPending` for the person to check again.
     private func poll(_ turnID: String, jobID: String, key: ThreadKey, draft: OwnerDraft) {
         guard let transport, let sessionID, let question = turn(turnID, key)?.question else { return }
         let delays = pollDelays, sleep = sleep, monotonic = monotonic

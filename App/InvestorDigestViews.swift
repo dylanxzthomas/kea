@@ -1,6 +1,23 @@
+//
+//  InvestorDigestViews.swift
+//  Kea
+//
+//  The investor digest (Updates and a portfolio's filings): a day-by-day list of disclosures for
+//  followed or held companies, built from the filing monitor, followed listings, held-listing
+//  filing checks, retained earnings, bundled history, issuer news and corporate transactions.
+//  Foundation part: scopes (`PortfolioDigestScope`), verified figures (`DigestReportedFigures`),
+//  the digest index (`InvestorDigest`), the spoken briefing script and on-demand filing lookups.
+//  iOS part: speech playback (`DigestSpeechSession`), the briefing player and `InvestorDigestView`,
+//  which re-reads filings on `TodayFilingReadPolicy.spacing` and brokerage holdings on
+//  `OwnerResearchStore.brokerageRefreshInterval` while visible.
+//  Design: docs/design/monitoring-and-alerts.md
+//  Design: docs/ui/today-and-updates.md
+//
+
 import Foundation
 
 extension OwnerFilingWatch.VerifiedCurrentEvent {
+    /// A one-sentence description of a verified current event for the digest row.
     func detail(locale: Locale) -> String {
         switch self {
         case .debtOffering(let amount, let date):
@@ -26,12 +43,17 @@ extension OwnerFilingWatch.VerifiedCurrentEvent {
     }
 }
 
+// MARK: - Scope
+
+/// Which companies a digest covers when opened from a portfolio: a manual book's tickers, all
+/// linked accounts, one account, or one linked position. Held in memory only.
 struct PortfolioDigestScope {
     enum LinkedAccounts: Equatable {
         case all
         case account(String)
     }
 
+    /// One linked brokerage position the digest was opened for, re-checked against each portfolio read.
     struct LinkedPosition: Hashable {
         enum Read {
             case verified(BrokeragePortfolioReceipt.Account, BrokeragePortfolioReceipt.Position, retained: Bool)
@@ -59,6 +81,8 @@ struct PortfolioDigestScope {
 
         var scopeID: String { "holding:\(accountID)|\(positionID)" }
 
+        /// Finds the position in the current read (or its retained holdings). `.removed` when the
+        /// account or position is gone; `.unavailable` when the read can't confirm it.
         func read(_ current: BrokeragePortfolioReceipt?, previous: LinkedPortfolioLastReported, session: UUID) -> Read {
             guard self.session == session, let current, current.status == .available else { return .unavailable }
             guard let account = current.accounts.first(where: { $0.id == accountID }) else { return .removed }
@@ -92,6 +116,8 @@ struct PortfolioDigestScope {
         directory.filter { symbols.contains($0.symbol) }
     }
 }
+
+// MARK: - Reported figures
 
 /// Current and prior-year figures checked against the same filing, exhibit or monthly release.
 struct DigestReportedFigures: Equatable {
@@ -263,8 +289,11 @@ struct DigestReportedFigures: Equatable {
     }
 }
 
+// MARK: - Digest index
+
 /// Indexes disclosures by New York filing day. A date-only publication retains its civil date.
 struct InvestorDigest {
+    /// One disclosure on one day for one company, with optional verified figures and links.
     struct Entry: Identifiable {
         let id: String
         let day: String
@@ -286,6 +315,7 @@ struct InvestorDigest {
         var earningsWithheld = false
     }
     static let earningsDisagreement = "Available records disagree on this release. Check the original SEC filing for the figures."
+    /// A 10-Q/10-K-style filing on a followed listing that the digest can open as a statement.
     struct PeriodicFiling: Equatable {
         let listing: SECListing
         let accession: String
@@ -315,6 +345,7 @@ struct InvestorDigest {
                 && entry.company.cik == listing.cik && entry.company.symbol == listing.symbol
         }
     }
+    /// A quarter's reported changes attached to a periodic filing entry.
     struct QuarterStatement {
         let listing: SECListing
         let filing: SECListingDetailReceipt.Filing
@@ -322,6 +353,7 @@ struct InvestorDigest {
         let source: URL
         let isIncluded: Bool
     }
+    /// One company's entries on one day.
     struct Group: Identifiable {
         let company: ResearchCompany
         let entries: [Entry]
@@ -335,6 +367,7 @@ struct InvestorDigest {
         return value
     }
 
+    /// The New York calendar day of `date`.
     static func day(_ date: Date) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
@@ -346,6 +379,7 @@ struct InvestorDigest {
         return calendar.date(from: DateComponents(year: fields[0], month: fields[1], day: fields[2], hour: 12))
     }
 
+    /// The digest day for a timestamp; a date-only value keeps its own date.
     static func publishedDay(_ value: String) -> String? {
         guard let date = OwnerFilingCheckValidator.timestamp(value, dateAllowed: true) else { return nil }
         return value.count == 10 ? value : day(date)
@@ -355,6 +389,7 @@ struct InvestorDigest {
     var days: [String] { Set(entries.map(\.day)).sorted(by: >) }
     func earlier(than day: String) -> String? { days.first { $0 < day } }
 
+    /// Only one issuer's entries; nil keeps everything.
     func focused(on issuer: String?) -> Self {
         guard let issuer else { return self }
         return .init(entries: entries.filter { $0.company.cik == issuer })
@@ -911,10 +946,14 @@ struct InvestorDigest {
     }
 }
 
+// MARK: - Spoken briefing script
+
 /// A short spoken briefing for one digest day and scope, built only from the entries the digest shows
 /// (and their verified figures). Deterministic: the same entries always produce the same script.
 /// Fictional sample content is labelled in speech and transcript; nothing unknown is said.
 struct DigestBriefingScript: Equatable {
+    /// Up to two positive quarterly revenue-growth names from the stock screen that the user doesn't
+    /// already follow, mentioned at the end of the briefing.
     struct StockIdea: Equatable {
         let listing: SECListing
         let periodEnd: String
@@ -1203,6 +1242,8 @@ struct DigestBriefingScript: Equatable {
     }
 }
 
+// MARK: - On-demand filing lookup
+
 /// On-demand filing metadata is separate from the automatic monitor and its baseline.
 struct PortfolioFilingLookup {
     struct Outcome {
@@ -1215,12 +1256,14 @@ struct PortfolioFilingLookup {
     }
     var issuers: [String: Outcome] = [:]
 
+    /// Held tickers (one per issuer) in batches of 5 for the filing-check route.
     static func batches(_ held: [ResearchCompany]) -> [[String]] {
         var seen = Set<String>()
         let symbols = held.sorted { $0.symbol < $1.symbol }.filter { seen.insert($0.cik).inserted }.map(\.symbol)
         return stride(from: 0, to: symbols.count, by: 5).map { Array(symbols[$0..<min($0 + 5, symbols.count)]) }
     }
 
+    /// Validates a filing-check receipt for the requested tickers and stores each issuer's filings.
     mutating func accept(_ receipt: OwnerFilingCheckReceipt, requested: [String], directory: [ResearchCompany],
                          held: [ResearchCompany], now: Date) throws {
         let eligible = Set(held)
@@ -1246,6 +1289,7 @@ struct PortfolioFilingLookup {
         else { issuers[company.cik] = .init(company: company, entries: [], retrieved: nil, acquisition: nil, more: false, failed: true) }
     }
 
+    /// The digest plus looked-up filings it doesn't already contain.
     func combined(with digest: InvestorDigest, held: [ResearchCompany]) -> InvestorDigest {
         var seen = Set(digest.entries.map(\.id))
         let additions = Set(held.map(\.cik)).sorted().compactMap { issuers[$0] }.flatMap(\.entries)
@@ -1286,6 +1330,7 @@ extension DigestReportedFigures.Line {
     }
 }
 
+/// Management's own explanation quoted from a filing.
 struct FilingManagementExcerpt: View {
     let note: SECListingStatementReceipt.ManagementContext.Note
 
@@ -1300,6 +1345,8 @@ struct FilingManagementExcerpt: View {
 }
 import AVFoundation
 import MediaPlayer
+
+// MARK: - Spoken briefing playback
 
 /// The app's one spoken-briefing session: a single on-device synthesizer using the shared audio
 /// session (.playback / .spokenAudio). Speech starts only from Play, never restarts on its own, and an
@@ -1555,6 +1602,7 @@ import MediaPlayer
     }
 }
 
+/// The briefing text by segment, highlighting the one being spoken; tap to play from a segment.
 private struct BriefingTranscript: View {
     let script: DigestBriefingScript
     let currentSegment: String?
@@ -1595,6 +1643,7 @@ private struct BriefingTranscript: View {
     }
 }
 
+/// Compact now-playing bar for the briefing.
 struct BriefingMiniPlayer: View {
     @ObservedObject var speech: DigestSpeechSession
     let open: () -> Void
@@ -1625,6 +1674,8 @@ struct BriefingMiniPlayer: View {
     }
 }
 
+/// Shows the mini player as a bottom inset before iOS 26.1; on 26.1 and later it leaves the
+/// content unchanged.
 struct BriefingBarBackport<Bar: View>: ViewModifier {
     let shown: Bool
     let bar: Bar
@@ -1644,6 +1695,7 @@ struct BriefingBarBackport<Bar: View>: ViewModifier {
     }
 }
 
+/// Full-screen briefing with transcript and playback controls.
 struct PlayingBriefingView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var speech: DigestSpeechSession
@@ -1722,6 +1774,9 @@ struct PlayingBriefingView: View {
     }
 }
 
+// MARK: - Digest screen
+
+/// The digest screen for Updates or a portfolio scope.
 struct InvestorDigestView: View {
     private let openingPortfolio: PortfolioDigestScope?
     var openHolding: ((String) -> Void)?

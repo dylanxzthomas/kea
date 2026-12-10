@@ -12,6 +12,8 @@ Two uses:
 
 Without a market service, or without a close for a ticker, nothing is re-priced and the
 published values are served as they are. A price is never invented.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -127,6 +129,7 @@ class MarketCloses:
             return dict(known) if known else None
 
     def refresh(self, tickers) -> None:
+        """Warm the close for each ticker via latest_close (which applies its own caching and retry limits)."""
         for ticker in tickers:
             self.latest_close(ticker)
 
@@ -379,6 +382,7 @@ class AlphaVantageCloses:
         return self._now().astimezone(NEW_YORK).date().isoformat()
 
     def requests_today(self) -> int:
+        """Alpha Vantage requests spent so far on today's New York date."""
         return int(self._requests.get(self._today(), 0))
 
     def _take_request(self, priority: bool) -> bool:
@@ -460,6 +464,7 @@ class AlphaVantageCloses:
             return [tuple(p) for p in (self._weekly.get(ticker) or {}).get("points") or []]
 
     def refresh(self, tickers) -> None:
+        """Warm the close for each ticker via latest_close (which applies its own caching and retry limits)."""
         for ticker in tickers:
             self.latest_close(ticker)
 
@@ -508,6 +513,7 @@ class FallbackCloses:
         return any(getattr(s, "configured", True) for s in self._sources)
 
     def latest_close(self, ticker: str):
+        """The first truthy close from the sources in order; a source that raises is skipped. None if none has one."""
         for source in self._sources:
             try:
                 close = source.latest_close(ticker)
@@ -518,5 +524,6 @@ class FallbackCloses:
         return None
 
     def refresh(self, tickers) -> None:
+        """Warm the close for each ticker via latest_close (which applies its own caching and retry limits)."""
         for ticker in tickers:
             self.latest_close(ticker)

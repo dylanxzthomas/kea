@@ -1,4 +1,7 @@
-"""Refresh specific US-listed issuers from the SEC Company Facts API."""
+"""Refresh specific US-listed issuers from the SEC Company Facts API.
+
+Design: docs/design/data-sources.md
+"""
 
 import argparse
 from collections import defaultdict
@@ -61,6 +64,7 @@ def ingest_listed_history(archive, sec, symbols, *, now=utc_now):
 
 
 def main(argv=None):
+    """CLI: refresh the given symbols from SEC Company Facts into the market-history database."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", required=True, type=Path)
     parser.add_argument("--sec-cache-directory", required=True, type=Path)

@@ -1,5 +1,7 @@
 # Research prototype API v1
 
+> **Partly stale (December 10, 2026).** Reader v1 below is current. The full owner, member and analyst route list is in [backend services](design/backend-services.md#routes). Status of every doc: [docs index](README.md).
+
 Kea provides a personalized company research feed. This interface supports the native reader and its current source coverage.
 
 GET /health -> {"status":"ok"}

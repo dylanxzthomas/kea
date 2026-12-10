@@ -1,4 +1,7 @@
-"""Private, optional market data from Alpaca's IEX feed."""
+"""Private, optional market data from Alpaca's IEX feed, with an Alpha Vantage daily-close fallback.
+
+Design: docs/design/data-sources.md
+"""
 from __future__ import annotations
 
 from collections import OrderedDict
@@ -40,6 +43,7 @@ _CHART_LIMIT = 64
 
 
 def market_response(ticker, period, *, status="not_configured", feed=None, snapshot=None, points=()):
+    """Build one USD market receipt from an optional `(as_of, price, change, percent)` snapshot and chart points."""
     timestamp, price, change, percent = snapshot or (None, None, None, None)
     return {
         "ticker": ticker, "currency": "USD", "range": period, "status": status,
@@ -50,6 +54,7 @@ def market_response(ticker, period, *, status="not_configured", feed=None, snaps
 
 
 def quote_batch_response(quotes):
+    """Wrap market receipts in the `market-quote-batch-v1` envelope."""
     return {"schema_version": "market-quote-batch-v1", "quotes": list(quotes)}
 
 
@@ -94,6 +99,11 @@ class AlpacaIEXClient:
         self._throttle = RequestThrottle()
 
     def get(self, endpoint, params):
+        """GET an Alpaca data endpoint on the IEX feed in USD and return parsed JSON.
+
+        Shares a request throttle, allows 3 s per call (including the throttle wait),
+        caps the body at 384 KB and rejects duplicate keys or NaN/Infinity.
+        """
         url = f"{_BASE_URL}/{endpoint}?{urlencode({**params, 'feed': 'iex', 'currency': 'USD'})}"
         req = request.Request(url, headers={
             "APCA-API-KEY-ID": self._key_id,
@@ -156,6 +166,7 @@ class OwnerMarketData:
         return self._parse_snapshot(ticker, response[ticker])
 
     def _parse_snapshot(self, ticker, value):
+        """Return `(as_of, price, change, percent)` from an Alpaca snapshot; change is None if the prior close is ambiguous."""
         latest = value["latestTrade"]
         instant = _instant(latest["t"])
         latest_day = _ny_day(instant)
@@ -178,13 +189,19 @@ class OwnerMarketData:
         return _stamp(instant), float(price), change, percent
 
     def read_quotes(self, tickers):
+        """Quotes for distinct tickers from the curated COMPANY_BY_SYMBOL set only."""
         if (not 1 <= len(tickers) <= len(COMPANY_BY_SYMBOL) or len(set(tickers)) != len(tickers)
                 or any(ticker not in COMPANY_BY_SYMBOL for ticker in tickers)):
             raise ValueError("Select an exact group of supported market tickers.")
         return self.read_listing_quotes(tickers)
 
     def read_listing_quotes(self, tickers):
-        """The owner service verifies SEC identity before reaching these market reads."""
+        """The owner service verifies SEC identity before reaching these market reads.
+
+        Fetches uncached tickers in one batched snapshot call. Quotes are cached 15 s
+        (8 s for a failure); a ticker already being read by another thread is skipped
+        and reported `unavailable` rather than waited on.
+        """
         if (not 1 <= len(tickers) <= len(COMPANY_BY_SYMBOL) or len(set(tickers)) != len(tickers)
                 or any(not isinstance(ticker, str) or _EQUITY_TICKER.fullmatch(ticker) is None for ticker in tickers)):
             raise ValueError("Select a bounded group of validated listing tickers.")
@@ -224,6 +241,11 @@ class OwnerMarketData:
                                                     feed=_FEED, snapshot=received.get(ticker)) for ticker in tickers)
 
     def _points(self, ticker, period, now, snapshot):
+        """Fetch split-adjusted bar closes for `period`, following at most 3 pages of 650 bars.
+
+        For 1D the window is the last trade's New York day only. Raises ValueError on
+        conflicting bars, oversized charts or bad continuation tokens.
+        """
         days, interval = MARKET_RANGES[period]
         end = now
         start = now - timedelta(days=days)
@@ -284,11 +306,17 @@ class OwnerMarketData:
         return fresh
 
     def read(self, ticker, period):
+        """Price and chart for a curated COMPANY_BY_SYMBOL ticker; see `read_listing`."""
         if ticker not in COMPANY_BY_SYMBOL:
             raise ValueError("Unsupported market ticker or chart range.")
         return self.read_listing(ticker, period)
 
     def read_listing(self, ticker, period):
+        """Return price snapshot plus chart for one validated ticker and range (1D, 1W, 1M, 3M, 1Y).
+
+        Snapshot cached 15 s; chart cached 25 s for 1D and 120 s otherwise (failures 8 s).
+        Waits up to 2 s for another read of the same ticker, then answers `unavailable`.
+        """
         if not isinstance(ticker, str) or _EQUITY_TICKER.fullmatch(ticker) is None or period not in MARKET_RANGES:
             raise ValueError("Unsupported market ticker or chart range.")
         lock = self._ticker_lock(ticker)
@@ -362,6 +390,7 @@ class AlphaVantageMarketData(OwnerMarketData):
         return response
 
     def read_listing_quotes(self, tickers):
+        """Latest daily close and change versus the prior close for each ticker, labelled `daily_close`."""
         if (not 1 <= len(tickers) <= len(COMPANY_BY_SYMBOL) or len(set(tickers)) != len(tickers)
                 or any(not isinstance(ticker, str) or _EQUITY_TICKER.fullmatch(ticker) is None for ticker in tickers)):
             raise ValueError("Select a bounded group of validated listing tickers.")
@@ -376,6 +405,7 @@ class AlphaVantageMarketData(OwnerMarketData):
         return quote_batch_response(quotes)
 
     def read_listing(self, ticker, period):
+        """Daily-close chart for 1W/1M/3M, weekly closes for 1Y; 1D is always `unavailable` with a reason."""
         if not isinstance(ticker, str) or _EQUITY_TICKER.fullmatch(ticker) is None or period not in MARKET_RANGES:
             raise ValueError("Unsupported market ticker or chart range.")
         if period == "1D":

@@ -1,3 +1,14 @@
+//
+//  AnalystTabViews.swift
+//  Kea
+//
+//  The Kea (analyst) tab: header, today's call cards, the conversation and composer
+//  (`AnalystTabView`), plus the memo route, the company-page entry (`AnalystCompanyEntry`),
+//  Kea's take on Today (`KeaTodayTake`) and the strategy lens screens. State comes from
+//  AnalystDeskStore; navigation goes through AppRouter.
+//  Design: docs/ui/kea-analyst.md
+//
+
 import SwiftUI
 
 /// The center tab: Kea, the analyst. It opens on today's calls and a short note in Kea's voice,
@@ -177,6 +188,7 @@ struct AnalystTabView: View {
     }
 }
 
+/// Accent colors used only on analyst screens.
 enum AnalystStyle {
     static let ice = Color(hex: 0x24C5FA)
     static let edge = Color(hex: 0x7C9EFF)
@@ -226,6 +238,8 @@ struct AnalystAvatar: View {
 
 // MARK: - Calls
 
+/// One call on the desk as a card: ticker, conviction, rating word and company. `running` marks
+/// an analysis in progress for that ticker.
 struct AnalystCallCard: View {
     let call: AnalystDesk.Company
     var running = false
@@ -740,6 +754,7 @@ struct AnalystLensView: View {
         }
     }
 
+    /// Turns a snake_case figure name from the lens rules into readable text.
     static func label(_ name: String) -> String {
         name.replacingOccurrences(of: "_pct", with: "%").replacingOccurrences(of: "roic", with: "ROIC")
             .replacingOccurrences(of: "ebitda", with: "EBITDA").replacingOccurrences(of: "_", with: " ")

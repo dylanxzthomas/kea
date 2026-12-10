@@ -4,6 +4,8 @@ The analyst roles and the three team shapes under test.
 
 Every role gets the same shared block (rules plus the frozen evidence file),
 then its own task. Replies are JSON so the figures can be checked by code.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -138,6 +140,7 @@ Reply in the shape below, with two extra keys: "changes_from_lead" (how your vie
 
 
 def shared_block(evidence: dict) -> str:
+    """SHARED_RULES followed by the evidence as compact JSON: the system text every role shares."""
     return SHARED_RULES + json.dumps(evidence, separators=(",", ":"))
 
 

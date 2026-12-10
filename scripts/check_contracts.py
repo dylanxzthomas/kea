@@ -5,6 +5,8 @@ Standard library semantic checker, NOT a general JSON Schema implementation.
 The sibling Draft 2020-12 schema is for interoperable tooling; this checker
 enforces the documented v1 shape plus evidence references and temporal rules.
 No network/provider/model calls are made.
+
+Design: docs/design/testing-and-ci.md
 """
 from __future__ import annotations
 
@@ -27,10 +29,12 @@ class ContractError(ValueError):
 
 
 def fail(path: str, message: str) -> None:
+    """Raise ContractError for the given JSON path."""
     raise ContractError(f"{path}: {message}")
 
 
 def object_fields(value, required: set[str], optional: set[str], path: str) -> dict:
+    """Require a dict with all `required` keys and no keys outside required plus optional."""
     if not isinstance(value, dict):
         fail(path, "expected an object")
     missing, unknown = required - value.keys(), value.keys() - required - optional
@@ -42,12 +46,14 @@ def object_fields(value, required: set[str], optional: set[str], path: str) -> d
 
 
 def text(value, path: str, *, allow_empty: bool = False) -> str:
+    """Require a string, nonblank unless `allow_empty`."""
     if not isinstance(value, str) or (not allow_empty and not value.strip()):
         fail(path, "expected a nonempty string" if not allow_empty else "expected a string")
     return value
 
 
 def string_list(value, path: str, *, nonempty: bool = False) -> list[str]:
+    """Require a list of nonblank strings (nonempty when `nonempty`)."""
     if not isinstance(value, list) or (nonempty and not value):
         fail(path, "expected a nonempty string array" if nonempty else "expected a string array")
     for index, item in enumerate(value):
@@ -56,6 +62,7 @@ def string_list(value, path: str, *, nonempty: bool = False) -> list[str]:
 
 
 def timestamp(value, path: str) -> datetime:
+    """Parse a strict RFC 3339 timestamp (seconds and timezone required) and return it in UTC."""
     if not isinstance(value, str) or not STAMP.fullmatch(value):
         fail(path, "expected an ISO 8601 timestamp with seconds and a timezone")
     hour, minute, second = int(value[11:13]), int(value[14:16]), int(value[17:19])
@@ -75,6 +82,7 @@ def timestamp(value, path: str) -> datetime:
 
 
 def publication(value, path: str) -> date | datetime:
+    """Parse a publication value that is either a YYYY-MM-DD date or a full timestamp."""
     if isinstance(value, str) and DAY.fullmatch(value):
         try:
             return date.fromisoformat(value)
@@ -84,6 +92,7 @@ def publication(value, path: str) -> date | datetime:
 
 
 def source_url(value, path: str, *, demo: bool) -> str:
+    """Require an HTTPS URL without credentials; live (non-demo) URLs must be on an official SEC host."""
     value = text(value, path)
     if not value.startswith("https://") or any(ord(char) < 33 for char in value):
         fail(path, "source URL must use HTTPS without whitespace or control characters")
@@ -100,6 +109,7 @@ def source_url(value, path: str, *, demo: bool) -> str:
 
 
 def published_by(pub: date | datetime, retrieved: datetime, path: str) -> None:
+    """Fail if publication is after retrieval (compared by day when publication is date-only)."""
     # Date-only publication has no timezone precision. Do not invent an
     # intraday ordering; compare days only in that case.
     if isinstance(pub, datetime):
@@ -110,6 +120,11 @@ def published_by(pub: date | datetime, retrieved: datetime, path: str) -> None:
 
 
 def validate_brief(value, *, mode: str, generated: datetime, path: str = "$.brief") -> None:
+    """Validate one feed brief against reader API v1.
+
+    Checks fields, demo/live consistency, source URLs, timestamp ordering,
+    claim types and evidence references, and any financial comparisons.
+    """
     required = {"id", "symbol", "company_name", "title", "published_at", "retrieved_at", "kind", "summary", "facts", "bull_case", "bear_case", "watch_next", "sources", "coverage", "is_demo"}
     brief = object_fields(value, required, {"filing_url", "analysis", "comparisons"}, path)
     for name in ("id", "symbol", "company_name", "title", "summary"):
@@ -193,6 +208,7 @@ def validate_brief(value, *, mode: str, generated: datetime, path: str = "$.brie
 
 
 def validate_response(payload) -> None:
+    """Validate a reader API v1 response: a feed, a company list or a health status."""
     if not isinstance(payload, dict):
         fail("$", "expected a reader API object")
     if "mode" in payload:
@@ -250,6 +266,7 @@ def load_fixture(path: Path) -> dict:
 
 
 def main(argv=None) -> int:
+    """CLI: check the given JSON files (default: contracts/fixtures/*.json); return 1 if any fails."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", nargs="*", type=Path, help="JSON responses or synthetic wrapped fixtures; defaults to committed fixtures")
     args = parser.parse_args(argv)

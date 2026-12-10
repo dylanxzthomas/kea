@@ -5,6 +5,8 @@ cases are the average of the runs' case inputs, name by name, and the rating
 arithmetic and the conviction checks are then applied to those averaged cases
 exactly as they are to a single run. One further conviction check is added:
 the runs must agree with each other.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -15,6 +17,8 @@ CASE_INPUTS = ("weight", "earnings_growth", "return_on_new_investment", "advanta
 
 
 class PoolError(ValueError):
+    """The runs cannot be pooled: none given, mismatched case names, or non-positive starting earnings."""
+
     pass
 
 

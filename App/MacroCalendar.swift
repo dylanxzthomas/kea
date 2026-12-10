@@ -1,3 +1,15 @@
+//
+//  MacroCalendar.swift
+//  Kea
+//
+//  The U.S. macro calendar on the Updates page: jobs and CPI release dates (BLS) and FOMC decisions and
+//  meetings (Federal Reserve). `MacroRelease` holds a hard-coded schedule last checked on `checkedDay`;
+//  nothing is fetched, so the list must be updated by hand when the agencies publish new dates.
+//  `MacroCalendarView` lists what is still upcoming.
+//  Design: docs/design/monitoring-and-alerts.md
+//  Design: docs/ui/today-and-updates.md
+//
+
 import Foundation
 
 /// A dated extract from the published Federal Reserve and BLS release schedules.
@@ -48,6 +60,7 @@ struct MacroRelease: Identifiable {
     var tentativeEnd: Date? = nil
     var id: String { "\(kind.rawValue)|\(referenceMonth)" }
 
+    /// The day the schedule below was last compared with the agencies' published calendars.
     static let checkedDay = "2026-11-24"
     private static let releases: [Self] = {
         let inflation = ["2026-12-10", "2027-01-13", "2027-02-11", "2027-03-10", "2027-04-13", "2027-05-12",
@@ -67,6 +80,7 @@ struct MacroRelease: Identifiable {
         return (jobsReleases + pricesReleases + fedReleases + meetings + [strategy].compactMap { $0 }).sorted { $0.date < $1.date }
     }()
 
+    /// Releases still ahead of `now`; tentative multi-day meetings stay listed until their last day ends.
     static func upcoming(from now: Date) -> [Self] {
         releases.filter { ($0.tentativeEnd ?? $0.date) >= now }
     }
@@ -78,6 +92,8 @@ struct MacroRelease: Identifiable {
         return release
     }
 
+    /// Builds a release at an Eastern-time clock time. `priorMonth` labels BLS releases with the month
+    /// they measure (the month before publication). Invalid calendar days return nil.
     private static func published(_ kind: Kind, day: String, hour: Int, minute: Int, priorMonth: Bool) -> Self? {
         guard let eastern = TimeZone(identifier: "America/New_York") else { return nil }
         let parts = day.split(separator: "-").compactMap { Int($0) }
@@ -97,6 +113,7 @@ struct MacroRelease: Identifiable {
 #if os(iOS)
 import SwiftUI
 
+/// Shows the next eight upcoming releases (all on request) with their publisher and source link.
 struct MacroCalendarView: View {
     @Environment(\.locale) private var locale
     @Environment(\.scenePhase) private var scenePhase

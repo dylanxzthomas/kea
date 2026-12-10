@@ -1,3 +1,13 @@
+//
+//  KeaAurora.swift
+//  Kea
+//
+//  The animated background field used behind onboarding and the analyst (`KeaAurora`, driven by a
+//  `KeaAuroraMood` per step), plus the `KeaGlass` card surface and the step-rise transition.
+//  Pure drawing: no data or persistence.
+//  Design: docs/ui/design-system.md
+//
+
 import SwiftUI
 
 /// Kea's living field: saturated ultramarine, electric blue and cyan light pooling and slowly
@@ -54,6 +64,8 @@ struct KeaRGB: Equatable {
     static let ice = KeaRGB(0xA9F1FF)
 }
 
+/// Draws the field for `mood`, cross-fading over `blendSeconds` when the mood changes. Renders at up
+/// to 30 fps through a TimelineView that pauses (one fixed frame) under Reduce Motion.
 struct KeaAurora: View {
     var mood: KeaAuroraMood
     /// 0 shows the launch screen's dark field; 1 the full field. Animate it to make the light arrive.

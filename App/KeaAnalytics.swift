@@ -1,3 +1,14 @@
+//
+//  KeaAnalytics.swift
+//  Kea
+//
+//  The app-wide analytics fan-out. Screens and funnel steps call `KeaAnalytics.shared`, which merges
+//  super properties into every event and forwards it to each registered `KeaAnalyticsProvider`
+//  (PostHog, Kea's Supabase event mirror). With no provider registered, every call is a no-op.
+//  Providers are registered at launch by KeaAnalyticsSetup.
+//  Design: docs/design/accounts-analytics-growth.md
+//
+
 import Foundation
 
 /// One place every screen and funnel step reports to. Providers (PostHog, Kea's own Supabase
@@ -11,6 +22,8 @@ protocol KeaAnalyticsProvider: AnyObject {
     func flush()
 }
 
+/// A property value an analytics provider accepts: string, number or boolean only, so no
+/// structured user content can be attached to an event. Literal-expressible for call-site brevity.
 enum AnalyticsValue: Equatable, Sendable, Encodable {
     case string(String), number(Double), bool(Bool)
     func encode(to encoder: Encoder) throws {
@@ -30,6 +43,8 @@ extension AnalyticsValue: ExpressibleByStringLiteral, ExpressibleByIntegerLitera
     init(booleanLiteral value: Bool) { self = .bool(value) }
 }
 
+/// The shared analytics hub. Main-actor only; it holds no queue of its own, so whatever each
+/// provider does with `track`/`flush` (batching, retries) is up to that provider.
 @MainActor
 final class KeaAnalytics {
     static let shared = KeaAnalytics()

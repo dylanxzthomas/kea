@@ -1,3 +1,14 @@
+//
+//  ResearchStore.swift
+//  Kea
+//
+//  The public-feed store: app mode (Sample or connected), followed companies, the feed and its cached
+//  copy, saved snapshots, read state and onboarding completion. Loads the feed through `ResearchLoaders`
+//  (ResearchAPI by default) and persists to `reading-state.json` and `feed-cache.json` via
+//  ResearchFileStore. Created once in KeaApp; `mode == .demo` is the app-wide Sample-mode switch.
+//  Design: docs/design/ios-app.md
+//
+
 import Foundation
 import Combine
 
@@ -16,6 +27,9 @@ struct ResearchLoaders {
     }
 }
 
+/// Main-actor store behind Today, Saved, Settings and Sample mode. Saves are debounced by 600 ms and
+/// flushed when the app leaves the foreground; if the saved state could not be read and not moved
+/// aside, saving is blocked for the session so the original file is not overwritten.
 @MainActor
 final class ResearchStore: ObservableObject {
     enum FeedPhase: Equatable { case idle, loading, loaded, failed(String) }

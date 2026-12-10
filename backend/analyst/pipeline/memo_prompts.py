@@ -1,5 +1,8 @@
 """The memo prompts, ported from analyst-lab/memo.py (November 2026) with the wider
-document set and the driver-first analyst switched on, as adopted. Keep in step with the lab."""
+document set and the driver-first analyst switched on, as adopted. Keep in step with the lab.
+
+Design: docs/design/analyst.md
+"""
 from __future__ import annotations
 
 from . import driverstep, roles
@@ -92,6 +95,8 @@ Build the whole memo on the drivers. Give each driver a current reading with cit
 """
 
 def rules() -> str:
+    """The memo roles' shared system prompt: the driver doctrine, PRO_NOTE and the intro (with the wider
+    document set) ahead of roles.SHARED_RULES reworded for a company file. Asserts each rewording applies."""
     text = roles.SHARED_RULES
     for old, new in (
         ("The evidence file below is everything known for this exercise. It was built",

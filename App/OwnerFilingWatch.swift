@@ -1,3 +1,16 @@
+//
+//  OwnerFilingWatch.swift
+//  Kea
+//
+//  The owner server's continuous filing monitor feed (`owner-filing-watch-v1`, route
+//  `owner/v1/filing-watch`). `OwnerFilingWatch` lists watched issuers and recent filing items, each with
+//  optional reported figures (revenue, EPS, operating income, monthly revenue, outlook, cash distribution,
+//  current-report facts). Raw wire figures are only shown through the `verified...(now:)` accessors,
+//  which check schema, source URL/hash and dates. Used by filing alerts, Today/Updates, news, the
+//  earnings calendar (`EarningsCalendarResult`) and company pages.
+//  Design: docs/design/monitoring-and-alerts.md
+//
+
 import Foundation
 
 /// Revenue and EPS are paired only when they share that exhibit, currency and both quarter ends; any
@@ -51,6 +64,10 @@ struct EarningsCalendarResult: Equatable {
     var epsChange: Decimal? { eps.map { $0.current.amount - $0.prior.amount } }
 }
 
+// MARK: - Filing watch feed
+
+/// The decoded feed. Optional TSM monthly-revenue fields decode leniently (a bad value becomes nil);
+/// call `validate(companies:now:)` before trusting items or links.
 struct OwnerFilingWatch: Decodable, Equatable {
     enum Status: String, Decodable {
         case starting, active
@@ -483,16 +500,19 @@ struct OwnerFilingWatch: Decodable, Equatable {
         return item
     }
 
+    /// The most recently published item whose brief is ready.
     var newestReady: Item? {
         items.lazy.filter { $0.status == .ready }.max { Self.published($0) < Self.published($1) }
     }
 
+    /// True when the last active check found every issuer quiet.
     var latestCheckWasQuiet: Bool {
         status == .active && !issuers.isEmpty && issuers.allSatisfy {
             $0.state == "quiet" && $0.checkedAt != nil
         }
     }
 
+    /// The monitor missed its schedule: more than 5 minutes past `nextCheckAt`.
     func checkIsOverdue(at now: Date) -> Bool {
         nextCheckAt.flatMap { OwnerFilingCheckValidator.timestamp($0) }
             .map { $0.addingTimeInterval(5 * 60) < now } ?? false
@@ -508,6 +528,7 @@ struct OwnerFilingWatch: Decodable, Equatable {
         return checked
     }
 
+    /// A check counts as recent for 45 minutes.
     static func isRecentCheck(_ checked: Date, at now: Date) -> Bool {
         checked <= now && now.timeIntervalSince(checked) <= 45 * 60
     }
@@ -516,6 +537,8 @@ struct OwnerFilingWatch: Decodable, Equatable {
         "baseline", "checked", "quiet", "policy_unavailable", "no_eligible_filing", "requires_source_verification"
     ]
 
+    /// Checks schema version, size caps (16 issuers, 100 items), uniqueness and timestamps, then binds
+    /// each issuer and item link to the authenticated company registry. Throws `invalidResponse`.
     func validate(companies: [ResearchCompany], now: Date) throws {
         let deadline = now.addingTimeInterval(5 * 60)
         guard schemaVersion == "owner-filing-watch-v1", issuers.count <= 16, items.count <= 100,
@@ -581,6 +604,7 @@ struct OwnerFilingWatch: Decodable, Equatable {
     }
 }
 
+// MARK: - Verified figures
 extension OwnerFilingWatch.Item {
     func verifiedCurrentEvent(now: Date) -> OwnerFilingWatch.VerifiedCurrentEvent? {
         guard let wire = reportedCurrentEvent, wire.schemaVersion == "sec-current-report-facts-v1",
@@ -673,6 +697,8 @@ extension OwnerFilingWatch.Item {
         matches(raw, #"\A[1-9][0-9]{0,10}\z"#) ? Int(raw) : nil
     }
 
+    /// TSMC monthly revenue (`sec-tsm-monthly-revenue-v1`, TWD): only for a TSM 6-K whose source file is
+    /// that day's `tsm-revenue<YYYYMMDD>.htm` and whose periods are the month before filing and a year earlier.
     func verifiedMonthlyRevenue(now: Date) -> OwnerFilingWatch.VerifiedMonthlyRevenue? {
         guard symbol == "TSM", form == "6-K", matchesMonthlyReportID,
               let wire = reportedMonthlyRevenue, wire.schemaVersion == "sec-tsm-monthly-revenue-v1", wire.currency == "TWD",
@@ -910,6 +936,7 @@ extension OwnerFilingWatch.Item {
     }
 }
 
+// MARK: - Lead and recent filings
 extension OwnerFilingWatch {
     /// The What changed card's filing. The newest ready brief, unless a more recently published
     /// filing already carries a verified reported figure (sec-earnings-revenue-v1), even while its

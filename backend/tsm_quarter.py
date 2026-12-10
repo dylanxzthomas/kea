@@ -1,4 +1,7 @@
-"""Read one consolidated quarterly revenue comparison from a TSM SEC report."""
+"""Read one consolidated quarterly revenue comparison from a TSM SEC report.
+
+Design: docs/design/data-sources.md
+"""
 from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -40,17 +43,20 @@ class TSMQuarterError(ValueError):
 
 @dataclass(frozen=True)
 class QuarterRevenue:
+    """One quarter's consolidated revenue as printed, in thousands of TWD."""
     period_start: date
     period_end: date
     reported_thousands: Decimal
 
     @property
     def value_twd(self):
+        """Revenue in whole TWD (printed thousands times 1,000)."""
         return Decimal(int(self.reported_thousands) * 1000)
 
 
 @dataclass(frozen=True)
 class TSMQuarterComparison:
+    """Current versus prior-year quarter revenue from one TSMC interim report, with source receipt."""
     source: IndexedDocument
     filed_at: date
     retrieved_at: str
@@ -64,6 +70,7 @@ class TSMQuarterComparison:
 
     @property
     def percent_change(self):
+        """Year-over-year revenue change in percent, computed from the printed figures."""
         with localcontext() as context:
             context.prec = 40
             return (self.current.reported_thousands / self.prior.reported_thousands - 1) * 100

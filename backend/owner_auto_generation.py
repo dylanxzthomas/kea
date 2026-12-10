@@ -3,6 +3,8 @@
 Existing exact prepared plans retain priority. Unknown layouts do not become
 coverage and no job payload is rewritten. A proved SEC download failure may
 allow one new watch job before any inference has been attempted.
+
+Design: docs/design/backend-services.md
 """
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -84,6 +86,12 @@ def _watch_filing(policy, event_id, receipt):
 
 @dataclass(frozen=True)
 class AutoIssuerPolicy:
+    """Per-issuer template for automatic research on newly observed filings.
+
+    The template must have a total cap of at most $20 and a per-call ceiling
+    of at most $0.20, and carry no pre-selected sources. One to three rules map
+    filing forms to curated selection rules; a form may match only one rule.
+    """
     template_id: str
     template: GenerationConfig
     rules: tuple[SelectionRule, ...]
@@ -110,6 +118,7 @@ class AutoIssuerPolicy:
 
     @property
     def fingerprint(self):
+        """Digest of the template, rules and policy versions; identical policies produce identical job fingerprints."""
         # Do not add unknown source hashes or retrieval clocks here. Significant
         # algorithm changes require the explicit planning/auto policy version.
         return _digest({'schema': AUTO_POLICY_VERSION, 'template_id': self.template_id,
@@ -119,10 +128,12 @@ class AutoIssuerPolicy:
                         'instructions_sha256': sha256(SOURCE_INSTRUCTIONS.encode('utf-8')).hexdigest()})
 
     def admission_fingerprint(self, filing_id):
+        """Digest binding one filing ID to this policy, used to admit automatic jobs."""
         return _digest({'schema': AUTO_POLICY_VERSION, 'cik': self.cik, 'filing_id': filing_id,
                         'auto_policy': self.fingerprint})
 
     def rule_for(self, form):
+        """Return the selection rule that covers a filing form, or None."""
         return next((rule for rule in self.rules if form in rule.forms), None)
 
 
@@ -236,6 +247,12 @@ class OwnerAutoGenerationService:
             fingerprint=parent.fingerprint, sole_retry_parent=parent)
 
     def execute(self, claimed):
+        """Run a claimed research job.
+
+        Jobs created from a prepared plan are delegated to the prepared service;
+        automatic jobs run one at a time, and a concurrent call returns the job's
+        current record unchanged.
+        """
         if not isinstance(claimed, JobRecord) or claimed.kind != 'research':
             raise JobError('A claimed research job is required.')
         job = self.jobs.get(claimed.job_id)

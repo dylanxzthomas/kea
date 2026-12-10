@@ -1,7 +1,24 @@
+//
+//  KeaApp.swift
+//  Kea
+//
+//  The app entry point and navigation shell. `KeaApp` creates the long-lived stores (ResearchStore,
+//  OwnerResearchStore, AnalystDeskStore, AccountStore, price/filing alert stores), injects them into
+//  the environment, picks the analyst transport (owner server, sample desk or Supabase cloud), and
+//  schedules filing-alert checks in the foreground and as a BGAppRefreshTask. It also defines `Route`,
+//  `AppTab`, `AppRouter` (one NavigationStack path per tab, persisted in SceneStorage) and the root views.
+//  Design: docs/design/ios-app.md
+//  Design: docs/ui/navigation.md
+//
+
 import SwiftUI
 import UserNotifications
 import BackgroundTasks
 
+// MARK: - App entry point
+
+/// The `@main` scene. Owns every app-lifetime store and wires their cross-store reactions
+/// (session changes reset alert checks, analyst transport follows connection and mode).
 @main
 struct KeaApp: App {
     @UIApplicationDelegateAdaptor(ReportingNotificationDelegate.self) private var reportingNotifications
@@ -144,6 +161,7 @@ struct KeaApp: App {
 
     /// Connects a signed-in member to the public analyst route and refreshes their token before it
     /// expires. The owner's own private connection always wins on the owner's phone.
+    /// Dormant while KeaConfig.plist's AnalystURL is empty (the shipped value): the guard returns at once.
     @MainActor private func keepMemberConnected() async {
         guard let url = KeaConfig.shared.analystURL, let session = account.session else { return }
         if !ownerStore.isMemberConnection {
@@ -157,11 +175,17 @@ struct KeaApp: App {
         _ = await account.validSession()
     }
 
+    // MARK: Filing-alert refresh
+
+    /// Background filing checks only run with alerts on, at least one topic, a connected owner
+    /// server, finished onboarding, and not in sample mode.
     private var filingRefreshEnabled: Bool {
         filingAlerts.enabled && !filingAlerts.topics.isEmpty && ownerStore.isConnected
             && store.onboardingComplete && store.mode != .demo
     }
 
+    /// Submits a BGAppRefreshTask no earlier than 30 minutes out. With `keepPending`, an
+    /// already-queued request is left alone so repeated backgrounding doesn't push it back.
     @MainActor private func scheduleFilingRefresh(keepPending: Bool = true) async {
         guard filingRefreshEnabled, UIApplication.shared.backgroundRefreshStatus == .available else { return }
         let scheduler = BGTaskScheduler.shared
@@ -181,6 +205,9 @@ struct KeaApp: App {
         var cancelled = false
     }
 
+    /// The BGAppRefreshTask body: re-reads alert permission, re-schedules the next refresh, then reads
+    /// the owner's filing watch and listing watch. `isCurrent` drops results if the session, alert
+    /// scope or app state changed mid-read, so alerts never post for a stale connection.
     @MainActor private func checkFilingsInBackground() async {
         guard filingRefreshEnabled, UIApplication.shared.applicationState != .active,
               let scope = Self.alertScope(owner: ownerStore, reader: store, foregroundOnly: false) else { return }
@@ -217,6 +244,8 @@ struct KeaApp: App {
         return .init(session: ownerStore.sessionID, enablement: filingAlerts.enablementVersion)
     }
 
+    /// Foreground poll loop. The owner store returns the delay until the next check (or nil to stop);
+    /// the loop ends when the task is cancelled or `filingAlertReadKey` changes.
     @MainActor private func checkFilingsInForeground(_ key: ForegroundFilingAlertKey) async {
         while !Task.isCancelled, filingAlertReadKey == key {
             guard let delay = await ownerStore.refreshForegroundFilingAlerts(session: key.session, enablement: key.enablement) else { return }
@@ -230,6 +259,8 @@ struct KeaApp: App {
         return ownerStore.sessionID
     }
 
+    /// Hooks the owner store's filing/listing read callbacks so any read (not just alert checks)
+    /// can post filing alerts for the current scope.
     private func observeFilingReads() {
         ownerStore.didReadFilingWatch = { [weak ownerStore, weak store] receipt, session in
             guard let ownerStore, let store, let scope = Self.alertScope(owner: ownerStore, reader: store) else { return }
@@ -267,6 +298,8 @@ struct KeaApp: App {
         }
     }
 
+    /// Evaluates saved price-alert rules against each live quote the owner store reads, while the
+    /// app is active, onboarded and not in sample mode. Rules come from UserDefaults.
     private func observeMarketReads() {
         ownerStore.didReadMarketQuote = { [weak ownerStore, weak store, weak priceAlertChecks] quote, listing, session in
             guard let ownerStore, let store, let priceAlertChecks, ownerStore.sessionID == session,
@@ -280,6 +313,8 @@ struct KeaApp: App {
         }
     }
 
+    /// Who alerts are for right now: owner origin, connection, sample mode, setup state and the
+    /// followed watchlist (UserDefaults). Returns nil while backgrounded when `foregroundOnly`.
     private static func alertScope(owner: OwnerResearchStore, reader: ResearchStore, foregroundOnly: Bool = true) -> FilingAlert.Scope? {
         guard !foregroundOnly || UIApplication.shared.applicationState == .active else { return nil }
         let watchlist = UserDefaults.standard.data(forKey: PrivateWatchlistSelection.storageKey) ?? Data()
@@ -289,6 +324,11 @@ struct KeaApp: App {
     }
 }
 
+// MARK: - Notifications
+
+/// App delegate and notification-center delegate. Turns a tapped reporting-reminder or filing-alert
+/// notification into a `Route`, which `ResearchRootView` opens in the Updates stack via `takePendingRoute()`.
+/// Foreground banners are shown only for Kea's own reminder and filing identifiers.
 @MainActor
 final class ReportingNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate, ObservableObject {
     @Published private(set) var pendingRoute: Route?
@@ -334,6 +374,7 @@ final class ReportingNotificationDelegate: NSObject, UIApplicationDelegate, UNUs
     }
 }
 
+/// The Settings appearance choice, stored under the "appearance" AppStorage key.
 enum AppAppearance: String, CaseIterable, Identifiable {
     // Dark is the brand's first impression; light and system remain a choice in Settings.
     case dark, light, system
@@ -383,8 +424,11 @@ enum Route: Hashable, Codable {
 
 /// Updates lives inside the Today tab and Saved has no tab of its own; both cases remain so
 /// older saved navigation and existing routes keep working.
+/// `.saved` is compatibility-only: nothing shows a Saved stack and `show(.saved)` lands on Today.
+/// `.updates` is not a tab-bar item; it selects the Updates page inside Today (notification routes open there).
 enum AppTab: String, Codable { case portfolio, today, companies, updates, saved, analyst, settings }
 
+/// Lets a screen hosted outside a tab stack (e.g. a side panel) supply its own company navigation path.
 private struct LocalCompanyNavigationKey: EnvironmentKey {
     static let defaultValue: Binding<[Route]>? = nil
 }
@@ -396,6 +440,9 @@ extension EnvironmentValues {
     }
 }
 
+/// Navigation state: the selected tab, one `[Route]` path per tab, and the Settings/comparison panels.
+/// `snapshot`/`restore` round-trip through SceneStorage; older snapshots without portfolio, updates or
+/// analyst paths still decode.
 @MainActor
 final class AppRouter: ObservableObject {
     struct Snapshot: Codable {
@@ -511,6 +558,10 @@ final class AppRouter: ObservableObject {
     }
 }
 
+// MARK: - Root views
+
+/// The signed-in app: onboarding until complete, then the five tabs with Kea's custom tab bar over a
+/// hidden system bar. Restores and persists navigation, and opens pending notification routes.
 struct ResearchRootView: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -683,6 +734,7 @@ struct ResearchRootView: View {
     }
 }
 
+// MARK: - Tab bar reserve and route destinations
 private struct KeaTabBarReserveKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
 
 extension EnvironmentValues {
@@ -703,6 +755,8 @@ private struct KeaTabBarReserve: ViewModifier {
 extension View {
     func keaTabBarReserve() -> some View { modifier(KeaTabBarReserve()) }
 
+    /// Maps every `Route` to its destination view for the stack in `tab`. Each tab's root view calls
+    /// this once; `tab` is passed on so pages know which stack to push into.
     func withRouteDestinations(in tab: AppTab, localCompanyNavigation: Binding<[Route]>? = nil) -> some View {
         keaTabBarReserve().navigationDestination(for: Route.self) { route in
             Group {
@@ -753,7 +807,11 @@ extension View {
     }
 }
 
+// MARK: - Shared root pieces
+
 /// Settings has its own tab now; the old per-screen gear is no longer drawn.
+/// `body` renders EmptyView; `legacyBody` is unused and kept only for reference. Call sites
+/// (CompanyViews, SavedViews, UpdatesViews) still place it in toolbars.
 struct SettingsToolbarButton: View {
     @EnvironmentObject private var router: AppRouter
     var body: some View { EmptyView() }

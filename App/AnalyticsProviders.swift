@@ -1,3 +1,15 @@
+//
+//  AnalyticsProviders.swift
+//  Kea
+//
+//  Analytics providers plugged into `KeaAnalytics`: `PostHogProvider` (HTTP batch API, disk queue,
+//  30-second flush timer and flush on background, feature flags) and `SupabaseMirrorProvider`
+//  (funnel events into `events_mirror` with the user's token). `KeaAnalyticsSetup` wires them from
+//  KeaConfig at launch; `KeaAnalyticsConsent` holds the on-device opt-out; `KeaAccountHooks` lets the
+//  account lane share the user id and token.
+//  Design: docs/design/accounts-analytics-growth.md
+//
+
 import Foundation
 import Combine
 #if canImport(UIKit)
@@ -7,6 +19,7 @@ import UIKit
 /// Sends a request and returns its body and status. Injected so providers are testable offline.
 typealias AnalyticsTransport = @Sendable (URLRequest) async throws -> (Data, Int)
 
+/// The real transport over `URLSession.shared`.
 enum AnalyticsHTTP {
     static let live: AnalyticsTransport = { request in
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -196,6 +209,7 @@ final class PostHogProvider: KeaAnalyticsProvider, @unchecked Sendable {
         return sent
     }
 
+    /// Starts the repeating flush timer and flushes whenever the app enters the background.
     private func startFlushing() {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }

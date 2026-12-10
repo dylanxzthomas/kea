@@ -1,4 +1,7 @@
-"""Index original SEC issuer classifications alongside retained financial history."""
+"""Index original SEC issuer classifications alongside retained financial history.
+
+Design: docs/design/company-research.md
+"""
 from contextlib import closing
 from datetime import timedelta
 from pathlib import Path
@@ -32,11 +35,13 @@ def valid_industry_code(code):
 
 
 def industry_window(now):
+    """Return (oldest, latest) timestamps for an acceptable industry check: the 180 days up to `now`."""
     current = _stamp(now)
     return tuple(clock.isoformat(timespec="microseconds").replace("+00:00", "Z") for clock in (current - _MAX_AGE, current))
 
 
 def industry_metadata(payload):
+    """Return {'code', 'name'} from an SEC submissions payload's SIC fields, or None if missing or invalid."""
     code = payload.get("sic")
     title = payload.get("sicDescription")
     if (not valid_industry_code(code)
@@ -56,6 +61,11 @@ class SECIndustryIndex:
         self._path = Path(database)
 
     def retain(self, cik, snapshot, *, now):
+        """Record an issuer's current SEC industry (SIC) from a submissions snapshot and return it.
+
+        The snapshot must be for `cik` and not dated after `now`. An older check
+        never overwrites a newer one. Returns {} when the issuer is unclassified.
+        """
         raw_identity = snapshot.payload.get("cik")
         if (not _CIK.fullmatch(cik) or cik == "0000000000" or type(raw_identity) not in (int, str)
                 or not re.fullmatch(r"[0-9]{1,10}", str(raw_identity), re.ASCII) or str(raw_identity).zfill(10) != cik
@@ -75,6 +85,12 @@ class SECIndustryIndex:
         return industry
 
     def peers(self, listing, catalog, *, now):
+        """Return sec-industry-peers-v1: up to 6 listed issuers sharing this listing's SIC code.
+
+        Only classifications checked in the last 180 days and issuers with retained
+        financial facts count. Status is 'available', 'unclassified' or
+        'unavailable' (not checked recently, or the database is unreadable).
+        """
         reply = {"schema_version": "sec-industry-peers-v1", "listing": listing, "classification": None,
                  "classification_source_url": INDUSTRY_CLASSIFICATION_SOURCE, "candidates": [], "status": "unavailable"}
         oldest, latest = industry_window(now)

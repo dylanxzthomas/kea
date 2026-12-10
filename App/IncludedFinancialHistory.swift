@@ -1,3 +1,16 @@
+//
+//  IncludedFinancialHistory.swift
+//  Kea
+//
+//  Public SEC data bundled with the app in `IncludedFinancials/`, so company and listing pages work
+//  before a server is connected. `IncludedArchiveDirectory` indexes the listing directory and
+//  byte ranges into the large archives (checked by SHA-256); `IncludedFinancialHistory`,
+//  `IncludedListedFinancialHistory`, `IncludedListedEarnings`, `IncludedListedRevenueMix` and
+//  `IncludedReportedScreens` decode and validate individual receipts on demand, caching each
+//  result in `IncludedReceiptChecks`.
+//  Design: docs/design/company-research.md
+//
+
 import Foundation
 import CryptoKit
 
@@ -7,6 +20,7 @@ struct IncludedArchiveDirectory: Codable {
         let offset: Int
         let length: Int
 
+        /// The byte range inside `archive`, or nil if it falls outside the data.
         func range(in archive: Data) -> Range<Data.Index>? {
             guard offset >= 0, length > 0, offset <= archive.count, length <= archive.count - offset else { return nil }
             let start = archive.startIndex + offset
@@ -34,6 +48,7 @@ struct IncludedArchiveDirectory: Codable {
     static let screens = "Stock-screens"
     static let histories = "Listed-histories"
 
+    /// The bundled directory, verified once on first use.
     static let bundled: Self? = {
         guard let index = read(resource), let screens = read(screens), let histories = read(histories) else { return nil }
         return verified(index, screens: screens, histories: histories, now: .now)
@@ -44,6 +59,7 @@ struct IncludedArchiveDirectory: Codable {
         return try? Data(contentsOf: url, options: .mappedIfSafe)
     }
 
+    /// Builds a directory from the two archives (used by the exporter and checks).
     static func derive(screens: Data, histories: Data) -> Self {
         let archive = IncludedReportedScreens.validatedArchive(screens, now: .distantFuture)
         let historyListings = IncludedListedFinancialHistory.decode(histories).values.map(\.listing).sorted { $0.id < $1.id }
@@ -68,6 +84,8 @@ struct IncludedArchiveDirectory: Codable {
         return (ranked + historyListings).filter { $0.valid && seen.insert($0.id).inserted }
     }
 
+    /// Checks the directory against the archives: matching SHA-256 hashes, unique valid listings,
+    /// non-overlapping byte ranges and consistent ranked-archive coverage. Nil on any mismatch.
     static func verified(_ data: Data, screens: Data, histories: Data, now: Date) -> Self? {
         guard data.count <= 128_000,
               let index = try? JSONDecoder().decode(Self.self, from: data),
@@ -241,6 +259,8 @@ enum IncludedFinancialHistory {
     }
 }
 
+/// Extended SEC financial histories for up to 72 wider listings, from `Listed-histories.json`.
+/// Each listing's receipt is decoded from its byte range and validated once.
 enum IncludedListedFinancialHistory {
     static let listingLimit = 72
     private static let archiveByteLimit = 4_000_000
@@ -263,6 +283,7 @@ enum IncludedListedFinancialHistory {
     static let listings = IncludedArchiveDirectory.bundled?.historyListings ?? available.values.map(\.listing).sorted { $0.id < $1.id }
     private static let listingsByID = Dictionary(uniqueKeysWithValues: listings.map { ($0.id, $0) })
 
+    /// The validated bundled history for an exact listing, or nil.
     static func history(for listing: SECListing) -> SECListingDetailReceipt? {
         guard listingsByID[listing.id] == listing else { return nil }
         return validatedListings.value(for: listing.id) {
@@ -295,6 +316,8 @@ enum IncludedListedFinancialHistory {
     }
 }
 
+/// Bundled earnings-release receipts for a fixed set of listings (`Listed-earnings.json` and
+/// `Listed-earnings-history.json`), verified before use.
 enum IncludedListedEarnings {
     private static let listings: Set<String> = ["0000006281:ADI:Nasdaq", "0000769397:ADSK:Nasdaq", "0001736297:ALAB:Nasdaq", "0000006951:AMAT:Nasdaq", "0001596532:ANET:NYSE", "0001030894:CLS:NYSE",
                                                 "0001535527:CRWD:Nasdaq", "0001571996:DELL:NYSE", "0001645590:HPE:NYSE", "0000707549:LRCX:Nasdaq",
@@ -388,6 +411,8 @@ enum IncludedListedEarnings {
     }
 }
 
+/// The server's retained listed earnings (sec-listed-earnings-v1), verified with the same rules
+/// as the bundled copy.
 struct ListedEarningsArchiveReceipt: Decodable {
     let schemaVersion: String
     let releases: [String: SECListingDetailReceipt.LossyStatements<[OwnerFilingWatch.Item]>]
@@ -403,6 +428,8 @@ struct ListedEarningsArchiveReceipt: Decodable {
     }
 }
 
+/// Bundled annual and quarterly revenue mix for a few listings (`Listed-revenue-mix.json`).
+/// Decoded and validated on each call.
 enum IncludedListedRevenueMix {
     struct Reports: Decodable {
         var annual: OwnerFinancialHistory.RevenueMix? = nil

@@ -1,4 +1,7 @@
-"""Read reconciled annual and quarterly revenue breakdowns from bound SEC reports."""
+"""Read reconciled annual and quarterly revenue breakdowns from bound SEC reports.
+
+Design: docs/design/company-research.md
+"""
 
 from dataclasses import dataclass, replace
 from datetime import date
@@ -33,6 +36,12 @@ _AMAZON_CATEGORIES = (
 
 @dataclass(frozen=True)
 class RevenueMixLayout:
+    """Where one issuer's inline-XBRL revenue breakdown lives and how to read it.
+
+    `components` maps output names to dimension members on `axis`; `periods` lists
+    (fiscal_year, start, end). Components must sum exactly to `total_concept`, and
+    `scale` is the inline-XBRL scale attribute accepted ("6" = millions).
+    """
     filing: FilingIdentity
     issuer_namespace: str
     axis: str
@@ -49,6 +58,7 @@ class RevenueMixLayout:
 
     @property
     def source_url(self):
+        """SEC URL of the filing's primary document."""
         return self.filing.document_url(self.filing.primary_filename)
 
 
@@ -301,6 +311,12 @@ _APPLE_PROFIT_FIELDS = {
 
 
 def extract_apple_product_service_profit(response, *, retrieved_at, quarterly=False):
+    """Return Apple's products/services sales, cost and gross profit per period.
+
+    Reads the 10-K inline facts, or the Q4 earnings exhibit when `quarterly`. Raises
+    ValueError unless each column reconciles to the consolidated statement and to
+    the geographic total from `extract_apple_geographic_revenue`.
+    """
     report = extract_apple_geographic_revenue(response, retrieved_at=retrieved_at, quarterly=quarterly)
     if quarterly:
         dates, columns = apple_earnings_product_service_profit(response, filename=_APPLE_Q4_EXHIBIT, sequence=2)
@@ -330,6 +346,7 @@ def extract_apple_product_service_profit(response, *, retrieved_at, quarterly=Fa
 
 
 def extract_annual_revenue_mix(symbol, response, *, retrieved_at):
+    """Return the annual revenue breakdown for a symbol in `REVENUE_MIX_LAYOUTS`; ValueError otherwise."""
     layout = REVENUE_MIX_LAYOUTS.get(symbol)
     if layout is None:
         raise ValueError("The original annual filing is not supported.")
@@ -337,6 +354,12 @@ def extract_annual_revenue_mix(symbol, response, *, retrieved_at):
 
 
 def extract_quarterly_revenue_mix(symbol, response, *, retrieved_at):
+    """Return the latest-quarter revenue breakdown for a supported symbol.
+
+    Inline-XBRL 10-Q layouts come from `QUARTERLY_INLINE_MIX`; NVDA, TSM (in TWD)
+    and AAPL are parsed from their earnings exhibits. Raises ValueError for any
+    other symbol or a response that is not the bound original filing.
+    """
     if symbol in QUARTERLY_INLINE_MIX:
         quarter, layout = QUARTERLY_INLINE_MIX[symbol]
         return _inline_revenue_mix(layout, response, retrieved_at, quarter=quarter)
@@ -358,6 +381,12 @@ def extract_quarterly_revenue_mix(symbol, response, *, retrieved_at):
 
 
 def extract_analog_devices_revenue_mix(bound, response, *, retrieved_at):
+    """Return ADI's end-market revenue as {"quarterly": report, "annual": report}.
+
+    Parses the printed "Revenue trends by end market" table in the fiscal 2026 Q4
+    exhibit (amounts in thousands) and checks every share and Y/Y figure against
+    the reported amounts to within half a percentage point.
+    """
     source = _ADI_Q4_FILING.document_url(_ADI_Q4_EXHIBIT)
     if bound.filing != _ADI_Q4_FILING or bound.source_url != source or bound.selection.sequence != 2:
         raise ValueError("Analog Devices' original fiscal 2026 exhibit is required.")
@@ -415,6 +444,11 @@ def _analog_devices_market_periods(table, intervals, consolidated):
 
 
 def extract_hpe_revenue_mix(bound, response, *, retrieved_at):
+    """Return HPE's segment net revenue as {"quarterly": report, "annual": report}.
+
+    Parses the printed segment and earnings tables in the fiscal 2026 Q4 exhibit
+    (in millions); segments must sum to total segment and consolidated net revenue.
+    """
     source = _HPE_Q4_FILING.document_url(_HPE_Q4_EXHIBIT)
     if bound.filing != _HPE_Q4_FILING or bound.source_url != source or bound.selection.sequence != 2:
         raise ValueError("HPE’s original fourth-quarter exhibit is required.")
@@ -478,6 +512,7 @@ def _tsm_sales_platforms(response):
     if len(rows) != len(_TSM_PLATFORMS) + 3 or any(sum(cell.span for cell in row) != 8 for row in rows):
         raise ValueError("The TSMC Platform table must have the published columns and line items.")
     groups, years, *figures, total_row = [list(_coordinates(row)) for row in rows]
+    # Amounts occupy grid columns 1-2, 3-4, 5-6, 7-8: Q3 2026, Q3 2025, nine months 2026, nine months 2025.
     amounts = [(column, column + 1) for column in (1, 3, 5, 7)]
     if (groups != [(1, 4, "three months ended september 30"), (5, 8, "nine months ended september 30")]
             or years != [(0, 1, "platform"), *[(left, right, str(year)) for (left, right), year in zip(amounts, (2026, 2025, 2026, 2025))]]):

@@ -1,3 +1,15 @@
+//
+//  OwnerFilingCheckViews.swift
+//  Kea
+//
+//  The "Check SEC filings" section of the private owner desk: `OwnerFilingCheckSection` runs an
+//  on-demand check through `OwnerFilingCheckStore` (owner route `owner/v1/filings`) for up to five
+//  companies, and `OwnerFilingCompanyRow` / `OwnerFilingLinkRow` show the result per issuer with links to
+//  sec.gov and to a stored private brief for that exact filing when one exists.
+//  Design: docs/design/monitoring-and-alerts.md
+//  Design: docs/ui/company.md
+//
+
 import SwiftUI
 
 // "Check SEC filings" on the private desk.

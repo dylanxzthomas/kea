@@ -1,3 +1,17 @@
+//
+//  EarningsCallViews.swift
+//  Kea
+//
+//  Earnings documents for a company. `IssuerEarningsPeriod` lists bundled links to issuers' own
+//  release, webcast and presentation pages. `IssuerEarningsRelease` collects verified earnings
+//  releases (revenue, EPS, outlook) from the filing monitor, financial history and listed archive,
+//  one per quarter. A set of per-issuer `…PublishedOutlook` types hold management forecasts copied
+//  from specific SEC exhibits (with hashes) so a quarter's result can be compared with the earlier
+//  forecast. Views: `EarningsCallEntry`, `EarningsDocumentReader` and the outlook sections.
+//  Design: docs/design/company-research.md
+//  Design: docs/ui/company.md
+//
+
 import Foundation
 
 /// Links to original earnings materials and filings checked through November 25, 2026.
@@ -15,6 +29,8 @@ struct IssuerEarningsPeriod: Identifiable {
     let isFiling: Bool
     var id: String { name }
 
+    /// Whether this period is the quarter `release` reports: by reported period end when known,
+    /// otherwise by event date.
     func matches(_ release: IssuerEarningsRelease) -> Bool {
         if let reportedEnd { return reportedEnd == release.revenue.current.periodEnd }
         return eventDate == String(release.item.publishedAt.prefix(10))
@@ -33,6 +49,7 @@ struct IssuerEarningsPeriod: Identifiable {
         documents = primary + filedDocuments
     }
 
+    /// The bundled periods for a supported issuer (matched by ticker and CIK), newest first.
     static func forCompany(_ company: ResearchCompany) -> [Self] {
         switch (company.symbol, company.cik) {
         case ("NVDA", "0001045810"):
@@ -283,6 +300,10 @@ struct IssuerEarningsPeriod: Identifiable {
     }
 }
 
+// MARK: - Verified earnings releases
+
+/// One quarter's verified earnings release: revenue, and when present diluted EPS, outlook,
+/// Broadcom guidance and operating income, plus comparisons with earlier guidance.
 struct IssuerEarningsRelease: Identifiable {
     let item: OwnerFilingWatch.Item
     let revenue: OwnerFilingWatch.VerifiedRevenue
@@ -309,6 +330,8 @@ struct IssuerEarningsRelease: Identifiable {
         var differenceMillions: Decimal { actualMillions - guidedMillions }
     }
 
+    /// Actual revenue (and optionally GAAP diluted EPS) against an earlier forecast range for the
+    /// same quarter. `differenceFromRange` is zero inside the range.
     struct OutlookComparison: Equatable {
         struct EPS: Equatable {
             let actual: Decimal
@@ -412,10 +435,14 @@ struct IssuerEarningsRelease: Identifiable {
             || number(first.nonGaapOperatingMargin) != number(second.nonGaapOperatingMargin)
     }
 
+    /// Whether the filing monitor verifies revenue for this issuer (GOOGL shares GOOG's entry).
     static func supports(_ company: ResearchCompany) -> Bool {
         OwnerFilingWatch.reportedRevenueIssuers[company.symbol == "GOOGL" ? "GOOG" : company.symbol] == company.cik
     }
 
+    /// Up to `displayLimit` most recent quarters, merged from every source. Copies of one release
+    /// are combined; if they disagree on guidance or outlook, that part is dropped. Otherwise a
+    /// later release for a quarter replaces an earlier one. `openingReleaseID` is always included.
     static func recent(for company: ResearchCompany, history: OwnerFinancialHistory?,
                        watch: OwnerFilingWatch?, now: Date, listedArchive: [OwnerFilingWatch.Item] = [],
                        openingReleaseID: String? = nil, openingReceipt: OwnerFilingWatch.Item? = nil,
@@ -482,6 +509,10 @@ struct IssuerEarningsRelease: Identifiable {
     }
 }
 
+// MARK: - Published management outlooks (bundled)
+
+/// AMD's next-quarter revenue range (midpoint ± spread) and non-GAAP gross margin, from four
+/// bundled releases. `comparison` checks a quarter against the outlook issued one release earlier.
 struct AMDPublishedOutlook {
     let filedAt: String
     let exhibit: URL
@@ -535,6 +566,7 @@ struct AMDPublishedOutlook {
     }
 }
 
+/// CrowdStrike's next-quarter revenue and ending ARR ranges from two bundled releases.
 struct CrowdStrikeRevenueOutlook {
     static let listingID = "0001535527:CRWD:Nasdaq"
     static let transcript = URL(string: "https://www.sec.gov/Archives/edgar/data/1535527/000110465926131045/tm2630454d4_425.htm")!
@@ -575,6 +607,8 @@ struct CrowdStrikeRevenueOutlook {
     }
 }
 
+/// CrowdStrike's ending and net new ARR per quarter from bundled 10-Q/10-K filings, shown only
+/// after the filing date.
 struct CrowdStrikeRecurringRevenue {
     let periodEnd: String
     let priorEnd: String
@@ -621,6 +655,8 @@ struct CrowdStrikeRecurringRevenue {
     static func change(_ amount: Decimal, from prior: Decimal) -> Decimal { (amount / prior - 1) * 100 }
 }
 
+/// A management forecast: the next period's revenue (and optionally EPS) range and an optional
+/// full-year range, compared with the previous full-year range when one exists.
 struct PublishedManagementOutlook {
     struct Period {
         enum EPSBasis { case gaap, nonGAAP }
@@ -666,6 +702,8 @@ struct PublishedManagementOutlook {
     }
 }
 
+/// One bundled release the outlook was copied from. `matches` requires the release's accession,
+/// date, currency, period end, exhibit URL and SHA-256 all to agree.
 struct PublishedManagementOutlookSource {
     let symbol: String
     let cik: String
@@ -699,6 +737,7 @@ struct PublishedManagementOutlookSource {
             && release.revenue.exhibit == outlook.exhibit && release.revenue.sourceSHA256 == sha256
     }
 
+    /// The outlook from this release, with the latest earlier full-year outlook on the same basis.
     static func latest(for release: IssuerEarningsRelease, sources: [Self]) -> PublishedManagementOutlook? {
         guard let selected = sources.first(where: { $0.matches(release) }) else { return nil }
         var outlook = selected.outlook
@@ -714,6 +753,8 @@ struct PublishedManagementOutlookSource {
         return outlook
     }
 
+    /// This quarter's actual result against the outlook that targeted it, issued before the quarter
+    /// ended. EPS is compared only on a GAAP basis from the same exhibit.
     static func comparison(for release: IssuerEarningsRelease, sources: [Self]) -> IssuerEarningsRelease.OutlookComparison? {
         guard let selected = sources.first(where: { $0.matches(release) }),
               let prior = sources.first(where: { $0.targetEnd == selected.reportedEnd && $0.cik == selected.cik
@@ -731,6 +772,7 @@ struct PublishedManagementOutlookSource {
     }
 }
 
+/// Autodesk outlooks from bundled releases.
 enum AutodeskPublishedOutlook {
     private static let sources = [
         PublishedManagementOutlookSource(symbol: "ADSK", cik: "0000769397", "0000769397-26-000010", filename: "q426pressrelease.htm",
@@ -766,6 +808,7 @@ enum AutodeskPublishedOutlook {
     }
 }
 
+/// Palantir outlooks from bundled releases.
 enum PalantirPublishedOutlook {
     private static let sources = [
         source("0001321655-26-000004", filename: "a2025q4ex991earningsrelease.htm", issued: "2026-02-02",
@@ -799,6 +842,7 @@ enum PalantirPublishedOutlook {
     }
 }
 
+/// Microsoft outlooks from bundled releases.
 enum MicrosoftPublishedOutlook {
     private struct Source {
         let accession: String
@@ -859,6 +903,7 @@ enum MicrosoftPublishedOutlook {
     }
 }
 
+/// Workday outlooks from bundled releases.
 enum WorkdayPublishedOutlook {
     private static let sources = [
         PublishedManagementOutlookSource(symbol: "WDAY", cik: "0001327811", "0001327811-26-000024", filename: "wday-04302026x991.htm",
@@ -886,6 +931,7 @@ enum WorkdayPublishedOutlook {
     }
 }
 
+/// Hewlett Packard Enterprise outlooks from bundled releases.
 enum HPEPublishedOutlook {
     private static let sources = [
         PublishedManagementOutlookSource(symbol: "HPE", cik: "0001645590", "0001645590-26-000052", filename: "ex-991x612026x8k.htm", issued: "2026-06-01",
@@ -912,6 +958,7 @@ enum HPEPublishedOutlook {
     }
 }
 
+/// Dell outlooks from bundled releases.
 enum DellPublishedOutlook {
     private static let sources = [
         PublishedManagementOutlookSource(symbol: "DELL", cik: "0001571996", "0001571996-26-000021", filename: "exhibit991earnings8kq1fy27.htm",
@@ -940,6 +987,7 @@ enum DellPublishedOutlook {
     }
 }
 
+/// Lam Research outlooks from bundled releases.
 enum LamResearchPublishedOutlook {
     private static let sources = [
         PublishedManagementOutlookSource(symbol: "LRCX", cik: "0000707549", "0000707549-26-000006", filename: "lrcx_exhibitx991xq2x2026.htm",
@@ -969,6 +1017,7 @@ enum LamResearchPublishedOutlook {
     }
 }
 
+/// Applied Materials outlooks from bundled releases.
 enum AppliedMaterialsPublishedOutlook {
     private static let sources = [
         PublishedManagementOutlookSource(symbol: "AMAT", cik: "0000006951", "0001628280-26-007661", filename: "exhibit991q12026earningsre.htm",
@@ -998,6 +1047,7 @@ enum AppliedMaterialsPublishedOutlook {
     }
 }
 
+/// Astera Labs outlooks from bundled releases.
 enum AsteraLabsPublishedOutlook {
     private static let sources = [
         PublishedManagementOutlookSource(symbol: "ALAB", cik: "0001736297", "0001736297-26-000005", filename: "q425exhibit991.htm",
@@ -1027,6 +1077,7 @@ enum AsteraLabsPublishedOutlook {
     }
 }
 
+/// Arista Networks and Celestica outlooks from bundled releases.
 enum AristaAndCelesticaPublishedOutlook {
     private static let arista = [
         PublishedManagementOutlookSource(symbol: "ANET", cik: "0001596532", "0001596532-26-000010", filename: "ex991q425-earningsrelease.htm",
@@ -1087,6 +1138,9 @@ enum AristaAndCelesticaPublishedOutlook {
 #if canImport(UIKit)
 import SwiftUI
 
+// MARK: - Views
+
+/// "Earnings documents" button on a listing page, opening `EarningsDocumentReader`.
 struct ListedEarningsDocumentsLink: View {
     let listing: SECListing
     var retainedReleases: [OwnerFilingWatch.Item] = []
@@ -1189,6 +1243,7 @@ struct EarningsCallEntry: View {
     }
 }
 
+/// `EarningsDocumentReader` opened on one release of a listing.
 struct ListedEarningsHistoryReader: View {
     let listing: SECListing
     let openingReleaseID: String
@@ -1202,6 +1257,8 @@ struct ListedEarningsHistoryReader: View {
     }
 }
 
+/// The earnings reader: pick a quarter to see verified figures, outlook comparisons and links to
+/// the original documents. Reads financial history and the filing monitor for the session.
 struct EarningsDocumentReader: View {
     let company: ResearchCompany
     var filedListing: SECListing? = nil
@@ -1779,6 +1836,7 @@ struct EarningsDocumentReader: View {
     }
 }
 
+/// TSMC's quarter summary against the earlier quarter.
 private struct TSMEarningsSummary: View {
     let report: TSMEarningsArchive.Report
     let earlier: TSMEarningsArchive.Report?
@@ -1840,6 +1898,7 @@ private struct TSMEarningsSummary: View {
     }
 }
 
+/// A verified outlook from the release's own exhibit.
 struct IssuerOutlookSection: View {
     let outlook: OwnerFilingWatch.VerifiedOutlook
     let published: String
@@ -1876,6 +1935,7 @@ struct IssuerOutlookSection: View {
     }
 }
 
+/// Actual revenue against the earlier forecast range, with links to both releases.
 private struct RevenueOutlookComparisonSection: View {
     let comparison: IssuerEarningsRelease.OutlookComparison
     let exhibit: URL
@@ -1934,6 +1994,7 @@ private struct RevenueOutlookComparisonSection: View {
     }
 }
 
+/// A bundled management outlook and its change from the prior full-year outlook.
 private struct ManagementOutlookSection: View {
     let outlook: PublishedManagementOutlook
     let company: String
@@ -2001,6 +2062,7 @@ private struct ManagementOutlookSection: View {
     }
 }
 
+/// AMD's next-quarter outlook.
 private struct AMDOutlookSection: View {
     let outlook: AMDPublishedOutlook
     @Environment(\.locale) private var locale
@@ -2072,10 +2134,12 @@ private struct BroadcomOutlookSection: View {
     }
 }
 
+/// Sample call filter: all, prepared remarks or Q&A.
 private enum CallPart: String, CaseIterable {
     case all = "All", remarks = "Remarks", questions = "Q&A"
 }
 
+/// One fictional passage in the sample call.
 private struct SampleCallPassage: Identifiable {
     let role: String
     let section: CallPart
@@ -2116,6 +2180,7 @@ private struct SampleCallPassage: Identifiable {
     }
 }
 
+/// A fictional, labeled earnings call transcript for sample mode, with search.
 private struct SampleCallReader: View {
     let company: ResearchCompany
     @Environment(\.dismiss) private var dismiss

@@ -8,10 +8,13 @@ GET  /owner/v1/analyst-news?ticker=X    (the latest news scan, analyst-news-v1)
 GET  /owner/v1/analyst-lenses           (strategy lenses over Kea's universe, analyst-lenses-v1)
 POST /owner/v1/analyst-news   {"ticker": "MSFT", "cik": "0000789019" | null}  (202 running, 200 reused)
 POST /owner/v1/analyst-runs   {"ticker": "MSFT", "cik": "0000789019" | null}
-POST /owner/v1/analyst-chat   {"messages": [{"role": "user"|"assistant", "text": str}], "ticker": str (optional)}
+POST /owner/v1/analyst-chat   {"messages": [{"role": "user"|"assistant", "text": str}], "ticker": str (optional),
+                               "profile": dict (optional; a signed-in user's stored profile replaces it)}
 
 Authentication, framing, rate limits and the 4,096-byte request body bound are the
 inherited owner handler's; these functions only validate and answer.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -39,10 +42,16 @@ def _ticker_query(query: str) -> str:
 
 
 def handles_get(path: str) -> bool:
+    """True when the request path (query ignored) is one of the analyst GET routes."""
     return urlsplit(path).path in GET_ROUTES
 
 
 def handle_get(handler, desk) -> None:
+    """Answer an analyst GET on `handler` via `handler.send_json`.
+
+    400 for a malformed path or ticker query (paths over 512 characters are refused), 404 when the desk,
+    lenses or the requested memo/scan/trace is absent, 503 when reading fails.
+    """
     if desk is None:
         handler.send_json(404, {"error": "The analyst desk is not enabled on this server."})
         return
@@ -100,6 +109,11 @@ def handle_get(handler, desk) -> None:
 
 
 def handle_post(handler, path: str, body, desk, chat) -> None:
+    """Answer an analyst POST whose JSON body the caller has already read and bounded.
+
+    Runs: 202 queued or 409 refused. News: the scanner's 200/202, 409 refused, 503 on failure. Chat: 200
+    with the reply (online or offline), using `handler.kea_profile` when set, 400 on a bad body.
+    """
     if desk is None:
         handler.send_json(404, {"error": "The analyst desk is not enabled on this server."})
         return

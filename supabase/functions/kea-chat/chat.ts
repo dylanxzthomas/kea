@@ -3,6 +3,8 @@
 // Pure logic only (no Deno or network APIs), so it can be tested with `node --test` or `deno test`.
 // The instructions, reply schema, model input, reply cleaning and the offline reply match the
 // private server's chat; only where the desk comes from has changed (Supabase rows, not files).
+//
+// Design: docs/design/analyst.md
 
 export const MAX_MESSAGES = 12;
 export const MAX_MESSAGE_CHARS = 4000;
@@ -22,6 +24,7 @@ When a company has a published memo, you may add an open_memo action for it. If 
 
 USER_PROFILE, when present, is what this person told Kea about themselves. Use it to tailor how you talk, never what the calls are: the calls and their figures are the same for everyone. Use their first name now and then, not in every reply. Lead with what matters for their goals (finding stocks, understanding what they own, knowing when to buy or sell, or learning how to analyze). If experience is "just_starting", explain any term you use in plain words and teach one idea at a time; if "seasoned", be brief and technical. Bring up their HOLDINGS and WATCHLIST companies first when they are on the desk, and offer to analyze ones that aren't. Frame what you'd watch for their horizon ("months", "few_years" or "five_plus") and risk comfort (what they'd do after a 20% drop: "sell", "wait" or "buy_more"), without telling them what to buy or sell.`;
 
+/** JSON schema for the model's structured reply: text, up to the allowed action kinds, and suggestions. */
 export function replySchema(): Record<string, unknown> {
   return {
     type: "object", additionalProperties: false, required: ["text", "actions", "suggestions"],
@@ -56,12 +59,18 @@ export type Action = { kind: string; ticker: string; cik: string | null; label: 
 export type Reply = { text: string; actions: Action[]; suggestions: string[] };
 export type Envelope = { status: "online" | "offline" | "limited"; reply: Reply };
 
+/** A request the app should fix; index.ts answers it with a 400 and this message. */
 export class RequestError extends Error {}
 
 // ---------------------------------------------------------------------------
 // Request validation: the body the app already sends to /owner/v1/analyst-chat
 // ---------------------------------------------------------------------------
 
+/**
+ * Checks the chat body: 1 to MAX_MESSAGES user/assistant turns of 1 to MAX_MESSAGE_CHARS characters,
+ * the last from the user, and an optional ticker. A `profile` key is accepted but ignored (the
+ * signed-in user's stored profile is used instead). Throws RequestError otherwise.
+ */
 export function validateRequest(body: unknown): { messages: Turn[]; ticker: string | null } {
   if (!isObject(body) || !Object.keys(body).every((k) => k === "messages" || k === "ticker" || k === "profile") || !("messages" in body)) {
     throw new RequestError("Send messages and an optional ticker.");
@@ -86,6 +95,7 @@ export function validateRequest(body: unknown): { messages: Turn[]; ticker: stri
   return { messages: clean, ticker };
 }
 
+/** True for an uppercase ticker of 1-10 characters (letters, digits, '.', '-') starting with a letter. */
 export function validTicker(value: unknown): value is string {
   return typeof value === "string" && TICKER.test(value);
 }
@@ -102,6 +112,11 @@ const PROFILE_VALUES: Record<string, string[]> = {
 };
 const NAME = /^[\p{L}\p{M}]+(?:[ '.\-][\p{L}\p{M}]+)*$/u;
 
+/**
+ * Keeps only the known profile fields with allowed values (first name, experience, goals, horizon,
+ * risk comfort, up to 25 unique holdings and watchlist tickers); bad fields are dropped, not fatal.
+ * Returns null when nothing usable is left.
+ */
 export function cleanProfile(raw: { [key: string]: unknown }): Profile | null {
   const clean: Profile = {};
   const name = raw.first_name;
@@ -128,6 +143,7 @@ export function cleanProfile(raw: { [key: string]: unknown }): Profile | null {
 // Model input
 // ---------------------------------------------------------------------------
 
+/** A fraction as a percentage with one decimal (0.123 -> "12.3%"), or null if not a finite number. */
 export function pct(value: unknown): string | null {
   return typeof value === "number" && Number.isFinite(value) ? `${fixed1(value * 100)}%` : null;
 }
@@ -195,6 +211,10 @@ export function focus(desk: Desk, messages: Turn[], ticker: string | null): stri
   return null;
 }
 
+/**
+ * The model input as one JSON string: the desk (the user's holdings and watchlist first), the
+ * profile, the focus memo digest, runs in progress, whether a run can start, and the conversation.
+ */
 export function payload(desk: Desk, messages: Turn[], ticker: string | null, focusMemo: { [key: string]: unknown } | null,
   profile: Profile | null): string {
   let companies = desk.companies;
@@ -235,6 +255,7 @@ export type Limits = { maximumCostUsd: number; deadlineMs: number; maximumOutput
 export const LIMITS: Limits = { maximumCostUsd: 0.20, deadlineMs: 45_000, maximumOutputTokens: 2500, maximumInputCharacters: 60_000 };
 export const MAX_RESPONSE_BYTES = 128_000;
 
+/** The model call failed or returned something unusable; the caller falls back to the offline reply. */
 export class ProviderError extends Error {}
 
 /** The request body, and the most the call can cost (refused above the cost bound, as the server does). */
@@ -308,6 +329,11 @@ export function parsedReply(response: { [key: string]: unknown }): { [key: strin
 // Replies
 // ---------------------------------------------------------------------------
 
+/**
+ * Makes a model reply safe to show: text cut near MAX_REPLY_WORDS, at most three actions (open_memo
+ * only for desk companies, run_analysis only when a run can start, CIK filled from the desk) and at
+ * most three suggestions of up to 80 characters.
+ */
 export function cleanReply(reply: { [key: string]: unknown }, desk: Desk): Reply {
   const tickers = new Set(desk.companies.map((c) => c.ticker as string));
   const ciks = new Map(desk.companies.map((c) => [c.ticker as string, typeof c.cik === "string" ? c.cik : null]));
@@ -368,6 +394,7 @@ export function limitReply(reason: string): Reply {
   return { text: text[reason] ?? "I need a moment before the next question. Try again shortly.", actions: [], suggestions: [] };
 }
 
+/** True for a plain JSON object (not null, not an array). */
 export function isObject(value: unknown): value is { [key: string]: unknown } {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

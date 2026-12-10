@@ -1,4 +1,7 @@
-"""Keep a short history of reported quarterly figures from exact SEC earnings exhibits."""
+"""Keep a short history of reported quarterly figures from exact SEC earnings exhibits.
+
+Design: docs/design/company-research.md
+"""
 
 from datetime import timedelta
 from decimal import Decimal
@@ -223,6 +226,13 @@ class OwnerEarningsArchive:
             return []
 
     def retain_verified(self, reported):
+        """Add a verified earnings headline to the issuer's archive; return the latest 4 releases.
+
+        An older or same-dated release never replaces a newer one for the same
+        period; for the same filing it may only add missing fields (EPS, gross
+        profit, operating income, outlook, distributions, guidance).
+        The archive directory is locked exclusively while writing.
+        """
         if not isinstance(reported, EarningsHeadline) or reported.source.filing.cik not in _SYMBOLS_BY_CIK:
             raise ValueError("A prepared issuer earnings exhibit is required.")
         filing = reported.source.filing

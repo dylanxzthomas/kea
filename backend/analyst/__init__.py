@@ -7,4 +7,6 @@ and checks every figure a write-up cites.
 
 Design and test results: docs/ANALYST-ARCHITECTURE-PROPOSAL.md.
 Build order: docs/ANALYST-BUILD-PLAN.md.
+
+Design: docs/design/analyst.md
 """

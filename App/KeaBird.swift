@@ -1,3 +1,14 @@
+//
+//  KeaBird.swift
+//  Kea
+//
+//  Kea's bird mark and the pieces built on it: the bird shape and avatar, the character sheet, the
+//  custom bottom tab bar (`KeaTabBar`) that replaces the hidden system bar, the analyst personas and
+//  `KeaSymbol`. Pure drawing and navigation chrome; no data of its own.
+//  Design: docs/ui/design-system.md
+//  Design: docs/ui/navigation.md
+//
+
 import SwiftUI
 
 /// Kea's approved one-piece bird (scripts/render_brand.swift), with an eye so it reads as a
@@ -374,6 +385,7 @@ enum KeaPersona: String, CaseIterable, Identifiable {
     }
 }
 
+/// The bird avatar ringed in a persona's tint with that persona's badge in the top corner.
 struct KeaPersonaAvatar: View {
     let persona: KeaPersona
     var size: CGFloat = 36

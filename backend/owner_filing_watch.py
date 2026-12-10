@@ -1,4 +1,7 @@
-"""Durable private filing monitoring using the existing single research worker."""
+"""Durable private filing monitoring using the existing single research worker.
+
+Design: docs/design/monitoring-and-alerts.md
+"""
 from datetime import timedelta
 import json
 import os
@@ -216,6 +219,12 @@ class OwnerFilingWatch:
                 temp.unlink(missing_ok=True)
 
     def _checked(self, state):
+        """Poll the SEC for every watch batch and return the next checkpoint state.
+
+        Adds newly seen filings as `pending` (eligible for a draft) or `filing_available`
+        (notice only), keeps at most 100 items, and schedules the next check in 30
+        minutes when every issuer was verified, otherwise 15.
+        """
         started = state["started_at"] or self.now()
         window = _stamp(_instant(started).replace(hour=0, minute=0, second=0, microsecond=0))
         monthly_candidates = []
@@ -476,6 +485,11 @@ class OwnerFilingWatch:
         return None
 
     def _admit(self, assistant, item):
+        """Try to submit a research job for a pending filing; return the item's new status.
+
+        Returns `ready`, `admitted`, `pending` (retry next tick), `budget_exhausted` or
+        `needs_source_selection`. Shares the assistant's admission lock with explicit Create.
+        """
         if self._existing(assistant, item):
             return "ready"
         # Share admission ordering with explicit Create.
@@ -511,6 +525,7 @@ class OwnerFilingWatch:
             return "admitted"
 
     def _retry(self, assistant, item):
+        """Submit one retry for an admitted filing whose single job is eligible under `filing_watch_retry_parent`."""
         event_id, symbol = item["event_id"], item["symbol"]
         policy = self.policies.get(COMPANY_BY_SYMBOL[symbol]["cik"])
         if (policy is None or policy.rule_for(item["form"]) is None
@@ -531,6 +546,11 @@ class OwnerFilingWatch:
                 return
 
     def tick(self, assistant):
+        """Run one watch step: poll the SEC if due (or if watch symbols were added), then admit or retry work.
+
+        Pending items are admitted in priority order (periodic reports and earnings
+        releases first); the checkpoint is saved after each status change.
+        """
         state = self._load()
         known = {symbol for issuer in state["issuers"] for symbol in issuer["symbols"]}
         added_issuers = any(symbol not in known for batch in WATCH_BATCHES for symbol in batch)
@@ -675,6 +695,7 @@ class OwnerFilingWatch:
         return figures
 
     def _visible_items(self, assistant, state, monthly, read_at):
+        """Pick up to 30 items to show: the newest notices plus the newest ready draft and newest reported figure."""
         def filing_order(item):
             return item["published_at"], item["event_id"]
 
@@ -714,6 +735,11 @@ class OwnerFilingWatch:
         return sorted(visible[:VISIBLE_ITEMS], key=filing_order, reverse=True)
 
     def snapshot(self, assistant):
+        """Return the `owner-filing-watch-v1` receipt from the checkpoint without contacting the SEC.
+
+        Item status is re-derived from retained drafts and job state; budget status is
+        `exhausted` when the balance is below the cheapest policy's maximum run cost.
+        """
         state = self._load()
         monthly = self._project_tsm_monthly(state)
         items = self._visible_items(assistant, state, monthly, _instant(self.now()))

@@ -1,4 +1,7 @@
-"""Prepare and serve one private final-prospectus revenue receipt without model I/O."""
+"""Prepare and serve one private final-prospectus revenue receipt without model I/O.
+
+Design: docs/design/company-research.md
+"""
 import argparse
 from contextlib import contextmanager
 from datetime import date
@@ -197,6 +200,7 @@ class OwnerAnnualReport:
         self.now = now
 
     def report(self):
+        """Return the ANT annual revenue receipt, status 'unavailable' if missing or no longer verified."""
         try:
             data = _read_receipt(self.directory)
         except FileNotFoundError:
@@ -207,6 +211,7 @@ class OwnerAnnualReport:
                 "status": "available" if report is not None else "unavailable", "report": report}
 
     def quarterly_prospectus(self):
+        """Return the ANT quarterly prospectus receipt, status 'unavailable' if missing or no longer verified."""
         try:
             data = _read_receipt(self.directory, _QUARTERLY_NAME)
         except FileNotFoundError:
@@ -240,6 +245,7 @@ def prepare_annual_report(directory: Path, *, filing_id: str, sec_client: SECCli
 
 
 def main(argv=None):
+    """CLI: verify the installed receipt, or --prepare it from SEC, or --install-from a staging directory."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--directory", type=Path, required=True)
     parser.add_argument("--filing-id", help="Canonical exact final ANT SEC filing identity")

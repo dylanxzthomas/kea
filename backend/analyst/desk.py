@@ -7,6 +7,8 @@ Labels come from rank, so every read re-ranks the whole set against the stored
 baseline. One worker thread runs one analysis at a time; run state is a small JSON
 file so a restart shows what happened. A run interrupted by a restart is marked
 failed, never silently retried (it would spend again).
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -143,6 +145,7 @@ class AnalystDesk:
         return memos
 
     def memo(self, ticker: str):
+        """One published memo, re-priced and re-ranked, with valuation cross-checks attached; None if unpublished."""
         if not valid_ticker(ticker):
             raise ValueError("Invalid ticker.")
         from .crosscheck import attach  # valuation cross-checks beside the published call
@@ -190,6 +193,8 @@ class AnalystDesk:
             pass  # a trace never decides whether a call is published
 
     def desk(self) -> dict:
+        """The analyst-desk-v1 payload: every memo as a desk row sorted by implied minus required return
+        (memos without an implied return last), recent runs, budget status and the coverage the pipeline offers."""
         memos = self._memos()
         def edge(m):
             implied = m.get("implied_annual_return")
@@ -216,6 +221,8 @@ class AnalystDesk:
         return row
 
     def budget_status(self) -> dict:
+        """Remaining dollars, the per-analysis estimate and whether it can be covered; can_run is False
+        when no budget or pipeline is configured."""
         if self.budget is None or self.pipeline is None:
             return {"remaining_usd": None, "per_analysis_usd_estimate": None, "can_run": False}
         remaining = self.budget.remaining()
@@ -242,6 +249,7 @@ class AnalystDesk:
         _write_json(self._runs_path, {"schema_version": "analyst-runs-v1", "runs": list(self._runs.values())})
 
     def run(self, ticker: str):
+        """A copy of the latest run record for a ticker, or None."""
         if not valid_ticker(ticker):
             raise ValueError("Invalid ticker.")
         with self._lock:
@@ -249,6 +257,9 @@ class AnalystDesk:
             return dict(run) if run else None
 
     def start_run(self, ticker: str, cik) -> dict:
+        """Queue an analysis and wake the worker. Raises RunRefused (message safe to show) when runs are
+        disabled, another run is active (one at a time), the company is outside coverage without a CIK
+        or with a mismatched one, or the budget can't cover the estimate."""
         if not valid_ticker(ticker) or (cik is not None and not valid_cik(cik)):
             raise ValueError("Invalid ticker or CIK.")
         if self.pipeline is None or self.budget is None:
@@ -367,6 +378,7 @@ class AnalystDesk:
             self.run_once(run)
 
     def close(self) -> None:
+        """Stop the worker and price threads; waits up to 2 seconds for the analysis worker only."""
         with self._lock:
             self._closing = True
             self._wake.notify_all()

@@ -2,6 +2,8 @@
 
 No acquisition, model, environment, persistence or executable entry point. The
 shared record identity is stable when source_discovery runs as __main__.
+
+Design: docs/design/data-sources.md
 """
 from __future__ import annotations
 
@@ -11,10 +13,12 @@ from .documents import MAX_NORMALIZED_CHARACTERS
 
 
 class DiscoveryError(ValueError):
+    """Raised when a literal passage search request is out of bounds."""
     pass
 
 
 def validate_discovery(query, maximum_matches=5, snippet_characters=1200):
+    """Validate a literal search: 2-200 character query, 1-5 matches, 200-1,200 snippet characters."""
     if (not isinstance(query, str) or not 2 <= len(query) <= 200 or not query.strip()
             or any((ord(c) < 32 and c not in "\t\n") or ord(c) == 127 for c in query)):
         raise DiscoveryError("Use a literal, nonblank heading or phrase of 2 through 200 Unicode code points.")
@@ -30,6 +34,7 @@ def validate_discovery(query, maximum_matches=5, snippet_characters=1200):
 
 @dataclass(frozen=True)
 class LiteralMatch:
+    """One literal match: its character range and the surrounding snippet."""
     start_character: int
     end_character: int
     snippet_start_character: int
@@ -39,6 +44,7 @@ class LiteralMatch:
 
 @dataclass(frozen=True)
 class DiscoveredDocument:
+    """Result of a literal search over one normalized filing, with source hashes and matches."""
     source_url: str
     published_at: str
     retrieved_at: str

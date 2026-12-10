@@ -1,4 +1,7 @@
-"""Offline, explicit same-grant handoff preparation; never starts a service."""
+"""Offline, explicit same-grant handoff preparation; never starts a service.
+
+Design: docs/design/backend-services.md
+"""
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
@@ -136,6 +139,7 @@ def _jobs(path):
 
 @dataclass
 class Inputs:
+    """Validated handoff inputs: runtime config, templates, file hashes, legacy ledgers, ceiling and end date."""
     path: Path
     raw: dict
     config: runtime.RuntimeConfig
@@ -382,6 +386,7 @@ def prepare(config_path, *, legacy_cost_dbs, overall_ceiling, successor_end, des
 
 
 def main(argv=None, *, out=None, err=None):
+    """CLI: preview a handoff (default) or --prepare it; exit 0 when ready, 2 when not ready, 1 on error."""
     out,err = out or sys.stdout,err or sys.stderr
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config',type=Path,required=True)

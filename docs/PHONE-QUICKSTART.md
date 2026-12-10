@@ -1,5 +1,7 @@
 # Kea on iPhone
 
+> **Stale (December 10, 2026).** The private desk and linked accounts moved; see [settings](ui/settings.md) and [portfolio](ui/portfolio.md). Status of every doc: [docs index](README.md).
+
 Open **Portfolio → Linked accounts** to see your brokerage accounts. See [build status](BUILD-STATUS.md) for the current iPhone installation.
 
 ## The three pieces

@@ -3,6 +3,8 @@
   python3 scripts/render_kea_character.py   # writes brand/assets/kea-character/*.svg
 
 The app draws the same moods live in App/KeaBird.swift; these are the static brand versions.
+
+Design: docs/design/operations.md
 """
 from pathlib import Path
 
@@ -28,6 +30,7 @@ MOODS = {
 
 
 def accent(kind: str, color: str) -> str:
+    """SVG fragment for a mood's corner badge glyph (or the outer ring for 'ring'); '' if none."""
     badge = f'<circle cx="204" cy="52" r="26" fill="{MIDNIGHT}"/>'
     glyph = {
         "up": f'<path d="M193 63 L215 41 M200 41 H215 V56" stroke="{color}" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -43,6 +46,7 @@ def accent(kind: str, color: str) -> str:
 
 
 def svg(name: str) -> str:
+    """Complete 256x256 SVG of the Kea character in the given mood."""
     ring, tilt, dy, eye, kind = MOODS[name]
     eye_mark = ('<circle cx="95.6" cy="35.1" r="3.6" fill="{0}"/>'.format(MIDNIGHT) if eye
                 else f'<path d="M91.5 36 Q95.6 39.5 99.7 36" stroke="{MIDNIGHT}" stroke-width="2.2" fill="none" stroke-linecap="round"/>')
@@ -69,6 +73,7 @@ PERSONAS = {
 
 
 def persona_svg(name: str) -> str:
+    """Idle character SVG with a persona-coloured ring and corner badge."""
     ring, glyph = PERSONAS[name]
     base = svg("idle").replace(f'stroke="{EDGE}" stroke-width="6" stroke-opacity="0.8"', f'stroke="{ring}" stroke-width="7" stroke-opacity="0.95"')
     badge = f'<circle cx="204" cy="52" r="26" fill="{MIDNIGHT}"/>' + glyph.replace("{c}", ring).replace("{m}", MIDNIGHT)

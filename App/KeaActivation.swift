@@ -1,3 +1,13 @@
+//
+//  KeaActivation.swift
+//  Kea
+//
+//  Retention and activation analytics: `KeaSession` sends `app_opened` and `app_backgrounded` and
+//  measures launch time; `KeaActivation` sends `core_action` every time and `activated` once per
+//  install. Dates are kept in UserDefaults (`kea.analytics.*`).
+//  Design: docs/design/accounts-analytics-growth.md
+//
+
 import Foundation
 import os
 
@@ -37,6 +47,9 @@ enum KeaSession {
         if label == "first_frame", launchMilliseconds == nil { launchMilliseconds = ms }
     }
 
+    /// Starts a session and sends `app_opened` with first-open, open count, days since install,
+    /// hours since the last open, source and (once) launch milliseconds. Ignored until analytics is
+    /// ready or while a session is already running.
     static func didBecomeActive(now: Date = .now, defaults: UserDefaults = .standard) {
         guard analyticsReady, startedAt == nil else { return }
         startedAt = now
@@ -61,6 +74,7 @@ enum KeaSession {
         KeaAnalytics.shared.track("app_opened", properties)
     }
 
+    /// Ends the session, sends `app_backgrounded` with its length and flushes analytics.
     static func didEnterBackground(now: Date = .now) {
         guard let started = startedAt else { return }
         startedAt = nil
@@ -68,6 +82,7 @@ enum KeaSession {
         KeaAnalytics.shared.flush()
     }
 
+    /// Calendar days since the first recorded open.
     static func daysSinceInstall(now: Date = .now, defaults: UserDefaults = .standard) -> Int {
         days(from: (defaults.object(forKey: installKey) as? Date) ?? now, to: now)
     }
@@ -88,6 +103,8 @@ enum KeaActivation {
     /// Set by the app to tell Supabase the referral activated (kept out of this file so it stays Foundation-only).
     static var afterFirstActivation: (() -> Void)?
 
+    /// Sends `core_action`; the first time on this install also sends `activated` and calls
+    /// `afterFirstActivation`.
     static func record(_ trigger: Trigger, _ properties: [String: AnalyticsValue] = [:], defaults: UserDefaults = .standard) {
         var props = properties
         props["trigger"] = .string(trigger.rawValue)

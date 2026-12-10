@@ -1,5 +1,16 @@
+//
+//  OwnerConnectionPolicy.swift
+//  Kea
+//
+//  Validates the owner-server base URL: loopback (127.0.0.1/localhost, http or https) is accepted as-is;
+//  anything else must be a canonical HTTPS origin on a caller-supplied allowlist of at most 8 entries.
+//  Used when building owner connections (OwnerConnectionImport, OwnerResearchStore).
+//  Design: docs/design/ios-app.md
+//
+
 import Foundation
 
+/// The one failure the policy reports: the address is neither loopback nor an allowed HTTPS origin.
 enum OwnerConnectionPolicyError: LocalizedError {
     case invalidEndpoint
     var errorDescription: String? { "Choose a loopback owner server or an explicitly configured canonical HTTPS origin." }

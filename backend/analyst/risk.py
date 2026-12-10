@@ -2,6 +2,8 @@
 
 Both are conventions applied the same way to every company, so that neither
 the market level nor a company's riskiness is left to a model's disposition.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 

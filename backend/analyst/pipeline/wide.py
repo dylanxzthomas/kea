@@ -11,6 +11,8 @@ the latest results release of competitors. Everything is fetched once.
 
 Each document carries a "short" prefix for its note ids, a note "cap" and a
 "focus" telling the reader what it is being read for.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -73,11 +75,13 @@ def _simple(cik: str, kind: str, row: dict, short: str, cap: int, extra: dict | 
 
 
 def prior_annual_report(cik: str, rows: list[dict]) -> dict | None:
+    """The second most recent 10-K (id prefix PA, 30-note cap), fetched once; None if there is only one."""
     annual = [r for r in rows if r["form"] == "10-K"]
     return _simple(cik, "prior-annual-report", annual[1], "PA", 30) if len(annual) > 1 else None
 
 
 def proxy_statement(cik: str, rows: list[dict]) -> dict | None:
+    """The most recent DEF 14A in `rows` (id prefix PX, 25-note cap), fetched once; None if there is none."""
     row = next((r for r in rows if r["form"] == "DEF 14A"), None)
     return _simple(cik, "proxy-statement", row, "PX", 25) if row else None
 

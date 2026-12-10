@@ -1,4 +1,7 @@
-"""Reconstruct NVIDIA's issuer-defined free cash flow from its FY2026 10-K."""
+"""Reconstruct NVIDIA's issuer-defined free cash flow from its FY2026 10-K.
+
+Design: docs/design/data-sources.md
+"""
 
 from decimal import Decimal
 import re

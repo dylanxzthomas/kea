@@ -1,4 +1,7 @@
-"""Durable local-pilot cost reservations. No provider calls or environment reads."""
+"""Durable local-pilot cost reservations. No provider calls or environment reads.
+
+Design: docs/design/backend-services.md
+"""
 from contextlib import closing
 from datetime import datetime, timezone
 from decimal import Decimal, localcontext
@@ -12,6 +15,7 @@ OPEN_ENDED_SCHEMA_VERSION = 2
 
 
 class BudgetError(ValueError):
+    """Raised when a budget operation would break the cap, period or ledger rules."""
     pass
 
 
@@ -190,6 +194,11 @@ class PilotBudgetLedger:
         return _stamp(self.start) <= instant and (self.open_ended or instant < _stamp(self.end))
 
     def reserve(self, call_id: str, maximum_usd: Decimal) -> str:
+        """Reserve `maximum_usd` for a new call ID and return the reservation ID.
+
+        Refused outside the budget period, for a reused call ID, or when reserved
+        maximums plus settled actuals would exceed the cap.
+        """
         if not isinstance(call_id, str) or not call_id.strip() or len(call_id) > 200:
             raise BudgetError('A bounded nonempty unique call ID is required.')
         maximum = _money(maximum_usd, positive=True)
@@ -214,6 +223,11 @@ class PilotBudgetLedger:
         return row
 
     def settle(self, reservation_id: str, measured_usd: Decimal) -> None:
+        """Record the measured cost of a reservation.
+
+        Settling again with the same amount is a no-op; a different amount raises.
+        Actuals above the reserved maximum are kept, not clamped.
+        """
         measured = _money(measured_usd)
         def operation():
             actual, state = self._reservation(reservation_id)
@@ -226,6 +240,7 @@ class PilotBudgetLedger:
         self._atomic(operation)
 
     def retain_unknown(self, reservation_id: str) -> None:
+        """Mark an unsettled reservation as 'unknown' so its full maximum stays counted against the cap."""
         def operation():
             _, state = self._reservation(reservation_id)
             if state != 'settled':

@@ -1,3 +1,17 @@
+//
+//  FilingAlertDelivery.swift
+//  Kea
+//
+//  Local filing notifications. `FilingAlert` plans which newly seen filings to announce from the
+//  filing monitor (`owner/v1/filing-watch`) and followed listings (`owner/v1/listing-watch`),
+//  keeping a baseline of seen filings so nothing repeats and the first read is quiet.
+//  `FilingAlertStore` holds the setting, topics and baseline (file in private owner storage) and
+//  delivers through `FilingAlertCenter` (UNUserNotificationCenter in the app). Also the
+//  notifications list, the listed-filing page a notification opens, and the settings toggle.
+//  Design: docs/design/monitoring-and-alerts.md
+//  Design: docs/ui/settings.md
+//
+
 import Foundation
 
 /// Local filing notifications from retained private monitor reads, during foreground use or an
@@ -11,6 +25,7 @@ enum FilingAlert {
     /// Remembered filing identities, shared between both filing watches.
     static let capacity = 400
 
+    /// Filing types the user can turn on or off.
     enum Kind: String, Codable, Equatable, CaseIterable, Identifiable {
         case earningsRelease, quarterlyReport, annualReport, monthlyRevenue, materialAgreement, leadershipChange
         var id: Self { self }
@@ -104,6 +119,7 @@ enum FilingAlert {
     /// One identifier per issuer filing, so a retry or a second share class replaces rather than repeats.
     static func identifier(eventID: String) -> String { prefix + eventID }
 
+    /// Notification userInfo for a monitored filing; read back by `route(from:)`.
     static func routing(symbol: String, eventID: String) -> [String: String] {
         ["kea.route": route, "symbol": symbol, "eventId": eventID]
     }
@@ -166,6 +182,7 @@ enum FilingAlert {
         }
     }
 
+    /// A 10-Q/10-K-style filing on a followed listing, if it links to a document (not the index page).
     static func periodicReport(for item: OwnerFilingWatch.Item, listing: SECListing) -> ListedReport? {
         guard item.status == .filingAvailable, SECListingStatementReceipt.comparisonPeriod(item.form) != nil,
               item.symbol == listing.symbol, issuer(of: item.eventId) == listing.cik, let day = item.filedDay else { return nil }
@@ -175,6 +192,7 @@ enum FilingAlert {
         return report.canOpen ? report : nil
     }
 
+    /// The original filing for an item on a listing, if it belongs to that issuer.
     static func originalReport(for item: OwnerFilingWatch.Item, listing: SECListing, now: Date) -> ListedReport? {
         guard issuer(of: item.eventId) == listing.cik, let day = item.filedDay else { return nil }
         let report = ListedReport(listing: listing, accession: String(item.eventId.suffix(20)), form: item.form,
@@ -182,6 +200,7 @@ enum FilingAlert {
         return report.matches(item, now: now) ? report : nil
     }
 
+    /// Rebuilds a listed report from notification userInfo; nil if any field is missing or invalid.
     static func listedReport(from userInfo: [AnyHashable: Any]) -> ListedReport? {
         guard userInfo.count == 9, userInfo["kea.route"] as? String == listedRoute,
               let symbol = userInfo["symbol"] as? String, let name = userInfo["name"] as? String,
@@ -204,6 +223,7 @@ enum FilingAlert {
         return (symbol, eventID)
     }
 
+    /// One local notification: id, title, body and routing info.
     struct Notice: Equatable {
         let identifier: String
         let title: String
@@ -212,6 +232,7 @@ enum FilingAlert {
         let eventID: String
     }
 
+    /// The notification text for one baseline entry.
     static func notice(for entry: Baseline.Entry, timeZone: TimeZone = .current, locale: Locale = .current) -> Notice {
         let published = OwnerFilingCheckValidator.timestamp(entry.publishedAt, dateAllowed: true)
         var style = Date.FormatStyle(date: .abbreviated, time: entry.publishedAt.count == 10 ? .omitted : .shortened)
@@ -378,6 +399,7 @@ enum FilingAlert {
         return published > baseline
     }
 
+    /// TSMC monthly revenue items, when the monitor has checked TSMC.
     static func monthlyEvidence(in watch: OwnerFilingWatch?, now: Date) -> [OwnerFilingWatch.Item] {
         guard let watch, watch.status == .active,
               watch.issuers.contains(where: { $0.cik == "0001046179" && $0.symbols.contains("TSM") && $0.checkedAt != nil }) else { return [] }
@@ -385,6 +407,8 @@ enum FilingAlert {
         return items.filter { $0.verifiedMonthlyRevenue(now: now) != nil }
     }
 
+    /// Like `plan`, for followed listings: returns the next baseline and the entries to deliver.
+    /// A newly followed listing is recorded quietly.
     static func planListed(_ receipt: SECListingWatchReceipt, origin: String, baseline previous: Baseline?, now: Date,
                            deliver: Bool = true, topics: Set<Kind> = Topics.defaults,
                            monthlyEvidence: [OwnerFilingWatch.Item] = []) -> (baseline: Baseline, deliver: [Baseline.Entry]) {
@@ -465,6 +489,7 @@ enum FilingAlert {
     }
 }
 
+/// Notification permission as Kea needs it.
 enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
 
 /// The notification seam; the app uses UNUserNotificationCenter, the check uses a fake.
@@ -476,7 +501,10 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
     func add(_ notice: FilingAlert.Notice) async throws
 }
 
+/// The filing-alert setting and baseline. Reads are queued and processed one at a time; turning
+/// the setting on or off clears the baseline so the next read starts quietly.
 @MainActor final class FilingAlertStore: ObservableObject {
+    /// The result of the last processed read, shown under the setting.
     enum Outcome: Equatable {
         case baselineRecorded(Date)
         case delivered(count: Int, at: Date)
@@ -571,6 +599,7 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
         defaults.set(value, forKey: Self.enabledKey)
     }
 
+    /// Up to 40 sent notifications for this server origin, newest first.
     func recentNotifications(origin: String?) -> [FilingAlert.Baseline.Entry] {
         guard let origin, let baseline, baseline.origin == origin, baseline.version == 1 else { return [] }
         return Array(baseline.entries.filter { $0.state == .sent }.sorted {
@@ -586,6 +615,8 @@ enum FilingAlertAuthorization: Equatable { case notDetermined, denied, allowed }
         await enqueue(.curated(receipt), scope: scope, isCurrent: isCurrent)
     }
 
+    /// Call after a successful listing-watch read. Skipped when there is nothing followed and nothing
+    /// recorded.
     func observeListed(_ receipt: SECListingWatchReceipt, scope: FilingAlert.Scope?, monthlyWatch: OwnerFilingWatch? = nil,
                        isCurrent: @escaping () -> Bool = { true }) async {
         guard !receipt.results.isEmpty || baseline?.listedChecks?.isEmpty == false else { return }
@@ -688,6 +719,7 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
+/// The list of recent filing notifications, each opening its filing.
 struct FilingNotificationsView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var reader: ResearchStore
@@ -748,6 +780,7 @@ struct FilingNotificationsView: View {
     }
 }
 
+/// The page a followed-listing notification opens: the filing and links to the listing.
 struct ListedFilingNotificationPage: View {
     let report: FilingAlert.ListedReport
     let origin: AppTab
@@ -1077,6 +1110,7 @@ struct ListedFilingNotificationPage: View {
     }
 }
 
+/// `FilingAlertCenter` over UNUserNotificationCenter. Only Kea's filing identifiers are listed.
 @MainActor final class SystemFilingAlertCenter: FilingAlertCenter {
     private let center = UNUserNotificationCenter.current()
 

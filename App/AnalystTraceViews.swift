@@ -1,3 +1,13 @@
+//
+//  AnalystTraceViews.swift
+//  Kea
+//
+//  `AnalystTraceView`: the developer view of how one call was built (steps, cost, roles, cases,
+//  calculation and checks), from `owner/v1/analyst-trace`.
+//  Design: docs/ui/kea-analyst.md
+//  Design: docs/design/analyst.md
+//
+
 import SwiftUI
 
 /// How a call was built, step by step: what was read, what it cost, what each role said, the

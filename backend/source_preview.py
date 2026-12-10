@@ -1,4 +1,7 @@
-"""Explicit source-only selection preview; default CLI validates without I/O."""
+"""Explicit source-only selection preview; default CLI validates without I/O.
+
+Design: docs/design/data-sources.md
+"""
 from __future__ import annotations
 
 import argparse
@@ -18,11 +21,13 @@ from .source_documents import (DocumentWindow, ExhibitSelection, acquire_current
 
 
 class PreviewError(ValueError):
+    """Raised when a source preview config or request is invalid."""
     pass
 
 
 @dataclass(frozen=True)
 class PreviewConfig:
+    """Operator plan to preview a window of one filing's text before selecting it for research."""
     company_symbol: str
     filing_id: str
     source_basis: str
@@ -145,6 +150,7 @@ def preview(config: PreviewConfig, *, metadata_service, document_client) -> dict
 
 
 def main(argv=None, *, out=None, err=None, environment=None) -> int:
+    """CLI: validate a preview plan (dry run by default); with --fetch, print a bounded excerpt of the filing. Never calls a model."""
     out, err = out or sys.stdout, err or sys.stderr
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--symbol", required=True)

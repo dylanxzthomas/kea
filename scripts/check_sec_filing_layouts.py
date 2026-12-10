@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Check explicit SEC layout cases through the same source-only gate as Kea."""
+"""Check explicit SEC layout cases through the same source-only gate as Kea.
+
+Design: docs/design/testing-and-ci.md
+"""
 from dataclasses import asdict
 import argparse
 import json
@@ -23,6 +26,7 @@ MAX_CASES = 32
 
 
 def read_json(path):
+    """Read a JSON file of at most 64 KB."""
     with path.open("rb") as stream:
         contents = stream.read(MAX_INPUT_BYTES + 1)
     if len(contents) > MAX_INPUT_BYTES:
@@ -31,6 +35,7 @@ def read_json(path):
 
 
 def selection_rule(specification):
+    """Build a SelectionRule (and its PassageRules) from a JSON rule specification."""
     passages = []
     for fields in specification["passages"]:
         fields = dict(fields)
@@ -45,6 +50,11 @@ def selection_rule(specification):
 
 
 def check_case(case, rule, sec, documents, source_basis):
+    """Run one layout case through the live source gate and return a JSON-ready receipt.
+
+    `observed` is 'ready', the gate's reason code, or 'source_error'; a ready
+    selection is also replayed to confirm the passages are exact.
+    """
     symbol = case["symbol"]
     filing_id = f"sec:{COMPANY_BY_SYMBOL[symbol]['cik']}:{case['accession']}"
     receipt = {"symbol": symbol, "filing_id": filing_id, "rule": rule.rule_id,
@@ -74,6 +84,7 @@ def check_case(case, rule, sec, documents, source_basis):
 
 
 def verify_replay(acquired):
+    """Re-fetch the exhibit index and passage windows and raise ValueError unless they match exactly."""
     source = acquired.selection.source
     documents = acquired.document_client
     if source.indexed_document is not None:
@@ -89,6 +100,11 @@ def verify_replay(acquired):
 
 
 def main(argv=None):
+    """CLI: check the selected reference cases (at most 32) against live SEC data.
+
+    Prints one JSON line per case. Exit 0 when every case matches its expected
+    result, 1 on any mismatch, 2 on invalid input.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sec-config", type=Path, required=True,
                         help="Existing private runtime manifest supplying the established SEC contact and source basis")

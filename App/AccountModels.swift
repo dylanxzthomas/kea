@@ -1,3 +1,13 @@
+//
+//  AccountModels.swift
+//  Kea
+//
+//  Value types for accounts and onboarding: the Supabase session, auth errors with user-facing
+//  copy, the investor profile, onboarding flow/variant assignment, recorded answers and invite-link
+//  parsing. Used by AccountStore, AccountAuthClient and the onboarding views.
+//  Design: docs/design/accounts-analytics-growth.md
+//
+
 import Foundation
 
 // MARK: - Session
@@ -16,6 +26,7 @@ struct AccountSession: Codable, Equatable, Sendable {
     func needsRefresh(now: Date = .now) -> Bool { now.timeIntervalSince1970 >= expiresAt - 60 }
 }
 
+/// Every sign-in failure the funnel can show. `errorDescription` is the exact on-screen text.
 enum AccountAuthError: LocalizedError, Equatable {
     case notConfigured
     case invalidEmail
@@ -63,6 +74,7 @@ struct InvestorProfile: Codable, Equatable, Sendable {
 
 // MARK: - Onboarding
 
+/// `.referral` when the user arrived through an invite link or code; `.standard` otherwise.
 enum OnboardingFlow: String, Codable, Sendable { case standard = "default", referral }
 
 /// The A/B arm a new user lands in. Assigned once before the first screen, persisted, recorded on
@@ -95,6 +107,8 @@ struct OnboardingAnswer: Codable, Equatable, Sendable {
     let skipped: Bool
 }
 
+/// What `referral_preview` returns for a valid invite code: the inviter's first name and the
+/// tickers on their watchlist, offered as a starting list.
 struct ReferralPreview: Codable, Equatable, Sendable {
     let inviterFirstName: String?
     let tickers: [String]
@@ -103,6 +117,7 @@ struct ReferralPreview: Codable, Equatable, Sendable {
 /// Where a referral came from: an invite link (deep link or https) or a typed code.
 enum ReferralSource: String, Codable, Sendable { case link, code }
 
+/// Parsing and normalising invite codes from deep links, universal links and typed input.
 enum InviteLink {
     /// `kea://invite/CODE`, or `<InviteBaseURL>/CODE` (e.g. https://kea.app/i/CODE).
     static func code(from url: URL, inviteBase: URL?) -> String? {

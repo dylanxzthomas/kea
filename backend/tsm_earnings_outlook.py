@@ -1,4 +1,7 @@
-"""Read TSMC's quarterly results and outlook from the original EX-99.1."""
+"""Read TSMC's quarterly results and outlook from the original EX-99.1.
+
+Design: docs/design/data-sources.md
+"""
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -24,6 +27,7 @@ MAX_EXHIBIT_BYTES = 96_000
 
 @dataclass(frozen=True)
 class Release:
+    """A known TSMC quarterly earnings release: its 6-K filing and the EX-99.1 exhibit to read."""
     period_end: str
     fiscal_quarter: int
     filing: FilingIdentity
@@ -31,6 +35,7 @@ class Release:
 
     @property
     def source_url(self):
+        """SEC archive URL of the release exhibit."""
         return self.filing.document_url(self.selection.filename)
 
 
@@ -58,6 +63,7 @@ def _one(pattern, text):
 
 
 def acquire_tsm_earnings(slot, documents):
+    """Fetch the filing index, bind the expected exhibit, then fetch the exhibit for one release slot."""
     release = TSM_EARNINGS_RELEASES[slot]
     filing = release.filing
     index, read_at = documents._acquire(filing.index_url, published_at=filing.published_at, max_bytes=MAX_INDEX_BYTES)
@@ -67,6 +73,12 @@ def acquire_tsm_earnings(slot, documents):
 
 
 def extract_tsm_earnings(slot, response: FetchResponse, *, retrieved_at):
+    """Read reported results and next-quarter guidance from a TSMC EX-99.1 response.
+
+    The text must name the exact quarter, the TIFRS consolidated basis and
+    NYSE: TSM; every value is range-checked. Returns a
+    sec-tsm-quarterly-earnings-v1 dict; raises ValueError on any mismatch.
+    """
     release = TSM_EARNINGS_RELEASES[slot]
     filed = _stamp(release.filing.published_at, allow_date=True)
     if (response.status != 200 or response.final_url != release.source_url or not 0 < len(response.body) <= MAX_EXHIBIT_BYTES

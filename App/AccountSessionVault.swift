@@ -1,3 +1,13 @@
+//
+//  AccountSessionVault.swift
+//  Kea
+//
+//  Persists the signed-in `AccountSession` as one generic-password Keychain item, readable after
+//  first unlock and never synced. `.device` is the real vault; `.memory()` is used by Debug's
+//  fake funnel and native checks. Owned by AccountStore.
+//  Design: docs/design/accounts-analytics-growth.md
+//
+
 import Foundation
 import Security
 
@@ -10,6 +20,7 @@ struct AccountSessionVault: Sendable {
 
     static let device = AccountSessionVault(read: { Keychain.read() }, write: { Keychain.write($0) }, remove: { Keychain.remove() })
 
+    /// A vault that keeps the session only for the life of the process.
     static func memory() -> AccountSessionVault {
         let box = Box()
         return AccountSessionVault(read: { box.value }, write: { box.value = $0 }, remove: { box.value = nil })

@@ -1,4 +1,7 @@
-"""Read TSMC's same-month revenue comparison from an exact SEC 6-K primary."""
+"""Read TSMC's same-month revenue comparison from an exact SEC 6-K primary.
+
+Design: docs/design/data-sources.md
+"""
 from calendar import monthrange
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -36,12 +39,14 @@ _COLUMNS = ((0, 3), (3, 6), (6, 8), (9, 11))
 
 @dataclass(frozen=True)
 class ReportedMonthRevenue:
+    """One month's net revenue as printed (thousands of TWD) and the month end."""
     period_end: date
     amount: Decimal
 
 
 @dataclass(frozen=True)
 class TSMMonthlyRevenue:
+    """A month's revenue and the same month a year earlier, from one TSMC 6-K, with source receipt."""
     source: FilingIdentity
     retrieved_at: str
     raw_sha256: str

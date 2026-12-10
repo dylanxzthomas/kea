@@ -1,3 +1,14 @@
+//
+//  CompanyMarket.swift
+//  Kea
+//
+//  Company market data, Foundation only: the validated price snapshot (`MarketSnapshot`) from
+//  `owner/v1/market` and `owner/v1/quotes`, the benchmark comparison (`MarketBenchmark`),
+//  watchlist movers, the price effect on holdings (`PortfolioPriceChanges`), filing markers on the
+//  chart and formatting/scrub helpers. Views are in CompanyMarketViews.swift.
+//  Design: docs/design/company-research.md
+//
+
 import Foundation
 
 // Company market data — the decoded, validated shape of one price response.
@@ -11,6 +22,7 @@ import Foundation
 // Nothing here performs a request. A response that fails validation is never shown, and no
 // value is estimated, interpolated or carried over from another company, range or feed.
 
+/// The chart ranges the market route accepts.
 enum MarketRange: String, CaseIterable, Codable, Identifiable, Sendable {
     case day = "1D", week = "1W", month = "1M", quarter = "3M", year = "1Y"
 
@@ -67,6 +79,7 @@ struct MarketDecimal: Decodable, Equatable, Sendable {
     var double: Double { NSDecimalNumber(decimal: value).doubleValue }
 }
 
+/// Why a market response was rejected during validation.
 enum MarketDataError: Error, Equatable, LocalizedError {
     case invalidNumber
     case mismatchedTicker
@@ -89,6 +102,8 @@ enum MarketDataError: Error, Equatable, LocalizedError {
 /// identity it can't confirm). Shown as the compact no-price state, never as a failure or a price.
 struct MarketPathUnavailable: Error, Equatable {}
 
+/// One validated price response for one ticker and range: latest trade, change against the
+/// previous close, chart points and availability.
 struct MarketSnapshot: Equatable, Sendable {
     struct Point: Equatable, Sendable, Identifiable {
         let time: Date
@@ -164,6 +179,8 @@ struct MarketSnapshot: Equatable, Sendable {
     }
 }
 
+/// A stock's percent change against SPY or QQQ over the same range, paired only on timestamps
+/// both series report, from the same feed and currency. Init fails otherwise.
 struct MarketBenchmark: Equatable {
     enum Fund: String, CaseIterable, Identifiable {
         case spy = "SPY"
@@ -258,6 +275,7 @@ struct MarketWire: Decodable {
 
 }
 
+/// A batch of latest USD quotes (market-quote-batch-v1) for several tickers, in request order.
 struct MarketQuoteBatch: Decodable {
     let schemaVersion: String
     let quotes: [MarketWire]
@@ -275,6 +293,8 @@ struct MarketQuoteBatch: Decodable {
     }
 }
 
+/// Picks the watchlist's biggest movers (up to 4) by absolute percent change, using only quotes
+/// from the newest Eastern-time market day.
 enum WatchlistMarketRanking {
     private static let calendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
@@ -361,6 +381,7 @@ struct PortfolioPriceChanges: Equatable {
     }
 }
 
+/// Turns a `MarketWire` into a `MarketSnapshot`, rejecting anything inconsistent.
 enum MarketSnapshotValidator {
     /// The service returns 0–650 points per range.
     static let maximumPoints = 650
@@ -437,6 +458,7 @@ enum MarketSnapshotValidator {
 
 // MARK: - Presentation helpers (Foundation only, so they can be checked off-device)
 
+/// Price, change, percent and time formatting for market views.
 enum MarketFormat {
     /// Currency amount with at least two and at most the delivered fraction digits.
     static func money(_ amount: MarketDecimal, currency: String, signed: Bool = false, locale: Locale = .current) -> String {
@@ -509,6 +531,7 @@ extension MarketFormat {
     }
 }
 
+/// A filing drawn on the price chart at the time it was published, linked to the original.
 struct MarketFilingMarker: Identifiable, Equatable {
     let id: String
     let label: String
@@ -560,6 +583,7 @@ struct MarketFilingMarker: Identifiable, Equatable {
     }
 }
 
+/// Nearest-point lookup for touch scrubbing on charts.
 enum MarketScrub {
     /// Index of the point closest in time to `date`. Points are strictly ascending.
     static func nearestIndex(to date: Date, in points: [MarketSnapshot.Point]) -> Int? {

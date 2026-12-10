@@ -3,8 +3,10 @@
 The owner keeps the existing bearer session token and every route. A Kea user signs in with
 Supabase (Apple or email code) and sends their Supabase access token as the bearer instead;
 it is checked with Supabase's own `GET /auth/v1/user`, cached briefly, and admits only the
-analyst and market-price routes. Brokerage, owner drafts and every other owner route stay
-owner-only.
+routes in USER_GET_ROUTES / USER_POST_ROUTES: the analyst routes, market prices and the
+read-only public-data routes (SEC listings, filings and figures, issuer news and calendars,
+screens, reference data). Brokerage, owner drafts, assistant jobs, the owner's watches and
+every other owner route stay owner-only.
 
 Configuration (server environment, never the app):
 - SUPABASE_URL                  project URL, e.g. https://abcd.supabase.co
@@ -15,6 +17,8 @@ Configuration (server environment, never the app):
 - KEA_USER_CHAT_PER_DAY         default 40
 - KEA_USER_ANALYSES_PER_DAY     default 1
 - KEA_USER_NEWS_SCANS_PER_DAY   default 3
+
+Design: docs/design/supabase-and-launch-serving.md
 """
 from __future__ import annotations
 
@@ -71,6 +75,11 @@ USAGE_MESSAGE = {
 
 
 def user_route_allowed(command: str, path: str) -> bool:
+    """Return True if a signed-in Kea user may call `command` on `path`.
+
+    GET is allowed for USER_GET_ROUTES and any per-symbol market route; POST only for
+    the analyst POST routes. Query strings are ignored; every other method is refused.
+    """
     target = urlsplit(path).path
     if command == "GET":
         return target in USER_GET_ROUTES or target.startswith(MARKET_PREFIX)
@@ -80,11 +89,13 @@ def user_route_allowed(command: str, path: str) -> bool:
 
 
 def looks_like_jwt(token: str) -> bool:
+    """Cheap shape check (three base64url segments, at most 4,096 chars) before any Supabase call."""
     return isinstance(token, str) and len(token) <= 4096 and _JWT.fullmatch(token) is not None
 
 
 @dataclass(frozen=True)
 class KeaUser:
+    """A verified Supabase user: auth UUID and, if Supabase returned one, email."""
     id: str
     email: str | None = None
 
@@ -117,6 +128,12 @@ class SupabaseUsers:
     # Tokens
 
     def verify(self, token: str) -> KeaUser | None:
+        """Return the KeaUser for a Supabase access token, or None.
+
+        Calls `GET /auth/v1/user`. Valid tokens are cached by SHA-256 for `cache_seconds`
+        (default 300 s), definite rejections (401/403) for 30 s; network errors and other
+        statuses are not cached and return None. The cache is pruned at `max_cached`.
+        """
         if not looks_like_jwt(token):
             return None
         key = hashlib.sha256(token.encode("ascii")).hexdigest()
@@ -150,6 +167,12 @@ class SupabaseUsers:
     # Profile for tailoring (service key only)
 
     def profile(self, user: KeaUser) -> dict | None:
+        """Return the cleaned chat profile (first name, investor answers, up to 25 watchlist tickers).
+
+        Needs the service-role key (else None). Reads `profiles`, `investor_profiles` and
+        `watchlist_items`; any read failure returns None uncached. Results, including an
+        invalid profile (None), are cached per user for `profile_seconds`.
+        """
         if self.service_key is None:
             return None
         now = self.clock()
@@ -241,6 +264,7 @@ class UsageLimits:
             return True
 
     def remaining(self, user_id: str) -> dict:
+        """Return today's remaining allowance per kind for `user_id` (never below zero)."""
         with self._lock:
             used = self._counts.get(user_id, {}) if self._day == self._today() else {}
             return {kind: max(0, limit - used.get(kind, 0)) for kind, limit in self.per_day.items()}

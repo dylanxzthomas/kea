@@ -13,6 +13,8 @@ Three rules, each decided by code:
    must contain every required part.
 
 Tested on three companies; results in docs/ANALYST-BUILD-PLAN.md.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 

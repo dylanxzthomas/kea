@@ -1,7 +1,18 @@
+//
+//  KeaLaunchAnalytics.swift
+//  Kea
+//
+//  Referral pieces that talk to Supabase directly: `KeaReferralActivation` (calls the
+//  `record_activation` RPC after first activation), `KeaInvite` (reads the user's `referral_code` from
+//  the `profiles` table and builds the share message) and `KeaInviteCard` (Settings and analyst tab).
+//  Design: docs/design/accounts-analytics-growth.md
+//
+
 import SwiftUI
 
 /// Tells Supabase the invitee activated, so the inviter's referral row shows it.
 enum KeaReferralActivation {
+    /// Fire-and-forget: does nothing when signed out or unconfigured, and ignores the response.
     static func record(config: KeaConfig = .shared) async {
         guard let base = config.supabaseURL, let anon = config.supabaseAnonKey,
               let token = await KeaAccountHooks.shared.accessToken?() else { return }
@@ -23,6 +34,7 @@ final class KeaInvite: ObservableObject {
     static let shared = KeaInvite()
     @Published private(set) var code: String?
 
+    /// Loads once per launch (skips when a code is already loaded); needs a signed-in user with a UUID id.
     func load(config: KeaConfig = .shared) async {
         guard code == nil, let base = config.supabaseURL, let anon = config.supabaseAnonKey,
               let userID = KeaAccountHooks.shared.userID, UUID(uuidString: userID) != nil,
@@ -41,6 +53,7 @@ final class KeaInvite: ObservableObject {
         code = row.referral_code
     }
 
+    /// Share text with the https invite link when `InviteBaseURL` is set, else the `kea://invite/` link.
     func message(config: KeaConfig = .shared) -> String? {
         guard let code else { return nil }
         let link = config.inviteBaseURL.map { $0.appendingPathComponent(code).absoluteString } ?? "kea://invite/\(code)"

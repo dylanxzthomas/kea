@@ -1,4 +1,7 @@
-"""Local, read-only research prototype. No model calls, prices or trade execution."""
+"""Local, read-only research prototype. No model calls, prices or trade execution.
+
+Design: docs/design/backend-services.md
+"""
 from __future__ import annotations
 
 import argparse
@@ -98,6 +101,7 @@ def _deadline_lock(lock, deadline, monotonic):
 
 
 def utc_now() -> str:
+    """Current UTC time as an ISO-8601 string to the second, with a Z suffix."""
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
@@ -110,6 +114,7 @@ def sec_current_report_notice(codes):
 
 
 def valid_iso_timestamp(value: object) -> bool:
+    """True for a timezone-aware ISO-8601 timestamp string of at most 40 characters."""
     if not isinstance(value, str) or len(value) > 40:
         return False
     try:
@@ -120,6 +125,7 @@ def valid_iso_timestamp(value: object) -> bool:
 
 
 def valid_filing_date(value: object) -> bool:
+    """True for a real calendar date written exactly as YYYY-MM-DD."""
     if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
         return False
     try:
@@ -130,6 +136,12 @@ def valid_filing_date(value: object) -> bool:
 
 
 def validate_user_agent(value: str) -> str:
+    """Return the stripped SEC User-Agent or raise ResearchError.
+
+    SEC requires an operator name followed by a real contact email; placeholder
+    domains (example.com and similar), control characters and lengths outside
+    10-300 characters are refused.
+    """
     value = value.strip()
     if not 10 <= len(value) <= 300 or any(ord(char) < 32 or ord(char) == 127 for char in value):
         raise ResearchError("Live SEC access requires SEC_USER_AGENT with an operator name and real contact.")
@@ -142,6 +154,12 @@ def validate_user_agent(value: str) -> str:
 
 
 def parse_feed_query(query: str) -> tuple[list[str], str]:
+    """Parse a /v1/feed query into (unique symbols, mode).
+
+    Accepts only `symbols` (1-8 supported uppercase symbols, default NVDA,MSFT)
+    and `mode` (demo or live, default demo), each at most once; anything else
+    raises ResearchError.
+    """
     if len(query) > MAX_QUERY_LENGTH:
         raise ResearchError("The feed query is too long.")
     values = parse.parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)
@@ -158,6 +176,11 @@ def parse_feed_query(query: str) -> tuple[list[str], str]:
 
 
 def filing_url(cik: str, accession: str, primary_document: str) -> str:
+    """Build the SEC Archives URL for a filing's primary document.
+
+    The CIK, accession number and filename are validated first so SEC metadata
+    can never inject an arbitrary path or host.
+    """
     if not re.fullmatch(r"\d{10}", cik) or not re.fullmatch(r"\d{10}-\d{2}-\d{6}", accession):
         raise ResearchError("SEC returned an invalid filing identifier.")
     # Primary document is a filename, never an arbitrary remote URL/path.
@@ -173,6 +196,10 @@ class RequestThrottle:
         self.last_start = float("-inf")
 
     def wait(self, *, deadline=None, monotonic=None):
+        """Block until one second has passed since the last request start.
+
+        With a deadline, raises SECDeadlineError instead of sleeping past it.
+        """
         clock = time.monotonic if monotonic is None else monotonic
         with _deadline_lock(self.lock, deadline, clock):
             delay = max(0.0, 1.0 - (clock() - self.last_start))
@@ -186,11 +213,18 @@ class RequestThrottle:
 
 
 class NoRedirect(request.HTTPRedirectHandler):
+    """urllib redirect handler that refuses every redirect, so SEC responses are read only from the requested URL."""
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 
 
 class SECClient:
+    """Throttled SEC EDGAR JSON client for submissions and Company Facts.
+
+    Requests share one-per-second throttling, never follow redirects and are
+    size-bounded. Submissions are cached on disk per CIK for CACHE_TTL_SECONDS
+    (5 minutes). The User-Agent is validated only when a live call is made.
+    """
     def __init__(self, user_agent: str = "", cache_dir: Path | None = None, *, fetcher=None, monotonic=None):
         # Configuration is checked only on a live call; demo needs no identity.
         self.user_agent = user_agent
@@ -267,12 +301,19 @@ class SECClient:
             parts.append(chunk)
 
     def submissions(self, company: dict) -> tuple[dict, str]:
+        """Return (payload, retrieved_at) for a company's SEC submissions JSON."""
         # Preserve the existing reader/operator tuple API exactly.
         snapshot = self.submissions_snapshot(company)
         return snapshot.payload, snapshot.retrieved_at
 
     def submissions_snapshot(self, company: dict, *, deadline=None, maximum_bytes=MAX_RESPONSE_BYTES,
                              allow_cached=True) -> SubmissionsSnapshot:
+        """Read a company's submissions JSON, from the 5-minute disk cache when allowed.
+
+        Optional `deadline` (monotonic seconds) bounds the lock wait, throttle and read;
+        `maximum_bytes` caps the response. A failed cache write is ignored; the
+        returned snapshot records whether it came from cache or network.
+        """
         if type(maximum_bytes) is not int or not 0 < maximum_bytes <= MAX_LISTING_SUBMISSIONS_BYTES:
             raise ResearchError("The SEC submissions read must have a supported byte bound.")
         if deadline is not None:
@@ -335,12 +376,19 @@ class SECClient:
 
 
 def company_facts_url(cik: str) -> str:
+    """SEC Company Facts API URL for a supported issuer CIK; raises ResearchError otherwise."""
     if not isinstance(cik, str) or cik not in COMPANIES_BY_CIK:
         raise ResearchError("Choose a supported SEC issuer.")
     return f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
 
 
 def normalize_submissions(company: dict, payload: dict, retrieved_at: str) -> tuple[list[dict], list[str]]:
+    """Turn SEC submissions JSON into metadata-only filing briefs and warnings.
+
+    Keeps only supported forms, skips malformed or duplicate rows with a
+    warning, and stops at MAX_ITEMS_PER_COMPANY (3) briefs. Each brief cites
+    the form, filing date and accession fields; filing contents are not read.
+    """
     if not valid_iso_timestamp(retrieved_at):
         raise ResearchError("SEC retrieval timestamp is missing or invalid.")
     try:
@@ -402,6 +450,7 @@ def normalize_submissions(company: dict, payload: dict, retrieved_at: str) -> tu
 
 
 def demo_brief(company: dict) -> dict:
+    """Return a clearly labelled fictional demo card for a company; it carries no real data."""
     source = {"id": "E1", "title": "FICTIONAL scenario — no external source", "url": f"https://example.invalid/fictional/{company['symbol'].lower()}",
               "published_at": "2026-01-01", "retrieved_at": utc_now(),
               "excerpt": "FICTIONAL SCENARIO: An imaginary company reports revenue growth of 12%, while its operating margin falls from 20% to 17%. This is invented learning material, not a statement about any listed company."}
@@ -420,10 +469,17 @@ def demo_brief(company: dict) -> dict:
 
 
 class ResearchService:
+    """Builds the /v1/feed response in demo or live (SEC metadata only) mode."""
     def __init__(self, sec_client: SECClient):
         self.sec_client = sec_client
 
     def feed(self, symbols: list[str], mode: str) -> dict:
+        """Return the feed payload for up to eight supported symbols.
+
+        Demo mode returns fictional cards. Live mode fetches SEC submissions once per
+        issuer CIK (share classes such as GOOG/GOOGL are merged under the first
+        requested symbol); per-issuer failures become warnings, not errors.
+        """
         if mode not in {"demo", "live"} or not symbols or len(symbols) > 8 or any(symbol not in COMPANY_BY_SYMBOL for symbol in symbols):
             raise ResearchError("Unsupported feed request.")
         items, warnings = [], []
@@ -464,6 +520,13 @@ class ResearchService:
 
 def make_handler(service: ResearchService, *, limiter=None, request_policy=None, maximum_request_body_bytes=0,
                  extra_post_paths=()):
+    """Build the BaseHTTPRequestHandler class for the research reader.
+
+    Every request passes the rate limiter and origin policy before routing.
+    Bodies are refused unless the request is a POST to an allowed path and
+    within `maximum_request_body_bytes` (0-4096). Errors are generic JSON with
+    no reflected input. GET routes: /health, /v1/companies, /v1/feed.
+    """
     if request_policy is not None and not isinstance(request_policy, PrivateHTTPSOriginPolicy):
         raise ValueError("Select an explicit typed private HTTPS origin policy.")
     if type(maximum_request_body_bytes) is not int or not 0 <= maximum_request_body_bytes <= 4096:
@@ -560,6 +623,7 @@ def make_handler(service: ResearchService, *, limiter=None, request_policy=None,
 
 
 def main():
+    """CLI entry point: serve the read-only research prototype on loopback (default port 8787)."""
     parser = argparse.ArgumentParser(description="Local read-only research prototype")
     parser.add_argument("--host", choices=["127.0.0.1", "localhost"], default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8787)

@@ -6,6 +6,8 @@ urllib and read as a server-sent event stream. Every call appends one row to the
 same ledger.jsonl the lab writes, in the same shape, so LAB_BUDGET_USD means the
 same thing here as in the lab. Keys are read from the environment or the .env file
 named by KEA_ANALYST_ENV and are never printed, logged or returned.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -30,14 +32,19 @@ _ledger_lock = threading.Lock()
 
 
 class BudgetExceeded(RuntimeError):
+    """The ledger total has reached LAB_BUDGET_USD; no further paid calls are made."""
+
     pass
 
 
 class ProviderError(RuntimeError):
+    """The key is missing or the Messages API call failed or returned something unusable."""
+
     pass
 
 
 def read_env_file(path) -> dict:
+    """Parse KEY=value lines from a .env file (quotes stripped, # lines skipped); {} if the path is unset or missing."""
     values = {}
     if path and Path(path).is_file():
         for line in Path(path).read_text().splitlines():
@@ -68,14 +75,17 @@ class LabBudget:
 
     @property
     def configured(self) -> bool:
+        """True only with a key, a ledger path and a positive cap."""
         return bool(self._key) and self.ledger is not None and self.cap > 0
 
     def api_key(self) -> str:
+        """The Anthropic key; raises ProviderError when it is not configured."""
         if not self._key:
             raise ProviderError("The analyst model key is not configured.")
         return self._key
 
     def spent(self) -> float:
+        """Sum of cost_usd over every ledger row, re-read from disk on each call; unreadable rows count as 0."""
         if self.ledger is None or not self.ledger.exists():
             return 0.0
         total = 0.0
@@ -89,15 +99,18 @@ class LabBudget:
         return total
 
     def remaining(self):
+        """Dollars left under the cap, floored at 0, or None when the budget is not configured."""
         if not self.configured:
             return None
         return max(self.cap - self.spent(), 0.0)
 
     def can_cover(self, amount: float) -> bool:
+        """True when configured and at least `amount` dollars remain under the cap."""
         remaining = self.remaining()
         return remaining is not None and remaining >= amount
 
     def record(self, row: dict) -> None:
+        """Append one JSON row to the ledger under the module lock; a no-op without a ledger path."""
         if self.ledger is None:
             return
         with _ledger_lock:
@@ -105,6 +118,7 @@ class LabBudget:
                 handle.write(json.dumps(row) + "\n")
 
     def check(self) -> None:
+        """Raise BudgetExceeded once spending has reached the cap."""
         if self.spent() >= self.cap:
             raise BudgetExceeded(f"The analysis budget is used up (${self.spent():.2f} of ${self.cap:.2f}).")
 

@@ -1,5 +1,22 @@
+//
+//  MarketNewsViews.swift
+//  Kea
+//
+//  Company news and in-app news alerts. Models (`MarketStory`, `MarketNewsRule`, read-state
+//  `MarketStoryReads`) and providers: `SampleMarketNews` (fictional, sample mode), `IncludedIssuerNews`
+//  (hand-checked issuer releases bundled in code) and `IssuerDisclosureNews` (owner server filing watch
+//  plus issuer newsroom headlines). Views: the News & alerts sheet (`MarketNewsEntry` -> `MarketNewsDesk`),
+//  `RecentIssuerNews` (Updates, Portfolio) and `CompanyIssuerHeadlinesSection` (company pages).
+//  Read state and alert rules live in UserDefaults (`kea.market-news.*`), split by sample/live.
+//  Design: docs/design/monitoring-and-alerts.md
+//  Design: docs/ui/today-and-updates.md
+//
+
 import Foundation
 
+// MARK: - Models
+
+/// The topic a story is filed under; also the topic filter of a `MarketNewsRule`.
 enum MarketNewsTopic: String, CaseIterable, Codable, Identifiable {
     case earnings = "Earnings"
     case operations = "Operations"
@@ -9,6 +26,9 @@ enum MarketNewsTopic: String, CaseIterable, Codable, Identifiable {
     var id: Self { self }
 }
 
+/// One news item from any provider: an issuer release, an SEC filing turned into a headline, or a
+/// sample article. `listedSymbols` includes other tickers of the same issuer so watchlist matching
+/// works across share classes; `briefVersion` links a ready owner brief, `transactionID` a deal page.
 struct MarketStory: Identifiable, Hashable {
     let id: String
     let symbol: String
@@ -50,6 +70,7 @@ struct MarketStoryReads {
         }
     }
     private struct Storage: Codable { let scope: Scope; let recent: [Identity] }
+    /// Keeps the newest 512 read identities; older ones fall off, so very old stories can read as unread again.
     static let capacity = 512
     let scope: Scope
     private var recent: [Identity]
@@ -73,6 +94,8 @@ struct MarketStoryReads {
     func encoded() throws -> Data { try JSONEncoder().encode(Storage(scope: scope, recent: recent)) }
 }
 
+/// What a provider returns. `coverage` lists per-publisher feed status; `disclosuresUnavailable` is
+/// set when the owner filing watch could not be read; `includedOnly` when only bundled items are shown.
 struct MarketNewsSnapshot {
     let stories: [MarketStory]
     var coverage: [IssuerHeadlineReceipt.Source] = []
@@ -80,6 +103,8 @@ struct MarketNewsSnapshot {
     var includedOnly = false
 }
 
+/// An in-app alert rule: stories match by symbol (or the current watchlist when nil) and optional topic.
+/// Stored as JSON arrays in `kea.market-news.sample.rules` / `kea.market-news.live.rules`.
 struct MarketNewsRule: Codable, Equatable, Identifiable {
     /// nil symbol follows the reader's current watchlist.
     let symbol: String?
@@ -92,12 +117,18 @@ struct MarketNewsRule: Codable, Equatable, Identifiable {
     }
 }
 
+// MARK: - Providers
+
+/// A source of news for the desk. `isSample` switches labels, read-state scope and rule storage.
 protocol MarketNewsProvider {
     var isSample: Bool { get }
     var name: String { get }
     func snapshot() async throws -> MarketNewsSnapshot
 }
 
+/// Issuer announcements bundled in the app (checked by hand; see the `releases` comment for the date).
+/// Shown when no owner server is connected and used to fill gaps for publishers the server did not check.
+/// Only https links and publication times not in the future become stories.
 enum IncludedIssuerNews {
     static let transactionAnnouncement = CorporateTransaction.crowdStrikeAnnouncementURL
     private static let issuerCIKs: [String: String] = [
@@ -254,6 +285,7 @@ enum IncludedIssuerNews {
         }.map(\.element)
     }
 
+    /// Up to `limit` bundled stories from the last 30 days (UTC days) touching a watched symbol.
     static func recent(watched: Set<String>, now: Date, limit: Int = 2, transactions: [CorporateTransaction] = [],
                        excludingTransactions: Set<String> = []) -> [MarketStory] {
         var calendar = Calendar(identifier: .gregorian)
@@ -266,12 +298,14 @@ enum IncludedIssuerNews {
         }.prefix(limit))
     }
 
+    /// Bundled stories for one company, only when its symbol and CIK match the known issuer list.
     static func recent(for company: ResearchCompany, now: Date) -> [MarketStory] {
         guard issuerCIKs[company.symbol] == company.cik else { return [] }
         return recent(watched: [company.symbol], now: now, excludingTransactions: [CorporateTransaction.crowdStrikeID])
     }
 }
 
+/// Six fictional explainer articles dated back from November 18, 2026, for sample mode.
 struct SampleMarketNews: MarketNewsProvider {
     let isSample = true
     let name = "Kea sample newsroom"
@@ -310,6 +344,7 @@ struct IssuerDisclosureNews: MarketNewsProvider {
 
     func snapshot() async throws -> MarketNewsSnapshot { try await load() }
 
+    /// Hard-coded investor-relations newsroom URLs, matched on symbol and CIK together.
     static func newsroom(for company: ResearchCompany) -> URL? {
         switch (company.symbol, company.cik) {
         case ("ANET", "0001596532"):
@@ -331,6 +366,8 @@ struct IssuerDisclosureNews: MarketNewsProvider {
         }
     }
 
+    /// Turns the owner server's issuer-headline receipt into stories, using bundled release copy when the
+    /// same URL is known. Included-transaction announcements are skipped (they have their own page).
     static func headlines(from receipt: IssuerHeadlineReceipt?, companies: [ResearchCompany] = []) -> [MarketStory] {
         let publishers = IssuerHeadlineReceipt.publisherDirectory(companies)
         return receipt?.items.compactMap { headline in
@@ -346,6 +383,8 @@ struct IssuerDisclosureNews: MarketNewsProvider {
         } ?? []
     }
 
+    /// Turns validated filing-watch items into stories. Verified monthly or quarterly revenue gets a
+    /// figure line; other filings are labeled by notice kind or form. Throws if the watch fails validation.
     static func stories(from watch: OwnerFilingWatch, companies: [ResearchCompany], now: Date) throws -> [MarketStory] {
         try watch.validate(companies: companies, now: now)
         var items = watch.items
@@ -393,6 +432,10 @@ struct IssuerDisclosureNews: MarketNewsProvider {
 #if canImport(UIKit)
 import SwiftUI
 
+// MARK: - Views
+
+/// "Company news" on a company page: up to two stories, bundled first, then live issuer headlines from
+/// the last 30 days (owner server only). Notes when the publisher feed is stale.
 struct CompanyIssuerHeadlinesSection: View {
     let company: ResearchCompany
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -461,6 +504,9 @@ struct CompanyIssuerHeadlinesSection: View {
     }
 }
 
+/// The "News & alerts" row on Today and Updates that opens `MarketNewsDesk` as a sheet. Picks the
+/// provider: sample in demo mode, bundled-only when disconnected, otherwise owner filing watch plus
+/// newsroom headlines with bundled items for unchecked publishers. Closes on session or mode change.
 struct MarketNewsEntry: View {
     var provider: (any MarketNewsProvider)?
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -537,6 +583,8 @@ struct MarketNewsEntry: View {
     }
 }
 
+/// A collapsible list of recent issuer news for a set of symbols (Updates, Portfolio), sharing live
+/// read state with the desk.
 struct RecentIssuerNews: View {
     let symbols: Set<String>
     let detail: String
@@ -632,6 +680,8 @@ struct RecentIssuerNews: View {
     }
 }
 
+/// The news sheet: an Articles/Disclosures tab with a company filter, and an In-app alerts tab that
+/// lists stories matching the saved rules (optionally unread only) and lets the reader edit rules.
 private struct MarketNewsDesk: View {
     let provider: any MarketNewsProvider
     @EnvironmentObject private var store: ResearchStore
@@ -814,6 +864,7 @@ private struct MarketNewsDesk: View {
     }
 }
 
+/// One story. Included corporate transactions open their deal page instead of the article.
 private struct MarketArticleView: View {
     let story: MarketStory
     let isSample: Bool

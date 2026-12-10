@@ -1,5 +1,7 @@
 # Inputs needed before public policies are written
 
+> **Stale (December 10, 2026).** Does not yet cover Supabase, PostHog or AI chat. See [Supabase](design/supabase-and-launch-serving.md) and [accounts, analytics and growth](design/accounts-analytics-growth.md). Status of every doc: [docs index](README.md).
+
 November 18, 2026; baseline `cc1af81`. This is an internal fact-gathering worksheet, not ready-to-publish privacy/Terms text. Use LAUNCH-COMPLIANCE.md for verified rules and scope distinctions. Never fill unknown facts with plausible company names, contacts, addresses, vendors or arbitrary retention periods.
 
 ## Policy packet

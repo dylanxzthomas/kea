@@ -11,6 +11,8 @@ Built three ways, all without a model call:
 - the same function at export time from the lab's stored runs (scripts/export_analyst_published.py),
 - `from_published` for a memo published before traces existed, from the memo, the job's
   cached work files and the ledger; role outputs are then marked as not recorded.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -145,6 +147,8 @@ def _history_summary(entry: dict) -> tuple[str | None, str | None]:
 
 
 def drivers(record: dict | None, memo: dict | None) -> list:
+    """Each value driver with its measure and history-test summary: from the run's driver map when
+    recorded, else from the published memo's drivers."""
     steps_ = (record or {}).get("driver_steps") or {}
     mapped = ((steps_.get("map") or {}).get("drivers")) or []
     history = ((steps_.get("history") or {}).get("drivers")) or {}
@@ -177,6 +181,8 @@ def _challenge_summary(output: dict) -> str | None:
 
 
 def roles(record: dict) -> list:
+    """Lead, forensic, skeptic and chair outputs present in one run record, each with a short summary,
+    its rating, implied return and the (length-limited) full text."""
     lead, final = record.get("lead") or {}, record.get("final") or {}
     challenges = record.get("challenges") or {}
     out = []
@@ -202,6 +208,8 @@ def roles(record: dict) -> list:
 # ---- calculation and checks -------------------------------------------------------------
 
 def calculation(pool: dict | None, memo: dict | None) -> dict:
+    """Cases, implied and required return, gap, rank, label and conviction checks: from the pooled
+    result when given, else from the memo (where only failed checks are known, all marked failed)."""
     memo = memo or {}
     if pool:
         calc = pool["calculated"]
@@ -226,6 +234,8 @@ def calculation(pool: dict | None, memo: dict | None) -> dict:
 
 
 def check_summary(records: list, memo: dict | None, *, extra_dropped=()) -> dict:
+    """Totals of quotes, figures and citations checked across runs, plus every dropped item and why
+    (deduplicated, at most 300). Without records, totals come from the memo's checks."""
     dropped = list(extra_dropped)
     quotes = figures = citations = 0
     for r in records:
@@ -266,6 +276,8 @@ def check_summary(records: list, memo: dict | None, *, extra_dropped=()) -> dict
 
 
 def news_summary(found: dict | None, record: dict | None = None) -> dict:
+    """News-gathering counts in one shape, from a code fan-out result, a model web-search result, or the
+    lab record's news_summary, whichever is present (in that order)."""
     found = found or {}
     if "events" in found or "pages_read" in found:
         events = found.get("events") or []

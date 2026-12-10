@@ -1,3 +1,15 @@
+//
+//  CompanyAbout.swift
+//  Kea
+//
+//  The company "About" section: business profile, operating facts, history, customer concentration
+//  and revenue mix. `CompanyAboutProfile` is bundled per issuer (matched by ticker and SEC CIK);
+//  `TSMCRevenueShares` and the listed revenue mix come from bundled filing data. Views:
+//  `CompanyAboutSection` and the revenue-mix readers.
+//  Design: docs/design/company-research.md
+//  Design: docs/ui/company.md
+//
+
 import Foundation
 
 /// A company's business profile, with separate sources for operating disclosures and its history.
@@ -1045,6 +1057,8 @@ struct CompanyRevenueBreakdown {
 #if canImport(UIKit)
 import SwiftUI
 
+/// The About block on a company page. Uses `listedProfile` when the caller supplies one,
+/// otherwise the bundled profile for the company; shows nothing when neither exists.
 struct CompanyAboutSection: View {
     let company: ResearchCompany
     var showsIntro = true
@@ -1197,6 +1211,8 @@ private extension View {
     }
 }
 
+/// Sheet showing TSMC's revenue shares by platform, technology or geography, with a comparison
+/// to an earlier period.
 private struct TSMCRevenueShareReader: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
@@ -1320,6 +1336,9 @@ private struct TSMCRevenueShareReader: View {
     }
 }
 
+/// Sheet showing a company's reported revenue mix (products, segments, markets, sources or
+/// geography), annual or quarterly. Prefers the connected server's financial history and falls
+/// back to the bundled copy.
 private struct CompanyRevenueMixReader: View {
     let company: ResearchCompany
     let profile: CompanyAboutProfile

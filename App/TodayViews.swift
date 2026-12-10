@@ -1,3 +1,17 @@
+//
+//  TodayViews.swift
+//  Kea
+//
+//  The Today tab: summary, the latest filing from the private desk (`TodayFilingModel` /
+//  `TodayFilingCard`, from the owner filing watch), corporate transactions, the watchlist (owner-connected
+//  `PrivateWatchlistSection`, or followed companies with bundled revenue figures), followed exact
+//  listings, market moves, news entry, and the public feed list with filters. Data comes from
+//  ResearchStore, OwnerResearchStore, bundled IncludedFinancials and UserDefaults watchlists. The
+//  FOUNDATION blocks are extracted by test scripts.
+//  Design: docs/ui/today-and-updates.md
+//  Design: docs/design/monitoring-and-alerts.md
+//
+
 import SwiftUI
 
 // BEGIN FOUNDATION FOLLOWED ROWS
@@ -81,6 +95,9 @@ enum FollowedRows {
 }
 // END FOUNDATION FOLLOWED ROWS
 
+// MARK: - Today screen
+
+/// Feed filter chips; the choice is kept per scene in SceneStorage (`today.filter`).
 enum TodayFilter: String, CaseIterable, Identifiable {
     case all = "All", unread = "Unread", filings = "Filings", earnings = "Earnings", updates = "Updates"
     var id: String { rawValue }
@@ -96,6 +113,8 @@ enum TodayFilter: String, CaseIterable, Identifiable {
     }
 }
 
+/// Root of the Today tab. Restores the reader's scroll position, refreshes the private filing card, and
+/// switches between watched companies (connected owner) and followed companies (public/sample).
 struct TodayView: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -567,6 +586,10 @@ private struct FollowedTable: View {
     }
 }
 
+// MARK: - Watchlist sections and rows
+
+/// Wider SEC listings the reader follows on this device or through the owner server, excluding ones
+/// already shown in the main watchlist.
 private struct FollowedListingWatchlistSection: View {
     let known: [ResearchCompany]
     let refresh: Int
@@ -723,6 +746,7 @@ private struct FollowedListingWatchlistSection: View {
     }
 }
 
+/// Today's price moves for watchlist companies, as a ranked list or heatmap (`WatchlistHeatmap`).
 private struct WatchlistMarketMoves: View {
     let companies: [ResearchCompany]
     let sample: Bool
@@ -870,6 +894,7 @@ private struct TodayGlanceStrip: View {
     }
 }
 
+/// Cache key for a company's revenue read within one owner session.
 private struct RevenueIdentity: Hashable {
     let session: UUID
     let company: ResearchCompany
@@ -893,6 +918,7 @@ private struct WatchlistGroupHeading: View {
     }
 }
 
+/// A watchlist row that reads the company's latest filed report from the owner server.
 private struct TodayRevenueRow: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     let company: ResearchCompany
@@ -923,6 +949,7 @@ private struct TodayRevenueRow: View {
     }
 }
 
+/// A watchlist row showing the latest reported revenue and change, opening the company page.
 private struct WatchlistRevenueRow: View {
     @EnvironmentObject private var router: AppRouter
     @Environment(\.locale) private var locale
@@ -1402,6 +1429,7 @@ struct TodayFilingCard: View {
     }
 }
 
+/// Rounded background used by filing preview cards on Today, Updates, Portfolio and company pages.
 struct FilingPreviewSurface: View {
     let featured: Bool
     var color = Palette.surface
@@ -1421,6 +1449,7 @@ struct FilingPreviewSurface: View {
 
 // MARK: - Header
 
+/// "Today" title and the current date.
 struct TodayHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -1521,6 +1550,7 @@ struct PreviousResponseNotes: View {
     }
 }
 
+/// Expandable status of the connected public feed (server, last refresh, notes).
 struct ConnectedStatusView: View {
     @EnvironmentObject private var store: ResearchStore
     @State private var expanded = false
@@ -1573,6 +1603,7 @@ struct ConnectedStatusView: View {
     }
 }
 
+/// Notice shown when feed items on screen are a saved copy or an earlier result after a failed refresh.
 struct RetainedNotice: View {
     @EnvironmentObject private var store: ResearchStore
     let retained: ResearchStore.RetainedFeed

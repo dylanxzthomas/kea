@@ -1,3 +1,16 @@
+//
+//  SettingsViews.swift
+//  Kea
+//
+//  The Settings tab and side panel. `SettingsView` gathers identity, account, invite, analyst, feed
+//  source, private desk, appearance, help, privacy and data, and (DEBUG) developer galleries. Also defines
+//  the side-panel presentation (`keaSidePanel`, `settingsPanel`, with a FOUNDATION lifecycle block
+//  extracted by test scripts), shared settings building blocks, `ConnectionView` (public feed server)
+//  and recorded-balance controls. Reads ResearchStore, OwnerResearchStore, AccountStore and UserDefaults.
+//  Design: docs/ui/settings.md
+//  Design: docs/design/ios-app.md
+//
+
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -148,12 +161,14 @@ extension View {
         keaSidePanel(isPresented: isPresented) { close in SettingsView(close: close) }
     }
 
+    /// Presents any panel from the trailing edge; `panel` receives a close action.
     func keaSidePanel<Panel: View>(isPresented: Binding<Bool>, onDismiss: @escaping () -> Void = {},
                                   @ViewBuilder panel: @escaping (@escaping () -> Void) -> Panel) -> some View {
         modifier(KeaSidePanel(isPresented: isPresented, panel: panel, didDismiss: onDismiss))
     }
 }
 
+/// Title bar with a close button used at the top of side panels.
 struct KeaPanelBar: View {
     let title: String
     let close: () -> Void
@@ -259,6 +274,7 @@ struct SettingsRow: View {
 
 // MARK: - Settings
 
+/// Lets the reader delete on-device recorded (or statement) brokerage balances, with confirmation.
 private struct RecordedBalancesSettings: View {
     var statements = false
     @State private var hasRecordings = false
@@ -308,6 +324,7 @@ private struct RecordedBalancesSettings: View {
     }
 }
 
+/// The Settings screen, shown as its own tab (`isTab`) or as a side panel (`close`).
 struct SettingsView: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
@@ -549,6 +566,7 @@ private struct ReadingDataDocument: FileDocument {
     }
 }
 
+/// Read-only view of what ResearchStore keeps on this device: followed companies, saves and reads.
 private struct LocalReadingDataView: View {
     @EnvironmentObject private var store: ResearchStore
 
@@ -603,6 +621,7 @@ private struct LocalReadingDataView: View {
     }
 }
 
+/// Enter a public research feed server address and switch ResearchStore to connected mode.
 struct ConnectionView: View {
     @EnvironmentObject private var store: ResearchStore
     @Environment(\.dismiss) private var dismiss

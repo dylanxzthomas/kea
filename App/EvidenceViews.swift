@@ -1,3 +1,13 @@
+//
+//  EvidenceViews.swift
+//  Kea
+//
+//  The evidence sheet shown over the brief reader (`EvidenceSheet`), the in-app Safari wrapper and
+//  links to original SEC filings (`CompactSECFilingLink`, `SafariLinkButton`). Shows only what the
+//  service supplied for a source.
+//  Design: docs/ui/today-and-updates.md
+//
+
 import SwiftUI
 import SafariServices
 
@@ -200,6 +210,7 @@ struct SafariLinkButton: View {
     }
 }
 
+/// `SFSafariViewController` for opening a source inside the app.
 struct SafariView: UIViewControllerRepresentable {
     let url: URL
     func makeUIViewController(context: Context) -> SFSafariViewController {

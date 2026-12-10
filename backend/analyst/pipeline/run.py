@@ -7,6 +7,8 @@ once, search the news in three groups, map the drivers, test their history, rese
 each driver and the blind spots, then lead, forensic checker and opposing analyst,
 then chair, twice. Code checks every quote, figure and citation; a run whose checks
 fail is not published.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -47,6 +49,8 @@ def _fresh(calc: dict) -> dict:
 
 
 def conviction_level(calc: dict, lead_calc, figure_problems: int) -> dict:
+    """Conviction for one run's calculated cases, re-evaluated at its stored multiple (earnings per share
+    normalised to 1), with the lead's implied return when the lead stated cases."""
     out = _fresh(calc)
     base = next((c for c in out["cases"] if c["name"] == "base"), out["cases"][0])
     return conviction_rules.conviction_by_implied_return(

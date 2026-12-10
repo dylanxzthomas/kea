@@ -7,6 +7,8 @@ release with a quote for each. Code keeps a figure only if it is in its
 quote, the quote is in the release, and the earnings figures agree with one
 another, then rolls the trailing twelve months forward. If any of that
 fails the figures are left as they were and the reason is recorded.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -41,6 +43,8 @@ Reply with one JSON object and nothing else:
 
 
 def extract(cik: str, release: dict, setup: str) -> dict:
+    """Haiku extracts the release's quarter figures with quotes, then latest.verify_latest_quarter decides
+    which to keep. Cached per CIK and release (not per setup), so a release is read once."""
     path = WORK / f'{cik}.{release["doc_id"]}.latest.json'
     if path.exists():
         return json.loads(path.read_text())

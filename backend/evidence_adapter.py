@@ -1,4 +1,7 @@
-"""Pure SEC extraction-to-evidence seam; no network, model or implicit rights."""
+"""Pure SEC extraction-to-evidence seam; no network, model or implicit rights.
+
+Design: docs/design/data-sources.md
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass, asdict
@@ -41,6 +44,7 @@ class VerifiedSourceMetadata:
 
 @dataclass(frozen=True)
 class AdaptedEvidence:
+    """A SourceEvidence record plus the company, filing and extraction details it was built from."""
     evidence: SourceEvidence
     company_symbol: str
     company_cik: str

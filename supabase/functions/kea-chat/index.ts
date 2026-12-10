@@ -17,6 +17,8 @@
 // SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase.
 //
 // Nothing here logs message text, profiles, tokens or keys.
+//
+// Design: docs/design/supabase-and-launch-serving.md (serving), docs/design/analyst.md (chat)
 
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.45.4";
 import {
@@ -113,6 +115,10 @@ async function readLimited(stream: ReadableStream<Uint8Array> | null, limit: num
 // Reads (service role, filtered by the verified user id where they are per-user)
 // ---------------------------------------------------------------------------
 
+/**
+ * The desk from Supabase: up to 200 kea_calls rows in desk order, kea_desk 'meta' for whether a run
+ * can start, and up to 25 queued/running analysis requests. Throws only if kea_calls can't be read.
+ */
 async function readDesk(admin: SupabaseClient): Promise<Desk> {
   const [calls, meta, queue] = await Promise.all([
     admin.from("kea_calls").select("ticker,call").order("position", { ascending: true }).limit(200),
@@ -139,11 +145,13 @@ async function readDesk(admin: SupabaseClient): Promise<Desk> {
   };
 }
 
+/** The published memo for `ticker` from kea_memos, or null if missing or unreadable. */
 async function readMemo(admin: SupabaseClient, ticker: string): Promise<{ [key: string]: unknown } | null> {
   const { data, error } = await admin.from("kea_memos").select("memo").eq("ticker", ticker).maybeSingle();
   return !error && isObject(data?.memo) ? data.memo : null;
 }
 
+/** The user's cleaned chat profile (name, investor answers, 25 newest watchlist tickers), or null on any read error. */
 async function readProfile(admin: SupabaseClient, userId: string) {
   try {
     const [people, investor, items] = await Promise.all([
@@ -168,6 +176,11 @@ async function readProfile(admin: SupabaseClient, userId: string) {
 
 type ModelResult = { reply: { [key: string]: unknown }; cost: number; ok: boolean };
 
+/**
+ * One bounded OpenAI Responses call. `cost` is what to record: the prepared cost bound until the
+ * provider's usage is read, zero for a 4xx refusal (except 408) or a call refused before sending.
+ * `ok` is false on any failure or after LIMITS.deadlineMs, and the caller then answers offline.
+ */
 async function askModel(input: string, apiKey: string, rates: Rates, effort: string | null): Promise<ModelResult> {
   let prepared: { body: string; bound: number };
   try {

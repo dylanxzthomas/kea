@@ -12,6 +12,8 @@ This follows Miller and Modigliani (1961), Mauboussin and Callahan, "What Does
 a Price-Earnings Multiple Mean?" (2014), Koller et al., "Valuation", and the
 justified price-earnings ratio in Damodaran and the CFA curriculum. All of the
 arithmetic lives here so no model has to guess a multiple.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 

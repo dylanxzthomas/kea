@@ -1,3 +1,13 @@
+//
+//  AnalystModels.swift
+//  Kea
+//
+//  Decoded analyst side reads: `AnalystTrace` (analyst-trace-v1, how one call was built),
+//  `AnalystNewsScan` (multi-source news events for a company) and `AnalystLenses` (strategy lenses
+//  that re-rank covered companies). Served by `owner/v1/analyst-trace`, `-news` and `-lenses`.
+//  Design: docs/design/analyst.md
+//
+
 import Foundation
 
 /// analyst-trace-v1: everything that went into one call, for the owner as developer.

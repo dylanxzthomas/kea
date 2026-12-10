@@ -1,4 +1,7 @@
-"""Explicit Responses adapter for exact-version private evidence questions."""
+"""Explicit Responses adapter for exact-version private evidence questions.
+
+Design: docs/design/backend-services.md
+"""
 from dataclasses import dataclass
 from decimal import localcontext, ROUND_CEILING
 import json
@@ -12,7 +15,13 @@ from .research import ProviderFailure, _safe_provider_failure
 
 @dataclass(frozen=True)
 class OpenAIEvidenceQuestionProvider(OpenAIResearchProvider):
+    """OpenAI Responses adapter for evidence questions, reusing the research provider's key, model and rates."""
     def prepare(self, question, limits):
+        """Build the request body for one question, or raise preflight_refused.
+
+        Refuses when the input exceeds the character limit or a worst-case cost
+        exceeds `limits.maximum_cost_usd`.
+        """
         text = json.dumps(question.model_data(), ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         if len(text) + len(INSTRUCTIONS) > limits.maximum_input_characters:
             failure = ProviderFailure("preflight_refused")
@@ -39,6 +48,11 @@ class OpenAIEvidenceQuestionProvider(OpenAIResearchProvider):
         return body
 
     def answer(self, question, limits):
+        """Make one Responses call and return the raw answer with measured usage.
+
+        No retries. A refused or malformed answer comes back empty with usage kept
+        so the caller can still settle the cost.
+        """
         body = self.prepare(question, limits)
         try:
             started = time.monotonic()

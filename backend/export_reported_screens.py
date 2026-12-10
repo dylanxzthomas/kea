@@ -1,4 +1,7 @@
-"""Export a dated, model-free iPhone screener snapshot from cached public SEC data."""
+"""Export a dated, model-free iPhone screener snapshot from cached public SEC data.
+
+Design: docs/design/company-research.md
+"""
 
 import argparse
 import json
@@ -14,6 +17,7 @@ from .research_api import utc_now
 
 
 def industry_snapshot(database, screens):
+    """SEC industry assignments for every issuer in the given screens, as of the oldest screen date."""
     as_of = min(screen["as_of"] for screen in screens)
     issuers = {row["listing"]["cik"] for screen in screens for row in screen["results"]}
     assignments = SECIndustryIndex(database).included_screen_assignments(issuers, now=as_of)
@@ -22,6 +26,7 @@ def industry_snapshot(database, screens):
 
 
 def main():
+    """CLI: compute every reported screen from cached SEC data and write the screener snapshot (and optional industry file)."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sec-cache", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)

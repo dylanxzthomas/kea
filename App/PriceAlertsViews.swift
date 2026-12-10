@@ -1,5 +1,22 @@
+//
+//  PriceAlertsViews.swift
+//  Kea
+//
+//  In-app price alerts (no push notifications). `PriceAlertRule` is a USD price target for a ticker or
+//  exact SEC listing; `StoredPriceAlerts` keeps up to 100 rules as JSON in UserDefaults
+//  (`kea.price-alerts.live.v1`, sample rules under `kea.price-alerts.sample.v1`). `PriceAlertChecks`
+//  holds check results for the current owner session, fed by explicit checks and by any live quote the
+//  app reads (see KeaApp.observeMarketReads). `PriceAlertsView` is the alerts screen.
+//  Design: docs/design/monitoring-and-alerts.md
+//  Design: docs/ui/tools.md
+//
+
 import Foundation
 
+// MARK: - Rules and storage
+
+/// One price target: at-or-above or at-or-below `threshold` (USD, up to 1 billion). `quoteKey` is the
+/// listing id for exact listings, else the symbol.
 struct PriceAlertRule: Codable, Equatable, Identifiable {
     enum Direction: String, Codable, CaseIterable { case above, below
         var label: String { self == .above ? "At or above" : "At or below" }
@@ -19,6 +36,7 @@ struct PriceAlertRule: Codable, Equatable, Identifiable {
         return validTicker && !threshold.isNaN && threshold > 0 && threshold <= 1_000_000_000
     }
 
+    /// Parses a typed price (up to 10 integer and 6 fraction digits) using the locale's decimal separator.
     static func parseUSD(_ text: String, locale: Locale) -> Decimal? {
         let canonical = text.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: locale.decimalSeparator ?? ".", with: ".")
@@ -30,6 +48,8 @@ struct PriceAlertRule: Codable, Equatable, Identifiable {
 
     enum Outcome: Equatable { case paused, awaiting, oldQuote, matched, outside }
     static let freshness: TimeInterval = 15 * 60
+    /// Judges a quote against the rule. Only an available USD trade with a feed name counts; a trade older
+    /// than 15 minutes is `oldQuote`, never a match.
     func evaluate(_ snapshot: MarketSnapshot?, at now: Date, listing pricedListing: SECListing? = nil) -> Outcome {
         guard enabled else { return .paused }
         // The trade is independent of the selected chart range. Never use a historical bar as a quote.
@@ -43,6 +63,7 @@ struct PriceAlertRule: Codable, Equatable, Identifiable {
     }
 }
 
+/// The saved rule list. `read` rejects the whole list (returns nil) if any rule is invalid or ids repeat.
 struct StoredPriceAlerts: Codable {
     static let limit = 100
     static let liveStorageKey = "kea.price-alerts.live.v1"
@@ -116,6 +137,10 @@ struct PriceAlertCheckResult {
     }
 }
 
+// MARK: - Checking
+
+/// Which quotes a check must read: enabled valid rules, one per quote key, with exact listings batched
+/// to the listing-quotes request limit.
 struct PriceAlertReadPlan {
     let rules: [PriceAlertRule]
 
@@ -152,6 +177,8 @@ struct PriceAlertReadPlan {
 #if os(iOS)
 import SwiftUI
 
+/// Latest check per quote key for one scope (owner session, market source, sample). Changing scope
+/// clears results; an older trade never replaces a fresher one.
 @MainActor final class PriceAlertChecks: ObservableObject {
     struct Scope: Equatable {
         let session: UUID
@@ -185,6 +212,10 @@ import SwiftUI
     }
 }
 
+// MARK: - Views
+
+/// The price alerts screen for all rules, one company, or one exact listing. Sample mode uses fictional
+/// prices and its own rule list; the desk is rebuilt when the mode or owner session changes.
 struct PriceAlertsView: View {
     var initialSymbol: String? = nil
     var initialListing: SECListing? = nil
@@ -201,6 +232,7 @@ struct PriceAlertsView: View {
     }
 }
 
+/// Lists rules with their current outcome, runs checks, and adds, edits or removes rules.
 private struct PriceAlertDesk: View {
     let initialSymbol: String?
     let initialListing: SECListing?
@@ -506,6 +538,7 @@ private struct PriceAlertDesk: View {
     }
 }
 
+/// "Price alerts" link on a wider SEC listing page.
 struct ListingPriceAlertsLink: View {
     let listing: SECListing
 
@@ -518,6 +551,7 @@ struct ListingPriceAlertsLink: View {
     }
 }
 
+/// Editor for a single rule's ticker, direction, threshold and enabled state.
 private struct PriceRuleEditor: View {
     let original: PriceAlertRule
     let directory: [ResearchCompany]

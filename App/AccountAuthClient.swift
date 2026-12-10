@@ -1,3 +1,14 @@
+//
+//  AccountAuthClient.swift
+//  Kea
+//
+//  Network clients for Kea accounts. `SupabaseAuthClient` talks to Supabase Auth (email codes,
+//  magic links, Sign in with Apple, refresh, sign-out); `SupabaseDataClient` writes onboarding rows
+//  through PostgREST with the user's own token. `AccountTransport` wraps both as closures so
+//  `AccountStore` can run against a fake in Debug builds and native checks.
+//  Design: docs/design/accounts-analytics-growth.md
+//
+
 import Foundation
 
 /// Supabase Auth over plain HTTPS (no SDK): email one-time codes, Sign in with Apple id tokens,
@@ -47,6 +58,8 @@ struct SupabaseAuthClient: Sendable {
 
     static func isAuthLink(_ url: URL) -> Bool { url.scheme?.lowercased() == "kea" && url.host?.lowercased() == "auth" }
 
+    /// Verifies the six-digit code from the sign-in email. Non-digits are stripped first, so a pasted
+    /// "123 456" still works.
     func verifyEmailCode(_ email: String, code: String) async throws -> AccountSession {
         guard let address = Self.normalizedEmail(email) else { throw AccountAuthError.invalidEmail }
         let digits = code.filter(\.isNumber)
@@ -66,6 +79,8 @@ struct SupabaseAuthClient: Sendable {
 
     // MARK: Session
 
+    /// Trades the refresh token for a new session. A rejected refresh token (400/403/422) is reported
+    /// as `.sessionExpired` so the store signs the user out instead of asking for a code.
     func refresh(_ current: AccountSession) async throws -> AccountSession {
         do {
             let reply: SessionReply = try await post("auth/v1/token", query: [URLQueryItem(name: "grant_type", value: "refresh_token")],
@@ -74,6 +89,7 @@ struct SupabaseAuthClient: Sendable {
         } catch AccountAuthError.invalidCode { throw AccountAuthError.sessionExpired }
     }
 
+    /// Revokes the session on the server. Callers clear local state whether or not this succeeds.
     func signOut(_ current: AccountSession) async throws {
         let _: EmptyReply = try await post("auth/v1/logout", body: [String: String](), bearer: current.accessToken)
     }
@@ -144,6 +160,8 @@ struct SupabaseAuthClient: Sendable {
 
 struct EmptyReply: Decodable {}
 
+/// The token response shared by verify, Apple and refresh calls. Uses `expires_at` when present,
+/// otherwise `expires_in` from now (default one hour).
 struct SessionReply: Decodable {
     struct User: Decodable { let id: String; let email: String? }
     let access_token: String?
@@ -308,6 +326,7 @@ struct SupabaseDataClient: Sendable {
 
 /// Everything AccountStore needs from the network, as closures, so a Debug build and the native
 /// checks can run the whole funnel with a fake.
+/// `supabase(url:anonKey:)` builds the live transport from the two clients above.
 struct AccountTransport: Sendable {
     var requestEmailCode: @Sendable (String) async throws -> Void
     var verifyEmailCode: @Sendable (String, String) async throws -> AccountSession

@@ -1,5 +1,20 @@
+//
+//  ImportedBrokerageActivity.swift
+//  Kea
+//
+//  Brokerage activity the user imports from a CSV export, for a manual (unlinked) portfolio.
+//  `BrokerageActivityCSV` parses common broker export layouts; `BrokerageActivityBook` stores rows
+//  per portfolio in `portfolio-activity.json` on this iPhone (at most 4,000 rows and 6 MB);
+//  `ImportedCashActivity` totals dividends, interest and transfers. The SwiftUI view lists,
+//  filters and imports activity.
+//  Design: docs/design/portfolio-and-brokerage.md
+//  Design: docs/ui/portfolio.md
+//
+
 import Foundation
 
+/// One imported row: date, action code (BUY, SELL, DIVIDEND, ACH…), optional ticker, signed cash
+/// amount, units and price, currency and the original description.
 struct ImportedBrokerageActivity: Codable, Hashable {
     enum Filter: String, CaseIterable, Identifiable {
         case all = "All", trades = "Trades", dividends = "Dividends", cash = "Cash"
@@ -30,6 +45,7 @@ struct ImportedBrokerageActivity: Codable, Hashable {
         }
     }
 
+    /// Which list filter a row belongs to, by action code.
     func matches(_ filter: Filter) -> Bool {
         switch filter {
         case .all: true
@@ -39,6 +55,7 @@ struct ImportedBrokerageActivity: Codable, Hashable {
         }
     }
 
+    /// Field checks applied on import and when loading the saved file.
     var valid: Bool {
         date.count == 10 && OwnerFilingCheckValidator.timestamp(date, dateAllowed: true) != nil
             && code.range(of: #"\A[A-Z0-9][A-Z0-9 -]{0,39}\z"#, options: .regularExpression) != nil
@@ -64,6 +81,7 @@ struct ImportedBrokerageActivity: Codable, Hashable {
     }
 }
 
+/// A chart interval (after `after`, through `through`) in one currency.
 struct ImportedActivityInterval {
     let after: String
     let through: String
@@ -74,6 +92,7 @@ struct ImportedActivityInterval {
     }
 }
 
+/// Cash totals over a period (last 30 days, year to date, or everything), per currency.
 enum ImportedCashActivity {
     enum Period: String, CaseIterable, Identifiable {
         case month = "30 days", year = "Year to date", all = "All imported"
@@ -94,6 +113,8 @@ enum ImportedCashActivity {
         let currencies: [CurrencyTotals]
     }
 
+    /// Sums dividends, interest and transfers per currency for rows in the period, using New York
+    /// calendar days. Nil when no rows fall in the period.
     static func summary(_ transactions: [ImportedBrokerageActivity], period: Period, now: Date = .now) -> Summary? {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/New_York")!
@@ -131,6 +152,8 @@ enum ImportedCashActivity {
     }
 }
 
+/// Parses activity CSVs (up to 1 MB). Columns are found by header name aliases; files with an
+/// "Action" column instead of a transaction code are mapped to Kea's codes.
 enum BrokerageActivityCSV {
     static let limit = 1024 * 1024
 
@@ -171,6 +194,8 @@ enum BrokerageActivityCSV {
         }
     }
 
+    /// Parses every row or throws a `PositionsCSV.Issue` naming the bad line. Rejects files that mix
+    /// accounts, and ignores a trailing one-cell disclaimer line.
     static func decode(_ data: Data) throws -> [ImportedBrokerageActivity] {
         let table = try HoldingsCSVMapping.parse(data, limit: limit, matchingHeader: { Columns($0) != nil })
         guard let columns = Columns(table.header) else { throw PositionsCSV.Issue(message: "The report is missing required columns.") }
@@ -245,6 +270,7 @@ enum BrokerageActivityCSV {
         return transactions
     }
 
+    /// Maps a broker's free-text action to a Kea code; anything unrecognized becomes "OTHER".
     private static func actionCode(_ value: String, hasSymbol: Bool) -> String {
         let action = value.split(whereSeparator: \.isWhitespace).joined(separator: " ").uppercased()
         switch action {
@@ -266,6 +292,7 @@ enum BrokerageActivityCSV {
         }
     }
 
+    /// Accepts "yyyy-MM-dd" or "M/d/yyyy" and returns "yyyy-MM-dd".
     private static func date(_ raw: String) -> String? {
         var iso = raw
         if raw.contains("/") {
@@ -279,6 +306,7 @@ enum BrokerageActivityCSV {
         return iso
     }
 
+    /// Parses "-1,234.56", "(1,234.56)" or "$1234.56" (dollar sign only for USD).
     private static func decimal(_ raw: String, allowsDollar: Bool = false) -> Decimal? {
         var text = raw
         let negative = text.hasPrefix("-") || (text.hasPrefix("(") && text.hasSuffix(")"))
@@ -291,6 +319,8 @@ enum BrokerageActivityCSV {
     }
 }
 
+/// The saved activity for every manual portfolio. Writes check that the file hasn't changed
+/// since it was read (`revision`) and are serialized with a lock.
 struct BrokerageActivityBook {
     private struct Contents: Codable {
         let version: Int
@@ -344,6 +374,7 @@ struct BrokerageActivityBook {
         }
     }
 
+    /// Adds the rows not already saved and returns how many were added.
     mutating func merge(_ report: [ImportedBrokerageActivity], in portfolio: String) throws -> Int {
         guard canRead, Self.valid(portfolio), report.allSatisfy(\.valid) else { throw Failure.unreadable }
         let additions = newRows(report, in: portfolio)
@@ -399,6 +430,7 @@ struct BrokerageActivityBook {
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Imported activity for one manual portfolio: cash summary, filter, list and CSV import.
 struct ImportedBrokerageActivityView: View {
     let portfolioID: String
     let portfolioName: String

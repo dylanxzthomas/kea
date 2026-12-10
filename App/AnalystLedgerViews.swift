@@ -1,3 +1,14 @@
+//
+//  AnalystLedgerViews.swift
+//  Kea
+//
+//  Views listing and explaining the analyst's calls: the all-calls ledger with filter and order,
+//  one ledger row, the price band (buy / about right / avoid), the "How I got here" reasoning
+//  section with driver cards, and a small sparkline. Data comes from AnalystDeskStore and
+//  AnalystMemo; nothing is computed here beyond layout.
+//  Design: docs/ui/kea-analyst.md
+//
+
 import SwiftUI
 
 // MARK: - All calls

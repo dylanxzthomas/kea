@@ -1,5 +1,7 @@
 # Kea: canonical engineering architecture
 
+> **Stale (December 10, 2026).** Pre-launch architecture. The current design is in [design/](README.md#design-docs-how-each-subsystem-works), starting with the [system overview](design/system-overview.md). Status of every doc: [docs index](README.md).
+
 The November 28, 2026 revision describes the private pilot and the current iPhone workflows. Integration lives in the `/Users/dylanszeto/Projects/kea-development` worktree on `gpt/product-focus-08`. The old AI Investment Analyst remains a separate project.
 
 Read with [PRODUCT.md](PRODUCT.md), [WORKFLOWS.md](WORKFLOWS.md), [API-CONTRACT.md](API-CONTRACT.md), and [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md). Product research and design hypotheses live in the Seeking Alpha research documents. A future implementation must update its status rather than quietly turn a target into a claimed capability.

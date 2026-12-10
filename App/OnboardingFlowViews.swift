@@ -1,3 +1,16 @@
+//
+//  OnboardingFlowViews.swift
+//  Kea
+//
+//  The account funnel shown by `KeaAccountRoot` while the user is signed out or mid-onboarding.
+//  `AccountGateView` renders whichever step `AccountStore` is on (welcome or referral welcome, email
+//  and code sign-in, profile questions, name, company picks, first-win calls, notification ask) over
+//  the `KeaAurora` field. All state and analytics go through AccountStore; the first-win step reads
+//  calls from AnalystDeskStore. Also holds shared onboarding chrome (top bar, scaffold, buttons).
+//  Design: docs/design/accounts-analytics-growth.md
+//  Design: docs/ui/onboarding.md
+//
+
 import SwiftUI
 import AuthenticationServices
 import CryptoKit
@@ -106,6 +119,7 @@ struct AccountGateView: View {
 
 // MARK: - Options
 
+/// One answer on a question step. `key` is what AccountStore stores and syncs; `title`/`detail` are display only.
 struct OnboardingOption: Identifiable, Hashable {
     let key: String
     let title: String
@@ -113,6 +127,7 @@ struct OnboardingOption: Identifiable, Hashable {
     var id: String { key }
 }
 
+/// The fixed answer sets for the profile questions (experience, goals, horizon, drawdown reaction).
 enum OnboardingOptions {
     static let experience = [
         OnboardingOption(key: "just_starting", title: "Just starting", detail: "New to picking stocks"),
@@ -166,6 +181,7 @@ extension EnvironmentValues {
     }
 }
 
+/// Progress and back control above every step after the welcome.
 private struct OnboardingTopBar: View {
     @EnvironmentObject private var account: AccountStore
 
@@ -225,6 +241,7 @@ private struct StepHeading: View {
     }
 }
 
+/// Layout shared by every step: scrolling content above a pinned footer (usually the primary button).
 private struct StepScaffold<Content: View, Footer: View>: View {
     @ViewBuilder var content: Content
     @ViewBuilder var footer: Footer
@@ -280,6 +297,7 @@ private struct OnboardingError: View {
 
 // MARK: - Welcome
 
+/// The default first screen, with an optional invite-code field for users who arrived without a link.
 private struct OnboardingWelcome: View {
     @EnvironmentObject private var account: AccountStore
     @State private var showsInvite = false
@@ -340,6 +358,7 @@ private struct OnboardingWelcome: View {
     }
 }
 
+/// The first screen for invited users: the inviter's initial and the tickers from their watchlist preview.
 private struct OnboardingReferralWelcome: View {
     @EnvironmentObject private var account: AccountStore
     @EnvironmentObject private var analyst: AnalystDeskStore
@@ -552,6 +571,7 @@ private struct KeaEntrance: ViewModifier {
 
 // MARK: - Account
 
+/// Email entry (and Sign in with Apple when KeaConfig enables it). Copy changes with the funnel variant.
 private struct OnboardingEmailStep: View {
     @EnvironmentObject private var account: AccountStore
     @FocusState private var focused: Bool
@@ -614,6 +634,7 @@ private struct OnboardingEmailStep: View {
     }
 }
 
+/// Six-digit email code entry with a once-a-second clock for the expiry/resend countdown.
 private struct OnboardingCodeStep: View {
     @EnvironmentObject private var account: AccountStore
     @State private var code = ""
@@ -682,6 +703,7 @@ private struct OnboardingCodeStep: View {
 
 // MARK: - Questions
 
+/// A single- or multi-select profile question built from `OnboardingOptions`.
 private struct OnboardingChoiceStep: View {
     @EnvironmentObject private var account: AccountStore
     let title: String
@@ -742,6 +764,7 @@ private struct OnboardingChoiceStep: View {
     }
 }
 
+/// Optional first name Kea uses in greetings.
 private struct OnboardingNameStep: View {
     @EnvironmentObject private var account: AccountStore
     @State private var name = ""
@@ -776,6 +799,7 @@ private struct OnboardingNameStep: View {
 
 // MARK: - Make it yours
 
+/// Company picks that seed the watchlist; invited users can start from the inviter's tickers instead.
 private struct OnboardingCompaniesStep: View {
     @EnvironmentObject private var account: AccountStore
     @EnvironmentObject private var analyst: AnalystDeskStore
@@ -870,6 +894,8 @@ private struct OnboardingCompaniesStep: View {
 
 // MARK: - First win
 
+/// The payoff screen: up to two analyst calls (see `cards`) with a greeting tuned to the stated goal.
+/// Tracks `first_win_viewed` with how many calls were shown.
 private struct OnboardingFirstWin: View {
     @EnvironmentObject private var account: AccountStore
     @EnvironmentObject private var analyst: AnalystDeskStore
@@ -976,6 +1002,7 @@ private struct OnboardingNotificationPreview: View {
     }
 }
 
+/// Asks for notification permission after a preview of what an alert looks like.
 private struct OnboardingNotificationsStep: View {
     @EnvironmentObject private var account: AccountStore
 

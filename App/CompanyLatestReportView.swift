@@ -1,3 +1,14 @@
+//
+//  CompanyLatestReportView.swift
+//  Kea
+//
+//  The latest-report figure on a company Overview (`CompanyLatestReportSection`), linking to the
+//  reported series and the original filing. Also TSMC's monthly revenue figure and history reader,
+//  and `OwnerResearchStore` helpers that read the TSM and ANT supplemental reports.
+//  Design: docs/ui/company.md
+//  Design: docs/design/company-research.md
+//
+
 import Charts
 import SwiftUI
 
@@ -343,6 +354,8 @@ struct CompanyLatestReportSection: View {
 
 }
 
+/// Supplemental reports for the two foreign or newly listed issuers that SEC Company Facts
+/// doesn't cover well: TSMC (6-K quarter report) and ANT (prospectus).
 extension OwnerResearchStore {
     func latestSupplementalReport(for company: ResearchCompany) async -> CompanyLatestReport? {
         if company.symbol == "ANT", company.cik == "0002130357",
@@ -420,6 +433,7 @@ struct CompanyMonthlyReportSection: View {
     }
 }
 
+/// Sheet listing TSMC's monthly revenue reports, with a selectable month.
 private struct TSMMonthlyHistoryReader: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
@@ -481,6 +495,7 @@ private struct TSMMonthlyHistoryReader: View {
     }
 }
 
+/// One month of TSMC revenue in billions of NT dollars, with its change.
 struct TSMMonthlyRevenueFigure: View {
     @Environment(\.locale) private var locale
     let report: OwnerFilingWatch.VerifiedMonthlyRevenue

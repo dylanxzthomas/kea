@@ -1,4 +1,7 @@
-"""Owner projection of the latest verified TSM interim report and recent history."""
+"""Owner projection of the latest verified TSM interim report and recent history.
+
+Design: docs/design/company-research.md
+"""
 from calendar import monthrange
 from copy import deepcopy
 from dataclasses import asdict, dataclass
@@ -390,6 +393,12 @@ def _retain_history(directory, result, *, latest, now):
 
 
 class OwnerQuarterReport:
+    """Latest TSMC interim revenue report for the owner app, plus retained history.
+
+    Results are kept in memory for CACHE_TTL_SECONDS and, with `receipt_dir`,
+    retained on disk. Only one SEC refresh runs at a time; a concurrent
+    request raises QuarterReportBusy.
+    """
     def __init__(self, sec_client: SECClient, document_client: DocumentClient, *, receipt_dir=None, now=None):
         if (not isinstance(sec_client, SECClient) or not isinstance(document_client, DocumentClient)
                 or sec_client.throttle is not document_client.throttle):
@@ -429,6 +438,7 @@ class OwnerQuarterReport:
         return projection
 
     def retained_reports(self):
+        """Return every retained quarter report on disk, newest first, with its source hash."""
         latest = self._retained()
         if latest is None:
             return []
@@ -458,6 +468,11 @@ class OwnerQuarterReport:
         return filing
 
     def report(self):
+        """Return the latest quarter report, from memory or disk when possible, else from SEC.
+
+        With a receipt directory, a stale cached report is preferred over a live
+        fetch. Raises QuarterReportBusy if another refresh holds the lock.
+        """
         if self.receipt_dir is not None:
             cached = self._read_cache()
             if cached is not None:

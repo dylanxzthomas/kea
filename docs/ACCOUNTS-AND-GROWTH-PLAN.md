@@ -1,5 +1,7 @@
 # Accounts, onboarding and growth
 
+> **Partly stale (December 10, 2026).** The plan to serve members from the Mac was replaced by Supabase serving. See [Supabase and launch serving](design/supabase-and-launch-serving.md) and [accounts, analytics and growth](design/accounts-analytics-growth.md). Status of every doc: [docs index](README.md).
+
 December 3, 2026. Kea goes from one owner on a private server to real users: you first, then friends. Decisions (Dylan, Dec 3): Supabase for accounts and user data, PostHog for product analytics, Sign in with Apple and email codes, referral links with a typed code as fallback, a separate onboarding for word-of-mouth sign-ups, in-app bug reports, and Kea tailored to each user. Goal: optimize onboarding for conversion.
 
 ## How the pieces fit

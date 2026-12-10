@@ -8,6 +8,8 @@ drivers justify and, from it, the return for several holding periods, a
 rating against the company's risk-adjusted required return, whether the
 stock clears a range of investor hurdle rates, and the prices at which the
 rating would change.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -16,11 +18,12 @@ from . import model
 HORIZONS = (1, 3, 5, 10)
 MAIN_HORIZON = 3
 HURDLES = (0.06, 0.08, 0.10, 0.12, 0.15)
-# Expected annual return minus the required return, lowest bound first.
+# Expected annual return minus the required return, highest bound first.
 THRESHOLDS = ((0.06, "Strong Buy"), (0.02, "Buy"), (-0.02, "Hold"), (-0.06, "Avoid"))
 
 
 def rating_for(gap: float) -> str:
+    """Rating for expected minus required return, by THRESHOLDS (each bound inclusive)."""
     for bound, name in THRESHOLDS:
         if gap >= bound:
             return name

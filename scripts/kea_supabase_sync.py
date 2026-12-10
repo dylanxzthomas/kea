@@ -17,6 +17,8 @@ SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, KEA_SERVER_URL, KEA_OWNER_TOKEN_FILE (J
 Python standard library only. Exit status 0 on success; 1 with a one-line reason on failure;
 2 for a configuration error. `--dry-run` reads both sides and prints what it would write (counts
 and tickers only) without writing anything or starting a run.
+
+Design: docs/design/supabase-and-launch-serving.md
 """
 from __future__ import annotations
 
@@ -56,6 +58,7 @@ class SyncError(RuntimeError):
 
 
 class ConfigError(SyncError):
+    """Missing or malformed configuration; main() exits with status 2."""
     pass
 
 
@@ -64,26 +67,31 @@ class ConfigError(SyncError):
 # ---------------------------------------------------------------------------
 
 def valid_ticker(value) -> bool:
+    """True for an uppercase ticker of 1-10 characters (letters, digits, '.', '-') starting with a letter."""
     return isinstance(value, str) and TICKER.fullmatch(value) is not None
 
 
 def valid_cik(value) -> bool:
+    """True for a zero-padded 10-digit SEC CIK string."""
     return isinstance(value, str) and CIK.fullmatch(value) is not None
 
 
 def require_ticker(value) -> str:
+    """Return `value` if it is a valid ticker, else raise SyncError (used before a ticker reaches a URL)."""
     if not valid_ticker(value):
         raise SyncError("Refused an invalid ticker.")
     return value
 
 
 def require_id(value) -> int:
+    """Return `value` if it is a positive 63-bit int request id, else raise SyncError."""
     if type(value) is not int or not 0 < value < 2 ** 63:
         raise SyncError("Refused an invalid request id.")
     return value
 
 
 def iso_date(value) -> str | None:
+    """Return the leading YYYY-MM-DD of `value` if it is a real calendar date, else None."""
     if isinstance(value, str) and ISO_DATE.fullmatch(value[:10]):
         try:
             date.fromisoformat(value[:10])
@@ -94,6 +102,10 @@ def iso_date(value) -> str | None:
 
 
 def iso_timestamp(value) -> str | None:
+    """Normalise an ISO-8601 timestamp (at most 40 chars) to UTC `...Z` at second precision.
+
+    Naive timestamps are taken as UTC; anything unparseable returns None.
+    """
     if not isinstance(value, str) or len(value) > 40:
         return None
     try:
@@ -110,6 +122,7 @@ def utc_now() -> datetime:
 
 
 def stamp(moment: datetime) -> str:
+    """Format a datetime as a UTC ISO-8601 string ending in `Z`, to the second."""
     return moment.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
@@ -127,14 +140,17 @@ def display_name(name: str) -> str:
 
 
 def fingerprint(value) -> str:
+    """SHA-256 of the canonical (sorted-key, compact) JSON of `value`; used to skip unchanged uploads."""
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
 
 
 def compact(value) -> bytes:
+    """Compact UTF-8 JSON bytes of `value` (NaN refused); used for request bodies and size checks."""
     return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
 
 
 def clip(text, limit: int) -> str | None:
+    """Collapse whitespace and cut `text` to `limit` characters with an ellipsis; None if not a string."""
     if not isinstance(text, str):
         return None
     text = " ".join(text.split())
@@ -146,6 +162,10 @@ def clip(text, limit: int) -> str | None:
 # ---------------------------------------------------------------------------
 
 def read_env_file(path: Path) -> dict:
+    """Parse KEY=VALUE lines (optional `export`, matching quotes stripped; blanks and # lines skipped).
+
+    Raises ConfigError if the file cannot be read.
+    """
     values = {}
     try:
         lines = Path(path).read_text().splitlines()
@@ -190,6 +210,12 @@ def _secret(value, name: str) -> str:
 
 
 class Config:
+    """Validated sync settings: Supabase URL and service key, Kea server URL and owner token.
+
+    Supabase must be https with no path; the Kea server may be http only on loopback
+    and may carry a path. The owner token is read from KEA_OWNER_TOKEN_FILE's
+    `session_token`. `repr` never shows either secret.
+    """
     def __init__(self, values: dict):
         self.supabase_url = _base_url(values.get("SUPABASE_URL"), "SUPABASE_URL", allow_path=False)
         self.service_key = _secret(values.get("SUPABASE_SERVICE_ROLE_KEY"), "SUPABASE_SERVICE_ROLE_KEY")
@@ -211,6 +237,7 @@ class Config:
 
 
 def load_config(env_path: str | None, environ=None) -> Config:
+    """Build Config from the environment, with values from `--env` overriding it."""
     values = dict(os.environ if environ is None else environ)
     if env_path:
         values.update(read_env_file(Path(env_path).expanduser()))
@@ -227,6 +254,12 @@ class _NoRedirect(request.HTTPRedirectHandler):
 
 
 def urllib_transport(method: str, url: str, headers: dict, body: bytes | None, timeout: float) -> tuple[int, bytes]:
+    """Default transport: one urllib request with no proxy and no redirects.
+
+    Returns `(status, body)` for any HTTP status (error bodies read up to 64 KiB).
+    Raises SyncError if the response exceeds MAX_RESPONSE_BYTES or the host cannot be
+    reached; the message names only the host.
+    """
     req = request.Request(url, data=body, method=method, headers=headers)
     opener = request.build_opener(request.ProxyHandler({}), _NoRedirect())
     try:
@@ -259,6 +292,10 @@ class Clients:
 
     # -- private Kea server ---------------------------------------------------
     def server(self, method: str, route: str, *, ticker: str | None = None, payload=None) -> tuple[int, object]:
+        """Call the private Kea server with the owner token; returns `(status, parsed JSON or None)`.
+
+        A first 429 is retried once after 5 seconds.
+        """
         url = self.config.server_url + route
         if ticker is not None:
             url += "?ticker=" + parse.quote(require_ticker(ticker), safe="")
@@ -276,6 +313,7 @@ class Clients:
         return status, _json_or_none(data)
 
     def server_json(self, route: str, *, ticker: str | None = None, missing_ok: bool = True):
+        """GET a server route and return its JSON object; None on 404 if `missing_ok`, else SyncError."""
         status, data = self.server("GET", route, ticker=ticker)
         if status == 200 and isinstance(data, dict):
             return data
@@ -286,6 +324,7 @@ class Clients:
     # -- Supabase PostgREST ---------------------------------------------------
     def rest(self, method: str, table: str, query: list[tuple[str, str]] | None = None, payload=None,
              prefer: str | None = None) -> tuple[int, object]:
+        """Call Supabase PostgREST on `table` with the service key; raises SyncError on any status >= 300."""
         if not re.fullmatch(r"[a-z_]{1,40}", table):
             raise SyncError("Refused an invalid table name.")
         url = f"{self.config.supabase_url}/rest/v1/{table}"
@@ -305,16 +344,23 @@ class Clients:
         return status, _json_or_none(data)
 
     def select(self, table: str, query: list[tuple[str, str]]) -> list:
+        """GET rows from `table` and return only the dict rows; SyncError if the reply is not a list."""
         _, rows = self.rest("GET", table, query)
         if not isinstance(rows, list):
             raise SyncError(f"Supabase returned an unexpected {table} listing.")
         return [row for row in rows if isinstance(row, dict)]
 
     def upsert(self, table: str, rows: list, conflict: str) -> None:
+        """Merge `rows` into `table` on the `conflict` column(s); does nothing for an empty list."""
         if rows:
             self.rest("POST", table, [("on_conflict", conflict)], rows, prefer="resolution=merge-duplicates,return=minimal")
 
     def update_request(self, request_id: int, expected_status: str, fields: dict) -> None:
+        """PATCH one analysis_requests row, only if it is still in `expected_status`.
+
+        The status filter makes the update a no-op if the app or another run already
+        moved the row on.
+        """
         if expected_status not in ("queued", "running"):
             raise SyncError("Refused an unexpected request status.")
         self.rest("PATCH", "analysis_requests",
@@ -322,6 +368,7 @@ class Clients:
                   fields, prefer="return=minimal")
 
     def delete_calls(self, tickers: list[str]) -> None:
+        """Delete the given tickers from kea_calls; does nothing for an empty list."""
         if not tickers:
             return
         listed = ",".join(f'"{require_ticker(t)}"' for t in tickers)
@@ -340,12 +387,14 @@ def _json_or_none(data: bytes):
 # ---------------------------------------------------------------------------
 
 def default_state_path(env_path: str | None) -> Path:
+    """State file beside the env file, or `~/.kea-supabase-sync-state.json` without one."""
     if env_path:
         return Path(env_path).expanduser().resolve().parent / "kea-supabase-sync-state.json"
     return Path.home() / ".kea-supabase-sync-state.json"
 
 
 def load_state(path: Path) -> dict:
+    """Load the last-upload fingerprints; a missing or unreadable file starts empty."""
     try:
         state = json.loads(path.read_text())
     except (OSError, ValueError):
@@ -359,6 +408,7 @@ def load_state(path: Path) -> dict:
 
 
 def save_state(path: Path, state: dict) -> None:
+    """Atomically write the state file (temp file, mode 0600, then rename)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=".tmp")
     try:
@@ -379,6 +429,12 @@ def save_state(path: Path, state: dict) -> None:
 # ---------------------------------------------------------------------------
 
 class Sync:
+    """One sync pass from the Kea server's analyst desk to Supabase.
+
+    `problems` collects per-ticker validation failures (the pass continues and main
+    exits 1); `summary` collects what was or, with `dry_run`, would be written. Log
+    lines are scrubbed of both secrets.
+    """
     def __init__(self, clients: Clients, state: dict, *, dry_run=False, now=utc_now, log=None):
         self.c = clients
         self.state = state
@@ -396,9 +452,11 @@ class Sync:
         self.summary: dict[str, list] = {}
 
     def note(self, key: str, ticker_or_text) -> None:
+        """Record one action under `key` for the dry-run summary."""
         self.summary.setdefault(key, []).append(ticker_or_text)
 
     def run(self) -> dict:
+        """Run steps a-d in order and return the summary; raises SyncError if the desk is missing or malformed."""
         desk = self.c.server_json(DESK_ROUTE, missing_ok=False)
         if desk.get("schema_version") != "analyst-desk-v1" or not isinstance(desk.get("companies"), list):
             raise SyncError("The Kea server returned an unexpected desk.")
@@ -416,6 +474,11 @@ class Sync:
 
     # a. calls ----------------------------------------------------------------
     def sync_calls(self, desk: dict) -> dict:
+        """Upsert every valid desk row into kea_calls and delete calls no longer on the desk.
+
+        Returns `{ticker: desk row}` for valid rows. Rows over MAX_CALL_BYTES or with a
+        bad CIK, name or label are skipped as problems. An empty desk deletes nothing.
+        """
         now = stamp(self.now())
         rows, calls = [], {}
         for position, company in enumerate(desk["companies"]):
@@ -453,6 +516,10 @@ class Sync:
 
     # b. memos ----------------------------------------------------------------
     def sync_memos(self, calls: dict) -> None:
+        """Upsert memos whose call changed, whose `written_on` differs or that are missing in Supabase.
+
+        Unchanged memos (same fingerprint as last upload) are not re-sent.
+        """
         stored = {row.get("ticker"): row.get("written_on") for row in self.c.select("kea_memos", [("select", "ticker,written_on")])}
         for ticker, company in calls.items():
             written_on = iso_date(company.get("written_on"))
@@ -480,6 +547,11 @@ class Sync:
 
     # c. news, lenses, meta -----------------------------------------------------
     def sync_news(self, calls: dict) -> None:
+        """Upsert each called ticker's finished news scan when it changed since the last upload.
+
+        Running or failed scans are skipped so they never replace good news, and
+        `cost_usd` is blanked before upload.
+        """
         stored = {row.get("ticker") for row in self.c.select("kea_news", [("select", "ticker")])}
         for ticker in calls:
             scan = self.c.server_json(NEWS_ROUTE, ticker=ticker)
@@ -500,6 +572,7 @@ class Sync:
                 self.state["news"][ticker] = digest
 
     def sync_lenses(self) -> None:
+        """Upsert the desk lenses into kea_desk 'lenses' when changed; a 503 or oversized reply is skipped until next run."""
         try:
             lenses = self.c.server_json(LENSES_ROUTE)
         except SyncError:
@@ -515,6 +588,7 @@ class Sync:
             self.state["lenses"] = digest
 
     def sync_meta(self, desk: dict) -> None:
+        """Upsert kea_desk 'meta' every run: desk time, sync time and whether a run can start (no dollar figures)."""
         budget = desk.get("budget") if isinstance(desk.get("budget"), dict) else {}
         # Whether a run can start, never how many dollars are left.
         meta = {"generated_at": iso_timestamp(desk.get("generated_at")), "synced_at": stamp(self.now()),
@@ -525,6 +599,13 @@ class Sync:
 
     # d. queue ----------------------------------------------------------------
     def drain_queue(self, desk: dict, calls: dict) -> None:
+        """Advance queued/running analysis_requests, starting at most one server run per pass.
+
+        Running rows are polled first. A queued ticker whose call is under FRESH_DAYS (7)
+        old is marked published. Otherwise a queued row waits while any run is active,
+        is declined when the budget cannot cover a run, or is started with the best CIK
+        known (request, desk, or the server's can-analyze list).
+        """
         rows = self.c.select("analysis_requests", [("select", "id,ticker,cik,status,created_at,started_at"),
                                                    ("status", "in.(queued,running)"), ("order", "created_at.asc"),
                                                    ("limit", "100")])
@@ -589,6 +670,12 @@ class Sync:
         return False
 
     def start(self, row: dict, cik: str | None) -> bool:
+        """POST a new run for `row` and move it to running; True means the server is now busy this pass.
+
+        A 409 "already running" for the same ticker counts as started; "already
+        analyzing" another company leaves the row queued. Other 400/409 replies decline
+        the request (only 409 messages are shown to the user).
+        """
         ticker = row["ticker"]
         self.note("start analysis", ticker)
         if self.dry_run:
@@ -614,6 +701,10 @@ class Sync:
         raise SyncError(f"The Kea server answered {status} when starting an analysis.")
 
     def finish(self, row: dict, expected: str, status: str, *, step: str | None = None, error: str | None = None) -> None:
+        """Mark a request `status` with a finished time and clipped step/error text.
+
+        A queued request finished as published also gets `started_at`.
+        """
         self.note(f"mark {status}", row["ticker"])
         if self.dry_run:
             return
@@ -628,6 +719,12 @@ class Sync:
 # ---------------------------------------------------------------------------
 
 def main(argv=None, *, transport=urllib_transport, environ=None, now=utc_now, out=None, sleep=time.sleep) -> int:
+    """Command-line entry point; returns 0 on success, 1 on sync problems or errors, 2 on configuration errors.
+
+    State is saved only after a real (non-dry) pass; `--force` starts from empty
+    state so every memo, scan and lens is sent again. Output is one scrubbed line,
+    never a traceback.
+    """
     out = out or (lambda line: print(line, file=sys.stderr))
     parser = argparse.ArgumentParser(description="Push Kea's published research to Supabase and drain the analysis queue.")
     parser.add_argument("--env", help="KEY=VALUE file with SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, KEA_SERVER_URL, KEA_OWNER_TOKEN_FILE")

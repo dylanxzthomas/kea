@@ -7,6 +7,8 @@ is found word for word in the document.
   python reader.py 0001045810 sonnet     # reading comparison, stored separately
 
 Notes are stored under notes/<cik>/<doc_id>.<model>.json and never redone.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -44,11 +46,15 @@ def fold(text: str) -> str:
 
 
 def quote_found(quote: str, folded_document: str) -> bool:
+    """True when the folded quote (outer quotes, spaces and periods stripped) is at least 20 characters
+    and appears in the already-folded document."""
     quote = fold(quote).strip('"\' .')
     return len(quote) >= 20 and quote in folded_document
 
 
 def read_document(cik: str, meta: dict, model: str = "haiku", setup: str = "memo-v1") -> dict:
+    """Read one stored document chunk by chunk into notes, keeping a note only when its quote is found
+    word for word; notes get ids like '<short>-<n>'. Cached per CIK, document and model (not per setup)."""
     path = NOTES / cik / f'{meta["doc_id"]}.{model}.json'
     if path.exists():
         return json.loads(path.read_text())
@@ -85,6 +91,7 @@ def read_document(cik: str, meta: dict, model: str = "haiku", setup: str = "memo
 
 
 def read_all(cik: str, docs: list[dict], model: str = "haiku", setup: str = "memo-v1") -> list[dict]:
+    """read_document for every document, four at a time, in input order."""
     with ThreadPoolExecutor(4) as pool:
         return list(pool.map(lambda meta: read_document(cik, meta, model, setup), docs))
 

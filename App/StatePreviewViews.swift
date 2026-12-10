@@ -1,3 +1,13 @@
+//
+//  StatePreviewViews.swift
+//  Kea
+//
+//  DEBUG-only gallery that renders the synthetic contract fixtures (contracts/fixtures) through the real
+//  feed card, reader and evidence components, so connected-feed states can be reviewed without a server.
+//  Not compiled into Release.
+//  Design: docs/design/ios-app.md
+//
+
 #if DEBUG
 import SwiftUI
 
@@ -40,6 +50,7 @@ struct StatePreviewGallery: View {
     }
 }
 
+/// One fixture's briefs rendered as a feed, opening the normal reader.
 struct StatePreviewFeed: View {
     let name: String
     let envelope: ResearchFixtureEnvelope

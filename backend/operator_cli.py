@@ -2,6 +2,8 @@
 
 Possession of a local receipt does not authenticate a production reviewer. An
 authorized operator must inspect the actual sources and author that receipt.
+
+Design: docs/design/operations.md
 """
 from __future__ import annotations
 
@@ -26,6 +28,7 @@ _STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2
 
 
 class OperatorError(ValueError):
+    """Raised for an operator CLI failure that is safe to print."""
     pass
 
 
@@ -101,6 +104,7 @@ def _quoted(value) -> str:
 
 
 def show_version(store: PilotStore, version_id: str, *, out) -> None:
+    """Print a stored research version for manual review: identity, provenance, draft, sources and unknowns."""
     version = store.get_version(version_id)
     if version is None:
         raise OperatorError("No stored research version matches this ID.")
@@ -154,6 +158,7 @@ def show_version(store: PilotStore, version_id: str, *, out) -> None:
 
 
 def parser() -> argparse.ArgumentParser:
+    """Build the operator CLI parser with init, show and publish commands."""
     result = argparse.ArgumentParser(description=__doc__)
     commands = result.add_subparsers(dest="command", required=True)
     initialize = commands.add_parser("init", help="Create a new empty local pilot DB; never seed research or approvals")
@@ -170,6 +175,7 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None, *, out=None, err=None) -> int:
+    """CLI entry point; returns 0 on success, 1 on a reported failure."""
     out, err = out or sys.stdout, err or sys.stderr
     args = parser().parse_args(argv)
     try:

@@ -1,4 +1,7 @@
-"""Standalone ASML US GAAP quarters from original Form 6-K financial exhibits."""
+"""Standalone ASML US GAAP quarters from original Form 6-K financial exhibits.
+
+Design: docs/design/data-sources.md
+"""
 
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -37,6 +40,7 @@ _METRICS = {
 
 @dataclass(frozen=True)
 class ASMLStatement:
+    """Quarterly metrics and revenue mix (plus annual mix for Q4) read from one ASML 6-K statement."""
     quarterly_metrics: dict
     quarterly_mix: dict
     annual_mix: dict | None
@@ -84,6 +88,12 @@ def _numbers(text, label, count):
 
 
 def read_asml_statement(filing, bound, response, *, retrieved_at, ends):
+    """Read an ASML EX-99.3 income statement from its exact 6-K exhibit.
+
+    The response must match the index receipt. Columns must reconcile (sums
+    within 0.2 million, EPS within 0.007) or ValueError is raised. Values are
+    returned in whole euros except diluted EPS.
+    """
     if (not isinstance(filing, FilingIdentity) or filing.cik != _CIK or filing.form != "6-K"
             or filing.primary_filename != _PRIMARY or not isinstance(bound, IndexedDocument) or bound.filing != filing
             or bound.selection.document_type != "EX-99.3"):
@@ -224,6 +234,12 @@ def _load_asml_statements(directory, filings, submissions, *, now):
 
 
 def load_asml_metrics(directory, filings, submissions, *, now):
+    """Combine cached ASML statements into per-metric quarterly series, newest first.
+
+    When two reports cover a quarter, the later filing wins; two different
+    values from the same filing date raise ValueError. Also returns the latest
+    retrieval time.
+    """
     reports = _load_asml_statements(directory, filings, submissions, now=now)
     result = {key: {} for key in _METRICS}
     for report in reports:
@@ -241,6 +257,7 @@ def load_asml_metrics(directory, filings, submissions, *, now):
 
 
 def load_asml_revenue_mix(directory, filings, submissions, *, now):
+    """Return the latest quarterly and annual ASML revenue mix from cached statements."""
     statements = _load_asml_statements(directory, filings, submissions, now=now)
     latest = lambda reports: max(reports, key=lambda report: report["periods"][0]["period_end"], default=None)
     return {"quarterly": latest(report.quarterly_mix for report in statements),

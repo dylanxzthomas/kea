@@ -6,6 +6,8 @@ enforced by code.
 Every source the model cites must be a page the search tool actually returned.
 An item backed by two or more different sites is "corroborated"; otherwise it
 is "single source" and must be labelled as such wherever it is used.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -142,6 +144,8 @@ def gather_wide(cik: str, name: str, ticker: str, today: str, latest_results: st
 
 
 def gather(cik: str, name: str, ticker: str, today: str, latest_results: str | None, setup: str = "memo-v1", model: str = "sonnet") -> dict:
+    """The lab's original single-call news step: one model turn with up to five web searches, then the
+    source rule. Cached per CIK and setup."""
     path = WORK / f"{cik}.{setup}.news.json"
     if path.exists():
         return json.loads(path.read_text())

@@ -1,3 +1,13 @@
+//
+//  AnalystNewsViews.swift
+//  Kea
+//
+//  `AnalystNewsSection`: the "News across sources" block on a company page. Reads the day's scan
+//  through AnalystDeskStore and starts a new one only on tap, because scanning costs model time.
+//  Design: docs/ui/company.md
+//  Design: docs/design/analyst.md
+//
+
 import SwiftUI
 
 /// News from many sources on a company page: events first, with how many publishers back each,
@@ -71,6 +81,7 @@ struct AnalystNewsSection: View {
         }
     }
 
+    /// Re-reads the scan every 5 seconds while it reports running.
     private func pollIfRunning() async {
         while scan?.isRunning == true, !Task.isCancelled {
             try? await Task.sleep(for: .seconds(5))

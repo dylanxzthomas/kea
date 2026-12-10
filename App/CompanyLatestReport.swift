@@ -1,3 +1,13 @@
+//
+//  CompanyLatestReport.swift
+//  Kea
+//
+//  `CompanyLatestReport`: the latest filed revenue, operating margin and earnings for a company,
+//  built from validated financial history or bundled TSM/ANT receipts, with `ReportedAmountText`
+//  for compact amount display. Foundation only; the view is in CompanyLatestReportView.swift.
+//  Design: docs/design/company-research.md
+//
+
 import Foundation
 
 /// One readable form for a filed amount. A currency is shown only when the filing proved it; an

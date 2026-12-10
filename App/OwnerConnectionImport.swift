@@ -1,3 +1,14 @@
+//
+//  OwnerConnectionImport.swift
+//  Kea
+//
+//  Parses a user-chosen owner session file (`private-owner-session-v1`: address + session token, at most
+//  4 KB) into an `OwnerConnectionImport`, and adds `OwnerResearchStore.connect(imported:)` /
+//  `connectRemote(approved:)`. Loopback addresses connect directly; a remote HTTPS origin needs the
+//  user's explicit review first. The token never leaves this file except into the connection loaders.
+//  Design: docs/design/ios-app.md
+//
+
 import Foundation
 
 /// Ephemeral user-selected session capability. UI can inspect only its endpoint

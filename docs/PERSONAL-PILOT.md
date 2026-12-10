@@ -1,5 +1,7 @@
 # Use the personal research pilot
 
+> **Stale (December 10, 2026).** Describes the November five-company pilot. Current behaviour is in the [system overview](design/system-overview.md). Status of every doc: [docs index](README.md).
+
 Updated November 22, 2026. Kea watches NVDA, ANT, AAPL, TSM and GOOG on the private Mac service. Use the iPhone to read what changed, ask a cited follow-up and recover the exact research you saved. See the installed and prepared build status. [Build status](BUILD-STATUS.md)
 
 ## Open and connect

@@ -1,4 +1,7 @@
-"""Read original cash-distribution dates and amounts by listed security."""
+"""Read original cash-distribution dates and amounts by listed security.
+
+Design: docs/design/data-sources.md
+"""
 from calendar import monthrange
 from datetime import date
 from decimal import Decimal
@@ -54,6 +57,12 @@ def _checked_dates(cell, displayed):
 
 
 def parse_tsm_dividends(raw, checked_at):
+    """Parse TSMC's official dividend page into per-quarter payment rows.
+
+    The page must contain exactly one dividend table with the expected row
+    labels; each column must match its quarter and announcement link, or
+    ValueError is raised.
+    """
     if type(raw) is not bytes or not 0 < len(raw) <= _MAX_BYTES:
         raise ValueError("The dividend source is empty or too large.")
     now = _stamp(checked_at)
@@ -111,6 +120,12 @@ class IssuerDividends:
         self._capture = None
 
     def schedule(self):
+        """Return issuer-dividend-schedule-v1 for TSM, refreshing first if due.
+
+        Only one caller refreshes at a time. Status is 'checked' within the TTL,
+        'stale' after it, and 'unavailable' past the maximum staleness or before
+        the first successful read. Timing constants come from issuer_calendar.
+        """
         reading = self._clock()
         if reading >= self._retry_at and self._lock.acquire(blocking=False):
             try:

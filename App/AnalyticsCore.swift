@@ -1,8 +1,20 @@
+//
+//  AnalyticsCore.swift
+//  Kea
+//
+//  Foundation-only analytics plumbing, testable offline: the on-disk event queue
+//  (`AnalyticsQueue`), retry backoff, the privacy filter (`AnalyticsSanitizer`), the screen timer,
+//  the PostHog batch body and which events are mirrored to Supabase. Providers in
+//  AnalyticsProviders.swift use these; nothing here touches UI or the network.
+//  Design: docs/design/accounts-analytics-growth.md
+//
+
 import Foundation
 
 // Foundation-only analytics plumbing: the event queue, its file, batching, retry backoff, the
 // privacy filter and the screen timer. No UI and no network here, so it is checked offline.
 
+/// Decodes a property value as Bool, then Double, then String, so queued events reload from disk.
 extension AnalyticsValue: Decodable {
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
@@ -31,6 +43,7 @@ struct QueuedAnalyticsEvent: Codable, Equatable, Sendable {
 
 /// Events in arrival order, kept on disk so nothing is lost when the app quits offline.
 /// The oldest events are dropped past the cap; a batch leaves the queue only after it was sent.
+/// Default cap 1,000; dropped events are counted in `dropped`.
 struct AnalyticsQueue: Equatable {
     static let defaultCap = 1_000
     private(set) var events: [QueuedAnalyticsEvent] = []

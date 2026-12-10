@@ -9,6 +9,8 @@ to believe them and rolls the trailing twelve months forward.
 Nothing here is trusted on the reader's word: each figure must appear in its
 quote, the quote must appear in the release (see sources.quote_found), and
 the figures must agree with one another.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 

@@ -3,6 +3,8 @@
   python3 scripts/crosscheck_published.py [extra memo.json ...]
 
 No model calls. Reads backend/analyst/published/*.json and the pipeline's evidence files.
+
+Design: docs/design/analyst.md
 """
 import json
 import sys

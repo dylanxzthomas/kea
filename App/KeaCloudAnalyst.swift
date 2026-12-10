@@ -1,3 +1,14 @@
+//
+//  KeaCloudAnalyst.swift
+//  Kea
+//
+//  The Supabase-backed analyst transport used at launch. Builds an `OwnerAnalystTransport` whose
+//  calls read the `kea_calls`, `kea_desk`, `kea_memos` and `kea_news` tables over PostgREST, queue
+//  `analysis_requests`, call the `analysis_status` RPC and the `kea-chat` Edge Function. KeaApp adopts
+//  it when no owner server is connected and the app is not in sample mode. Also defines `JSONValue`.
+//  Design: docs/design/supabase-and-launch-serving.md
+//
+
 import Foundation
 
 /// Kea's analyst served from Supabase (Dec 9, 2026 launch decision): the private Mac researches and
@@ -33,21 +44,28 @@ enum KeaCloudAnalyst {
             lenses: { try await client.lenses() })
     }
 
+    /// Nil when KeaConfig has no Supabase URL or anon key, so the caller falls back to no analyst.
     static func transport(config: KeaConfig = .shared) -> OwnerAnalystTransport? {
         guard let url = config.supabaseURL, let anon = config.supabaseAnonKey else { return nil }
         return transport(baseURL: url, anonKey: anon)
     }
 
+    /// Uppercase ticker shape check (letter first, up to 10 chars of A-Z, 0-9, '.', '-') applied
+    /// before any ticker is put in a PostgREST filter.
     static func validTicker(_ ticker: String) -> Bool {
         ticker.range(of: #"^[A-Z][A-Z0-9.\-]{0,9}$"#, options: .regularExpression) != nil
     }
 
+    /// PostgREST/Edge Function client. Sends the anon key as `apikey` and the user's token (or the
+    /// anon key when signed out) as the bearer, so row-level security decides what each reader sees.
     struct Client {
         let baseURL: URL
         let anonKey: String
         let accessToken: () async -> String?
         let session: URLSession
 
+        /// Rebuilds the `analyst-desk-v1` document the owner server would return from published call rows
+        /// plus the `meta` row in `kea_desk`. Budget figures are left null; `can_run` defaults to true.
         func desk() async throws -> AnalystDesk? {
             let rows: [[String: JSONValue]] = try await rest("kea_calls", query: [
                 .init(name: "select", value: "call"), .init(name: "order", value: "position.asc")])
@@ -116,6 +134,8 @@ enum KeaCloudAnalyst {
                               finishedAt: row.finishedAt, costUsd: nil, error: row.status == "declined" ? row.step : nil)
         }
 
+        /// Sends the last 12 turns (assistant turns trimmed to 1,200 characters) to the `kea-chat`
+        /// Edge Function. A 429 is accepted so the function's own envelope can explain the limit.
         func chat(messages: [AnalystChatTurn], focus: String?) async throws -> AnalystChatReply? {
             guard await accessToken() != nil else { throw CloudError.signInRequired }
             struct Body: Encodable { let messages: [AnalystChatTurn]; let ticker: String? }
@@ -166,6 +186,7 @@ enum KeaCloudAnalyst {
             return data
         }
 
+        /// Maps a database `kea_limit` reason to user-facing copy; unknown reasons get a generic retry line.
         static func friendly(_ reason: String) -> String {
             switch reason {
             case "one new analysis per day": "You've asked for today's new analysis already. You can ask for another tomorrow."

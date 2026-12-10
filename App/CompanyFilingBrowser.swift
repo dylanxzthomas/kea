@@ -1,3 +1,15 @@
+//
+//  CompanyFilingBrowser.swift
+//  Kea
+//
+//  The company filings browser: `CompanyFilingIndex` merges verified SEC filing metadata from the
+//  monitor receipt (`owner/v1/filing-watch`) and an explicit filing check (`owner/v1/filings`), with
+//  category filters, order and local search. `CompanyFilingBrowserState` keeps results bound to
+//  one session, ticker and CIK.
+//  Design: docs/design/company-research.md
+//  Design: docs/ui/company.md
+//
+
 import Foundation
 
 /// A company's checked SEC filings, from metadata the private desk has already verified:

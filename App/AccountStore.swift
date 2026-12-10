@@ -1,3 +1,15 @@
+//
+//  AccountStore.swift
+//  Kea
+//
+//  The account and onboarding state machine. Decides whether the funnel or the app is shown,
+//  plans the onboarding steps for the user's flow and variant, signs in through `AccountTransport`,
+//  keeps the session in `AccountSessionVault`, and syncs answers, profile, watchlist and referral to
+//  Supabase when onboarding finishes. Local state lives in UserDefaults under `kea.account.*`.
+//  Design: docs/design/accounts-analytics-growth.md
+//  Design: docs/ui/onboarding.md
+//
+
 import Foundation
 import Combine
 
@@ -6,8 +18,10 @@ import Combine
 /// app behaves exactly as before accounts existed.
 @MainActor
 final class AccountStore: ObservableObject {
+    /// `.disabled` means no Supabase config; `.needsOnboarding` means signed in but not finished.
     enum State: Equatable { case disabled, signedOut, needsOnboarding, ready }
 
+    /// One onboarding screen. Raw values are the `question_key` stored in `onboarding_responses`.
     enum Step: String, CaseIterable, Sendable {
         case welcome, referralWelcome = "referral_welcome", email, code
         case experience, goals, horizon, drawdown, firstName = "first_name"
@@ -53,6 +67,8 @@ final class AccountStore: ObservableObject {
         return Double(position + 1) / Double(counted.count)
     }
 
+    /// Resolves the transport from config (nil disables accounts), creates or reads the install id,
+    /// assigns the onboarding variant once per install, and restores any saved session.
     init(config: KeaConfig = .shared, transport: AccountTransport? = nil, vault: AccountSessionVault = .device,
          defaults: UserDefaults = .standard) {
         let resolved = transport ?? (config.accountsEnabled
@@ -131,6 +147,7 @@ final class AccountStore: ObservableObject {
         viewed()
     }
 
+    /// The step order for each flow and variant. Referral installs always use the referral order.
     private func planSteps() {
         switch (flow, variant) {
         case (.referral, _), (_, .referral):
@@ -160,6 +177,8 @@ final class AccountStore: ObservableObject {
         viewed()
     }
 
+    /// Advances one step, skipping the email and code steps when already signed in, and finishes
+    /// onboarding after the last step.
     func next() {
         guard stepIndex + 1 < steps.count else { finish(); return }
         var target = stepIndex + 1
@@ -382,6 +401,7 @@ final class AccountStore: ObservableObject {
 
     // MARK: Finish
 
+    /// Marks onboarding done for this user, shows the app immediately, then syncs in the background.
     private func finish() {
         guard let session else { state = .signedOut; return }
         let seconds = funnelStartedAt.map { Date.now.timeIntervalSince($0) } ?? 0
@@ -395,6 +415,9 @@ final class AccountStore: ObservableObject {
         Task { [weak self] in await self?.sync(payload) }
     }
 
+    /// Writes the profile columns, every answer, the investor profile, the default watchlist (chosen
+    /// companies plus the inviter's tickers when kept) and the referral. On failure it sets
+    /// `pendingSyncKey` and tracks `onboarding_sync_failed`; the user is never blocked.
     private func sync(_ payload: ([OnboardingAnswer], InvestorProfile, [String: String?], (code: String, source: ReferralSource)?,
                                   OnboardingFlow, OnboardingVariant, Bool, ReferralPreview?)) async {
         let (answers, profile, chosen, invite, flow, variant, inviterList, preview) = payload
@@ -431,6 +454,7 @@ final class AccountStore: ObservableObject {
 
     // MARK: Helpers
 
+    /// Runs one network action with `busy` set, turning errors into `errorMessage` for the screen.
     private func run(_ work: @escaping () async throws -> Void) async {
         busy = true
         errorMessage = nil

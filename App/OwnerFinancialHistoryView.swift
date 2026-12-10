@@ -1,6 +1,22 @@
+//
+//  OwnerFinancialHistoryView.swift
+//  Kea
+//
+//  The Financials section of a company page. `OwnerFinancialHistorySection` loads `OwnerFinancialHistory`
+//  from the owner server (falling back to bundled IncludedFinancials data when disconnected) and shows
+//  metric charts, full statements, margins, growth, revenue mix and issuer-specific cards (Apple
+//  profitability, TSM filed quarters, ANT quarters). Also holds the trailing-12-month view and peer
+//  comparison (`owner/v1/trailing-financials`). FOUNDATION blocks are extracted by test scripts.
+//  Design: docs/design/company-research.md
+//  Design: docs/ui/company.md
+//
+
 import Charts
 import SwiftUI
 
+// MARK: - Shared labels and statement presentation
+
+/// Caption marking figures as bundled ("Included SEC figures"), with the date they were last checked.
 struct IncludedSECSourceLabel: View {
     var retrievedAt: String? = nil
 
@@ -78,6 +94,7 @@ enum StatementPresentation {
         return [span, "Form \(form) filed \(ResearchDate.display(filed))"].compactMap { $0 }.joined(separator: " · ")
     }
 }
+/// Percent-change wording shared by statement rows and period cards.
 enum ReportedChange {
     /// "+6.4%", "-3.0%", "0.0%": one decimal, an explicit plus for a rise.
     static func percentText(_ percent: Decimal, locale: Locale) -> String {
@@ -88,6 +105,7 @@ enum ReportedChange {
 }
 // END FOUNDATION STATEMENT PRESENTATION
 
+/// One year-over-year change line for a reported point, worded with the prior period end.
 struct ReportedPeriodChange: View {
     let current: OwnerFinancialHistory.Point
     let prior: OwnerFinancialHistory.Point
@@ -257,6 +275,9 @@ private struct StatementTable: View {
     }
 }
 
+// MARK: - Financials section
+
+/// A standalone Financials page for one company that hosts `OwnerFinancialHistorySection`.
 struct OwnerFinancialHistoryView: View {
     let company: ResearchCompany
     @State private var selection = FinancialHistorySelection()
@@ -906,6 +927,9 @@ struct OwnerFinancialHistorySection: View {
         }
     }
 
+    /// Loads history for the current session/company/depth. If a Long term request is rejected (HTTP 400
+    /// or draft unavailable), retries at Recent depth and marks the result `recentOnly`. Results for a
+    /// request that is no longer current are dropped.
     private func load(_ current: Request) async {
         guard current == request else { return }
         result = (current, .loading)
@@ -929,6 +953,9 @@ struct OwnerFinancialHistorySection: View {
     }
 }
 
+// MARK: - Trailing twelve months
+
+/// Row that opens the trailing-12-month figures page for a company or listing.
 struct CompanyTrailingFinancialsLink: View {
     let company: ResearchCompany
     var listing: SECListing?
@@ -953,6 +980,7 @@ struct CompanyTrailingFinancialsLink: View {
     }
 }
 
+/// Trailing-12-month revenue, profit and cash flow from filed results, loaded from the owner server.
 private struct CompanyTrailingFinancialsView: View {
     let company: ResearchCompany
     let listing: SECListing?
@@ -1073,6 +1101,7 @@ private struct CompanyTrailingFinancialsView: View {
     }
 }
 
+/// Side-by-side trailing-12-month comparison with a peer from the owner registry (different CIK only).
 private struct CompanyTrailingComparisonView: View {
     let company: ResearchCompany
     let report: SECTrailingFinancials.Report
@@ -1191,6 +1220,9 @@ private struct CompanyTrailingComparisonView: View {
     }
 }
 
+// MARK: - Issuer and derived-series cards
+
+/// Apple product and services gross margin by year from the same 10-K or earnings exhibit.
 private struct AppleProfitabilitySection: View {
     let periods: [AppleProfitability.Period]
     let source: URL
@@ -1254,6 +1286,7 @@ private struct AppleProfitabilitySection: View {
     }
 }
 
+/// Revenue split by segment, product or region for a chosen fiscal year, with growth drivers.
 struct RevenueMixSection: View {
     let report: OwnerFinancialHistory.RevenueMix
     @Environment(\.locale) private var locale
@@ -1453,6 +1486,7 @@ struct RevenueMixSection: View {
     }
 }
 
+/// Compact 3- and 5-year compound growth figures that open the growth reader.
 struct ReportedRevenueGrowthView: View {
     let windows: [ReportedRevenueGrowth]
     let unit: String
@@ -1525,6 +1559,7 @@ private struct ReportedRevenueGrowthReader: View {
     }
 }
 
+/// Gross/operating/net margin summary that opens `ReportedMarginReader`.
 struct ReportedMarginTrend: View {
     let series: [ReportedMarginSeries]
     let quarterly: Bool
@@ -1692,6 +1727,9 @@ private struct ReportedMarginReader: View {
     }
 }
 
+// MARK: - Charts
+
+/// The main metric chart with tap/scrub period selection (`keaChartDateSelection`).
 private struct ReportedHistoryChart: View {
     @Environment(\.locale) private var locale
     @State private var scrubDate: Date?
@@ -1878,6 +1916,9 @@ private struct ReportedHistoryChart: View {
 
 }
 
+// MARK: - TSM and ANT filed reports
+
+/// TSMC's latest filed quarter (`owner/v1/quarter-report`), or the bundled report when given.
 private struct OwnerTSMFiledQuarterView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -1946,6 +1987,7 @@ private struct OwnerTSMFiledQuarterView: View {
     }
 }
 
+/// TSM diluted EPS for the current quarter against the year-earlier quarter from the same exhibit.
 struct TSMFiledEPSComparison: View {
     let eps: OwnerFilingWatch.VerifiedEPS
     @Environment(\.locale) private var locale
@@ -2136,6 +2178,7 @@ private struct OwnerANTQuarterlyView: View {
     }
 }
 
+/// Anthropic's filed annual figures (`owner/v1/annual-report`).
 private struct OwnerANTFiledAnnualView: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     private enum Phase { case loading, loaded(OwnerANTAnnualReport), failed }
@@ -2178,6 +2221,7 @@ private struct OwnerANTFiledAnnualView: View {
     }
 }
 
+/// A single filed revenue period compared with its prior period, with the accession it came from.
 private struct OwnerReportedRevenueCard: View {
     @Environment(\.locale) private var locale
     let accession: String

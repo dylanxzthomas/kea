@@ -1,3 +1,14 @@
+//
+//  AnalystMemo.swift
+//  Kea
+//
+//  `AnalystMemo`: the decoded research memo for one company (rating, cases, reasons, risks,
+//  conditions, sources, checks and drivers), read from `owner/v1/analyst-memo` or the Supabase
+//  copy. `AnalystMemoFormat` formats its dates, percents and prices for display.
+//  Used by AnalystMemoViews, AnalystLedgerViews and AnalystDeskStore.
+//  Design: docs/design/analyst.md
+//
+
 import Foundation
 
 /// One researched memo for a company, in the shape proposed for the research contract
@@ -166,6 +177,7 @@ struct AnalystMemo: Decodable, Identifiable, Equatable {
     }
 }
 
+/// Display formatting for memo values. Memo dates are "yyyy-MM-dd" strings read in UTC.
 enum AnalystMemoFormat {
     private static let day: DateFormatter = {
         let formatter = DateFormatter()

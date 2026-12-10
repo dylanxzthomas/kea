@@ -1,3 +1,13 @@
+//
+//  FeedbackModels.swift
+//  Kea
+//
+//  Feedback reports: the model (`FeedbackReport`), the on-device outbox that holds up to 10 unsent
+//  reports (Application Support/Feedback/outbox.json), and `FeedbackClient`, which uploads the
+//  screenshot to the Supabase `feedback-screenshots` bucket and inserts a `feedback` row.
+//  Design: docs/design/accounts-analytics-growth.md
+//
+
 import Foundation
 
 /// A bug report or idea, with the context needed to act on it.
@@ -20,6 +30,7 @@ struct FeedbackReport: Codable, Equatable, Identifiable, Sendable {
         }
     }
 
+    /// App version, build, device model, OS and the screen the report was opened from.
     struct Metadata: Codable, Equatable, Sendable {
         let appVersion: String
         let build: String
@@ -73,6 +84,8 @@ struct FeedbackClient: Sendable {
 
     enum SendError: Error, Equatable { case signedOut, rejected(Int) }
 
+    /// Uploads the screenshot (if any) and inserts the row with the user's token. A failed screenshot
+    /// upload doesn't stop the row; a 409 (row already exists) counts as sent.
     func send(_ report: FeedbackReport, token: String, userID: String) async throws {
         var screenshotPath: String?
         if let image = report.screenshot {

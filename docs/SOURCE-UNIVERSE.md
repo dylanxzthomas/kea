@@ -1,5 +1,7 @@
 # Curated issuer and filing-notice coverage
 
+> **Stale (December 10, 2026).** Lists 11 symbols; the catalog now has 13. See [data sources](design/data-sources.md). Status of every doc: [docs index](README.md).
+
 November 19, 2026. Catalog/source discovery is distinct from generated or published research. This change adds the verified ANT, TSM and GOOG identities; it does not create company research, prices, a recommendation, monitoring or historical financial coverage.
 
 ## Registry and share classes

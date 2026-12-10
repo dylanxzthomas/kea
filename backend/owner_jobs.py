@@ -2,6 +2,8 @@
 
 Payloads are server-internal. Only JobRecord.receipt() belongs on the wire.
 Call recover_interrupted once at service startup, before admitting any workers.
+
+Design: docs/design/backend-services.md
 """
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -43,15 +45,15 @@ _HASH = re.compile(r'[0-9a-f]{64}\Z', re.ASCII)
 
 
 class JobError(ValueError):
-    pass
+    """Invalid job input, clock or store state."""
 
 
 class JobConflict(JobError):
-    pass
+    """A request id or retry collides with different or higher-priority existing work."""
 
 
 class JobCapacity(JobError):
-    pass
+    """The store already holds 2,000 jobs or 8 queued jobs; nothing was admitted."""
 
 
 def utc_now():
@@ -59,14 +61,21 @@ def utc_now():
 
 
 def filing_watch_request_id(event_id):
+    """Deterministic UUIDv5 request id for a filing-watch admission, so a crash cannot double-submit."""
     return str(uuid.uuid5(uuid.NAMESPACE_URL, "kea:filing-watch:" + event_id))
 
 
 def filing_watch_retry_request_id(event_id):
+    """Deterministic UUIDv5 request id for the single automatic SEC-download retry of a filing."""
     return str(uuid.uuid5(uuid.NAMESPACE_URL, "kea:filing-watch:sec-download-retry:" + event_id))
 
 
 def filing_watch_retry_parent(job, *, event_id, symbol, policy_fingerprint, admission_fingerprint, now):
+    """True if `job` is the watch's own research job that failed only on a transient SEC download.
+
+    The job must match the same filing, symbol, policy and admission fingerprint, carry
+    no result, and have failed at least 15 minutes before `now`.
+    """
     return (isinstance(job, JobRecord) and job.kind == 'research' and job.symbol == symbol
             and job.request_id == filing_watch_request_id(event_id) and job.state == 'failed'
             and job.error_code == WATCH_TRANSIENT_ERROR and job.result is None
@@ -120,6 +129,8 @@ def _json(value, maximum):
 
 @dataclass(frozen=True)
 class JobRecord:
+    """One immutable row of the jobs table; payload and result are stored as canonical JSON text."""
+
     job_id: str
     request_id: str
     kind: str
@@ -142,6 +153,7 @@ class JobRecord:
         return None if self._result is None else json.loads(self._result)
 
     def receipt(self):
+        """Return the public `assistant-job-v1` receipt; the payload and fingerprint are never included."""
         return {'schema_version': 'assistant-job-v1', 'job_id': self.job_id,
                 'request_id': self.request_id, 'kind': self.kind, 'state': self.state,
                 'symbol': self.symbol, 'version_id': self.version_id,
@@ -206,6 +218,12 @@ class JobStore:
         return stamp
 
     def submit(self, *, request_id, kind, symbol, version_id, payload, fingerprint, sole_retry_parent=None):
+        """Queue a question or research job idempotently by `request_id`.
+
+        Re-submitting identical work returns the existing record; different work under the
+        same id raises JobConflict. With `sole_retry_parent`, admission fails unless that
+        job is the only attempt for the filing. Raises JobCapacity when the store is full.
+        """
         _identifier(request_id)
         if not isinstance(kind, str) or kind not in {'question', 'research'} or not isinstance(symbol, str) or not re.fullmatch(r'[A-Z][A-Z0-9.\-]{0,9}', symbol, re.ASCII):
             raise JobError('A supported job kind and bounded company symbol are required.')
@@ -257,6 +275,7 @@ class JobStore:
         return tuple(self._record(row) for row in rows)
 
     def find(self, kind, symbol, fingerprint, *, states=None, exclude_job_id=None):
+        """Return the newest job matching kind, fingerprint and optional symbol/states, or None."""
         if not isinstance(kind, str) or kind not in {'question', 'research'} or (symbol is not None and not isinstance(symbol, str)) or not isinstance(fingerprint, str) or not _HASH.fullmatch(fingerprint):
             raise JobError('A bounded server-owned job identity is required.')
         conditions, parameters = ['kind=?', 'fingerprint=?'], [kind, fingerprint]
@@ -272,6 +291,10 @@ class JobStore:
             return self._record(connection.execute(f"SELECT {_COLUMNS} FROM jobs WHERE {' AND '.join(conditions)} ORDER BY rowid DESC LIMIT 1", parameters).fetchone())
 
     def claim(self, job_id=None):
+        """Move the oldest queued job (or `job_id`) to `running` and return it.
+
+        Returns None while any job is already running, so at most one job runs at a time.
+        """
         if job_id is not None:
             _identifier(job_id)
         with self._connection() as connection:
@@ -289,6 +312,11 @@ class JobStore:
         return self.get(job.job_id)
 
     def finish(self, job_id, *, state, result=None, error_code=None):
+        """Record a terminal outcome: `succeeded` with a result, or `failed`/`blocked` with a registered error code.
+
+        Finishing again with the identical outcome is a no-op; any different outcome for a
+        terminal job raises JobConflict.
+        """
         _identifier(job_id)
         if not isinstance(state, str) or state not in TERMINAL or (state == 'succeeded') != (result is not None) or (state == 'succeeded') != (error_code is None):
             raise JobError('A closed terminal outcome is required.')

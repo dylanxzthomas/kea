@@ -1,3 +1,16 @@
+//
+//  ReportingReminderViews.swift
+//  Kea
+//
+//  Local reminders for upcoming earnings/reporting events from the earnings calendar. `ReportingReminder`
+//  builds and parses notification requests (ids prefixed `kea.reporting.v1:`); `ReportingReminderStore`
+//  tracks authorization and pending reminders through `ReportingReminderCenter` (UNUserNotificationCenter
+//  in the app, a fake in checks); `ReportingReminderControl` is the remind-me button on an event page.
+//  A tapped reminder opens the event through KeaApp's notification delegate.
+//  Design: docs/design/monitoring-and-alerts.md
+//  Design: docs/ui/today-and-updates.md
+//
+
 import Foundation
 import Combine
 
@@ -215,6 +228,7 @@ enum ReportingReminder {
 
 // MARK: - Notification store
 
+/// Notification permission as the reminder flow needs it.
 enum ReportingReminderAuthorization: Equatable { case notDetermined, denied, allowed }
 
 /// The system notification store, or a fake in checks.
@@ -227,6 +241,7 @@ protocol ReportingReminderCenter: AnyObject {
     func remove(_ identifiers: [String]) async
 }
 
+/// Pending reminders, permission state and per-event problems for the reminder controls.
 @MainActor
 final class ReportingReminderStore: ObservableObject {
     enum Problem: Equatable { case denied, failed, ineligible }
@@ -316,6 +331,7 @@ import UserNotifications
 
 // MARK: - System adapter
 
+/// `ReportingReminderCenter` backed by UNUserNotificationCenter.
 final class SystemReportingReminderCenter: ReportingReminderCenter {
     private let center = UNUserNotificationCenter.current()
 

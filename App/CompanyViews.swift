@@ -1,9 +1,25 @@
+//
+//  CompanyViews.swift
+//  Kea
+//
+//  Company screens. Sections: the Companies directory with SEC listing search and bundled peer
+//  suggestions; SEC listing pages (live through `owner/v1/listing*` when connected, otherwise the
+//  bundled snapshot); listed statements and peer comparison; the company hub (`CompanyView`,
+//  `CompanyHub`: Overview, Research, Financials, Sources); shared figure and metric rows; the
+//  screener and comparison desk (with saved comparisons and CSV export); insider transactions.
+//  Several `// BEGIN FOUNDATION` blocks hold pure logic checked by off-device scripts.
+//  Design: docs/ui/company.md
+//  Design: docs/design/company-research.md
+//
+
 import SwiftUI
 import Charts
 import UniformTypeIdentifiers
 
 // MARK: - Directory
 
+/// The Companies directory: search across covered companies and SEC listings, the user's
+/// follows and portfolio, and entry to the screener.
 struct CompaniesView: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var router: AppRouter
@@ -327,6 +343,10 @@ enum IncludedPeerSuggestions {
 }
 // END FOUNDATION INCLUDED PEER SUGGESTIONS
 
+// MARK: - SEC listing search
+
+/// Search results from the server's SEC listing directory for the typed query, bound to the
+/// session and query that asked for them.
 private struct SECListingSearchSection: View {
     struct Key: Hashable { let session: UUID; let query: String }
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -454,6 +474,7 @@ private struct SECListingSearchSection: View {
     }
 }
 
+/// One SEC listing result row (name, ticker, venue).
 private struct ListingNavigationRow: View {
     let listing: SECListing
     var venue: String? = nil
@@ -1318,6 +1339,10 @@ enum SECListingStatementText {
 }
 // END FOUNDATION SEC LISTING SERIES
 
+// MARK: - SEC listing pages
+
+/// The page for any SEC-listed ticker. Funds go to fund research; with a server connected it
+/// reads live (`SECListingReader`), otherwise it shows the bundled snapshot when one exists.
 struct SECListingView: View {
     @Environment(\.localCompanyNavigation) private var localNavigation
     let listing: SECListing
@@ -1437,6 +1462,7 @@ struct IncludedListingSnapshot {
 }
 // END FOUNDATION INCLUDED LISTING SNAPSHOT
 
+/// Prepares the bundled snapshot for a listing, then shows `IncludedSECListingReader`.
 private struct IncludedSECListingRoute: View {
     let listing: SECListing
     @State private var prepared: IncludedListingSnapshot?
@@ -1472,6 +1498,7 @@ private struct IncludedSECListingRoute: View {
     }
 }
 
+/// Sheet for switching between listings the user follows.
 private struct ListingSwitchPicker: View {
     let current: SECListing
     let choose: (SECListing) -> Void
@@ -1531,6 +1558,7 @@ private struct ListingSwitchPicker: View {
     }
 }
 
+/// A listing page built only from bundled SEC data, with quarterly/annual selection.
 private struct IncludedSECListingReader: View {
     let listing: SECListing
     let prepared: IncludedListingSnapshot
@@ -1803,6 +1831,7 @@ private struct ScreenPresetsRail: View {
     }
 }
 
+/// Link to the bundled financial history, shown only when the listing has one.
 private struct IncludedListingHistoryLink: View {
     let listing: SECListing
 
@@ -1819,6 +1848,7 @@ private struct IncludedListingHistoryLink: View {
     }
 }
 
+/// The bundled financial history for one listing.
 private struct IncludedListingHistoryScreen: View {
     let listing: SECListing
     @State private var receipt: SECListingDetailReceipt?
@@ -1866,6 +1896,7 @@ private struct IncludedListingHistoryScreen: View {
     }
 }
 
+/// Link to the bundled filings behind a listing's figures.
 private struct IncludedListingSourcesLink: View {
     let listing: SECListing
 
@@ -1882,6 +1913,7 @@ private struct IncludedListingSourcesLink: View {
     }
 }
 
+/// The bundled filings for one listing, with their reported changes.
 private struct IncludedListingSourcesScreen: View {
     let listing: SECListing
     @State private var receipt: SECListingDetailReceipt?
@@ -1914,6 +1946,8 @@ private struct IncludedListingSourcesScreen: View {
         }
     }
 }
+
+// MARK: - Listed statements and financials
 
 /// Direct financial-statement entry from a confirmed SEC search result.
 struct ListedCompanyStatementPage: View {
@@ -2028,6 +2062,7 @@ struct ListedCompanyStatementPage: View {
     }
 }
 
+/// A listing's income statement for a chosen quarter or year.
 private struct ListedIncomeStatementView: View {
     let receipt: SECListingDetailReceipt
     let included: Bool
@@ -2560,6 +2595,9 @@ private struct SECListingDCFLink: View {
     }
 }
 
+// MARK: - Peer comparison pages
+
+/// Peer comparison for a listing using bundled data, with an optional suggested peer.
 struct IncludedSECComparisonPage: View {
     let listing: SECListing
     var suggestedPeer: SECListing? = nil
@@ -3855,6 +3893,9 @@ private struct SECPeerComparisonSection: View {
     }
 }
 
+// MARK: - SEC listing reader (connected)
+
+/// The latest reported changes for a listing, quarterly or annual.
 private struct SECReportedChangesSection: View {
     let receipt: SECListingDetailReceipt
     @State private var preferred = SECListingDetailReceipt.ReportedChanges.Period.quarterly
@@ -3891,6 +3932,7 @@ private struct SECReportedChangesSection: View {
     }
 }
 
+/// The figures of one reported-change comparison, with its source filing.
 private struct SECReportedChangeFigures: View {
     let listing: SECListing
     let comparison: SECListingDetailReceipt.ReportedChanges.Report
@@ -3952,6 +3994,7 @@ private struct SECReportedChangeFigures: View {
     }
 }
 
+/// One filing's statement for a listing.
 struct SECListingStatementView: View {
     let listing: SECListing
     let filing: SECListingDetailReceipt.Filing
@@ -4071,6 +4114,7 @@ struct SECListingStatementView: View {
     }
 }
 
+/// The live listing page: reads the listing detail from the private server for this session.
 private struct SECListingReader: View {
     let listing: SECListing
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -4333,6 +4377,7 @@ private struct SECListingReader: View {
     }
 }
 
+/// The About block for a listing, with links to the original sources.
 private struct SECListingAboutContent: View {
     let listing: SECListing
     let receipt: SECListingDetailReceipt
@@ -4452,6 +4497,7 @@ private struct SECListingAboutContent: View {
 
 }
 
+/// A listing's recent filings.
 private struct SECListingFilingList: View {
     let listing: SECListing
     let receipt: SECListingDetailReceipt
@@ -4492,6 +4538,9 @@ private struct SECListingFilingList: View {
     }
 }
 
+// MARK: - Company rows
+
+/// One company in a list: name, ticker and, when the analyst has a call, its rating.
 struct CompanyRow: View {
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var analystDesk: AnalystDeskStore
@@ -4557,6 +4606,8 @@ struct CompanyRow: View {
 
 // MARK: - Company hub
 
+/// Route target for a company symbol. Resolves the company and opens `CompanyHub`, keeping any
+/// local section or financials selection.
 struct CompanyView: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -4587,8 +4638,11 @@ struct CompanyView: View {
     }
 }
 
+/// The company hub's sections.
 enum HubTab: String, Codable, Hashable { case overview, research, financials, sources }
 
+/// The company page: header, analyst entry and the Overview / Research / Financials / Sources
+/// sections.
 struct CompanyHub: View {
     @EnvironmentObject private var analystDesk: AnalystDeskStore
     @EnvironmentObject private var store: ResearchStore
@@ -5479,6 +5533,8 @@ private struct CompanyRecentFilings<Fallback: View>: View {
 
 private struct MetricBox: Identifiable { var metric: SampleCompanyProfile.Metric; var id: String { metric.id } }
 
+// MARK: - Figures and metric rows
+
 /// Editorial share figure (board: large light numerals with a small label).
 struct SegmentFigure: View {
     let segment: SampleCompanyProfile.Segment
@@ -5572,6 +5628,7 @@ struct MetricTableHeader: View {
     }
 }
 
+/// One sample metric with its change, in a fixed-width value column.
 struct MetricRow: View {
     static let column: CGFloat = 72
     let metric: SampleCompanyProfile.Metric
@@ -5630,6 +5687,7 @@ struct MetricRow: View {
     }
 }
 
+/// Detail sheet for one sample metric and its comparison.
 struct MetricSheet: View {
     let metric: SampleCompanyProfile.Metric
     let comparison: SampleCompanyProfile.Comparison
@@ -5685,6 +5743,7 @@ struct MetricSheet: View {
     }
 }
 
+/// Claims of one kind collected across a company's briefs, each linking back to its brief.
 struct AggregatedReadings: View {
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var store: ResearchStore
@@ -5754,6 +5813,8 @@ struct CompactBriefRow: View {
 
 // MARK: - Fundamental screening and comparison
 
+/// One company's screener figures for one period: revenue, growth, operating margin, free cash
+/// flow margin and EPS, with currency, basis and source.
 private struct ComparisonFigures: ScreenableFigures {
     let period: String
     let currency: String
@@ -6035,6 +6096,7 @@ struct QuarterlyRevenueGrowth: Equatable {
     }
 }
 
+/// Quick filters on the comparison desk.
 private enum ComparisonFilter: String, CaseIterable {
     case all = "All companies", growth = "Revenue growth ≥ 10%", profitable = "Operating margin > 0%"
     case cashPositive = "Free cash flow margin > 0%"
@@ -6050,6 +6112,7 @@ private enum ComparisonFilter: String, CaseIterable {
 
 // Saved screen criteria live in CompanyCashGeneration.swift so their decoding can be checked.
 
+/// Builds the comparison CSV (one row per ticker, with sources and data mode).
 private enum CompanyComparisonExport {
     static func csv(period: FinancialHistorySelection.Period, sample: Bool, rows: [(ticker: String, figures: ComparisonFigures?)]) -> String {
         let header = (["Ticker", "Period", "Period end", "Currency or unit", "Accounting basis", "Revenue", "Revenue growth percent",
@@ -6118,6 +6181,7 @@ struct ScreenerPortfolio: Equatable, Identifiable {
     let symbols: [String]
 }
 
+/// The companies a scope resolves to, and which state to describe when it is empty.
 struct ScreenerScopeResolution: Equatable {
     enum State: Equatable {
         case all
@@ -6335,6 +6399,8 @@ extension SavedComparisonLibrary.Issue {
 }
 // END FOUNDATION SAVED COMPARISONS
 
+/// The screener and comparison desk: pick companies, a period and filters, compare figures
+/// side by side, save comparisons and export CSV.
 struct CompanyComparisonDesk: View {
     typealias Period = FinancialHistorySelection.Period
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -7114,6 +7180,7 @@ struct CompanyComparisonDesk: View {
     }
 }
 
+/// Side-by-side figures for a company and a listed peer, annual or quarterly.
 struct ListedPeerComparison: View {
     let company: ResearchCompany
     let startingPeriod: ReportedScreenPeriod
@@ -7380,6 +7447,7 @@ private struct QuarterlyGrowthComparison: View {
     }
 }
 
+/// The CSV file handed to the system exporter.
 private struct ComparisonCSVDocument: FileDocument {
     static let readableContentTypes: [UTType] = [.commaSeparatedText]
     private let data: Data

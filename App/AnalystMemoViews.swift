@@ -1,3 +1,13 @@
+//
+//  AnalystMemoViews.swift
+//  Kea
+//
+//  The memo screen (`AnalystMemoView`): the call and price ladder first, then reasons, risks,
+//  conditions with dates, cases and sources in a sheet. Also the Debug memo preview gallery.
+//  Every figure comes from `AnalystMemo`; the view only formats and counts days.
+//  Design: docs/ui/kea-analyst.md
+//
+
 import SwiftUI
 
 /// A researched memo: the call first, then the reasons, what could make it wrong and what would
@@ -387,6 +397,7 @@ struct AnalystMemoView: View {
     }
 }
 
+/// A titled group of sources, presented together in the source sheet.
 struct SourceList: Identifiable {
     let title: String
     let sources: [AnalystMemo.Source]

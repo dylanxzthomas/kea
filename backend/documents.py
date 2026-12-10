@@ -2,6 +2,8 @@
 
 Importing this module performs no I/O. Content is always an excerpt of a single
 primary document, even when it fits the text limit; exhibits are never inferred.
+
+Design: docs/design/data-sources.md
 """
 from __future__ import annotations
 
@@ -66,6 +68,11 @@ def _transport_error(reason, source_url):
 
 @dataclass(frozen=True)
 class ExtractedDocument:
+    """Visible text excerpt from one SEC primary document, with provenance.
+
+    `raw_sha256` hashes the original bytes; `truncated` says the excerpt stopped
+    before the end of the document.
+    """
     source_url: str
     published_at: str
     retrieved_at: str
@@ -88,6 +95,7 @@ class FetchResponse:
 
 
 class Throttle(Protocol):
+    """Protocol for the shared SEC request throttle (see research_api.RequestThrottle)."""
     def wait(self, *, deadline=None, monotonic=None) -> None: ...
 
 
@@ -330,6 +338,10 @@ class DocumentClient:
 
     def fetch(self, filing_url: str, *, published_at: str, start_character: int = 0,
               max_characters: int = MAX_EXCERPT_CHARACTERS) -> ExtractedDocument:
+        """Fetch one SEC archive document and return a bounded visible-text excerpt.
+
+        `start_character` and `max_characters` select the window of normalized text.
+        """
         url = validate_filing_url(filing_url)
         _validate_selection(start_character, max_characters)
         response, retrieved_at = self._acquire(url, published_at=published_at)
@@ -338,6 +350,7 @@ class DocumentClient:
                                 start_character=start_character, max_characters=max_characters)
 
     def fetch_windows(self, filing_url: str, *, published_at: str, windows):
+        """Fetch a document once and return one excerpt per validated character window."""
         from .source_documents import validate_current_windows
         windows = validate_current_windows(windows)
         url = validate_filing_url(filing_url)
@@ -368,6 +381,7 @@ class DocumentClient:
                                   PARSER_VERSION, query, matches, has_more)
 
     def fetch_index(self, filing, selection):
+        """Fetch a filing's index page and bind the selected exhibit to its parent filing identity."""
         from .source_documents import FilingIdentity, ExhibitSelection, MAX_INDEX_BYTES, bind_exhibit
         if not isinstance(filing, FilingIdentity) or not isinstance(selection, ExhibitSelection):
             raise DocumentError("Explicit parent identity and exhibit selection are required.")

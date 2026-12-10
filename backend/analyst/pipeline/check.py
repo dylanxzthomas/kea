@@ -1,6 +1,9 @@
 """Ported from analyst-lab/check.py (November 2026) for the backend analyst job.
 
-Check every figure an analyst cites against the frozen evidence file."""
+Check every figure an analyst cites against the frozen evidence file.
+
+Design: docs/design/analyst.md
+"""
 from __future__ import annotations
 
 TABLES = (("annual_figures", "fiscal_year_end"), ("annual_ratios_calculated_by_code", "fiscal_year_end"),

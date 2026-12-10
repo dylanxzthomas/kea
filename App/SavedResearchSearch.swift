@@ -1,3 +1,12 @@
+//
+//  SavedResearchSearch.swift
+//  Kea
+//
+//  Offline word search over saved public, sample and private briefs (`SavedResearchSearch`). Used only by
+//  `SavedView`, which nothing currently presents (Saved has no tab), so this code is not reachable in the app.
+//  Design: docs/design/ios-app.md
+//
+
 import Foundation
 
 /// Offline search over research saved on this device. It reads only what each Saved row may already

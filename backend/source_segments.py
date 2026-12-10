@@ -2,6 +2,8 @@
 
 Indices refer to the original excerpt, not normalized/repaired model text.
 Changing this algorithm requires a new catalog/projection version for replay.
+
+Design: docs/design/data-sources.md
 """
 from dataclasses import dataclass
 
@@ -20,6 +22,7 @@ class SegmentSelectionError(ValueError):
 
 @dataclass(frozen=True)
 class SourceSegment:
+    """One numbered slice of an excerpt; `text` is exactly excerpt[start:end] (at most 400 characters)."""
     number: int
     start: int
     end: int
@@ -68,6 +71,7 @@ def segment_excerpt(excerpt):
 
 @dataclass(frozen=True)
 class EvidenceSegments:
+    """An evidence excerpt and its segment catalog, so a model can cite segments instead of retyping quotes."""
     evidence_id: str
     source_version: str
     excerpt: str
@@ -83,6 +87,11 @@ class EvidenceSegments:
         return [{"id": segment.number, "text": segment.text} for segment in self.segments]
 
     def resolve(self, citation):
+        """Turn a {evidence_id, source_version, start_segment, end_segment} citation into the exact quote.
+
+        Raises SegmentSelectionError for a wrong source, out-of-range or reversed
+        segments, or a quote longer than 2,000 characters.
+        """
         if (not isinstance(citation, dict)
                 or set(citation) != {"evidence_id", "source_version", "start_segment", "end_segment"}
                 or citation["evidence_id"] != self.evidence_id or citation["source_version"] != self.source_version):

@@ -1,4 +1,7 @@
-"""Read verified facts from supported, accession-bound SEC primary reports."""
+"""Read verified facts from supported, accession-bound SEC primary reports.
+
+Design: docs/design/data-sources.md
+"""
 from calendar import monthrange
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -26,6 +29,11 @@ _QUARTERS = {"first": 1, "second": 2, "third": 3, "fourth": 4}
 
 
 def filing_candidate(item):
+    """Return the FilingIdentity for a feed item if it is a supported current report, else None.
+
+    Supported: TSM 6-K dividend/month-end reports, Alphabet and Anthropic 8-Ks,
+    and NVIDIA director/officer 8-Ks, each with its expected filename pattern.
+    """
     if not isinstance(item, dict) or not isinstance(item.get("symbol"), str):
         return None
     expected = {"TSM": (_TSM, "6-K"), "GOOG": (_ALPHABET, "8-K"),
@@ -209,6 +217,11 @@ def extract_current_report(item, response, *, retrieved_at):
 
 
 def verified_current_report(item, report, *, read_at):
+    """Return a cached extracted report only if it still matches its filing; else None.
+
+    Checks the schema, source URL and hash, that retrieval falls between filing
+    and `read_at` (plus 5 minutes), and the issuer-specific fields and kind.
+    """
     source = filing_candidate(item)
     if (source is None or not isinstance(report, dict) or report.get("schema_version") != SCHEMA
             or report.get("source_url") != item["source_url"]

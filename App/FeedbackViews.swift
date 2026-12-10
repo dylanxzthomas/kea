@@ -1,8 +1,20 @@
+//
+//  FeedbackViews.swift
+//  Kea
+//
+//  The problem reporter: shake anywhere (or Settings › Report a problem) to open `FeedbackSheet` with a
+//  screenshot of the current screen. `FeedbackCenter` sends through FeedbackClient when signed in,
+//  otherwise keeps the report in the outbox. Install with `.keaFeedbackReporter()` at the app root.
+//  Design: docs/design/accounts-analytics-growth.md
+//  Design: docs/ui/settings.md
+//
+
 import SwiftUI
 import UIKit
 
 // MARK: - Shake
 
+/// Posted by the UIWindow shake override below.
 extension Notification.Name {
     static let keaDeviceShaken = Notification.Name("kea.deviceShaken")
 }
@@ -24,6 +36,7 @@ final class FeedbackCenter: ObservableObject {
     @Published var presented: FeedbackDraft?
     private let outbox = FeedbackOutbox(url: FeedbackOutbox.defaultURL)
 
+    /// The reporter's starting state: kind, screen name, screenshot and what opened it.
     struct FeedbackDraft: Identifiable {
         let id = UUID()
         var kind: FeedbackReport.Kind
@@ -39,6 +52,7 @@ final class FeedbackCenter: ObservableObject {
         KeaTap.reportProblem.log(["source": .string(source)])
     }
 
+    /// Renders the key window as an image.
     static func captureScreen() -> UIImage? {
         guard let window = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene })
@@ -48,6 +62,7 @@ final class FeedbackCenter: ObservableObject {
         return renderer.image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: false) }
     }
 
+    /// Version, build, hardware model (from `uname`) and iOS version for a report.
     static func metadata(screen: String) -> FeedbackReport.Metadata {
         var system = utsname()
         uname(&system)
@@ -90,6 +105,7 @@ final class FeedbackCenter: ObservableObject {
 
 // MARK: - Host
 
+/// Listens for shakes and presents the reporter sheet.
 private struct FeedbackHost: ViewModifier {
     @ObservedObject private var center = FeedbackCenter.shared
     func body(content: Content) -> some View {
@@ -106,6 +122,7 @@ extension View {
 
 // MARK: - Sheet
 
+/// The report form for one draft.
 private struct FeedbackSheet: View {
     let draft: FeedbackCenter.FeedbackDraft
     @Environment(\.dismiss) private var dismiss

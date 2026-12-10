@@ -1,4 +1,7 @@
-"""Index source-linked SEC history from the private service's verified Company Facts receipts."""
+"""Index source-linked SEC history from the private service's verified Company Facts receipts.
+
+Design: docs/design/data-sources.md
+"""
 from contextlib import closing
 from decimal import Decimal
 import argparse
@@ -377,6 +380,7 @@ class MarketHistory:
 
 
 def main(argv=None):
+    """CLI: index receipts, a companyfacts bulk zip, or replay retained originals; print a JSON coverage report."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", type=Path, required=True)
     source = parser.add_mutually_exclusive_group(required=True)

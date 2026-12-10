@@ -1,3 +1,13 @@
+//
+//  AnalyticsTaps.swift
+//  Kea
+//
+//  Shared names for tracked taps (`KeaTap`) and the screen currently in front
+//  (`KeaScreenContext`). Tap events carry `button_name` and `screen`; some also record activation
+//  milestones in KeaActivation.
+//  Design: docs/design/accounts-analytics-growth.md
+//
+
 import Foundation
 
 /// Which screen is in front, for feedback reports and event context. The most recent appearance wins.

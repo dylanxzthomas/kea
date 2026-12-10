@@ -1,4 +1,7 @@
-"""Recreate the package-free native iOS project; run from the repository root."""
+"""Recreate the package-free native iOS project; run from the repository root.
+
+Design: docs/design/operations.md
+"""
 from pathlib import Path
 from hashlib import sha256
 import json

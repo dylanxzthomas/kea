@@ -1,3 +1,14 @@
+//
+//  CompanyNotebookViews.swift
+//  Kea
+//
+//  Private company notes. `CompanyNote` and `CompanyNotebook` are the stored model (one JSON file
+//  in Application Support, separate personal and sample notebooks), `CompanyNotebookStore` loads and
+//  saves it, and the views list, show and edit notes for a company. Notes never leave the device.
+//  Design: docs/design/company-research.md
+//  Design: docs/ui/company.md
+//
+
 import Foundation
 import Combine
 
@@ -403,6 +414,7 @@ struct CompanyNotebookIndexView: View {
 
 // MARK: - Company page
 
+/// The notes page for one company.
 private struct CompanyNotesPage: View {
     let company: ResearchCompany
     let identity: CompanyNoteIdentity
@@ -473,6 +485,7 @@ private struct CompanyNotesPage: View {
 
 // MARK: - Index
 
+/// The notebook index: companies that have notes.
 private struct NotebookIndex: View {
     let sample: Bool
     @ObservedObject var notebook: CompanyNotebookStore
@@ -583,6 +596,7 @@ private struct NoteRow: View {
 
 // MARK: - Detail
 
+/// One note: thesis, criteria, questions and evidence links.
 private struct NoteDetail: View {
     let id: UUID
     @ObservedObject var notebook: CompanyNotebookStore
@@ -712,6 +726,7 @@ private enum NoteEditorTarget: Identifiable {
     }
 }
 
+/// Create or edit a note. Length and count limits are enforced before saving.
 private struct NoteEditor: View {
     let target: NoteEditorTarget
     @ObservedObject var notebook: CompanyNotebookStore

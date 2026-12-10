@@ -1,4 +1,7 @@
-"""Plan private filing follow-ups from verified metadata without starting work."""
+"""Plan private filing follow-ups from verified metadata without starting work.
+
+Design: docs/design/monitoring-and-alerts.md
+"""
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
@@ -22,6 +25,7 @@ class FilingWatchError(ValueError):
 
 
 class WatchState(str, Enum):
+    """Outcome of planning one issuer's filing watch."""
     BASELINE = "baseline"
     CHECK_FAILED = "check_failed"
     UNVERIFIED_OBSERVATION = "unverified_observation"
@@ -33,6 +37,7 @@ class WatchState(str, Enum):
 
 @dataclass(frozen=True)
 class WatchCandidate:
+    """A newly observed filing that matches a selection rule and may justify research."""
     filing: FilingIdentity
     rule_id: str
     document_scope: str
@@ -45,6 +50,7 @@ class WatchCandidate:
 
 @dataclass(frozen=True)
 class IssuerWatchPlan:
+    """Plan result for one issuer CIK: its state and, at most, one candidate filing."""
     cik: str
     symbols: tuple[str, ...]
     state: WatchState
@@ -53,6 +59,7 @@ class IssuerWatchPlan:
 
 @dataclass(frozen=True)
 class FilingWatchPlan:
+    """Plan for all issuers over the window from `published_from` to `as_of`."""
     published_from: str
     as_of: str
     issuers: tuple[IssuerWatchPlan, ...]

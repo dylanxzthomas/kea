@@ -1,5 +1,22 @@
+//
+//  OwnerResearchModels.swift
+//  Kea
+//
+//  Decodable receipts for most owner-server reads, each with a `validate` method that checks its
+//  `schemaVersion` and binds it to the request (symbol, CIK, listing): trailing financials, valuation
+//  reference, reported stock screen, SEC listing search/detail/peers/report/watch, insider history,
+//  listing analyst data and market prices, brokerage options/portfolio, holdings filings, issuer
+//  calendar and headlines, and the private brief records (`OwnerDraft`, `OwnerDraftSummary`,
+//  `OwnerCompaniesResponse`) checked by `OwnerResearchValidator`. Fetched by OwnerResearchAPIClient.
+//  Design: docs/design/ios-app.md
+//  Design: docs/design/company-research.md
+//
+
 import Foundation
 
+// MARK: - Revenue concept overrides
+
+/// Issuers whose reported revenue uses a non-default XBRL concept (keyed by CIK), and the matching label.
 enum ReportedRevenueConcept: String, Decodable {
     case includingAssessedTax = "RevenueFromContractWithCustomerIncludingAssessedTax"
     case netOfInterest = "RevenuesNetOfInterestExpense"
@@ -24,6 +41,10 @@ enum ReportedRevenueConcept: String, Decodable {
     }
 }
 
+// MARK: - Company reference receipts
+
+/// Trailing-12-month figures (`sec-trailing-financials-v1`, `owner/v1/trailing-financials`), built from
+/// the latest annual report or annual plus year-to-date filings.
 struct SECTrailingFinancials: Decodable {
     enum Status: String, Decodable { case available, unavailable }
 
@@ -199,6 +220,8 @@ struct SECTrailingFinancials: Decodable {
     }
 }
 
+/// Reported inputs for valuation (`sec-valuation-reference-v1`, `owner/v1/valuation-reference`);
+/// `not_covered` means the issuer is outside the server's coverage.
 struct SECValuationReference: Decodable {
     enum Status: String, Decodable { case available, unavailable, notCovered = "not_covered" }
 
@@ -334,6 +357,9 @@ struct SECValuationReference: Decodable {
     }
 }
 
+// MARK: - Reported stock screen
+
+/// The figure a reported stock screen ranks by (growth, margins, leverage, cash-flow margins).
 enum ReportedScreenMetric: String, Codable, CaseIterable, Identifiable {
     case revenueGrowth = "revenue_growth", operatingMargin = "operating_margin"
     case grossMargin = "gross_margin", netMargin = "net_margin"
@@ -377,6 +403,7 @@ enum ReportedScreenMetric: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// Annual or quarterly basis for a screen.
 enum ReportedScreenPeriod: String, Codable, CaseIterable, Identifiable {
     case quarterly, annual
     var id: Self { self }
@@ -384,6 +411,7 @@ enum ReportedScreenPeriod: String, Codable, CaseIterable, Identifiable {
     var window: ClosedRange<Int> { self == .quarterly ? 77...105 : 350...380 }
 }
 
+/// Minimum growth and margin filters, in whole percent, bounded by `growthRange` / `marginRange`.
 struct ReportedScreenCriteria: Decodable, Equatable {
     static let growthRange = -100...1000
     static let marginRange = -1000...100
@@ -392,6 +420,7 @@ struct ReportedScreenCriteria: Decodable, Equatable {
     var valid: Bool { Self.growthRange.contains(minimumGrowth) && Self.marginRange.contains(minimumMargin) }
 }
 
+/// Industry choices for the screen (`sec-reported-screen-industries-v1`, `owner/v1/screen-industries`).
 struct ReportedScreenIndustries: Decodable {
     struct Option: Decodable, Identifiable {
         let code: String
@@ -415,6 +444,8 @@ struct ReportedScreenIndustries: Decodable {
     }
 }
 
+/// Screen results (`owner/v1/stock-screen`). Accepts schema v1 through v4; later versions add the
+/// extended universe, filters and industry scope, and validation checks the features match the request.
 struct ReportedStockScreenReceipt: Decodable {
     struct Result: Decodable, Identifiable {
         let listing: SECListing
@@ -715,6 +746,9 @@ struct ListedIncomeStatement: Identifiable {
     }
 }
 
+// MARK: - SEC listing search, peers and detail
+
+/// Listing search results (`sec-listing-search-v1`, `owner/v1/listings`), at most 12 listings.
 struct SECListingSearchReceipt: Decodable {
     enum Status: String, Decodable { case available, unavailable }
     let schemaVersion: String
@@ -730,6 +764,7 @@ struct SECListingSearchReceipt: Decodable {
     }
 }
 
+/// A listing's industry assignment and peer listings (`sec-industry-peers-v1`, `owner/v1/industry-peers`).
 struct SECIndustryPeers: Decodable {
     enum Status: String, Decodable { case available, unclassified, unavailable }
 
@@ -785,6 +820,8 @@ struct SECIndustryPeers: Decodable {
     }
 }
 
+/// Everything the listing page shows for a wider SEC listing (`sec-listing-detail-v1`, `owner/v1/listing`):
+/// filings, reported figures and business passages. Spotify and ASML get interim-report handling.
 struct SECListingDetailReceipt: Decodable {
     static let spotifyListingID = "0001639920:SPOT:NYSE"
     static let asmlListingID = "0000937966:ASML:Nasdaq"
@@ -1550,6 +1587,9 @@ enum BrokerageConnectOutcome: Equatable {
     case inProgress
 }
 
+// MARK: - Brokerage
+
+/// Which brokers the server can connect (`brokerage-options-v1`, `owner/v1/brokerage-options`).
 struct BrokerageConnectionOptions: Decodable {
     enum Broker: String, CaseIterable, Codable, Identifiable {
         case robinhood, schwab, fidelity
@@ -1567,6 +1607,8 @@ struct BrokerageConnectionOptions: Decodable {
     }
 }
 
+/// Linked brokerage accounts and positions (`brokerage-portfolio-v1`, `owner/v1/brokerage`), sourced
+/// through SnapTrade on the server. `not_configured` means the server has no brokerage link set up.
 struct BrokeragePortfolioReceipt: Decodable, Equatable {
     enum Status: String, Decodable { case available, notConfigured = "not_configured", unavailable }
     struct Account: Decodable, Equatable, Identifiable {
@@ -1760,6 +1802,9 @@ struct LinkedPortfolioLastReported {
     }
 }
 
+// MARK: - Holdings outside the directory
+
+/// A held ticker and SEC venue outside Kea's company directory, used to look up its filings and prices.
 struct HeldSECListing: Hashable, Identifiable {
     let symbol: String
     let exchange: String
@@ -1781,6 +1826,7 @@ struct HeldSECListing: Hashable, Identifiable {
     }
 }
 
+/// Recent filings for up to 10 held listings (`sec-holdings-filings-v1`, `owner/v1/holdings-filings`).
 struct HeldSECFilingReceipt: Decodable {
     struct Entry: Decodable, Identifiable {
         enum Status: String, Decodable { case available, unconfirmed, unavailable }
@@ -2244,6 +2290,8 @@ struct LinkedPositionMark: Equatable {
     }
 }
 
+/// Totals linked-account holdings priced from validated quotes (`LinkedPositionMark`); a gain is given
+/// only when every priced holding has a cost basis.
 enum LinkedAccountPricing {
     struct Summary: Equatable {
         let total: Decimal
@@ -2402,6 +2450,9 @@ struct SECListingWatchReceipt: Decodable {
     }
 }
 
+// MARK: - Listing reports and watch
+
+/// One filing's statement comparison for a listing (`sec-listing-report-v1`, `owner/v1/listing-report`).
 struct SECListingStatementReceipt: Decodable {
     enum Status: String, Decodable { case available, noComparablePeriod = "no_comparable_period", unavailable }
 
@@ -2566,6 +2617,10 @@ enum SECListingWatchText {
     }
 }
 
+// MARK: - Issuer calendar and headlines
+
+/// Upcoming reporting dates per issuer (`issuer-calendar-v1`, `owner/v1/reporting-calendar`) with each
+/// source's checked/stale/unavailable status.
 struct IssuerCalendarReceipt: Decodable {
     struct Source: Decodable {
         enum Status: String, Decodable { case checked, stale, unavailable }
@@ -2695,6 +2750,7 @@ struct IssuerCalendarReceipt: Decodable {
     }
 }
 
+/// Issuer newsroom headlines (`issuer-news-v1`, `owner/v1/issuer-news`) for supported publishers only.
 struct IssuerHeadlineReceipt: Decodable {
     struct Source: Decodable {
         enum Status: String, Decodable { case available, stale, unavailable }
@@ -2829,6 +2885,7 @@ struct IssuerHeadlineReceipt: Decodable {
 // Independent private-owner DTOs. They never convert to reviewed ResearchBrief.
 // Decode with ResearchJSON.decoder (wire snake_case) or JSONDecoder (local camelCase),
 // then call OwnerResearchValidator before presenting or restoring a snapshot.
+// MARK: - Private briefs (closed records)
 private struct OwnerFieldKey: CodingKey {
     let stringValue: String
     var intValue: Int? { nil }
@@ -2966,6 +3023,8 @@ struct OwnerDraftContent: Codable, Hashable {
     }
 }
 
+/// One private research brief version (`owner-draft-v1`, `owner/v1/draft`). Always `private_owner`
+/// access and `review_required` state; validated by `OwnerResearchValidator.validate(_:now:)`.
 struct OwnerDraft: Codable, Hashable, Identifiable {
     let schemaVersion: String
     let inspectedAt: String
@@ -3007,6 +3066,7 @@ struct OwnerDraft: Codable, Hashable, Identifiable {
     }
 }
 
+/// A list entry for one brief version (`owner-drafts-v1`, `owner/v1/drafts`).
 struct OwnerDraftSummary: Codable, Hashable, Identifiable {
     let versionId: String
     let eventId: String
@@ -3063,6 +3123,7 @@ struct OwnerCompaniesResponse: Codable, Hashable {
     }
 }
 
+/// A company in the owner registry (`owner-companies-v1`, `owner/v1/companies`).
 struct OwnerResearchCompany: Codable, Hashable, Identifiable {
     let symbol: String
     let name: String
@@ -3083,6 +3144,10 @@ struct OwnerResearchCompany: Codable, Hashable, Identifiable {
 // Reusable native boundary for both network responses and independently saved
 // owner snapshots. This does not prove semantic entailment or hash the omitted
 // complete generation packet; it verifies the transmitted identity bindings.
+// MARK: - Validation
+
+/// Validation for the owner registry, brief lists and briefs: version ids are `research:` plus a
+/// 64-hex digest, text fields are bounded, and strings compare byte-for-byte.
 enum OwnerResearchValidator {
     static func versionID(_ value: String) -> Bool { matches(value, #"\Aresearch:[0-9a-f]{64}\z"#) }
     private static func matches(_ value: String, _ pattern: String) -> Bool { value.range(of: pattern, options: .regularExpression) != nil }

@@ -1,3 +1,13 @@
+//
+//  AnalyticsScreenTracking.swift
+//  Kea
+//
+//  The `.trackScreen(_:)` view modifier: records `$screen` on appear and `screen_viewed` with
+//  visible seconds on disappear, pausing while the app is backgrounded. Also keeps
+//  `KeaScreenContext` current for taps and feedback.
+//  Design: docs/design/accounts-analytics-growth.md
+//
+
 import SwiftUI
 
 /// Reports a screen when it appears (`$screen`) and its visible time when it leaves

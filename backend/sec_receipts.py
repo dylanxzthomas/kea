@@ -1,4 +1,7 @@
-"""Shared immutable SEC metadata acquisition receipt; no I/O or CLI identity."""
+"""Shared immutable SEC metadata acquisition receipt; no I/O or CLI identity.
+
+Design: docs/design/data-sources.md
+"""
 from dataclasses import dataclass
 
 

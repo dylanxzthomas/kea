@@ -1,3 +1,15 @@
+//
+//  DesignSystem.swift
+//  Kea
+//
+//  Kea's design system: colors (`Palette`, `ChangeTint`, `KeaSignal` rating hues, `KeaBrand`), type
+//  (Geist via `Font.kea`, `.display`, `.mono`, and UIKit chrome), surfaces and backgrounds, labels,
+//  buttons, the follow control, evidence tokens, motion rules, the exact financial-number
+//  transition, skeletons, the wordmark and layout helpers. Used by every screen. Two FOUNDATION
+//  blocks (change magnitude, Kea type) are checked off-device.
+//  Design: docs/ui/design-system.md
+//
+
 import SwiftUI
 import UIKit
 
@@ -5,6 +17,7 @@ import UIKit
 // Quiet reading surfaces, light tabular figures and the blue spectral field
 // carry the Cosmos direction across Welcome and featured financial screens.
 
+/// Hex colors, optionally with separate light and dark values resolved per trait collection.
 extension Color {
     init(hex: UInt32) {
         self.init(Self.platformColor(hex))
@@ -22,6 +35,7 @@ extension Color {
     }
 }
 
+/// The app's neutral surface and text colors, each with light and dark values.
 enum Palette {
     static let canvas = Color(light: 0xF6F8FC, dark: 0x0B0C0F)
     static let surface = Color(light: 0xEDF1F8, dark: 0x151821)
@@ -43,6 +57,8 @@ enum Palette {
     static let sampleWash = surface
 }
 
+/// Colors and tinted text for gains and losses. One green and one red app-wide; a zero or NaN
+/// change is muted.
 enum ChangeTint {
     enum Measure: Equatable { case amount, percent }
 
@@ -155,6 +171,7 @@ enum KeaSignal {
     static func figure(_ value: Double) -> Color { value > 0 ? favorable : value < 0 ? unfavorable : Palette.ink }
 }
 
+/// Fixed brand colors for the welcome screens and brand field; they don't change with dark mode.
 enum KeaBrand {
     static let ink = Color(hex: 0x0B0C0F)
     static let ice = Color(hex: 0xF1F8FF)
@@ -313,6 +330,7 @@ struct Kicker: View {
     }
 }
 
+/// A section title with optional kicker, detail line and trailing button.
 struct SectionHeader: View {
     var kicker: String?
     let title: String
@@ -341,6 +359,7 @@ struct SectionHeader: View {
 
 // MARK: - Surfaces
 
+/// Padded rounded card background. Use `.surface()`.
 struct Surface: ViewModifier {
     var padding: CGFloat = 16
     var fill: Color = Palette.surface
@@ -354,6 +373,7 @@ struct Surface: ViewModifier {
 
 extension View {
     func surface(padding: CGFloat = 16, fill: Color = Palette.surface) -> some View { modifier(Surface(padding: padding, fill: fill)) }
+    /// Caps content width (700 pt by default) and centers it, for iPad and landscape.
     func readableWidth(_ max: CGFloat = 700) -> some View { frame(maxWidth: max).frame(maxWidth: .infinity) }
     func canvasBackground() -> some View { background(Palette.canvas.ignoresSafeArea()) }
 
@@ -473,6 +493,7 @@ struct Hairline: View {
 
 // MARK: - Identity
 
+/// A ticker in a small rounded chip, read letter by letter by VoiceOver.
 struct TickerChip: View {
     let symbol: String
     var prominent = false
@@ -502,6 +523,7 @@ func metaLine(_ parts: [String], emphasizeFirst: Bool = false) -> Text {
 }
 
 
+/// A small icon-and-text label.
 struct Badge: View {
     let text: String
     let symbol: String
@@ -539,6 +561,7 @@ struct SampleTag: View {
     }
 }
 
+/// The coverage label for a brief, or the sample tag for demo briefs.
 struct CoverageBadge: View {
     let brief: ResearchBrief
     var body: some View {
@@ -648,6 +671,7 @@ struct SectionStatusView: View {
 
 // MARK: - Controls
 
+/// Filled main action button; becomes a rounded rectangle at accessibility text sizes.
 struct PrimaryButtonStyle: ButtonStyle {
     var ink = Palette.onAccent
     var fill = Palette.accent
@@ -669,6 +693,7 @@ struct PrimaryButtonStyle: ButtonStyle {
     }
 }
 
+/// Outlined secondary action button.
 struct SecondaryButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -690,6 +715,7 @@ struct SecondaryButtonStyle: ButtonStyle {
     }
 }
 
+/// Follow / unfollow control for a company, in full or compact form.
 struct FollowButton: View {
     let isFollowing: Bool
     let name: String
@@ -814,6 +840,7 @@ extension EnvironmentValues {
     }
 }
 
+/// A tappable source label under a claim; shows a check once that source has been viewed.
 struct EvidenceToken: View {
     @Environment(\.evidenceLabels) private var labels
     let id: String
@@ -865,6 +892,7 @@ enum Motion {
 
 // MARK: - Exact financial-number replacement
 
+/// The displayed string, its numeric identity and the context it belongs to.
 struct FinancialNumberSnapshot: Equatable {
     let text: String
     let value: Decimal?
@@ -882,6 +910,7 @@ struct FinancialNumberSnapshot: Equatable {
     }
 }
 
+/// How a number change should render: replaced at once, or as a numeric glyph transition.
 enum FinancialNumberChange: Equatable {
     case replace
     case numeric(countsDown: Bool)
@@ -917,6 +946,7 @@ struct FinancialNumberText: View {
     }
 }
 
+/// Holds the last shown snapshot and applies the motion policy when the target changes.
 private struct FinancialNumberRenderer: View {
     let target: FinancialNumberSnapshot
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
@@ -1068,6 +1098,7 @@ struct RowPressStyle: ButtonStyle {
 
 // MARK: - Loading
 
+/// A static loading placeholder row.
 struct SkeletonCard: View {
     // Static on purpose: no looping motion. The "Checking…" line beside it carries the status.
     var body: some View {
@@ -1087,6 +1118,7 @@ struct SkeletonCard: View {
 
 // MARK: - Brand
 
+/// The Kea wordmark image, scaled with Dynamic Type up to 34 pt high.
 struct Wordmark: View {
     var onBrandField = false
     @ScaledMetric(relativeTo: .headline) private var scaledHeight: CGFloat = 28

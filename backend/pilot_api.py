@@ -1,4 +1,7 @@
-"""Read-only local pilot reader. Refresh reads published research, never generates it."""
+"""Read-only local pilot reader. Refresh reads published research, never generates it.
+
+Design: docs/design/backend-services.md
+"""
 from __future__ import annotations
 
 import argparse
@@ -13,6 +16,7 @@ from .research_api import (
 
 
 class PublishedReader(Protocol):
+    """Anything that can list currently publishable research for a company."""
     def list_published(self, company_id: str, *, at: str): ...
 
 
@@ -30,6 +34,12 @@ class PublishedResearchService:
         self.samples = ResearchService(SECClient())
 
     def feed(self, symbols: list[str], mode: str) -> dict:
+        """Return the /v1/feed payload from stored reviewed publications.
+
+        Demo mode delegates to the sample service. In live mode each publication
+        is re-exported; one that fails current checks is withheld with a warning,
+        and a load failure for a symbol becomes a generic warning.
+        """
         if mode not in {'demo', 'live'} or not symbols or len(symbols) > 8 or any(s not in COMPANY_BY_SYMBOL for s in symbols):
             raise ResearchError('Unsupported feed request.')
         if mode == 'demo':
@@ -70,12 +80,14 @@ class DatabaseReader:
         self.path = path
 
     def list_published(self, company_id: str, *, at: str):
+        """Open the pilot database read-only and return up to 3 publications for a company."""
         from .storage import PilotStore
         with PilotStore(self.path, read_only=True) as store:
             return store.list_published(company_id, at=at, limit=3)
 
 
 def main():
+    """CLI: serve reviewed publications from an existing pilot database on loopback (default port 8787)."""
     parser = argparse.ArgumentParser(description='Read-only local reviewed-research pilot')
     parser.add_argument('--database', type=Path, required=True)
     parser.add_argument('--host', choices=['127.0.0.1', 'localhost'], default='127.0.0.1')

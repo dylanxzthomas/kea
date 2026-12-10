@@ -7,7 +7,10 @@ exercise the app's models, clients, stores and analytics without a simulator, so
 are not in scope here; they are covered by simulator walkthroughs instead.
 
     python3 scripts/native_coverage.py OUT_DIR
-Writes OUT_DIR/swift-coverage.txt (per-file table) and OUT_DIR/swift-coverage.json (llvm-cov export summary).
+Writes OUT_DIR/swift-coverage.txt (per-file table), OUT_DIR/swift-coverage.json (llvm-cov export summary)
+and OUT_DIR/swift-meta.json (check pass/fail counts).
+
+Design: docs/design/testing-and-ci.md
 """
 import json
 import os
@@ -23,10 +26,16 @@ import check_owner_native as owner  # noqa: E402
 
 
 def tool(name):
+    """Absolute path of an Xcode toolchain binary, via `xcrun --find`."""
     return subprocess.run(["xcrun", "--find", name], check=True, capture_output=True, text=True).stdout.strip()
 
 
 def main(out_dir: str) -> int:
+    """Build every native check with coverage, run them, and write the coverage reports to `out_dir`.
+
+    Builds run in parallel (KEA_COV_JOBS, default 4); checks run one at a time
+    with fresh fixtures. Returns 1 if any check failed.
+    """
     out = Path(out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="kea-native-cov-"))

@@ -12,6 +12,8 @@ same in every file. No model is called.
 A company qualifies if its filings give at least three fiscal years of revenue and net income,
 four consecutive quarters, and there is a current price. Otherwise `EvidenceUnavailable` carries
 the plain reason the owner sees.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -204,6 +206,8 @@ def financials(facts: dict) -> dict:
 
 
 def derived(annual: list[dict]) -> list[dict]:
+    """Per-year ratios computed by code from the annual table (margins, growth, free cash flow, debt,
+    dilution, payouts); None wherever an input is missing or a denominator is zero."""
     out, prev = [], None
     for row in annual:
         rev, ni, ocf, capex = row["revenue"], row["net_income"], row["operating_cash_flow"], row["capital_expenditure"]
@@ -299,6 +303,8 @@ def valuation(price, fin: dict, ratios: list[dict]):
 # ---- the multiple model (analyst-lab/key.py: required_return, risk_premium, multiple_model) ----
 
 def required_return() -> float:
+    """The market required return: bisect (60 steps over 3%-12%) for the rate at which the warranted
+    multiple of MARKET's growth, return on new investment and advantage years equals MARKET's multiple."""
     low, high = 0.03, 0.12
     for _ in range(60):
         mid = (low + high) / 2
@@ -310,6 +316,9 @@ def required_return() -> float:
 
 
 def risk_premium(annual: list[dict], ratios: list[dict], industry_code) -> dict:
+    """A company's risk adjustment to the required return, from points for losses, margin swings,
+    revenue drops and debt (SIC codes starting with 6 are treated as lenders), capped at 4 then less
+    half a point. Returns the premium as a fraction with its reasons."""
     lender = str(industry_code or "").startswith("6")
     points, reasons = 0.0, []
     losses = sum(1 for a in annual if a["net_income"] is not None and a["net_income"] < 0)
@@ -357,6 +366,9 @@ def _shared_blocks() -> dict:
 
 
 def multiple_model(price: float, per_share: dict, annual, ratios, growth_delivered, industry_code, shared: dict) -> dict:
+    """The evidence file's multiple_model block: required return (market plus risk premium), today's
+    multiple, the years-of-advantage table over GROWTHS x RETURNS (when earnings are positive), the
+    company's record and the lab's shared base rates."""
     market_k = required_return()
     risk = risk_premium(annual, ratios, industry_code)
     k = round(market_k + risk["premium"], 4)
@@ -397,6 +409,7 @@ def multiple_model(price: float, per_share: dict, annual, ratios, growth_deliver
 # ---- assembling, qualifying, validating ----------------------------------------------------
 
 def qualifies(fin: dict) -> bool:
+    """At least three annual years with revenue and net income, and a trailing-twelve-months block."""
     years = [a for a in fin["annual"] if a.get("revenue") is not None and a.get("net_income") is not None]
     return len(years) >= 3 and fin.get("trailing_twelve_months") is not None
 
@@ -530,6 +543,9 @@ class OnDemandEvidence:
         return bool(latest and latest > str(frozen_on))
 
     def load_or_build(self, ticker: str, cik: str) -> dict:
+        """Cached evidence if younger than REBUILD_DAYS, for this ticker and valid; else build it from SEC
+        company facts and submissions at the latest close and cache it. Raises EvidenceUnavailable (no
+        close, SEC unreadable, ticker not the CIK's, or the result fails validation)."""
         today = self._today or date.today().isoformat()
         path = self._path(cik)
         try:

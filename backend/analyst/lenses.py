@@ -16,6 +16,8 @@ ROIC is computed, not read: operating income after tax (effective rate from inco
 income, net income plus tax, clamped to 0-35%, 21% when undefined) over invested capital (equity plus
 debt minus cash and short-term investments). A year whose invested capital is zero or negative while
 operating income is positive is counted as above the bar and labelled; buybacks make capital negative.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -111,6 +113,11 @@ def net_debt_to_ebitda(latest: dict):
 
 
 def quality(evidence: dict) -> dict | None:
+    """Score the quality_compounder rules (roic, leverage, growth) for one evidence file.
+
+    Returns the failed rule names, display figures and the counts the reason text needs, or None when
+    the file has no annual figures.
+    """
     annual = sorted(evidence.get("annual_figures") or [], key=lambda r: str(r.get("fiscal_year_end")))
     ratios = sorted(evidence.get("annual_ratios_calculated_by_code") or [], key=lambda r: str(r.get("fiscal_year_end")))
     if not annual:
@@ -144,6 +151,7 @@ def quality(evidence: dict) -> dict | None:
 
 
 def quality_reason(name: str, q: dict) -> str:
+    """One first-person sentence on why a company passes, or on the first rule it misses."""
     if not q["failed"]:
         lev = "net cash" if q["leverage"] is not None and q["leverage"] <= 0 else f"{q['leverage']:.1f}x EBITDA in net debt"
         return (f"{name} earned more than 15% on its capital in {q['roic_above']} of the last {q['roic_years']} years, "
@@ -178,6 +186,12 @@ def split_adjusted_dividends(annual: list[dict]) -> list[tuple[str, float | None
 
 
 def dividends(evidence: dict) -> dict | None:
+    """Score the dividend_growth rules (streak, payout) on split-adjusted dividends per share.
+
+    Only the unbroken run of consecutive fiscal years back from the latest counts (at most
+    DIVIDEND_YEARS). Returns None for non-payers. Dividends paid fall back to per-share times diluted
+    shares when untagged, flagged as estimated.
+    """
     annual = sorted(evidence.get("annual_figures") or [], key=lambda r: str(r.get("fiscal_year_end")))
     ratios = {str(r.get("fiscal_year_end")): r for r in evidence.get("annual_ratios_calculated_by_code") or []}
     every = split_adjusted_dividends(annual)
@@ -217,6 +231,7 @@ def dividends(evidence: dict) -> dict | None:
 
 
 def dividend_reason(name: str, d: dict) -> str:
+    """One first-person sentence on why a company passes, or on the first dividend rule it misses."""
     span = f"{d['first'][0]}-{d['last'][0]}"
     short = "" if d["years"] >= DIVIDEND_YEARS else f" (only {d['years']} years of filed history)"
     if not d["failed"]:
@@ -240,6 +255,11 @@ def dividend_reason(name: str, d: dict) -> str:
 # ---- deep value ------------------------------------------------------------
 
 def value(row: dict) -> dict | None:
+    """Score the deep_value rule on one desk row (today's re-priced values).
+
+    Passes on a gap of at least VALUE_GAP or a price under buy-below; returns None unless it passes or
+    is near (gap of at least VALUE_NEAR_GAP, or price within 5% of buy-below).
+    """
     implied, required = _num(row.get("implied_annual_return")), _num(row.get("required_return"))
     price = _num(row.get("current_price")) or _num(row.get("share_price"))
     buy = _num(row.get("buy_below"))
@@ -257,6 +277,7 @@ def value(row: dict) -> dict | None:
 
 
 def value_reason(name: str, v: dict) -> str:
+    """One first-person sentence on why a company passes the deep_value lens or falls just short."""
     gap = f"{v['gap'] * 100:+.1f} points"
     if v["passes"]:
         if v["below"]:
@@ -288,6 +309,11 @@ def load_evidence(dirs: list[Path]) -> dict:
 
 
 def compute(desk_rows: list[dict], evidence: dict, *, generated_at: str) -> dict:
+    """Build the analyst-lenses-v1 payload from desk rows and evidence by CIK.
+
+    Quality and dividend lenses list companies that pass or miss exactly one rule; deep value reads desk
+    rows only. Each entry carries the desk call when one exists; passes sort first, then by ticker.
+    """
     calls = {str(r.get("cik")): r for r in desk_rows if r.get("cik")}
     calls_by_ticker = {r.get("ticker"): r for r in desk_rows}
 
@@ -345,6 +371,8 @@ class Lenses:
         self._lock = threading.Lock()
 
     def read(self) -> dict:
+        """The cached lenses.json if it was generated today (UTC date), else recompute and rewrite it.
+        A failed write still returns the fresh result."""
         today = self.now()[:10]
         with self._lock:
             try:

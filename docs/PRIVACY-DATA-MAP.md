@@ -1,5 +1,7 @@
 # Privacy and data map
 
+> **Stale (December 10, 2026).** Does not yet list Supabase, PostHog, Anthropic, OpenAI or chat data. See [Supabase](design/supabase-and-launch-serving.md) and [accounts, analytics and growth](design/accounts-analytics-growth.md). Status of every doc: [docs index](README.md).
+
 November 18, 2026; updated after the GPT backend and Claude native branches merged. The original table below started at main `5973bb8`; current changes are recorded here. Re-run this inventory against the signed release archive and selected hosting configuration. This document is an engineering inventory, not the public privacy policy or completed App Store privacy label.
 
 ## November20 private assistant update

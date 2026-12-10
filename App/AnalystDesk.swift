@@ -1,8 +1,22 @@
+//
+//  AnalystDesk.swift
+//  Kea
+//
+//  The analyst desk: wire models for `analyst-desk-v1` (calls, runs, chat) and `AnalystDeskStore`,
+//  the observable store behind the Kea tab. The store reads through `OwnerAnalystTransport`, which
+//  is backed by the private server (`owner/v1/analyst-desk`, `-memo`, `-runs`, `-chat`, `-trace`,
+//  `-news`, `-lenses`), by KeaCloudAnalyst (Supabase), or by AnalystSampleDesk. The conversation
+//  is kept in UserDefaults. `AnalystVoice` holds Kea's fixed sentences.
+//  Design: docs/design/analyst.md
+//
+
 import Foundation
 import SwiftUI
 
 // MARK: - Wire models (analyst-desk-v1). Every rating, return and price comes from backend code.
 
+/// The desk as the server publishes it: budget, every covered company's call, active runs and
+/// which tickers can be analyzed.
 struct AnalystDesk: Decodable, Equatable {
     struct Budget: Decodable, Equatable {
         let remainingUsd: Double?
@@ -63,6 +77,8 @@ struct AnalystDesk: Decodable, Equatable {
     func company(_ ticker: String) -> Company? { companies.first { $0.ticker.caseInsensitiveCompare(ticker) == .orderedSame } }
 }
 
+/// One analysis in progress or finished. `status` walks through `stages`; "published" and
+/// "failed" are terminal.
 struct AnalystRun: Decodable, Equatable, Identifiable {
     let ticker: String
     let cik: String?
@@ -86,6 +102,8 @@ struct AnalystRun: Decodable, Equatable, Identifiable {
 
 struct AnalystRunEnvelope: Decodable { let run: AnalystRun? }
 
+/// Kea's answer from `analyst-chat`: text plus optional action buttons (open a memo, run an
+/// analysis) and follow-up suggestions. `status == "offline"` marks a fallback answer.
 struct AnalystChatReply: Decodable, Equatable {
     struct Action: Codable, Equatable, Hashable {
         let kind: String
@@ -104,6 +122,7 @@ struct AnalystChatEnvelope: Decodable {
     let reply: AnalystChatReply
 }
 
+/// One message of history sent with a chat request; `role` is "user" or "assistant".
 struct AnalystChatTurn: Encodable, Equatable {
     let role: String
     let text: String
@@ -124,6 +143,7 @@ struct OwnerAnalystTransport {
 
 // MARK: - Conversation
 
+/// One bubble in the conversation, persisted on device. May carry call cards, actions or a run.
 struct AnalystMessage: Identifiable, Equatable, Codable {
     enum Role: String, Equatable, Codable { case kea, you }
     var id = UUID()
@@ -136,6 +156,9 @@ struct AnalystMessage: Identifiable, Equatable, Codable {
     var sentAt = Date()
 }
 
+/// Owns the desk, the conversation, cached memos and run polling for the Kea tab.
+/// `generation` increments whenever the transport changes; every async result checks it so a
+/// reply from an old server or mode is dropped.
 @MainActor
 final class AnalystDeskStore: ObservableObject {
     enum DeskState: Equatable { case idle, loading, loaded, unavailable(String) }
@@ -161,6 +184,8 @@ final class AnalystDeskStore: ObservableObject {
         (desk?.companies ?? []).sorted { ($0.gap ?? -9) > ($1.gap ?? -9) }
     }
 
+    /// Switches to a new transport (server connected, signed out, sample mode). Cancels polling,
+    /// clears caches and restores the conversation saved for that mode.
     func adopt(_ transport: OwnerAnalystTransport?, sample: Bool) {
         generation += 1
         polling.values.forEach { $0.cancel() }
@@ -199,6 +224,7 @@ final class AnalystDeskStore: ObservableObject {
         await refresh()
     }
 
+    /// Reloads the desk, starts polling any active runs, and greets once per day.
     func refresh() async {
         guard let transport else {
             deskState = .unavailable("Connect your private Kea server to talk to your analyst.")
@@ -224,6 +250,7 @@ final class AnalystDeskStore: ObservableObject {
         }
     }
 
+    /// A published memo, cached in memory by upper-cased ticker until the next run publishes.
     func memo(_ ticker: String) async -> AnalystMemo? {
         if let cached = memos[ticker.uppercased()] { return cached }
         guard let transport else { return nil }
@@ -256,6 +283,7 @@ final class AnalystDeskStore: ObservableObject {
 
     // MARK: Talking
 
+    /// Appends the user's message and asks the server for a reply.
     func send(_ raw: String) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isThinking else { return }
@@ -282,6 +310,7 @@ final class AnalystDeskStore: ObservableObject {
         }
     }
 
+    /// Sends the last 12 messages to `analyst-chat`. If the server fails, `localReply` answers.
     private func reply(to text: String, focus: String?) async {
         let current = generation
         isThinking = true
@@ -356,6 +385,8 @@ final class AnalystDeskStore: ObservableObject {
         return "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)"
     }
 
+    /// Starts a paid analysis run unless one is already active for the ticker. A 409 conflict means
+    /// the ticker isn't prepared or the budget is spent; Kea explains which.
     func startAnalysis(ticker: String, cik: String?) {
         guard let transport, runs[ticker]?.isActive != true else { return }
         KeaTap.analyze.log(["ticker": .string(ticker)])
@@ -379,6 +410,8 @@ final class AnalystDeskStore: ObservableObject {
         }
     }
 
+    /// Records the run and, while it is active, polls `run(ticker)` every 6 seconds until it
+    /// publishes or fails.
     private func track(_ run: AnalystRun) {
         runs[run.ticker] = run
         guard run.isActive, polling[run.ticker] == nil, let transport else { return }
@@ -398,6 +431,8 @@ final class AnalystDeskStore: ObservableObject {
         }
     }
 
+    /// After a run ends: on publish, drops the cached memo, reloads the desk and announces the call;
+    /// on failure, says why.
     private func finish(_ run: AnalystRun) async {
         if run.isPublished {
             memos[run.ticker] = nil

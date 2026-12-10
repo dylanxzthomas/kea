@@ -5,6 +5,8 @@ report, a results release, a date the memo itself promised to check something
 by, or a share price more than ten percent from the price it was written at.
 The first three need research. A price move alone needs only arithmetic:
 ratings.evaluate on the stored cases at the new price, then the rank.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 

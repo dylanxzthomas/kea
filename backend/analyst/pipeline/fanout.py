@@ -12,6 +12,8 @@
 
 The result has the same shape as `news.gather_wide`, plus `events`, so the roles are unchanged.
 It is gathered once per company and day and shared by both averaged runs (cached on disk).
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -34,6 +36,9 @@ from ..sources import fold, quote_found, site_of
 
 @dataclass
 class SearchHit:
+    """One search result; `text` is set when the provider returned page text, else the page is fetched.
+    `topic` is the query template's topic, assigned after the search."""
+
     url: str
     title: str = ""
     published: str | None = None
@@ -82,6 +87,7 @@ class AnthropicSearch(SearchProvider):
         self.budget, self.transport, self.tag = budget, transport, dict(tag or {})
 
     def search(self, query: str, *, since: str | None, limit: int) -> list[SearchHit]:
+        """One Haiku call with a single web search; `since` is ignored (the tool takes no date filter)."""
         client = ClaudeClient(self.budget, transport=self.transport, tag=self.tag)
         _, results = client.call_with_search("haiku", self.SYSTEM, query, role="news:fanout-search", max_searches=1, max_tokens=400)
         return [SearchHit(url=r["url"], title=r.get("title") or "", query=query) for r in results[:limit] if r.get("url")]
@@ -122,6 +128,7 @@ class ExaSearch(_JSONSearch):
     fee_per_search = 0.017
 
     def search(self, query: str, *, since: str | None, limit: int) -> list[SearchHit]:
+        """Exa search returning up to 12,000 characters of text per hit, filtered to pages published since `since`."""
         body = {"query": query, "numResults": limit, "contents": {"text": {"maxCharacters": 12000}}}
         if since:
             body["startPublishedDate"] = since + "T00:00:00.000Z"
@@ -138,6 +145,7 @@ class ParallelSearch(_JSONSearch):
     fee_per_search = 0.005
 
     def search(self, query: str, *, since: str | None, limit: int) -> list[SearchHit]:
+        """Parallel search returning joined excerpts as text; `since` is not sent."""
         body = {"objective": query, "search_queries": [query], "max_results": limit, "max_chars_per_result": 6000}
         data = self._post(body, {"x-api-key": self._key})
         hits = []
@@ -190,6 +198,7 @@ QUERY_TEMPLATES = [
 
 
 def queries(name: str, ticker: str) -> list[tuple[str, str]]:
+    """(topic, query) for every QUERY_TEMPLATES entry, filled with the company name and ticker."""
     return [(topic, template.format(name=name, ticker=ticker)) for topic, template in QUERY_TEMPLATES]
 
 
@@ -246,10 +255,12 @@ def html_page(html: str) -> tuple[str, str | None]:
 
 
 def html_text(html: str) -> str:
+    """Readable text of an HTML page, without its declared date."""
     return html_page(html)[0]
 
 
 def fetch_text(url: str, *, opener=None, timeout: float = 8.0, limit: int = 1_500_000) -> str | None:
+    """fetch_page's text only, or None."""
     page = fetch_page(url, opener=opener, timeout=timeout, limit=limit)
     return page[0] if page else None
 
@@ -289,6 +300,8 @@ Reply with one JSON object and nothing else: {{"publisher": "the outlet's name",
 
 
 def read_page(client: ClaudeClient, hit: SearchHit, text: str, *, name: str, ticker: str, today: str) -> dict:
+    """One Haiku read of a page (first 16,000 characters) into dated facts; a fact is kept only when its
+    quote is found in the page text. An unparseable reply or provider error marks the page unreadable."""
     system = READER.format(name=name, ticker=ticker, today=today)
     task = f"URL: {hit.url}\nTitle: {hit.title}\n\nPAGE TEXT\n{text[:16000]}"
     try:
@@ -322,6 +335,7 @@ _NUMBER = re.compile(r"\$?\d[\d,]*(?:\.\d+)?\s?(?:%|percent|billion|million|bn|m
 
 
 def tier_of(site: str, issuer_sites=()) -> str:
+    """Source tier for a site: issuer (the company's own sites), primary, major, trade or other."""
     if site in issuer_sites:
         return "issuer"
     return next((name for name, sites in TIERS.items() if site in sites), "other")
@@ -439,6 +453,12 @@ ESTIMATE_USD = 0.6  # refuse to start unless the budget covers a full fan-out at
 def gather(*, name: str, ticker: str, today: str, budget, provider: SearchProvider | None = None, transport=None,
            opener=None, tag=None, max_pages: int = 60, results_per_query: int = 6, workers: int = 8,
            issuer_sites=()) -> dict:
+    """Run the whole fan-out for one company (steps 1-6 in the module docstring) and return the news result.
+
+    Searches cover the last 120 days; at most `max_pages` pages are read, four per site, best tiers first.
+    Facts older than a year are dropped. Raises BudgetExceeded up front unless the budget covers
+    ESTIMATE_USD; a failed query or unreadable page is counted, not fatal. Not cached here.
+    """
     tag = dict(tag or {})
     if hasattr(budget, "can_cover") and not budget.can_cover(ESTIMATE_USD):
         raise BudgetExceeded("The analysis budget can't cover a news search right now.")

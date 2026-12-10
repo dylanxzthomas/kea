@@ -1,8 +1,26 @@
+//
+//  PortfolioPositions.swift
+//  Kea
+//
+//  The Portfolio tab and everything behind it. Models: manual positions and the on-device
+//  `PositionBook` (`portfolio-positions.json` via ResearchFileStore), holdings CSV import and mapping,
+//  imported value history, linked brokerage estimates, exposure and allocation (from the owner server's
+//  `owner/v1/brokerage*` routes), and portfolio filing changes and follows. Views: `PortfolioHomeView`
+//  (linked accounts, or sample holdings in Sample mode), `LinkedBrokerageAccounts`,
+//  `PortfolioPositionsView`, company-page position entries and the brokerage chooser.
+//  The FOUNDATION blocks are extracted by test scripts.
+//  Design: docs/design/portfolio-and-brokerage.md
+//  Design: docs/ui/portfolio.md
+//
+
 import Foundation
 #if canImport(SwiftUI)
 import SwiftUI
 #endif
 
+// MARK: - Manual positions and CSV import
+
+/// A position's value as reported by an imported holdings file on a given day, tied to that import.
 struct ImportedPositionValue: Codable, Equatable {
     static let maximumAmount: Decimal = 1_000_000_000_000_000
     let amount: Decimal
@@ -27,6 +45,8 @@ struct ImportedPositionValue: Codable, Equatable {
     }
 }
 
+/// One manually entered or imported holding: symbol, shares, optional average cost and currency, and
+/// optionally the exact SEC listing and imported value.
 struct PortfolioPosition: Codable, Equatable, Identifiable {
     let symbol: String
     let shares: Decimal
@@ -220,6 +240,8 @@ struct PortfolioPosition: Codable, Equatable, Identifiable {
     }
 }
 
+/// Kea's own positions CSV (`symbol,shares,average_cost,currency`, optionally `exchange,cik`) for export
+/// and re-import; files are capped at 128 KB.
 enum PositionsCSV {
     static let header = "symbol,shares,average_cost,currency"
     static let listingHeader = header + ",exchange,cik"
@@ -669,6 +691,7 @@ enum HoldingsCSVMapping {
     }
 }
 
+// MARK: - Statement balances CSV
 extension RecordedBrokerageBalances {
     static func decodeStatementCSV(_ data: Data, now: Date) throws -> [Snapshot] {
         let table = try HoldingsCSVMapping.parse(data)
@@ -689,6 +712,9 @@ extension RecordedBrokerageBalances {
     }
 }
 
+// MARK: - Named portfolios and the position book
+
+/// One named manual portfolio with its positions and the value snapshots captured at each import.
 struct NamedPortfolio: Codable, Equatable, Identifiable {
     let id: String
     var name: String
@@ -722,6 +748,7 @@ struct NamedPortfolio: Codable, Equatable, Identifiable {
     }
 }
 
+/// What one holdings import reported (value per currency and holdings), kept for the value-history chart.
 struct PortfolioImportSnapshot: Codable, Equatable, Identifiable {
     static let maximumPerCurrency = 240
     static let maximumDetailedHoldings = 500
@@ -1142,6 +1169,7 @@ struct PositionQuickAdd: Equatable {
     }
 }
 
+// MARK: - Linked brokerage estimates, exposure and allocation
 /// A fixed, fictional two-account brokerage for exploring Linked accounts without a provider. Every value is
 /// invented and dated; nothing is fetched, cached, saved or mixed with real brokerage, quotes, filings or
 /// manual positions. It runs through the real receipt, history and pricing validation.
@@ -1257,6 +1285,8 @@ struct BrokerageHoldingEstimate {
     }
 }
 
+/// Per-currency estimates of linked holdings, with how many holdings were included and unrealized gain
+/// where cost basis allows.
 struct LinkedBrokerageEstimates {
     struct Group: Identifiable {
         let currency: String
@@ -1421,6 +1451,8 @@ struct PositionsByStock {
     }
 }
 
+/// Everything a company page needs to show the reader's positions in that company: manual positions
+/// and linked brokerage holdings matched by symbol or exact listing.
 struct CompanyPositionContext {
     let company: ResearchCompany
     var listing: SECListing? = nil
@@ -1583,6 +1615,7 @@ struct CompanyPositionContext {
     }
 }
 
+/// Manual positions grouped by stock and currency across portfolios.
 struct ManualPositionsByStock {
     struct Row: Identifiable {
         let id: String
@@ -1780,6 +1813,9 @@ struct BrokerageHoldingsAllocation {
 }
 
 #if os(iOS)
+// MARK: - Company page positions
+
+/// The "Your positions" row on a company page; opens `CompanyPositionsSheet`.
 struct CompanyPositionsEntry: View {
     let context: CompanyPositionContext
     @EnvironmentObject private var store: ResearchStore
@@ -1871,6 +1907,7 @@ struct CompanyPositionsEntry: View {
     }
 }
 
+/// Positions in one company across manual portfolios and linked accounts.
 private struct CompanyPositionsSheet: View {
     let context: CompanyPositionContext
     @EnvironmentObject private var store: ResearchStore
@@ -2075,6 +2112,9 @@ private struct CompanyPositionsSheet: View {
     }
 }
 
+// MARK: - Brokerage allocation and stock exposure readers
+
+/// "Share of valued holdings" line for a linked holding.
 struct LinkedHoldingWeight: View {
     let weight: Decimal
     let currency: String
@@ -2086,6 +2126,7 @@ struct LinkedHoldingWeight: View {
     }
 }
 
+/// Allocation across linked accounts, re-read per owner session.
 private struct BrokerageAllocationReader: View {
     private struct Selection {
         let accountID: String
@@ -2244,6 +2285,7 @@ private struct BrokerageQuoteLookup {
     }
 }
 
+/// Exposure to each stock across the selected linked accounts, priced with `BrokerageQuoteLookup`.
 private struct BrokerageStockExposureReader<StockTitle: View>: View {
     let scope: StockExposureScope
     let sample: BrokerageSample?
@@ -2407,6 +2449,7 @@ private struct LinkedTickerActivityLink: View {
     }
 }
 
+// MARK: - Portfolio changes, linked filing scope and brokerage chooser (FOUNDATION)
 // BEGIN FOUNDATION PORTFOLIO CHANGES
 /// The holdings a "What changed" preview may cover: directory companies and exact wider listings from the
 /// selected accounts or the open manual portfolio only. Only tickers, exchanges and issuer CIKs: never an
@@ -2595,6 +2638,8 @@ struct PortfolioChange: Identifiable, Equatable {
     }
 }
 
+/// Picks which recent filings the portfolio "changes" preview shows (at most three): verified checks
+/// first, then included reports for other held issuers, then bare filing notices.
 enum PortfolioChanges {
     static let limit = 3
     /// A wider listing's original filing counts as recent for this many days.
@@ -3260,6 +3305,7 @@ enum BrokerageChooser {
 }
 // END FOUNDATION BROKERAGE CHOOSER
 
+// MARK: - Portfolio changes and filing-follow views
 /// "What changed" for the holdings in view: up to three disclosures, one per issuer. It reads the private
 /// filing watch and exact held-listing filings for this session and scope when the Portfolio root is on
 /// screen, then at most every two minutes, on its own schedule apart from price polling.
@@ -3915,6 +3961,7 @@ enum LinkedFilingFollowScope: Equatable {
     }
 }
 
+/// Row that opens the sheet for following filings of held companies.
 struct PortfolioFilingFollowEntry: View {
     let scope: PortfolioChangesScope
     /// Distinct held rows in view, so coverage can say how many were identified.
@@ -4372,6 +4419,7 @@ private struct PortfolioFilingFollowSheet: View {
 
 import UniformTypeIdentifiers
 
+// MARK: - Portfolio tab
 private struct PositionsCSVDocument: FileDocument {
     static let readableContentTypes: [UTType] = [.commaSeparatedText]
     let data: Data
@@ -4383,6 +4431,9 @@ private struct PositionsCSVDocument: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { .init(regularFileWithContents: data) }
 }
 
+/// Root of the Portfolio tab. Outside Sample mode it always shows linked brokerage accounts; in Sample
+/// mode it shows the sample positions. Note: `savedSource` is written but no longer read by `source`,
+/// and the non-demo branch of `sourceSelector` ("Manual portfolios") cannot be reached.
 struct PortfolioHomeView: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -4480,6 +4531,7 @@ struct PortfolioHomeView: View {
     private func openCompany(_ ticker: String) { router.push(.company(ticker), in: .portfolio) }
 }
 
+// MARK: - Holding entries and comparisons
 private struct HoldingUpdatesEntry: View {
     let symbol: String
     var company: ResearchCompany? = nil
@@ -5112,6 +5164,10 @@ private struct PortfolioComparisonEntry: View, Equatable {
     }
 }
 
+// MARK: - Manual and sample positions screen
+
+/// The manual/sample positions screen: portfolios, positions, allocation, value history, CSV import and
+/// export, and the position editor. Also used embedded by company and fund pages for quick-add.
 struct PortfolioPositionsView: View {
     /// A company page's quick-add: opens the position editor with this exact company, once, after a directory check.
     let addingCompany: ResearchCompany?
@@ -6610,6 +6666,7 @@ private struct HoldingsAccountsReview: View {
     }
 }
 
+/// Add or edit one manual position.
 private struct PositionEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
@@ -6763,6 +6820,7 @@ private struct PositionEditor: View {
     }
 }
 
+/// Search for a stock to add, using SEC listing search on the owner server.
 private struct PositionStockSearch: View {
     let heldSymbols: Set<String>
     let select: (SECListing) -> Void
@@ -6866,6 +6924,7 @@ private struct PositionStockSearch: View {
     }
 }
 
+// MARK: - Value history charts
 private func importedChartSamples(_ groups: [CombinedImportedHistory.Group]) -> [String: [ValueHistorySample]] {
     Dictionary(uniqueKeysWithValues: groups.map { group in
         (group.currency, group.points.compactMap { ValueHistorySample.imported(date: $0.day, amount: $0.amount) })
@@ -7196,6 +7255,9 @@ private struct ImportedPortfolioHistory: View {
     }
 }
 
+// MARK: - Holding rows and change chips
+
+/// The value and change shown on a holding row, and which basis (import, quote or brokerage snapshot) it came from.
 private struct HoldingRowAmount {
     struct Change {
         private enum Basis { case imported, quote, brokerageSnapshot }
@@ -7549,6 +7611,7 @@ struct LinkedHoldingRowLabel: View {
     }
 }
 
+// MARK: - Mode chooser and headline figures
 /// The two ways to use Kea, offered whenever no brokerage is linked.
 struct PortfolioModeChooser: View {
     var linking = false
@@ -7833,6 +7896,7 @@ private struct PortfolioPriceChangesOverview: View {
     }
 }
 
+// MARK: - Linked brokerage accounts
 /// Only lives inside the explicitly opened private Portfolio destination.
 private struct LinkedBrokerageAccounts: View {
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -9382,6 +9446,7 @@ private struct LinkedBrokerageAccounts: View {
     }
 }
 
+// MARK: - Brokerage chooser and listing destinations
 /// Robinhood, Charles Schwab and Fidelity first, then every supported brokerage. Choosing only opens SnapTrade's
 /// read-only flow, where the reader signs in to the broker and approves access; no account data is sent here.
 private struct BrokerageChooserPanel: View {
@@ -9475,6 +9540,8 @@ private struct BrokerageChooserPanel: View {
     }
 }
 
+/// Resolves a held ticker to a verified SEC listing on the owner server, then opens research, price
+/// alerts, financials or a comparison for it.
 private struct BrokerageListingDestination: View {
     let holding: HeldSECListing
     var purpose: Purpose = .research

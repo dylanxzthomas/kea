@@ -5,6 +5,8 @@ research each one, and look for blind spots.
 
 Design and test conditions: docs/ANALYST-BUILD-PLAN.md, "The driver-first
 analyst". Every step is stored under memos-work/ and never redone.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -233,6 +235,8 @@ def research(cik: str, company: str, ticker: str, today: str, drivers: list[dict
 
 
 def blind_spots(cik: str, company: str, ticker: str, today: str, mapped: dict, setup: str) -> dict:
+    """One Sonnet call with up to five web searches reviewing the driver map for gaps, what hurt similar
+    companies and a driver to add or drop; uncited sources are dropped by the news source rule. Cached per CIK and setup."""
     def build():
         task = (f"Company: {company} (ticker {ticker}). Today is {today}.\n\nHOW THIS ANALYST REASONS\n{DOCTRINE}\n\nTHE DRIVER MAP TO REVIEW\n"
                 + json.dumps({k: mapped[k] for k in ("business_in_one_line", "kind_of_business", "drivers")}, indent=1))

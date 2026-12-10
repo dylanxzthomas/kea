@@ -1,3 +1,15 @@
+//
+//  OwnerFilingChecks.swift
+//  Kea
+//
+//  Models, validation and state for the on-demand SEC filing check (`sec-disclosure-check-v1` receipts
+//  from the owner route `owner/v1/filings`). Every record decodes only with its exact closed key set.
+//  `OwnerFilingCheckValidator` checks the receipt against the requested symbols and the owner registry
+//  (also provides the strict `timestamp` parser used across the app); `OwnerFilingCheckStore` keeps a
+//  per-session baseline so a later check can say which filings are new since the previous one.
+//  Design: docs/design/monitoring-and-alerts.md
+//
+
 import Foundation
 import Combine
 
@@ -8,6 +20,7 @@ private struct FilingFieldKey: CodingKey {
     init?(stringValue: String) { self.stringValue = stringValue }
     init?(intValue: Int) { return nil }
 }
+/// Rejects a record unless its keys are exactly `fields` (no missing and no extra keys).
 private func filingFields(_ decoder: Decoder, _ fields: Set<String>) throws {
     let values = try decoder.container(keyedBy: FilingFieldKey.self)
     guard Set(values.allKeys.map(\.stringValue)) == fields else {
@@ -15,6 +28,9 @@ private func filingFields(_ decoder: Decoder, _ fields: Set<String>) throws {
     }
 }
 
+// MARK: - Receipt models
+
+/// One filing in a check result: SEC accession-based id, form, publication time and primary document URL.
 struct OwnerFilingDescriptor: Codable, Hashable {
     let filingId: String
     let form: String
@@ -31,6 +47,8 @@ struct OwnerFilingDescriptor: Codable, Hashable {
     }
 }
 
+/// One issuer's result. `status` is "unseen" (success) or "failed"; `acquisition` says whether metadata
+/// came from the network, a cached snapshot or is unknown. `currentFilingIds` becomes the next baseline.
 struct OwnerFilingCheckIssuer: Codable, Hashable {
     let companyCik: String
     let symbols: [String]
@@ -68,6 +86,7 @@ struct OwnerFilingCheckIssuer: Codable, Hashable {
     }
 }
 
+/// The filing-id window per issuer CIK the server says to compare against next time.
 struct OwnerFilingBaseline: Codable, Hashable {
     let schema: String
     let issuers: [String: [String]]
@@ -80,6 +99,7 @@ struct OwnerFilingBaseline: Codable, Hashable {
     }
 }
 
+/// Usage terms attached to the receipt. The validator requires model use, excerpts and derivatives all off.
 struct OwnerFilingPermissions: Codable, Hashable {
     let basis: String
     let modelUse: Bool
@@ -96,6 +116,7 @@ struct OwnerFilingPermissions: Codable, Hashable {
     }
 }
 
+/// The full check response: results in the same issuer order as requested, the next baseline and warnings.
 struct OwnerFilingCheckReceipt: Codable, Hashable {
     let schema: String
     let scope: String
@@ -116,6 +137,7 @@ struct OwnerFilingCheckReceipt: Codable, Hashable {
     }
 }
 
+/// User-facing failures. A failed check keeps the previous successful snapshot.
 enum OwnerFilingCheckError: LocalizedError {
     case invalidSelection, invalidReceipt, unavailable
     var errorDescription: String? {
@@ -127,6 +149,11 @@ enum OwnerFilingCheckError: LocalizedError {
     }
 }
 
+// MARK: - Validation
+
+/// Receipt and registry validation. Limits: 1 to 100 registry companies, 1 to 5 distinct symbols per
+/// check, at most 100 filings per issuer, forms from a fixed list, and primary URLs that must sit under
+/// the filing's own EDGAR archive folder.
 enum OwnerFilingCheckValidator {
     private static func matches(_ value: String, _ pattern: String) -> Bool { value.range(of: pattern, options: .regularExpression) != nil }
     private static func text(_ value: String, _ maximum: Int) -> Bool {
@@ -139,6 +166,7 @@ enum OwnerFilingCheckValidator {
             throw OwnerFilingCheckError.invalidSelection
         }
     }
+    /// Groups requested symbols by issuer CIK, in request order, so share classes are checked once.
     static func groups(symbols: [String], companies: [ResearchCompany]) throws -> [(cik: String, symbols: [String])] {
         try registry(companies)
         guard (1...5).contains(symbols.count), Set(symbols).count == symbols.count else { throw OwnerFilingCheckError.invalidSelection }
@@ -222,6 +250,10 @@ enum OwnerFilingCheckValidator {
     }
 }
 
+// MARK: - Check state
+
+/// What one issuer's result means relative to this session's previous check: first snapshot, new
+/// filings (listed in `items`), nothing new within the checked window, or failed.
 struct OwnerFilingObservation: Identifiable, Equatable {
     enum State: Equatable { case firstSnapshot, newToLastCheck, noNewWithinCheckedWindow, failed }
     let receipt: OwnerFilingCheckIssuer

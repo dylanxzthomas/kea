@@ -1,4 +1,7 @@
-"""Build an analyst's financial evidence from retained SEC filings, without fetching or spending."""
+"""Build an analyst's financial evidence from retained SEC filings, without fetching or spending.
+
+Design: docs/design/analyst.md
+"""
 
 from datetime import date
 from decimal import Decimal

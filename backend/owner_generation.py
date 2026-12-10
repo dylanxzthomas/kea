@@ -2,6 +2,8 @@
 
 No environment/credential discovery, HTTP routes, publication or provider retry.
 Dependencies are opened by the explicitly configured server in its worker thread.
+
+Design: docs/design/backend-services.md
 """
 from dataclasses import dataclass, fields, is_dataclass, replace
 from datetime import datetime
@@ -49,6 +51,12 @@ def _snapshots(version):
 
 @dataclass(frozen=True)
 class PreparedResearchPlan:
+    """A frozen, server-authored generation config for one exact filing snapshot.
+
+    The plan pins the raw and normalized SHA-256 of the prepared source; a job
+    whose acquired document differs is refused. Total cap is at most $20 and
+    no baseline source is allowed.
+    """
     plan_id: str
     config: GenerationConfig
     raw_sha256: str
@@ -66,6 +74,10 @@ class PreparedResearchPlan:
 
     @property
     def fingerprint(self):
+        """Stable digest of the plan, policy version and source instructions (call_id excluded).
+
+        Used as the job fingerprint, so identical work deduplicates across requests.
+        """
         config=_plain(self.config)
         config.pop('call_id')  # actual attempt identity is server-owned and stable below
         return _digest({'plan_id':self.plan_id,'config':config,'raw_sha256':self.raw_sha256,
@@ -75,6 +87,7 @@ class PreparedResearchPlan:
 
 @dataclass(frozen=True)
 class GenerationDependencies:
+    """Runtime objects a prepared research job needs, opened inside the worker thread."""
     metadata_service: object
     document_client: object
     provider: object
@@ -97,6 +110,11 @@ class PreparedMetadataService:
         self.client,self.symbol,self.filing_id,self.monotonic=sec_client,symbol,filing_id,monotonic
 
     def feed(self,symbols,mode):
+        """Return live SEC metadata for only the prepared company and filing.
+
+        The whole read shares a 12-second deadline; any other symbol or mode raises
+        JobError.
+        """
         if symbols!=[self.symbol] or mode!='live':
             raise JobError('Prepared metadata reads only its exact company in live mode.')
         deadline=self.monotonic()+12.0
@@ -160,6 +178,12 @@ class OwnerGenerationService:
         self._execution=threading.Lock()
 
     def submit(self,*,request_id,symbol,filing_id,previous_version_id=None):
+        """Admit a research request for one issuer filing and return its job record.
+
+        Replaying the same request_id returns the original receipt (or raises
+        JobConflict if it described different work). A filing without a prepared
+        plan is recorded immediately as blocked with `needs_source_selection`.
+        """
         if not isinstance(symbol,str) or symbol not in COMPANY_BY_SYMBOL:
             raise JobError('Select a supported company.')
         cik=COMPANY_BY_SYMBOL[symbol]['cik']
@@ -228,6 +252,12 @@ class OwnerGenerationService:
                 'change_kind':change,'source_checked_at':checked}
 
     def execute(self,claimed):
+        """Run a claimed research job; at most one runs at a time per service.
+
+        If another execution holds the lock, returns the job's current record
+        unchanged. An earlier failed attempt for the same fingerprint blocks a new
+        model call; an earlier success is reused.
+        """
         if not isinstance(claimed,JobRecord) or claimed.kind!='research':
             raise JobError('A claimed research job is required.')
         if not self._execution.acquire(blocking=False):

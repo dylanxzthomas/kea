@@ -1,5 +1,23 @@
+//
+//  UpdatesViews.swift
+//  Kea
+//
+//  The Updates page inside the Today tab, with Now and Upcoming sections. Now: recent filings for the
+//  watchlist, linked holdings or everything monitored (owner filing and listing watches, or bundled
+//  IncludedFinancials reports when signed out), news, price alerts, followed listings, private briefs and
+//  connection prompts. Upcoming (`UpdatesUpcomingSection`): confirmed reporting dates, latest verified
+//  releases and the macro calendar. Section and scope choices live in AppStorage/SceneStorage. The
+//  FOUNDATION blocks are extracted by test scripts.
+//  Design: docs/ui/today-and-updates.md
+//  Design: docs/design/monitoring-and-alerts.md
+//
+
 import SwiftUI
 
+// MARK: - Updates page
+
+/// Root of Updates. `FilingScope` (watchlist, linked holdings, all monitored) picks which issuers' filings
+/// the Now section reads; the watchlist is the owner selection plus followed exact listings.
 struct UpdatesView: View {
     @EnvironmentObject private var store: ResearchStore
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -569,6 +587,10 @@ private struct LinkedHoldingsFilingUpdates: View {
     }
 }
 
+// MARK: - Filing lists
+
+/// The input for reading recent included (bundled) filing reports, or followed-listing filings when a
+/// listing watch receipt is given. `nonisolated` so it can run off the main actor.
 struct UpdatesArchiveQuery: Equatable {
     let companies: [ResearchCompany]
     let listings: [SECListing]
@@ -584,6 +606,7 @@ struct UpdatesArchiveQuery: Equatable {
     }
 }
 
+/// Filing report cards built from `InvestorDigest` entries, each saying why the company is listed.
 struct IncludedFilingUpdates: View {
     let entries: [InvestorDigest.Entry]
     let listings: [SECListing]
@@ -760,6 +783,7 @@ extension IncludedFilingUpdates {
     }
 }
 
+/// On-demand SEC filing check for up to five watchlist companies, through OwnerFilingCheckStore.
 private struct UpdatesFilings: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     @EnvironmentObject private var filings: OwnerFilingCheckStore
@@ -821,6 +845,7 @@ private struct UpdatesFilings: View {
     }
 }
 
+/// One company's filing check result: new, first snapshot, nothing new, or failed.
 private struct UpdatesFilingCompany: View {
     @EnvironmentObject private var owner: OwnerResearchStore
     let observation: OwnerFilingObservation
@@ -1021,6 +1046,9 @@ private struct UpdatesPrivateBriefs: View {
     }
 }
 
+// MARK: - Connection prompt
+
+/// Prompt to connect (or reconnect to a remembered) owner server, used on Updates, Portfolio and filing update pages.
 struct UpdatesConnectionPrompt: View {
     var filingSymbol: String? = nil
     var portfolio: Bool = false
@@ -1366,6 +1394,7 @@ struct FollowedListingFilingsView: View {
 
 // MARK: - Now and Upcoming
 
+/// Now or Upcoming, stored under `kea.updates.section.v1` so Today can open Updates on Upcoming.
 enum UpdatesSection: String {
     case now, upcoming
     static let storageKey = "kea.updates.section.v1"

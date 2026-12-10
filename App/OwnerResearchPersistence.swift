@@ -1,3 +1,14 @@
+//
+//  OwnerResearchPersistence.swift
+//  Kea
+//
+//  On-device saved copies of private briefs. `OwnerSavedSnapshot` is one saved version; `OwnerLocalState`
+//  (version 2, at most 20 snapshots) is the file written by `ResearchFileStore.privateOwner` under
+//  Application Support/PrivateResearch. Decoding re-validates every snapshot against its original
+//  inspection time. Read and written by OwnerResearchStore.
+//  Design: docs/design/ios-app.md
+//
+
 import Foundation
 
 /// A private wrapper stays intact through local save/restart. This never enters
@@ -39,6 +50,8 @@ struct OwnerSavedSnapshot: Codable, Hashable, Identifiable {
     }
 }
 
+/// The saved-briefs file. Versions 1 and 2 decode; ids must be unique and each snapshot's `savedAt`
+/// must not precede its draft's inspection time.
 struct OwnerLocalState: Codable {
     static let currentVersion = 2
     let version: Int

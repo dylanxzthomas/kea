@@ -18,6 +18,8 @@ stored scans are still served but new ones are refused.
 
 The conversation uses the runtime's existing OpenAI question model and budget
 ledger when owner questions are configured; otherwise it answers offline.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -32,6 +34,7 @@ from .newsscan import NewsScanner, company_name
 
 
 def analyst_state_dir(config, environ) -> Path:
+    """KEA_ANALYST_STATE, or analyst-desk/ beside the job database."""
     return Path(environ.get("KEA_ANALYST_STATE") or (Path(config.job_db).parent / "analyst-desk"))
 
 

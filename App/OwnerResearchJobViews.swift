@@ -1,3 +1,14 @@
+//
+//  OwnerResearchJobViews.swift
+//  Kea
+//
+//  Controls that let the owner request new research on a filing or company source
+//  (`OwnerFilingResearchAction`, `OwnerResearchJobAction`) and show the job's progress and result.
+//  State lives in OwnerResearchJobStore; nothing is submitted until the inner Create button is tapped.
+//  Design: docs/design/analyst.md
+//  Design: docs/ui/company.md
+//
+
 import SwiftUI
 
 /// A filing notice or company source opts in to the same session-owned request.

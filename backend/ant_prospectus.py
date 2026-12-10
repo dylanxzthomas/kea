@@ -1,4 +1,7 @@
-"""Extract audited annual revenue from an exact ANT final SEC prospectus."""
+"""Extract audited annual revenue from an exact ANT final SEC prospectus.
+
+Design: docs/design/data-sources.md
+"""
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, localcontext
@@ -54,17 +57,20 @@ class ANTProspectusError(ValueError):
 
 @dataclass(frozen=True)
 class AnnualRevenue:
+    """One fiscal year's revenue as printed in the prospectus, in millions of USD."""
     period_start: date
     period_end: date
     reported_millions: Decimal
 
     @property
     def value_usd(self):
+        """Revenue in whole USD (printed millions times 1,000,000)."""
         return Decimal(int(self.reported_millions) * 1_000_000)
 
 
 @dataclass(frozen=True)
 class ANTAnnualComparison:
+    """Current versus prior fiscal-year revenue from the ANT final prospectus, with source receipt."""
     filing: FilingIdentity
     filed_at: date
     retrieved_at: str
@@ -81,6 +87,7 @@ class ANTAnnualComparison:
 
     @property
     def percent_change(self):
+        """Year-over-year revenue change in percent, computed from the printed figures."""
         with localcontext() as context:
             context.prec = 40
             return (self.current.reported_millions / self.prior.reported_millions - 1) * 100
@@ -246,6 +253,7 @@ def _millions(cell):
 
 
 def validate_quarter_amounts(metrics):
+    """True if quarterly line items are whole millions and add up (revenue minus expenses, through net income)."""
     return (set(metrics) == set(_QUARTERLY_LINES.values())
             and all(type(value) is int and abs(value) <= 999_999_999_000_000 and value % 1_000_000 == 0 for value in metrics.values())
             and 0 < metrics["revenue"] and 0 <= metrics["compute_and_infrastructure"] <= metrics["operating_expenses"]

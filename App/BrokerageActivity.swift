@@ -1,6 +1,23 @@
+//
+//  BrokerageActivity.swift
+//  Kea
+//
+//  `BrokerageActivity` is one validated page of a linked account's transactions
+//  (brokerage-activity-v1, from `owner/v1/brokerage-activity`, sourced from SnapTrade): a 90-day
+//  window, up to 100 rows per page. Also holds the deposit/withdrawal review that walks every page
+//  and window of a chart interval (`BalanceFundingReview`), the in-memory cache of reviewed
+//  results (`ReviewedFunding`) and per-kind cash totals (`CashBreakdown`). Used by
+//  BrokerageActivityViews and the portfolio value chart.
+//  Design: docs/design/portfolio-and-brokerage.md
+//
+
 import Foundation
 
+/// One page of account activity as the server returned it. Call `validate(account:now:window:)`
+/// before showing it; every field is checked against the window that was asked for.
 struct BrokerageActivity: Decodable {
+    /// Which page to read: a 90-day window ending on `through` (nil means the latest window) and a
+    /// row offset in steps of `pageSize`.
     struct Window: Hashable {
         static let pageSize = 100
         static let latest = Self()
@@ -18,11 +35,14 @@ struct BrokerageActivity: Decodable {
             self.offset = offset
         }
 
+        /// Offsets must be non-negative multiples of 100 and leave room for one more page in Int32.
         static func validOffset(_ offset: Int) -> Bool {
             (0...(Int(Int32.max) - pageSize)).contains(offset) && offset.isMultiple(of: pageSize)
         }
     }
 
+    /// A chart interval between two balance dates. `after` is the opening balance day and is
+    /// excluded; activity counts from `firstIncludedDay` through `through`, inclusive.
     struct BalanceInterval: Hashable {
         let after: String
         let through: String
@@ -44,15 +64,19 @@ struct BrokerageActivity: Decodable {
             return reportedDay > after && reportedDay <= through
         }
 
+        /// Deposit and withdrawal totals among `rows` that fall inside the interval (undated rows are
+        /// counted as omitted by `CashBreakdown`).
         func reportedFunding(in rows: [Transaction]) -> CashBreakdown {
             CashBreakdown(rows: rows.filter { $0.date == nil || contains($0.date) }, kinds: [.deposit, .withdrawal])
         }
 
+        /// The window ending on `end`, if `end` is inside this interval.
         func earlierWindow(ending end: String?) -> Window? {
             guard let end, contains(end) else { return nil }
             return Window(through: end)
         }
 
+        /// The window ending 90 days after `end`, clamped to the interval's last day.
         func laterWindow(from end: String?) -> Window? {
             guard let end, contains(end), end < through, let day = BrokerageActivity.day(end) else { return nil }
             let next = day.addingTimeInterval(90 * 86_400)
@@ -61,6 +85,10 @@ struct BrokerageActivity: Decodable {
         }
     }
 
+    /// Deposits and withdrawals over a whole balance interval, for explaining a balance change.
+    /// Reported only when every page and earlier window was read, the brokerage confirmed sync
+    /// through the closing date, and every funding row has a date, an amount of the right sign and
+    /// the chart's currency. Anything else becomes an `Unavailable` reason.
     struct BalanceFundingReview: Equatable {
         enum Unavailable: Equatable {
             case missingActivity, syncIncomplete, tooManyPages, ambiguousFunding
@@ -77,12 +105,16 @@ struct BrokerageActivity: Decodable {
         let syncedThrough: String
         var netDepositsAndWithdrawals: Decimal { deposits + withdrawals }
 
+        /// Balance change minus net funding. Nil when transfers or adjustments also moved the balance,
+        /// or when the closing value is a brokerage snapshot that may not line up with activity dates.
         func changeLessFunding(opening: Decimal, closing: Decimal, isSnapshot: Bool) -> Decimal? {
             guard !hasOtherMovements, !isSnapshot else { return nil }
             let remainder = closing - opening - netDepositsAndWithdrawals
             return remainder.isNaN ? nil : remainder
         }
 
+        /// Sums per-account reviews. Nil unless every listed account was reported; the oldest sync date
+        /// is kept.
         static func combined(accounts: [String], outcomes: [String: Outcome]) -> Self? {
             let ids = Set(accounts)
             let verified = ids.compactMap { id -> Self? in
@@ -97,6 +129,8 @@ struct BrokerageActivity: Decodable {
                          hasOtherMovements: verified.contains(where: \.hasOtherMovements), syncedThrough: oldestSync)
         }
 
+        /// Reviews several accounts in parallel, at most `CombinedBrokerageHistory.maximumInFlight` at a
+        /// time. A read error for one account becomes `.missingActivity` for that account only.
         static func readCombined(accounts: [String], interval: BalanceInterval, currency: String,
                                  load: @escaping (String, Window) async throws -> BrokerageActivity?) async throws -> [String: Outcome] {
             var seen = Set<String>()
@@ -209,6 +243,8 @@ struct BrokerageActivity: Decodable {
 
         private var entries: [Entry] = []
 
+        /// Keeps reported outcomes synced through the interval's end; anything else clears that account.
+        /// Only the 8 most recent interval/currency entries are kept.
         mutating func record(_ outcomes: [String: BalanceFundingReview.Outcome], interval: BalanceInterval, currency: String) {
             guard !outcomes.isEmpty else { return }
             let index = entries.firstIndex { $0.interval == interval && $0.currency == currency }
@@ -229,6 +265,7 @@ struct BrokerageActivity: Decodable {
             return BalanceFundingReview.combined(accounts: accounts, outcomes: entry.outcomes)
         }
 
+        /// Drops cached outcomes for accounts that are no longer linked.
         mutating func retainAccounts(_ accounts: Set<String>) {
             for index in entries.indices {
                 entries[index].outcomes = entries[index].outcomes.filter { accounts.contains($0.key) }
@@ -237,16 +274,19 @@ struct BrokerageActivity: Decodable {
         }
     }
 
+    /// The page offset and, when older activity exists, the end day of the previous 90-day window.
     struct Pagination: Decodable {
         let offset: Int
         let previousWindowEnd: String?
     }
 
+    /// How far the brokerage has synced activity, and whether its first full sync finished.
     struct Synchronization: Decodable {
         let syncedThrough: String?
         let initialSyncCompleted: Bool?
     }
 
+    /// One activity row. Amounts and units arrive as decimal strings and are parsed strictly.
     struct Transaction: Decodable, Identifiable {
         enum Kind: String, Decodable {
             case buy, sell, dividend, deposit, withdrawal, reinvestment, interest, fee, tax, transfer, split, adjustment, other
@@ -301,6 +341,8 @@ struct BrokerageActivity: Decodable {
             return Decimal(string: value, locale: Locale(identifier: "en_US_POSIX"))
         }
 
+        /// Rejects rows with a bad account-style id, an invalid ticker, an option with a ticker, a
+        /// currency without an amount (or the reverse), or unparseable numbers.
         func validate() throws {
             guard BrokerageValueHistory.validAccount(id),
                   (ticker.map(ResearchCompanyValidator.validSymbol) ?? true), !isOption || ticker == nil,
@@ -312,6 +354,8 @@ struct BrokerageActivity: Decodable {
         }
     }
 
+    /// Totals of the given transaction kinds per (kind, currency). Rows with no date, amount or
+    /// currency are counted in `omitted` instead of being guessed.
     struct CashBreakdown {
         struct Bucket: Hashable {
             let kind: Transaction.Kind
@@ -355,12 +399,17 @@ struct BrokerageActivity: Decodable {
     var synchronization: Synchronization? = nil
     var pagination: Pagination? = nil
 
+    /// True when the brokerage hasn't finished syncing the days this page covers.
     var syncPendingForWindow: Bool {
         if synchronization?.initialSyncCompleted == false { return true }
         guard let through = synchronization?.syncedThrough, let endDate else { return false }
         return through < endDate
     }
 
+    /// Checks the schema, account, source ("SnapTrade"), that the window is exactly 90 days and ends
+    /// where requested (or within a day of retrieval for the latest page), page size and ordering,
+    /// pagination and sync fields, and that every dated row falls inside the window. Non-available
+    /// statuses must carry no data.
     func validate(account: String, now: Date, window: Window = .latest) throws {
         guard schemaVersion == "brokerage-activity-v1", BrokerageValueHistory.validAccount(account), account == accountId else {
             throw OwnerResearchError.invalidResponse
@@ -408,6 +457,7 @@ struct BrokerageActivity: Decodable {
         }
     }
 
+    /// Parses a "yyyy-MM-dd" day.
     static func day(_ value: String) -> Date? {
         guard value.count == 10 else { return nil }
         return OwnerFilingCheckValidator.timestamp(value, dateAllowed: true)

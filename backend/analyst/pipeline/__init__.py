@@ -1,4 +1,7 @@
-"""The researched analyst job, ported from analyst-lab (see run.py)."""
+"""The researched analyst job, ported from analyst-lab (see run.py).
+
+Design: docs/design/analyst.md
+"""
 from __future__ import annotations
 
 import os

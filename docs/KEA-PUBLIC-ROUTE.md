@@ -1,5 +1,7 @@
 # Letting friends reach Kea's server (Tailscale Funnel)
 
+> **Historical (December 10, 2026).** Replaced by Supabase serving; see [Supabase and launch serving](design/supabase-and-launch-serving.md). Status of every doc: [docs index](README.md).
+
 Written December 3, 2026. Docs only: nothing here has been run.
 
 Today the Kea server listens on your Mac and is reachable only inside your tailnet (Tailscale Serve), so only your phone can use it. Friends in the beta need a public HTTPS address. Tailscale Funnel gives one without new hosting: `https://<machine>.<tailnet>.ts.net` on the public internet, forwarded to the same local server.

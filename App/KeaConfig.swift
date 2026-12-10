@@ -1,3 +1,13 @@
+//
+//  KeaConfig.swift
+//  Kea
+//
+//  Client-safe service settings read once from the bundled KeaConfig.plist (`KeaConfig.shared`):
+//  Supabase URL and anon key, PostHog key/host, Sign in with Apple switch, invite base URL and the
+//  member analyst URL. Read by accounts, analytics, the cloud analyst and invite code.
+//  Design: docs/design/ios-app.md
+//
+
 import Foundation
 
 /// Public service settings that ship in the app. Only client-safe values belong here: the Supabase
@@ -20,6 +30,8 @@ struct KeaConfig: Equatable, Sendable {
     var accountsEnabled: Bool { supabaseURL != nil && supabaseAnonKey?.isEmpty == false }
     var analyticsEnabled: Bool { postHogKey?.isEmpty == false && postHogHost != nil }
 
+    /// Missing file or unreadable plist yields every feature off. Blank or whitespace-only strings are
+    /// treated as unset (the shipped plist leaves AnalystURL empty, so member connection is off).
     static func load(bundle: Bundle = .main) -> KeaConfig {
         guard let url = bundle.url(forResource: "KeaConfig", withExtension: "plist"),
               let data = try? Data(contentsOf: url),

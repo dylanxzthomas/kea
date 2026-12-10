@@ -1,3 +1,15 @@
+//
+//  OwnerQuestionViews.swift
+//  Kea
+//
+//  The ask flow inside the private brief reader: `OwnerAskEntry` (entry row), `OwnerAskSheet` (question
+//  composer and thread), `OwnerQuestionTurnView` / `OwnerAnswerView` (one question and its cited answer)
+//  and status words. State lives in OwnerQuestionStore. The FOUNDATION block (`OwnerAnswerPresentation`)
+//  is extracted by test scripts.
+//  Design: docs/design/analyst.md
+//  Design: docs/ui/kea-analyst.md
+//
+
 import SwiftUI
 import UIKit
 
@@ -98,6 +110,8 @@ struct OwnerAskEntry: View {
 
 // MARK: - Sheet
 
+/// Sheet for asking about one brief version. Reads capabilities on open (not on appear of the reader)
+/// and shares the reader's "viewed source" marks.
 struct OwnerAskSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var owner: OwnerResearchStore
@@ -343,6 +357,7 @@ struct OwnerAskSheet: View {
 
 // MARK: - One question and its answer
 
+/// One question row with its phase and, once final, its answer or recovery action.
 struct OwnerQuestionTurnView: View {
     let turn: OwnerQuestionStore.Turn
     let draft: OwnerDraft
@@ -665,6 +680,7 @@ struct OwnerAnswerView: View {
 
 // MARK: - Status words
 
+/// Small status glyph for a question turn.
 struct OwnerQuestionPhaseIcon: View {
     let phase: OwnerQuestionStore.Phase
     var body: some View {
@@ -682,6 +698,7 @@ struct OwnerQuestionPhaseIcon: View {
     }
 }
 
+/// Short status wording for each question phase.
 enum OwnerQuestionPhaseText {
     static func short(_ phase: OwnerQuestionStore.Phase) -> String {
         switch phase {

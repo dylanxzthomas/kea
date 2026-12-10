@@ -1,3 +1,13 @@
+//
+//  CompanyCashGeneration.swift
+//  Kea
+//
+//  Free cash flow margin for the screener (`CashGeneration`), plus the saved screen criteria
+//  (`SavedCompanyScreen`, `NamedCompanyScreen`) persisted by the screener. All inputs come from one
+//  filing's financial history; nothing is summed across filings.
+//  Design: docs/design/company-research.md
+//
+
 import Foundation
 
 /// Free cash flow margin for the screener: (operating cash flow − capital expenditure) ÷ revenue.
@@ -154,6 +164,8 @@ protocol ScreenableFigures {
     var freeCashMargin: Decimal? { get }
 }
 
+/// Screener criteria: period, minimum revenue growth, operating margin and free cash flow margin
+/// (whole percents, nil means not applied) and the sort order.
 struct SavedCompanyScreen: Codable, Equatable {
     enum Sort: String, CaseIterable, Codable {
         case ticker = "Ticker", growth = "Revenue growth", margin = "Operating margin", freeCash = "Free cash flow margin"
@@ -188,6 +200,7 @@ struct SavedCompanyScreen: Codable, Equatable {
     }
 }
 
+/// A screen the user saved under a name.
 struct NamedCompanyScreen: Identifiable, Codable, Equatable {
     var id = UUID().uuidString
     var name = ""

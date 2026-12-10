@@ -1,3 +1,13 @@
+//
+//  KeaComponents.swift
+//  Kea
+//
+//  Small shared UI components: the chart date-scrub modifier (`keaChartDateSelection`, backed by a
+//  UIKit gesture surface so horizontal scrubs don't steal vertical scrolling), `KeaGlanceCard` and
+//  `KeaGlanceRail`. UIKit-only (wrapped in `#if canImport(UIKit)`).
+//  Design: docs/ui/design-system.md
+//
+
 #if canImport(UIKit)
 import Charts
 import SwiftUI
@@ -22,6 +32,8 @@ extension View {
     }
 }
 
+/// A clear UIView with a one-finger pan and a tap recognizer. The pan only begins when the gesture is
+/// more horizontal than vertical, so the enclosing ScrollView keeps vertical swipes.
 private struct ChartScrubSurface: UIViewRepresentable {
     let select: (CGFloat) -> Void
 

@@ -1,5 +1,7 @@
 # Kea: brand and UX
 
+> **Partly stale (December 10, 2026).** Palette, type and brand are current. The first-use flow is not: see [onboarding](ui/onboarding.md) and the [design system](ui/design-system.md). Status of every doc: [docs index](README.md).
+
 Current direction, November 25, 2026. **Kea** uses the ultramarine field, feather-cut mark, and custom lowercase wordmark across the iPhone app, project, and support site. The [brand kit](../brand/README.md) defines the mark, wordmark, colors and exports. The Cosmos finance board guides the native interface, typography and motion. [Cosmos finance board](https://www.cosmos.so/dylanszeto/finance-app)
 
 ## Reference translation

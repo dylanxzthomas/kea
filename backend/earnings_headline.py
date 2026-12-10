@@ -1,4 +1,7 @@
-"""Extract directly reported quarterly figures from supported SEC earnings exhibits."""
+"""Extract directly reported quarterly figures from supported SEC earnings exhibits.
+
+Design: docs/design/company-research.md
+"""
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
@@ -93,6 +96,8 @@ _STATEMENTS = {
     _ROCKET_LAB: (_ROCKET_LAB_COMPANY, _ROCKET_LAB_STATEMENT, "Total revenues"),
 }
 _MAX_EXHIBIT_BYTES = 2_000_000
+# Statement tables are bound by colspan geometry: (start, end) column spans for each period's
+# amount, the "three months" header group and the "full year / nine months" totals group.
 _TABLE_WIDTH = 24
 _PERIOD_COLUMNS = ((3, 6), (9, 12), (15, 18), (21, 24))
 _QUARTER_GROUP = (3, 12)
@@ -121,6 +126,7 @@ _UNITS = re.compile(
     re.ASCII,
 )
 _NVIDIA_UNITS = re.compile(r"\(In millions(?P<usd> of (?:U\.S\. dollars|US dollars|USD))?, except per share data\)\Z", re.ASCII)
+# EDGAR full-submission wrapper around one exhibit: <DOCUMENT>/<TYPE>/<SEQUENCE>/<FILENAME>/<DESCRIPTION>/<TEXT>.
 _ENVELOPE = re.compile(
     rb"\A<DOCUMENT>\r?\n<TYPE>(EX-99\.[123]|6-K)\r?\n<SEQUENCE>([1-9][0-9]{0,2})\r?\n"
     rb"<FILENAME>([A-Za-z0-9_.-]{1,200})\r?\n<DESCRIPTION>[^<>\r\n]{1,200}\r?\n<TEXT>\r?\n"
@@ -135,6 +141,7 @@ class _UnprovedHeadline(ValueError):
 
 @dataclass(frozen=True)
 class ReportedQuarterRevenue:
+    """One quarter's reported revenue (in millions), with gross profit and cost when printed."""
     period_end: date
     amount: Decimal
     gross_profit: Decimal | None = None
@@ -143,12 +150,14 @@ class ReportedQuarterRevenue:
 
 @dataclass(frozen=True)
 class ReportedQuarterEPS:
+    """One quarter's reported diluted earnings per share."""
     period_end: date
     amount: Decimal
 
 
 @dataclass(frozen=True)
 class ReportedDilutedEPS:
+    """Diluted EPS for the reported quarter and the same quarter a year earlier."""
     current: ReportedQuarterEPS
     prior: ReportedQuarterEPS
     currency: str | None
@@ -157,6 +166,10 @@ class ReportedDilutedEPS:
 
 @dataclass(frozen=True)
 class ReportedOperatingIncome:
+    """Operating income, other income and pre-tax income for one quarter (Alphabet only).
+
+    `operating + other == before_tax` is checked when the figures are re-verified.
+    """
     operating: Decimal
     other: Decimal
     before_tax: Decimal
@@ -164,6 +177,12 @@ class ReportedOperatingIncome:
 
 @dataclass(frozen=True)
 class NVIDIAOutlook:
+    """NVIDIA's next-quarter revenue and gross-margin outlook from the earnings release.
+
+    Revenue midpoint is in millions with a plus-or-minus percent; margins are None
+    when not printed in a supported form. `reported_fiscal_period` is the (year,
+    quarter) the release reports, which must immediately precede the outlook quarter.
+    """
     fiscal_year: int
     fiscal_quarter: int
     revenue_midpoint_millions: Decimal
@@ -177,6 +196,7 @@ class NVIDIAOutlook:
 
 @dataclass(frozen=True)
 class CashDistribution:
+    """A declared per-share cash dividend with its record and payment dates (NVIDIA only)."""
     amount: Decimal
     record_date: date
     payment_date: date
@@ -184,6 +204,7 @@ class CashDistribution:
 
 @dataclass(frozen=True)
 class BroadcomGuidance:
+    """Broadcom's next-quarter revenue guidance (millions) and optional non-GAAP operating margin."""
     fiscal_year: int
     fiscal_quarter: int
     target_period_end: date
@@ -193,6 +214,12 @@ class BroadcomGuidance:
 
 @dataclass(frozen=True)
 class EarningsHeadline:
+    """Everything read from one captured 8-K EX-99.1 earnings exhibit.
+
+    Holds the source document, SHA-256 of the raw bytes, the current and prior-year
+    quarter revenue (in millions; `scale` is 1,000,000) and the optional EPS,
+    outlook, dividend, guidance and operating-income extras where supported.
+    """
     source: IndexedDocument
     retrieved_at: str
     raw_sha256: str
@@ -265,6 +292,12 @@ def _nvidia_cash_distribution(visible, filed):
 
 
 def verified_cash_distribution(symbol, published, revenue, dividend, now):
+    """Re-check a stored NVDA dividend record against its revenue record; return it or None.
+
+    The record must have exactly the expected keys, the same exhibit and reported
+    quarter, a retrieval time between filing and `now`, and record/payment dates
+    no more than 120 days after the filing.
+    """
     required = {"schema_version", "exhibit_url", "source_sha256", "retrieved_at", "currency", "reported_period_end",
                 "amount_per_share", "record_date", "payment_date"}
     if (symbol != "NVDA" or not isinstance(dividend, dict) or set(dividend) != required or not isinstance(revenue, dict)
@@ -355,6 +388,7 @@ def _broadcom_guidance(visible, reported_end, filed):
     except ValueError:
         return None
     fiscal_year = int(heading[2])
+    # The guided quarter must be the next one: roughly 13 weeks (77-105 days) after the reported quarter.
     if not (filed < end and 77 <= (end - reported_end).days <= 105 and end.year <= fiscal_year <= end.year + 1):
         return None
     guidance = []
@@ -372,6 +406,11 @@ def _broadcom_guidance(visible, reported_end, filed):
 
 
 def verified_broadcom_guidance(symbol, published, revenue, guidance, now):
+    """Re-check a stored AVGO guidance record against its revenue record; return it or None.
+
+    Requires the same exhibit and currency, a target quarter ending 77-105 days
+    after the reported quarter, and well-formed revenue and margin strings.
+    """
     fields = {"schema_version", "exhibit_url", "source_sha256", "retrieved_at", "currency", "reported_period_end",
               "fiscal_year", "fiscal_quarter", "target_period_end", "approximate_revenue_millions", "non_gaap_operating_margin"}
     if (symbol != "AVGO" or not isinstance(revenue, dict) or not isinstance(guidance, dict) or set(guidance) != fields
@@ -467,6 +506,7 @@ class _StatementParser(_VisibleTextParser):
         self.table_depth = 0
 
     def handle_starttag(self, tag, attrs):
+        """Enter the statement table once its issuer/heading/unit lines are seen; open rows and cells."""
         super().handle_starttag(tag, attrs)
         if self.hidden:
             if not self.in_statement:
@@ -516,6 +556,7 @@ class _StatementParser(_VisibleTextParser):
             self.cell = (tag, int(span), [], False)
 
     def handle_data(self, data):
+        """Collect visible text for the open cell; hidden padding cells must stay empty."""
         super().handle_data(data)
         if self.cell is not None:
             if self.cell[3] and data.strip():
@@ -524,6 +565,7 @@ class _StatementParser(_VisibleTextParser):
                 self.cell[2].append(data)
 
     def handle_endtag(self, tag):
+        """Close cells and rows, recording each non-empty cell by its (start, end) column span."""
         hidden_cell = self.cell is not None and self.cell[3] and tag == "td"
         if not self.hidden or hidden_cell:
             if self.in_statement and tag in {"td", "th"}:
@@ -1968,6 +2010,7 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
             label, current, prior, currency = _extract_table(parser, apple=cik == _APPLE, metric_label=metric_label)
             eps = _apple_diluted_eps(parser, currency) if cik == _APPLE else _alphabet_diluted_eps(parser, currency)
         filed = _stamp(source.filing.published_at, allow_date=True).date()
+        # Reject a stale or mis-dated exhibit: the release must follow the quarter within 90 days.
         if not 0 <= (filed - current.period_end).days <= 90:
             return None
         outlook = _nvidia_outlook(visible, filed.year) if cik == _NVIDIA else None
@@ -1987,6 +2030,11 @@ def extract_earnings_headline(source: IndexedDocument, response: FetchResponse, 
 
 
 def verified_operating_income(symbol, published, revenue, income, now):
+    """Re-check a stored GOOG operating-income record against its revenue record; return it or None.
+
+    Exhibit, hash, currency and period ends must match the revenue record, and
+    operating plus other income must equal pre-tax income in each period.
+    """
     identity = {"schema_version", "exhibit_url", "source_sha256", "retrieved_at", "currency", "current", "prior"}
     fields = {"period_end", "operating_millions", "other_millions", "pretax_millions"}
     if symbol != "GOOG" or not isinstance(revenue, dict) or not isinstance(income, dict) or set(income) != identity:

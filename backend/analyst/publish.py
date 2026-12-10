@@ -6,6 +6,8 @@ server never imports the lab at runtime. A published view is the average of two
 runs of the four roles on the same evidence (backend/analyst/pooled.py). Every
 return and price is calculated here from the stated cases; prose comes from the
 single run whose own implied return sits closest to the averaged one.
+
+Design: docs/design/analyst.md
 """
 from __future__ import annotations
 
@@ -30,6 +32,7 @@ def calibration_spread() -> float:
 
 
 def kind_of(doc: dict) -> str:
+    """Reader-facing name for a source document kind; competitor releases name the competitor."""
     if doc.get("about"):
         return f'{doc["about"].title()} results release (competitor)'
     return KIND.get(doc.get("kind"), str(doc.get("kind", "Document")).replace("-", " ").capitalize())
@@ -77,6 +80,7 @@ def pool_runs(records: list) -> dict:
 
 
 def gap(pool: dict) -> float:
+    """Implied annual return minus required return, the number the desk ranks on."""
     return round(pool["implied_annual_return"] - pool["calculated"]["required_return"], 4)
 
 
@@ -193,6 +197,8 @@ def contract(rep: dict, pool: dict, place: dict, *, runs: int) -> dict:
 
 
 def representative(records: list, pool: dict) -> dict:
+    """The run whose own implied return is closest to the pooled one; its prose is published.
+    A run without an implied return is treated as 9 (900%) so it is never picked over one with a value."""
     target = pool["implied_annual_return"]
     singles = pool["single_run_implied_returns"]
     best = min(range(len(records)), key=lambda i: abs((singles[i] if singles[i] is not None else 9) - (target or 0)))
@@ -200,5 +206,6 @@ def representative(records: list, pool: dict) -> dict:
 
 
 def published_view(records: list, place: dict) -> dict:
+    """Pool the run records and shape the published memo from the representative run and `place` (label, rank)."""
     pool = pool_runs(records)
     return contract(representative(records, pool), pool, place, runs=len(records))

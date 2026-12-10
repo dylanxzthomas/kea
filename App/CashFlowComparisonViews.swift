@@ -1,3 +1,14 @@
+//
+//  CashFlowComparisonViews.swift
+//  Kea
+//
+//  Same-company comparison of two filed cash flow statements: `CashFlowComparison` builds aligned
+//  rows from `OwnerFinancialHistory.CashFlowStatements` (Foundation only, checked off-device) and
+//  the SwiftUI reader below lets the user pick the two reports. Reached from Financials.
+//  Design: docs/design/company-research.md
+//  Design: docs/ui/company.md
+//
+
 import Foundation
 
 /// Same-company comparison of two filed cash flow statements. Pure Foundation logic over
