@@ -162,7 +162,7 @@ set search_path = ''
 as $$
 declare
     today date := (now() at time zone 'utc')::date;
-    row public.chat_usage;
+    usage_row public.chat_usage;
     per_day numeric := (select value from public.kea_limits where key = 'chat_per_user_per_day');
     per_minute numeric := (select value from public.kea_limits where key = 'chat_per_user_per_minute');
     usd_cap numeric := (select value from public.kea_limits where key = 'chat_usd_per_day_all_members');
@@ -171,10 +171,10 @@ begin
         return 'daily_budget';
     end if;
     insert into public.chat_usage (user_id, day) values (p_user, today) on conflict do nothing;
-    select * into row from public.chat_usage where user_id = p_user and day = today for update;
-    if row.messages >= per_day then return 'per_day'; end if;
-    if row.last_minute is not null and row.last_minute > now() - interval '1 minute' then
-        if row.last_minute_count >= per_minute then return 'per_minute'; end if;
+    select * into usage_row from public.chat_usage where user_id = p_user and day = today for update;
+    if usage_row.messages >= per_day then return 'per_day'; end if;
+    if usage_row.last_minute is not null and usage_row.last_minute > now() - interval '1 minute' then
+        if usage_row.last_minute_count >= per_minute then return 'per_minute'; end if;
         update public.chat_usage set messages = messages + 1, last_minute_count = last_minute_count + 1
         where user_id = p_user and day = today;
     else
