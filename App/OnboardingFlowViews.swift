@@ -879,10 +879,21 @@ private struct OnboardingFirstWin: View {
             VStack(alignment: .leading, spacing: 22) {
                 KeaBirdGlyph(size: 56).keaEntrance(0)
                 StepHeading(title: greeting, subtitle: lead).keaEntrance(1)
-                ForEach(Array(picks.enumerated()), id: \.element.id) { index, call in
+                let shown = cards
+                ForEach(Array(shown.mine.enumerated()), id: \.element.id) { index, call in
                     OnboardingCallCard(call: call).keaEntrance(index + 2)
                 }
-                if picks.isEmpty {
+                if !shown.extra.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if !shown.mine.isEmpty {
+                            Text("ALSO ON MY DESK").font(.kea(.caption, weight: .semibold)).tracking(1)
+                                .foregroundStyle(KeaBrand.welcomeMuted)
+                        }
+                        ForEach(shown.extra) { call in OnboardingCallCard(call: call) }
+                    }
+                    .keaEntrance(shown.mine.count + 2)
+                }
+                if shown.mine.isEmpty && shown.extra.isEmpty {
                     Text("Ask me about any company and I'll read its latest filings, earnings call and news, then give you a call with every reason shown.")
                         .font(.kea(.subheadline)).foregroundStyle(KeaBrand.welcomeMuted)
                 }
@@ -891,16 +902,20 @@ private struct OnboardingFirstWin: View {
             OnboardingPrimaryButton(title: account.session == nil ? "Save my watchlist" : "Meet Kea") { account.next() }
             if account.session == nil {
                 Text("Free account. Opens every memo and lets you ask Kea anything.")
-                    .font(.kea(.caption)).foregroundStyle(KeaBrand.welcomeMuted).frame(maxWidth: .infinity)
+                    .font(.kea(.caption)).foregroundStyle(KeaBrand.ice.opacity(0.9)).frame(maxWidth: .infinity)
             }
         }
         .task { await analyst.loadIfNeeded() }
-        .onAppear { KeaAnalytics.shared.track("first_win_viewed", ["calls_shown": .number(Double(picks.count))]) }
+        .onAppear {
+            let shown = cards
+            KeaAnalytics.shared.track("first_win_viewed", ["calls_shown": .number(Double(shown.mine.count + shown.extra.count)),
+                                                           "picked_shown": .number(Double(shown.mine.count))])
+        }
     }
 
     private var greeting: String {
         if let name = account.profile.firstName { return "Hi \(name). I'm Kea." }
-        return picks.count > 1 ? "Here's where I stand." : "Hi. I'm Kea."
+        return cards.mine.count > 1 ? "Here's where I stand." : "Hi. I'm Kea."
     }
 
     /// The first line follows what the user said they want; the calls are the same for everyone.
@@ -912,10 +927,20 @@ private struct OnboardingFirstWin: View {
         return "Here are the calls I'd start with today."
     }
 
-    private var picks: [AnalystDesk.Company] {
+    /// Two cards: the user's own picks first; if they picked fewer than two, a call they didn't pick fills in,
+    /// from the other side of the desk (an avoid beside a buy, a buy beside a hold or avoid), so the first
+    /// screen shows Kea's range rather than one card and empty space.
+    private var cards: (mine: [AnalystDesk.Company], extra: [AnalystDesk.Company]) {
         let chosen = Set(account.chosenCompanies.keys).union(account.startWithInviterWatchlist ? Set(account.referralPreview?.tickers ?? []) : [])
-        let mine = analyst.calls.filter { chosen.contains($0.ticker) }
-        return Array((mine.isEmpty ? analyst.calls : mine).prefix(2))
+        let calls = analyst.calls
+        let mine = Array(calls.filter { chosen.contains($0.ticker) }.prefix(2))
+        guard mine.count < 2, let anchor = mine.first ?? calls.first else { return (mine, []) }
+        let others = calls.filter { call in call.ticker != anchor.ticker && !mine.contains { $0.ticker == call.ticker } }
+        let leansBuy = anchor.label.hasSuffix("Buy")
+        let contrast = others.first { leansBuy ? $0.label.hasSuffix("Avoid") : $0.label.hasSuffix("Buy") }
+        let fill = (contrast.map { [$0] } ?? []) + others.filter { $0.ticker != contrast?.ticker }
+        let extra = mine.isEmpty ? [anchor] + fill.prefix(1) : Array(fill.prefix(2 - mine.count))
+        return (mine, Array(extra))
     }
 }
 

@@ -22,7 +22,8 @@ enum KeaAuroraMood: Equatable {
         case .picks:
             return [C.night, C.navy, C.night, C.violet, C.ultramarine, C.electric, C.electric, C.ultramarine, C.cyan]
         case .win:
-            return [C.navy, C.ultramarine, C.violetDeep, C.violet, C.electric, C.cyan, C.cyan, C.ice, C.electric]
+            // Bright, but the near-white ice stays out: the footer caption sits on the bottom row.
+            return [C.navy, C.ultramarine, C.violetDeep, C.violet, C.electric, C.cyan, C.cyan, C.electric, C.ultramarine]
         case .account:
             return [C.night, C.navy, C.night, C.ultramarine, C.violetDeep, C.navy, C.electric, C.cyan, C.ultramarine]
         case .alerts:
