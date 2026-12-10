@@ -97,7 +97,7 @@ What it does on each message: checks the signed-in user, validates the body (at 
 
 `scripts/kea_supabase_sync.py` (Python standard library only) runs every two minutes. Each run reads the private server's desk, upserts `kea_calls` and removes companies no longer on the desk, uploads memos whose call changed, finished news scans, the lenses and a `meta` row (`generated_at`, `synced_at`, `budget_can_run`; never dollar amounts), then works the analysis queue: one run at a time, declined when the budget can't cover it, and closed at no cost when Kea's call on that company is less than seven days old.
 
-Make an env file **outside git**, readable only by you (`chmod 600`), for example `/Users/dylanszeto/Library/Application Support/Kea/supabase-sync.env`:
+Make an env file **outside git**, readable only by you (`chmod 600`), for example `/Users/dylanszeto/.kea/supabase-sync.env`:
 
 ```sh
 SUPABASE_URL=https://<project-ref>.supabase.co
@@ -111,7 +111,7 @@ KEA_OWNER_TOKEN_FILE=/path/to/private-phone-session.json
 Try it first without writing anything:
 
 ```sh
-python3 scripts/kea_supabase_sync.py --env "/Users/dylanszeto/Library/Application Support/Kea/supabase-sync.env" --dry-run
+python3 scripts/kea_supabase_sync.py --env "/Users/dylanszeto/.kea/supabase-sync.env" --dry-run
 ```
 
 `--dry-run` reads both sides and prints what it would write (counts and tickers only). It starts no analysis. Exit status: 0 done, 1 failed (one line on stderr saying why), 2 configuration error.
@@ -130,7 +130,7 @@ Then schedule it with launchd. Copy the script to a place a branch switch won't 
         <string>/usr/bin/python3</string>
         <string>/Users/dylanszeto/Library/Application Support/Kea/kea_supabase_sync.py</string>
         <string>--env</string>
-        <string>/Users/dylanszeto/Library/Application Support/Kea/supabase-sync.env</string>
+        <string>/Users/dylanszeto/.kea/supabase-sync.env</string>
     </array>
     <key>StartInterval</key>
     <integer>120</integer>
