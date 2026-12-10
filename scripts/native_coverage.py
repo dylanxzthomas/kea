@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,13 +33,22 @@ def main(out_dir: str) -> int:
     fixtures = work / "fixtures"
     binaries, failures = [], []
     checks = (*owner.CHECKS, *owner.FEATURE_SOURCES)
-    for name in checks:
+
+    def build(name):
         executable = work / f"{name}_check"
         subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-parse-as-library",
                         "-profile-generate", "-profile-coverage-mapping",
                         *owner.SOURCES, *owner.FEATURE_SOURCES.get(name, ()),
                         f"tests/native/{name}_check.swift", "-o", str(executable)],
-                       cwd=ROOT, check=True, timeout=600)
+                       cwd=ROOT, check=True, timeout=1200, capture_output=True)
+        return name, executable
+
+    # Compiling dominates, so four checks build at once; they then run one at a time, each with
+    # freshly written time-sensitive fixtures, as check_owner_native.py does.
+    with ThreadPoolExecutor(max_workers=int(os.environ.get("KEA_COV_JOBS", "4"))) as pool:
+        built = dict(pool.map(build, checks))
+    for name in checks:
+        executable = built[name]
         subprocess.run([sys.executable, "-m", "tests.native.write_owner_fixtures", str(fixtures)], cwd=ROOT, check=True, timeout=60)
         env = {**os.environ, "LLVM_PROFILE_FILE": str(work / f"{name}.profraw")}
         result = subprocess.run([str(executable), str(fixtures)], cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
@@ -56,6 +66,8 @@ def main(out_dir: str) -> int:
     (out / "swift-coverage.json").write_text(export)
     totals = json.loads(export)["data"][0]["totals"]
     print(f"checks: {len(binaries)} passed, {len(failures)} failed")
+    (out / "swift-meta.json").write_text(json.dumps({"checks": len(checks), "passed": len(binaries), "failed": len(failures),
+                                                      "result": f"{len(binaries)} pass" + (f", {len(failures)} fail" if failures else "")}))
     print(f"lines {totals['lines']['percent']:.1f}%  regions {totals['regions']['percent']:.1f}%  functions {totals['functions']['percent']:.1f}%")
     return 1 if failures else 0
 
