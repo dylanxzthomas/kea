@@ -119,7 +119,8 @@ _NAME_SUFFIXES = frozenset({"inc", "incorporated", "com", "corp", "corporation",
 
 def display_name(name: str) -> str:
     """The company as people say it: trailing legal suffixes (and a dangling "&") dropped, never to nothing."""
-    words = name.split()
+    # SEC tags the registrant's state or a re-registration after the name: "/NEW/", "/DE/", "/MD".
+    words = [w for w in name.split() if not re.fullmatch(r"/[A-Za-z]{1,4}/?", w)] or name.split()
     while len(words) > 1 and (words[-1].lower().strip(".,") in _NAME_SUFFIXES or words[-1] in ("&", "and")):
         words.pop()
     return " ".join(words).rstrip(",") or name

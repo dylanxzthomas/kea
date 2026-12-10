@@ -301,7 +301,7 @@ class SyncTests(unittest.TestCase):
     # validation and secrets --------------------------------------------------
     def test_company_names_read_as_people_say_them(self):
         for raw, shown in (("Amazon Com", "Amazon"), ("Alphabet Inc.", "Alphabet"), ("Eli Lilly & Co", "Eli Lilly"),
-                           ("Costco Wholesale Corp /New", "Costco Wholesale Corp /New"), ("Netflix Inc", "Netflix"),
+                           ("Costco Wholesale Corp /New", "Costco Wholesale"), ("Costco Wholesale /new", "Costco Wholesale"), ("Abc Inc /DE/", "Abc"), ("Netflix Inc", "Netflix"),
                            ("Johnson & Johnson", "Johnson & Johnson"), ("JPMorgan Chase & Co.", "JPMorgan Chase"),
                            ("Nvidia", "Nvidia"), ("Inc", "Inc"), ("Co", "Co"), ("Meta Platforms, Inc.", "Meta Platforms")):
             self.assertEqual(sync.display_name(raw), shown, raw)
